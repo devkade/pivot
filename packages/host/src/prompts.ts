@@ -59,14 +59,21 @@ function environmentLayer(facts: EnvironmentFacts): PromptLayer {
   };
 }
 
+// One prompt text the host read from a file, with the path it came from.
 interface LoadedFile {
   readonly source: string;
   readonly text: string;
 }
 
+// An instance's own prompt file: `bot/AGENTS.md` for Main, `agent/AGENTS.md` for an Executor. The person's customization
+// of their deployment, never where Pivot's behaviour is written: a rule written here reaches one deployment in one role,
+// and `packages/core/test/product-rules.test.ts` fails when a rule that is Pivot's is moved into it.
+export type InstanceCustomizationFile = LoadedFile;
+
 interface RoleLayersInput {
   readonly environment: EnvironmentFacts;
-  readonly role?: LoadedFile;
+  // The person's own file for this role; absent when there is none, which is a deployment that works.
+  readonly role?: InstanceCustomizationFile;
 }
 
 // Quotes a project's AGENTS.md as someone else's text, never a rule of the core layer's own rank.
@@ -105,7 +112,7 @@ export function executorLayers(input: RoleLayersInput): PromptLayer[] {
 export const PROMPT_FILE_CAP = 16_000;
 
 // A whitespace-only file is skipped before the cap check: a file of blanks is not the person's intent to exceed it.
-async function readOptionalFile(path: string): Promise<LoadedFile | undefined> {
+async function readOptionalFile(path: string): Promise<InstanceCustomizationFile | undefined> {
   let raw: string;
   try {
     raw = await readFile(path, "utf8");
@@ -162,7 +169,7 @@ export async function loadPrompts(input: LoadPromptsInput): Promise<LoadedPrompt
   const mainComposed = composeLayers(mainLayers({ environment, role: main }));
   const executorComposed = composeLayers(executorLayers({ environment, role: executor }));
 
-  const files: LoadedPromptFile[] = [...[main, executor].filter((f): f is LoadedFile => f !== undefined)].map((f) => ({
+  const files: LoadedPromptFile[] = [...[main, executor].filter((f): f is InstanceCustomizationFile => f !== undefined)].map((f) => ({
     path: f.source,
     chars: f.text.length,
   }));

@@ -59,6 +59,7 @@ _Avoid_: system prompt, instruction, instruction file
 
 **Prompt layer**:
 One piece of the prompt Main or an Executor Session starts with, written by the person rather than by Pivot. The core's own prompt text is the first layer and is never replaced; the host appends an environment layer it generates, and the role's own `AGENTS.md` (`bot/AGENTS.md` for Main, `agent/AGENTS.md` for an Executor). The core takes the appended layers as one string per role (`mainPromptSuffix`, `executorPromptSuffix`). A Ticket with a Workspace adds its repository's `AGENTS.md` files to its own Executor's prompt.
+The two files the host reads for a role, `bot/AGENTS.md` and `agent/AGENTS.md`, are the person's customization of their own instance and never where Pivot's own behaviour is written: a rule only they state is not Pivot's (`packages/core/test/product-rules.test.ts`).
 _Avoid_: instruction layer, prompt file, system prompt override
 
 **Provider credential**:

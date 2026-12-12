@@ -10,6 +10,11 @@
 //      bullets, rules} in scripts/instructions.baseline.json. Growth fails unless the number is raised in the same pull
 //      request, and so does a file that shrank without its budget following, so the room cannot be spent later
 //      (scripts/ratchet.ts). AGENTS.md went 4,194 B to 8,693 B in a month with nothing to stop it; this is that stop.
+//   G3 instance prompt templates. A tracked `bot/AGENTS.md` or `agent/AGENTS.md` under a fixtures folder is a stand-in for
+//      the person's own file, and it carries canaries only: naming a Pivot tool or rule there would put the product's
+//      behaviour in a file no deployment has, where the canary it sits in proves the wrong thing. It lives here rather
+//      than in a package test because `.agents/**` reaches no package (scripts/affected.ts) and a change to one of these
+//      files runs `docs` and nothing else (docs.yml).
 //
 //   node scripts/check-doc-guards.ts            check the tree
 //   node scripts/check-doc-guards.ts --update   lower the instruction budget to the tree (never raises a number)
@@ -105,6 +110,25 @@ export const INSTRUCTION_FILES: readonly string[] = ["AGENTS.md", "REVIEW.md", "
 /** The heading whose bullets are the rules this repository keeps without a check. */
 export const RULES_HEADING = "## Rules no check enforces";
 
+/** A tracked file that stands in for the person's own `bot/AGENTS.md` or `agent/AGENTS.md`: a fixture, never a document. */
+export const TEMPLATE_FILE = /(?:^|\/)fixtures\/(?:.*\/)?(?:bot|agent)\/AGENTS\.md$/;
+
+// A Pivot tool's id, or the words a Report's contract is stated in. A template that uses one is carrying the product's
+// behaviour: ordinary English is why these are word-bounded and why the reason names the match.
+const PIVOT_RULE = /\b(?:create_ticket|deliver|stop_ticket|read_tickets|read_health|read_entry|progress|evidence)\b|`report`|report tool/;
+
+/** The instance prompt templates a Pivot rule was written into, sorted by path. */
+export function templateOffenders(root = ROOT, tracked: readonly string[] = trackedFiles(root)): Offender[] {
+  const out: Offender[] = [];
+  for (const path of tracked) {
+    if (!TEMPLATE_FILE.test(path)) continue;
+    const named = PIVOT_RULE.exec(readFileSync(join(root, path), "utf8"));
+    if (named === null) continue;
+    out.push({ path, rule: "G3", reason: `an instance prompt template names "${named[0]}", a Pivot rule: it belongs in packages/core/prompts/** or a bundled skill, where every deployment reads it` });
+  }
+  return out.sort((a, b) => a.path.localeCompare(b.path));
+}
+
 const LIST_ITEM = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\S/;
 const SECTION_HEADING = /^#{1,2} /;
 
@@ -168,7 +192,7 @@ const HINTS: Readonly<Record<string, string>> = {
 function main(argv: readonly string[]): number {
   const update = argv.includes("--update");
   const tracked = trackedFiles();
-  const offenders = pathOffenders(tracked);
+  const offenders = [...pathOffenders(tracked), ...templateOffenders(ROOT, tracked)];
   for (const offender of offenders) console.error(`${offender.path}: ${offender.rule} ${offender.reason}`);
 
   const run = runInstructionBudget(join(ROOT, BASELINE), instructionContents(), update);
@@ -184,7 +208,8 @@ function main(argv: readonly string[]): number {
   }
 
   const failed = offenders.length > 0 || run.exitCode !== 0;
-  if (offenders.length > 0) console.error("A plan, an archive, a capture or an unlisted document: put it in the issue it belongs to, and delete the file.");
+  if (offenders.some((offender) => offender.rule !== "G3")) console.error("A plan, an archive, a capture or an unlisted document: put it in the issue it belongs to, and delete the file.");
+  if (offenders.some((offender) => offender.rule === "G3")) console.error("A Pivot rule in an instance prompt template: write it in packages/core/prompts/** or a bundled skill, and leave the template its canary.");
   if (failed) {
     console.error(`check:docs FAILED (${offenders.length} path${offenders.length === 1 ? "" : "s"}, ${run.grown.length + run.slack.length} budget change${run.grown.length + run.slack.length === 1 ? "" : "s"})`);
   } else {

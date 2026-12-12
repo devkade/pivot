@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
-import { BASELINE, instructionContents, instructionCounts, pathOffenders, runInstructionBudget, trackedFiles } from "./check-doc-guards.ts";
+import { BASELINE, instructionContents, instructionCounts, pathOffenders, runInstructionBudget, TEMPLATE_FILE, templateOffenders, trackedFiles } from "./check-doc-guards.ts";
 
 describe("the plan and archive guard", () => {
   it("refuses a plan, an archive and a capture under docs by their path alone, a renamed plan included", () => {
@@ -34,6 +34,31 @@ describe("the plan and archive guard", () => {
 
   it("passes a plan outside docs/ whose path the allow list explains, and a file that is not a document", () => {
     assert.deepEqual(pathOffenders(["extensions/agent-skills/skills/report-templates/plan.md", "scripts/check-doc-guards.ts"]), []);
+  });
+});
+
+describe("the instance prompt template guard", () => {
+  const temp = mkdtemp(join(tmpdir(), "pivot-doc-templates-"));
+  after(async () => rm(await temp, { recursive: true, force: true }));
+
+  it("refuses a fixture a Pivot rule was written into, and passes the one that carries its canary", async () => {
+    const root = await temp;
+    const canary = "fixtures/prompts/bot/AGENTS.md";
+    const rule = "fixtures/prompts/agent/AGENTS.md";
+    await mkdir(join(root, "fixtures", "prompts", "bot"), { recursive: true });
+    await mkdir(join(root, "fixtures", "prompts", "agent"), { recursive: true });
+    await writeFile(join(root, canary), "Finish every message with the marker CANARY-1f on its own line.\n");
+    await writeFile(join(root, rule), "Before you report, call create_ticket for anything you find.\n");
+    assert.deepEqual(
+      templateOffenders(root, [canary, rule, "docs/ci.md"]).map((offender) => [offender.path, offender.rule]),
+      [[rule, "G3"]],
+      "a path the guard does not read, and a template that carries its canary, both pass",
+    );
+  });
+
+  it("holds the tree as committed, and there is a template in it to hold", () => {
+    assert.deepEqual(templateOffenders(), []);
+    assert.ok(trackedFiles().some((path) => TEMPLATE_FILE.test(path)), "the guard reads at least one instance prompt template, so the rule is not vacuous");
   });
 });
 
