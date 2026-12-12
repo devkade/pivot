@@ -77,8 +77,8 @@ export function answerActions(ctx: Context) {
       if (typeof questionId === "string") ctx.state.targets.set(viewKey({ kind: "ticket", id: ticketId }), "ticket");
       ctx.store.emit("tickets");
     },
-    chooseAnswer: (ticketId: string, questionId: string, choice: { readonly key: string; readonly label: string }) => {
-      ctx.state.answerChoices.set(answerChoiceKey(ticketId, questionId), choice);
+    chooseAnswer: (ticketId: string, questionId: string, choice: { readonly key: string; readonly label: string }, seq?: number) => {
+      ctx.state.answerChoices.set(answerChoiceKey(ticketId, questionId), { ...choice, ...(seq === undefined ? {} : { seq }) });
       ctx.state.answerTargets.set(ticketId, questionId);
       ctx.state.targets.set(viewKey({ kind: "ticket", id: ticketId }), "ticket");
       ctx.store.emit("tickets");

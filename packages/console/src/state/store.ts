@@ -103,7 +103,9 @@ export interface State {
   // the last error, and the { settings, catalogue } GET /api/agents returned.
   targets: Map<string, "ticket" | "main">;
   answerTargets: Map<string, string | null>;
-  answerChoices: Map<string, { readonly key: string; readonly label: string }>;
+  // A staged Interview choice, with the Report seq of the Interview it was made on: a newer one that republished the
+  // question shows another label for the same key, and only a choice from the version on screen may be sent.
+  answerChoices: Map<string, { readonly key: string; readonly label: string; readonly seq?: number }>;
   sending: Set<string>;
   errors: Map<string, string>;
   agents: Map<string, Agent>;

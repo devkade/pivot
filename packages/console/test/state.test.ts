@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import fc from "fast-check";
 import { createActions, entriesOfView, partialsOfView, reportRefOf, savedChoices, ticketOf } from "../src/state/actions/index.ts";
-import { answeringQuestion } from "../src/state/actions/answer.ts";
+import { answerChoiceKey, answeringQuestion } from "../src/state/actions/answer.ts";
 import { buildOfModuleUrl } from "../src/state/actions/running-build.ts";
 import { createClient } from "../src/state/client.ts";
 import { firstScreen } from "../src/state/frame.ts";
@@ -316,6 +316,23 @@ test("composer answers one selected question, preserves retry identity, and canc
   assert.equal(answeringQuestion(store.state, view), undefined);
   await actions.send(view, "normal message");
   assert.equal(calls.at(-1)?.path, "/api/deliver");
+});
+
+test("a choice staged on an Interview that was republished is confirmed again before it is sent", async () => {
+  // The same question id, rebound to a newer Report that offers another label for key `a` (#509).
+  const item = { ticketId: "T1", status: "blocked", updatedAt: 1, questions: [{ id: "q1", text: "어느 주기로 할까요?", reportSeq: 9, askedAt: 1 }] };
+  const { store, actions, calls } = harness((call) => listed([item], call));
+  store.state.tickets = [item];
+  const view = ticket("T1");
+  actions.chooseAnswer("T1", "q1", { key: "a", label: "Keep the weekly schedule." }, 7);
+  actions.setDraft(view, "");
+  assert.equal(await actions.sendAnswer(view, ""), false, "the older label is not sent");
+  assert.equal(calls.filter((call) => call.path === "/api/answer").length, 0, "nothing was answered");
+  assert.equal(store.state.answerChoices.has(answerChoiceKey("T1", "q1")), false, "the stale choice is dropped, not kept for a later send");
+
+  actions.chooseAnswer("T1", "q1", { key: "a", label: "Switch to a monthly schedule." }, 9);
+  assert.equal(await actions.sendAnswer(view, ""), true);
+  assert.deepEqual(calls.at(-1)?.body, { ticketId: "T1", answers: [{ questionId: "q1", text: "선택: Switch to a monthly schedule." }], clientMessageId: "m-1" });
 });
 
 // ---- E: the Report is handled at once, the write follows ------------------------------------------------
