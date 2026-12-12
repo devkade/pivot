@@ -1,7 +1,8 @@
-import { CONFIG_EXIT_CODE, loadPivotConfig } from "./config.ts";
-import { ConfigError } from "./config-error.ts";
-import { loadPromptsFromConfig } from "./prompts.ts";
-import { AGENT_DIR, BOT_DIR, SKILLS_DIR } from "./paths.ts";
+// `pnpm --filter @pivot/host run prompts`: print the composed text each role would get, from the loader a start uses.
+import { CONFIG_EXIT_CODE, loadPivotConfig } from "../config.ts";
+import { ConfigError } from "../config-error.ts";
+import { loadPromptsFromConfig } from "../prompts.ts";
+import { AGENT_DIR, BOT_DIR, SKILLS_DIR } from "../paths.ts";
 import { describeSkills, loadSkills, skillsScope, type SkillsSettings } from "@pivot/agent-skills";
 
 // Prints the composed text each role would get, from the same function the host starts with. Offline: it

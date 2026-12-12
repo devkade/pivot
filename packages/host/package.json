@@ -9,13 +9,13 @@
   "scripts": {
     "start": "node src/supervisor-cli.ts",
     "start:direct": "[ -e ../../pivot-release.json ] || pnpm --filter @pivot/console run build && node src/main.ts",
-    "setup": "node src/setup-cli.ts",
-    "launchd": "node src/launchd-cli.ts",
-    "status": "node src/status-cli.ts",
-    "usage": "node src/usage-cli.ts",
-    "check-config": "node src/check-config-cli.ts",
-    "prompts": "node src/prompts-cli.ts",
-    "migrate": "node src/migrate-cli.ts",
+    "setup": "node src/cli/setup-cli.ts",
+    "launchd": "node src/cli/launchd-cli.ts",
+    "status": "node src/cli/status-cli.ts",
+    "usage": "node src/cli/usage-cli.ts",
+    "check-config": "node src/cli/check-config-cli.ts",
+    "prompts": "node src/cli/prompts-cli.ts",
+    "migrate": "node src/cli/migrate-cli.ts",
     "test": "node --test 'test/**/*.test.ts'"
   },
   "dependencies": {

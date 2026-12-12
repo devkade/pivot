@@ -43,7 +43,7 @@ const LABEL_PATHS = new Set([
   ".agents/skills/verify-environments/scripts/doctor.sh",
   "docs/environments.md",
   `packages/host/launchd/${DEFAULT_LABEL}.plist.in`,
-  "packages/host/src/launchd-cli.ts",
+  "packages/host/src/cli/launchd-cli.ts",
   "packages/host/src/paths.ts",
   "scripts/check-internal-config.ts",
   "packages/host/test/launchd.test.ts",

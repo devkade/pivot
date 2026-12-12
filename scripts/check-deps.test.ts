@@ -71,8 +71,8 @@ describe("check:deps rules, each with a violating fixture", () => {
       "extensions/coding-tools/package.json": '{ "name": "@pivot/coding-tools" }\n',
     };
     const importing = (pkg: string) => `import { x } from "${pkg}";\nexport { x };\n`;
-    assert.deepEqual(await rulesOf({ ...tree, "packages/host/src/prompts-cli.ts": importing("@pivot/agent-skills") }), []);
-    assert.deepEqual(await rulesOf({ ...tree, "packages/host/src/prompts-cli.ts": importing("@pivot/coding-tools") }), ["B2"]);
+    assert.deepEqual(await rulesOf({ ...tree, "packages/host/src/cli/prompts-cli.ts": importing("@pivot/agent-skills") }), []);
+    assert.deepEqual(await rulesOf({ ...tree, "packages/host/src/cli/prompts-cli.ts": importing("@pivot/coding-tools") }), ["B2"]);
     assert.deepEqual(await rulesOf({ ...tree, "packages/host/src/main-cli.ts": importing("@pivot/agent-skills") }), ["B2"]);
   });
 
