@@ -3,10 +3,12 @@ import { test } from "node:test";
 import type { ExecutorExtension } from "../src/index.ts";
 import { inputText } from "../src/index.ts";
 
-// This old handler must fail the next extension build instead of accepting parts and throwing at runtime.
-// @ts-expect-error A string-only delivery handler does not implement the parts-capable contract.
-const oldDelivery: ExecutorExtension["deliver"] = async (_ticketId: string, input: string) => { input.trim(); };
-void oldDelivery;
+// This old handler must fail the next extension build instead of accepting parts and throwing at runtime. The assertion
+// below is the whole build guard: it stops compiling the day a string-only handler satisfies the parts-capable contract.
+type AStringOnlyHandler = (ticketId: string, input: string) => Promise<void>;
+type Refused<T extends false> = T;
+const stringOnlyHandlerIsRefused: Refused<AStringOnlyHandler extends ExecutorExtension["deliver"] ? true : false> = false;
+void stringOnlyHandlerIsRefused;
 
 test("inputText leaves strings byte-identical and joins only text parts without adding spacing", () => {
   assert.equal(inputText("  original\n\nwords  "), "  original\n\nwords  ");

@@ -1,4 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
+import { loadDiagramRenderer } from "./diagram.lazy.ts";
 import { DiagramZoom } from "./picture-zoom.tsx";
 
 /** One sanitized draw of a source: what a card keeps while its reader switches to the source and back. */
@@ -20,7 +21,7 @@ export function PeleDiagram({ source, fallback, drawn, onDrawn }: { readonly sou
   useEffect(() => {
     if (held !== undefined) return;
     let live = true;
-    void import("./diagram.ts")
+    void loadDiagramRenderer()
       .then(({ renderDiagram }) => {
         const next = { source, svg: renderDiagram(source, id) };
         if (!live) return;
