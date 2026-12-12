@@ -363,7 +363,11 @@ test("X1: a crash at create.after-commit#1 with an external Executor, carried th
   assert.deepEqual(refsOf, [ref("m1"), ref("m2")], "one card per Trigger, in order, no release card");
   assert.equal(new Set(refsOf).size, refsOf.length, "no Trigger reached Main twice");
   assert.equal(messages.filter((m) => m.role === "user" && m.text.startsWith("[ticket ")).length, 1, "the Ticket's creation is one entry in the Main conversation");
-  assert.equal(messages.filter((m) => m.role === "user" && m.text.startsWith("[report ticket ")).length, 1, `the external Executor's report ("${PROGRESS_TEXT}") reached Main once`);
+  // A progress Report that changes no question and has no channel to answer in stays in history without a Main turn, and
+  // this messengerless Ticket is exactly that case: nothing is owed to a thread nobody writes in.
+  assert.equal(messages.filter((m) => m.role === "user" && m.text.startsWith("[report ticket ")).length, 0, `the external Executor's report ("${PROGRESS_TEXT}") wakes no Main run`);
+  const history = (await pivot.core.entries({ conversation: "main" })).items.filter((entry) => entry.report?.ticketId === ticketId);
+  assert.deepEqual(history.map((entry) => entry.report?.text), [PROGRESS_TEXT], "the progress Report is in Main's history once");
 
   assert.deepEqual(await pivot.probe.pendingReceipts(), [], "no Receipt is pending");
   assert.equal(await pivot.core.read({ kind: "receipt", messageId: `open:${ticketId}` }), undefined, "no opening Receipt exists (messengerless, as the e2e child's own two-Executor host runs with no messenger)");
