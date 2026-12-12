@@ -81,7 +81,6 @@ describe("commit validation through Git", () => {
       mkdirSync(join(root, "scripts/checks"), { recursive: true });
       mkdirSync(join(root, ".githooks"));
       copyFileSync(join(source, "check-commit-msg.ts"), join(root, "scripts/checks/check-commit-msg.ts"));
-      // The hook lives at the repository root; this test sits one directory deeper than `scripts/`.
       copyFileSync(join(source, "../../.githooks/commit-msg"), join(root, ".githooks/commit-msg"));
       chmodSync(join(root, ".githooks/commit-msg"), 0o755);
       run(root, git);
