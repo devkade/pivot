@@ -48,12 +48,8 @@ async function sendAnswer(ctx: Context, view: View, text: string): Promise<boole
   const choiceKey = answerChoiceKey(ticket.ticketId, question.id);
   const choice = stagedChoice(ctx.state, ticket.ticketId, question, question.reportSeq);
   // A choice from an Interview the newest one replaced is dropped, so the composer cannot send a label the person is not
-  // looking at: they pick again from the version the card shows.
-  if (ctx.state.answerChoices.has(choiceKey) && choice === undefined) {
-    ctx.state.answerChoices.delete(choiceKey);
-    ctx.store.emit("tickets");
-    return false;
-  }
+  // looking at: they pick again from the version the card shows, or send what they typed without it.
+  if (choice === undefined && ctx.state.answerChoices.delete(choiceKey)) ctx.store.emit("tickets");
   const comment = text.trim();
   const body = choice ? `선택: ${choice.label}${comment ? ` / 추가 의견: ${comment}` : ""}` : comment;
   if (!body || ctx.state.sending.has(key)) return false;

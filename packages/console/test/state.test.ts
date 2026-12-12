@@ -334,6 +334,11 @@ test("a choice staged on an Interview that was republished is confirmed again be
   assert.equal(await actions.sendAnswer(view, ""), true);
   const answered = calls.filter((call) => call.path === "/api/answer");
   assert.deepEqual(answered.at(-1)?.body, { ticketId: "T1", answers: [{ questionId: "q1", text: "선택: Switch to a monthly schedule." }], clientMessageId: "m-1" });
+
+  // A person who types an answer instead of picking is not held back by the stage the newer Interview replaced.
+  actions.chooseAnswer("T1", "q1", { key: "a", label: "Keep the weekly schedule." }, 7);
+  assert.equal(await actions.sendAnswer(view, "weekly please"), true);
+  assert.deepEqual(calls.filter((call) => call.path === "/api/answer").at(-1)?.body, { ticketId: "T1", answers: [{ questionId: "q1", text: "weekly please" }], clientMessageId: "m-1" });
 });
 
 // ---- E: the Report is handled at once, the write follows ------------------------------------------------
