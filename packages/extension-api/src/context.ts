@@ -76,7 +76,9 @@ export interface SourceContext extends ExtensionContext {
   // Hands a Trigger to one Ticket's Executor (C2): the core records and deduplicates it by (entry, triggerId), delivers it
   // in that Ticket's own Thread, resumes a Ticket that had ended, and refuses a stopped one (a person's Stop wins). The
   // Trigger's `source` must name this entry. A Source never names a Ticket's Thread nor subscribes one to it: this is one
-  // message to work the Ticket already has, not a conversation the Ticket now answers.
+  // message to work the Ticket already has, not a conversation the Ticket now answers. `attention` and `too_many` are
+  // decided in the commit that records the Trigger, so those refusals store nothing; `stopped`, `unknown_ticket` and
+  // `unavailable` can only be discovered when the hand-over runs, after that commit, and the Trigger then stays recorded.
   deliver(ticketId: string, trigger: Trigger): Promise<SourceDelivery>;
 }
 

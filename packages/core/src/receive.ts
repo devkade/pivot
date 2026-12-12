@@ -389,7 +389,13 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           if (landed === undefined) throw error;
           finalResult = { ...finalResult, delivery: landed };
         }
-        await submitNotice(rt, trigger, key, handoverTicketId, options.noticeReason ?? HANDOVER_REASON);
+        try {
+          await submitNotice(rt, trigger, key, handoverTicketId, options.noticeReason ?? HANDOVER_REASON);
+        } catch (error) {
+          // The hand-over already landed: a notice Main could not take must not be reported to the Source as a refusal,
+          // which would say nothing was delivered when something was.
+          if (!(error instanceof CoreError)) rt.reportExtension(error);
+        }
       }
 
       span.setAttributes({ result: finalResult.result, disposition: finalResult.disposition.kind });
