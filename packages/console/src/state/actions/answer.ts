@@ -13,6 +13,22 @@ import { askingReportSeq } from "../inbox.ts";
 
 export const answerChoiceKey = (ticketId: string, questionId: string): string => JSON.stringify([ticketId, questionId]);
 
+/**
+ * The choice staged for a question, as the Interview on screen offers it. A newer Report can republish a question under the
+ * same id with another label for the same key (core attention.ts keeps the id, report.ts rebinds it), so a choice staged on
+ * an earlier one is no choice at all: the person confirms from the version they are reading.
+ *
+ * `reportSeq` is the Report whose Interview is answering (the Ticket's newest for the composer, the card's own for a card);
+ * absent on either side means no revision is known, and the staged choice stands.
+ */
+export function stagedChoice(state: State, ticketId: string, question: { readonly id?: string | undefined; readonly reportSeq?: number | undefined }, reportSeq?: number | undefined) {
+  if (question.id === undefined) return undefined;
+  const choice = state.answerChoices.get(answerChoiceKey(ticketId, question.id));
+  if (choice === undefined) return undefined;
+  if (choice.seq === undefined || reportSeq === undefined) return choice;
+  return choice.seq === reportSeq ? choice : undefined;
+}
+
 export function answeringQuestion(state: State, view: View) {
   const ticket = ticketOf(state, view);
   if (!ticket || (view.kind === "ticket" && destinationOf(state, view).to !== "ticket")) return undefined;
@@ -30,7 +46,14 @@ async function sendAnswer(ctx: Context, view: View, text: string): Promise<boole
   if (!ticket || !question?.id) return false;
   const key = viewKey(view);
   const choiceKey = answerChoiceKey(ticket.ticketId, question.id);
-  const choice = ctx.state.answerChoices.get(choiceKey);
+  const choice = stagedChoice(ctx.state, ticket.ticketId, question, question.reportSeq);
+  // A choice from an Interview the newest one replaced is dropped, so the composer cannot send a label the person is not
+  // looking at: they pick again from the version the card shows.
+  if (ctx.state.answerChoices.has(choiceKey) && choice === undefined) {
+    ctx.state.answerChoices.delete(choiceKey);
+    ctx.store.emit("tickets");
+    return false;
+  }
   const comment = text.trim();
   const body = choice ? `선택: ${choice.label}${comment ? ` / 추가 의견: ${comment}` : ""}` : comment;
   if (!body || ctx.state.sending.has(key)) return false;

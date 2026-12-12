@@ -332,7 +332,8 @@ test("a choice staged on an Interview that was republished is confirmed again be
 
   actions.chooseAnswer("T1", "q1", { key: "a", label: "Switch to a monthly schedule." }, 9);
   assert.equal(await actions.sendAnswer(view, ""), true);
-  assert.deepEqual(calls.at(-1)?.body, { ticketId: "T1", answers: [{ questionId: "q1", text: "선택: Switch to a monthly schedule." }], clientMessageId: "m-1" });
+  const answered = calls.filter((call) => call.path === "/api/answer");
+  assert.deepEqual(answered.at(-1)?.body, { ticketId: "T1", answers: [{ questionId: "q1", text: "선택: Switch to a monthly schedule." }], clientMessageId: "m-1" });
 });
 
 // ---- E: the Report is handled at once, the write follows ------------------------------------------------

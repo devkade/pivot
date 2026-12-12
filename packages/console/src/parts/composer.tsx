@@ -10,7 +10,7 @@ import { type State, viewKey } from "../state/store.ts";
 import type { Agent, CatalogueItem, OpenPicker, View } from "../state/types.ts";
 import { useCommandMenu } from "./command-menu.tsx";
 import { Icon } from "./icons.tsx";
-import { answerChoiceKey, answeringQuestion } from "../state/actions/answer.ts";
+import { answeringQuestion, stagedChoice } from "../state/actions/answer.ts";
 
 const INPUT_MAX_PX = 320;
 const mono = "font-mono text-xs leading-auto";
@@ -213,7 +213,8 @@ function Destination({ view, inputId, input, actions, state }: {
   const chips = view.kind === "report";
   const ticket = ticketOf(state, view);
   const question = answeringQuestion(state, view);
-  const choice = ticket && question?.id ? state.answerChoices.get(answerChoiceKey(ticket.ticketId, question.id)) : undefined;
+  // A choice staged on an Interview a newer Report replaced is no choice here: the arrow waits until one is picked again.
+  const choice = ticket && question !== undefined ? stagedChoice(state, ticket.ticketId, question, question.reportSeq) : undefined;
   const hasQuestions = (ticket?.questions?.length ?? 0) > 0;
   const recipient = question ? "ticket" : to.to;
   const recipientMode = recipient === "ticket" && !question && hasQuestions ? "ticket-message" : recipient;
