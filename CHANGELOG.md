@@ -5,6 +5,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+## 0.4.2 — 2026-12-13
+
 ### Changed
 
 - A progress report is one meaningful report, not a change of step: the findings, decisions, scope changes or
