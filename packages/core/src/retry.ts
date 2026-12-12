@@ -56,13 +56,14 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
             // first (ticket-task.ts), which is why an overflowing retry keeps its lane instead of starting a fresh one.
             const overflowed = lane === null ? false : isOverflow((await tx.doc(LiveDoc, lane as ConversationId)).runFailure?.detail);
             const result = resultOf(latest);
+            const resume = previous.resume ?? previous.retry?.resume;
             const text = switching ? retrySwitchText(withImageTrace(previous.brief, previous.images), result?.text) : ended === "failed" ? retryText(result) : retryFaultText();
             const { number } = await createNextPeriod(rt, tx, {
               latestTaskId: latest.id,
               previous,
               lane,
               ...(requested === undefined ? {} : { executor: requested }),
-              retry: { text, after: ended, ...(overflowed ? { compact: true as const } : {}) },
+              retry: { text, after: ended, ...(overflowed ? { compact: true as const } : {}), ...(resume?.images?.length ? { resume } : {}) },
             });
             const left = switching ? { taskId: latest.id as number, input: previous, lane: previousLane as number | null } : undefined;
             return { kind: "period", number, ...(left ? { left } : {}) };

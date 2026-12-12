@@ -81,7 +81,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 ### Added
 
 - Images on a Ticket's opening Trigger now accompany its first Executor Assignment automatically, and image follow-ups
-  reach both running and resumed Tickets. Ticket state keeps refs, not image bytes; missing attachments leave an explicit
+  reach both running and resumed Tickets; retry recovers an image Resume that never reached the Executor. Ticket state
+  keeps refs, not image bytes; missing attachments leave an explicit
   text-only note, and narrower Executor image limits re-fit the handoff without replacing the stored original
   (`image-handoff.test.ts`, `builtin-deliver.test.ts`).
 - `reportLanguage` in the settings file names the language every Report, question and progress note is written in, as a tag

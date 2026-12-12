@@ -129,6 +129,7 @@ test("a retry restores opening images when the earlier Assignment never submitte
   });
 });
 
+// Regression #531: period reason changes must not discard an unadmitted image Resume.
 for (const admitted of [false, true]) {
   test(`retry of a failed image Resume ${admitted ? "does not replay admitted" : "restores unadmitted"} input`, OPTIONS, async () => {
     const executor = profileExecutor({ submit: admitted });
