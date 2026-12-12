@@ -288,6 +288,11 @@ A swap overlaps: the next generation loads its settings, composes its extensions
 its own loopback port before the old one is asked to release the database, so a settings, compose or bind failure is
 caught while the old generation still serves. Installs and updates use the separate activation and rollback procedure below.
 
+When a source-checkout upgrade first adds the lazy `diagram.js` asset, restart the supervisor from the updated checkout
+before publishing the new console. The old supervisor retains its three-file publisher across child swaps; its staged
+build now stops with restart instructions instead of discarding the renderer and replacing the live page. The new
+publisher advertises its four-file contract to the build (`console-assets.test.ts`, `console-page.test.ts`).
+
 ## Remote access
 
 The console process, its own LaunchAgent and the old Unix socket it talked to are gone (structure 11): one
