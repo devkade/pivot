@@ -9,6 +9,9 @@ const UPDATE_EVERY_MS = 60_000;
 
 export async function boot({ store, actions }: Console): Promise<void> {
   const { state } = store;
+  // First of all: a reload lands on the entry an overlay left behind, and every write after this one belongs on the page's
+  // own entry — not on that one, which the next Back would land on to show nothing.
+  await place.reloaded();
   // First, before any read that can wait: the bundle this page loaded is what a rebuild is measured against.
   await actions.baselineBuild();
   // A page left open keeps its bundle until it reloads; ask on focus too, since a deploy is most likely to have
@@ -55,7 +58,6 @@ export async function boot({ store, actions }: Console): Promise<void> {
   // pushed does not survive the reload — the reload opens it — so it is stepped out of before the page reads its own
   // address, and the boot's own writes land on the entry the page is on.
   const reloadedAt = visitOf() ?? 0;
-  await place.reloaded();
   history.replaceState({ visit: reloadedAt }, "");
   actions.setVisit(reloadedAt, reloadedAt);
 

@@ -6,7 +6,7 @@ import { CommandPalette } from "./parts/palette.tsx";
 import { SettingsPage } from "./parts/settings.tsx";
 import { ShortcutsSheet } from "./parts/sheet.tsx";
 import { WorkspaceDialog } from "./parts/workspace-dialog.tsx";
-import { editableSelector, type Overlay, overlayOf, pageShortcut, takesBack } from "./state/shortcuts.ts";
+import { editableSelector, holdsPlace, type Overlay, overlayOf, pageShortcut } from "./state/shortcuts.ts";
 import { Desktop } from "./shells/desktop.tsx";
 import { contentOf, inputOf } from "./shells/focus.ts";
 import { Phone } from "./shells/phone.tsx";
@@ -142,7 +142,7 @@ function usePageEffects({ store, actions }: Console, shell: "phone" | "desktop")
 function OverlayHistory({ shell }: { readonly shell: "phone" | "desktop" }) {
   // Every topic `overlayOf` reads, so which surface is on top is answered by this component and not by App's re-renders.
   const { actions, store, state } = useStore("frame", "sheet", "workspace", "palette", "settings", "picture", "picker", "visit");
-  const open = takesBack(overlayOf(state, shell));
+  const open = holdsPlace(state, shell);
   useLayoutEffect(() => {
     if (!open) {
       place.close();
@@ -155,10 +155,11 @@ function OverlayHistory({ shell }: { readonly shell: "phone" | "desktop" }) {
   useLayoutEffect(() => {
     const onPop = () => {
       const person = place.popped();
+      // A press over the page closes whatever is on top, dialog or not — the same thing Escape does — and a surface that
+      // holds a place in the history keeps it, so the next press closes that and not the view behind it.
       const overlay = overlayOf(store.state, shell);
-      if (person && overlay !== undefined && takesBack(overlay)) closeOverlay({ store, actions }, overlay);
-      // What is still open over the page takes its place in the history back, so the next Back closes it and not the view.
-      if (takesBack(overlayOf(store.state, shell))) place.open();
+      if (person && overlay !== undefined) closeOverlay({ store, actions }, overlay);
+      if (holdsPlace(store.state, shell)) place.open();
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);

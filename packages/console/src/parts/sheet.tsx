@@ -79,7 +79,7 @@ export function ShortcutsSheet({ shell, fallbackFocus }: { readonly shell: "phon
       <div
         ref={panel}
         className={cx(
-          "shortcuts-sheet overflow-hidden border border-soft bg-paper shadow-[0_24px_60px_-12px_rgb(0_0_0/0.4)] outline-none",
+          "shortcuts-sheet overflow-hidden border border-soft bg-paper shadow-[0_24px_60px_-12px_rgb(0_0_0/0.4)]",
           phone ? "w-full rounded-t-xl pb-[env(safe-area-inset-bottom)]" : "w-[min(576px,calc(100vw_-_24px))] rounded-lg",
         )}
         role="dialog"
