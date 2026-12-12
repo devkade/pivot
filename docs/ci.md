@@ -141,3 +141,5 @@ exactly the pushed commit is refused, since the checks read the working tree.
 ## Compile cache
 
 Every job sets `NODE_COMPILE_CACHE=/tmp/node-compile-cache`. The e2e kill suites start one real child `node` per step, and each child imports the whole host assembly: about 0.4 s of CPU per process, half of it recompiling the same modules. Node's compile cache stores the compiled code on disk keyed by file content, so the first child fills it and the rest reuse it. Measured locally on the e2e suite at `PIVOT_KILL_REPEATS=1`: user CPU 2m58 and 2m52 without, 1m40 and 1m34 with (a cold cache each time started from an empty directory); the cache is safe across concurrent processes and invalidates itself when a file or the Node version changes. Locally: `NODE_COMPILE_CACHE=/tmp/ncc pnpm run test:e2e`.
+
+A markdown-only head reaches the doc guards: this line exists to prove the `docs` job runs and passes on one.
