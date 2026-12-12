@@ -132,8 +132,10 @@ export function createModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
 
   async function change(role: Role, request: ModelChange): Promise<{ row: RoleRow; applied: ModelsApplied; warning?: string }> {
     validate(role, request);
-    const root = await readRoot();
-    const models = modelsOf(root);
+    // Read with the text and target this write expects to find again when it publishes: an editor saving the file while
+    // the candidate is checked must cost the request, not its setting.
+    const { root, snapshot } = await file.readSnapshot();
+    const models = modelsOf(root as RawRoot);
     const current = models[role]!;
     // The Executor's choice holds its own `thinkingLevel`, which the page never edits: it is kept as it is.
     const nextModel: ModelChoice = request.model === undefined ? current : { ...current, provider: request.model.provider, model: request.model.model };
@@ -150,7 +152,7 @@ export function createModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
       else nextModels.thinkingLevel = request.thinkingLevel;
     }
     const nextRoot: RawRoot = { ...root, models: nextModels };
-    await file.replace(nextRoot, deps.validate);
+    await file.replace(nextRoot, deps.validate, { expected: snapshot });
     // Read after the apply below, so a row never says a choice is out of effect because the page answered first.
     const row = (): RoleRow => rowsOf(nextRoot).find((candidateRow) => candidateRow.role === role)!;
     // The live settings a reload of the written file would apply, so a reload and this click can never disagree.
