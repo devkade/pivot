@@ -73,15 +73,39 @@ export type ScheduleItem = {
   readonly lastResult?: LastResult;
   // Whether the one line that tells the person the schedule ended has been sent.
   readonly endNoticed?: boolean;
-  // Consecutive failed fires, for the automatic pause a later row adds.
+  // A cap this schedule sets for itself, lower than the entry's: how many fires one local day may hold.
+  readonly maxFiresPerDay?: number;
+  // Consecutive failed fires: at the limit the schedule pauses itself, and one success sets it back to zero.
   readonly failures: number;
+  // Fires made today in the schedule's zone, and which local day that is.
+  readonly firesToday?: { readonly day: string; readonly count: number };
+  // The newest fires this schedule keeps for "why did it not come last Tuesday": oldest dropped first.
+  readonly fires?: readonly FireRecord[];
+  // Slots that passed outside the catch-up window, and slots skipped because the target was busy: counts, not fires.
+  // Absent on an item made before this row kept them, read as zero.
+  readonly skippedStale?: number;
+  readonly skippedBusy?: number;
   readonly createdAt: number;
   readonly updatedAt: number;
 };
 
 /** Every schedule of one entry, as its store holds them. */
+/** One fire as the schedule's own history keeps it. */
+export type FireRecord = {
+  readonly dueMs: number;
+  readonly atMs: number;
+  readonly result: FireKind;
+  readonly why?: RefusalWhy;
+  readonly missed: number;
+  readonly lateMs: number;
+};
+
+/** Every schedule of one entry, with its id counter and the look's heartbeat, as its store holds them. */
 export type ScheduleState = {
   readonly version: number;
+  // When the last look ran, so a schedule that stopped looking can be seen from outside (health) and a wall clock that
+  // jumped backwards is caught even across a restart.
+  readonly lastSweepAtMs?: number;
   // The id counter: "s1", "s2", …
   readonly seq: number;
   readonly items: readonly ScheduleItem[];
@@ -147,6 +171,31 @@ function lastResultOf(value: unknown): LastResult | undefined {
   };
 }
 
+function firesTodayOf(value: unknown): { day: string; count: number } | undefined {
+  if (!isObject(value) || typeof value.day !== "string" || typeof value.count !== "number") return undefined;
+  return { day: value.day, count: value.count };
+}
+
+function firesOf(value: unknown): readonly FireRecord[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const records: FireRecord[] = [];
+  for (const entry of value) {
+    if (!isObject(entry)) continue;
+    const result = entry.result;
+    if (result !== "delivered" && result !== "resumed" && result !== "main" && result !== "refused") continue;
+    const why = entry.why;
+    records.push({
+      dueMs: typeof entry.dueMs === "number" ? entry.dueMs : 0,
+      atMs: typeof entry.atMs === "number" ? entry.atMs : 0,
+      result,
+      ...(why === "stopped" || why === "unknown_ticket" || why === "too_many" || why === "unavailable" || why === "attention" ? { why } : {}),
+      missed: typeof entry.missed === "number" ? entry.missed : 0,
+      lateMs: typeof entry.lateMs === "number" ? entry.lateMs : 0,
+    });
+  }
+  return records;
+}
+
 // An item as this version reads it. A field this version does not know is dropped, and a field it knows but the value
 // lacks takes its default, so a stored item from an older minor version reads without a migration step.
 function itemOf(value: unknown): ScheduleItem | undefined {
@@ -176,7 +225,12 @@ function itemOf(value: unknown): ScheduleItem | undefined {
     ...(typeof value.lastFiredAtMs === "number" ? { lastFiredAtMs: value.lastFiredAtMs } : {}),
     ...(lastResultOf(value.lastResult) === undefined ? {} : { lastResult: lastResultOf(value.lastResult) }),
     ...(value.endNoticed === true ? { endNoticed: true } : {}),
+    ...(typeof value.maxFiresPerDay === "number" ? { maxFiresPerDay: value.maxFiresPerDay } : {}),
     failures: typeof value.failures === "number" ? value.failures : 0,
+    ...(firesTodayOf(value.firesToday) === undefined ? {} : { firesToday: firesTodayOf(value.firesToday) }),
+    ...(firesOf(value.fires) === undefined ? {} : { fires: firesOf(value.fires) }),
+    ...(typeof value.skippedStale === "number" ? { skippedStale: value.skippedStale } : {}),
+    ...(typeof value.skippedBusy === "number" ? { skippedBusy: value.skippedBusy } : {}),
     createdAt: typeof value.createdAt === "number" ? value.createdAt : 0,
     updatedAt: typeof value.updatedAt === "number" ? value.updatedAt : 0,
   };
@@ -186,8 +240,9 @@ function itemOf(value: unknown): ScheduleItem | undefined {
 export function parseScheduleState(value: ExtensionStateValue | undefined): ScheduleState {
   if (value === undefined) return emptyScheduleState();
   const seq = typeof value.seq === "number" ? value.seq : 0;
+  const lastSweepAtMs = typeof value.lastSweepAtMs === "number" ? value.lastSweepAtMs : undefined;
   const items = Array.isArray(value.items) ? value.items.flatMap((item) => (itemOf(item) === undefined ? [] : [itemOf(item) as ScheduleItem])) : [];
-  return { version: SCHEDULE_STORE_VERSION, seq, items };
+  return { version: SCHEDULE_STORE_VERSION, seq, ...(lastSweepAtMs === undefined ? {} : { lastSweepAtMs }), items };
 }
 
 /** The entry's stored schedules, or the empty state when nothing was ever committed. */
@@ -202,6 +257,7 @@ export async function commitScheduleState(store: ExtensionStore, update: (curren
     return {
       version: SCHEDULE_STORE_VERSION,
       seq: next.seq,
+      ...(next.lastSweepAtMs === undefined ? {} : { lastSweepAtMs: next.lastSweepAtMs }),
       items: next.items.map((item) => ({ ...item })),
     } as ExtensionStateValue;
   });

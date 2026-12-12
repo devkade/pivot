@@ -21,6 +21,19 @@ export interface ScheduleConfig {
   readonly nameMaxChars: number;
   // The furthest ahead a one-shot may be set, so a typo cannot make a fire a decade from now.
   readonly maxLeadDays: number;
+  // A slot older than this is not fired: a host that was down for a month must not run a month of the same job now.
+  readonly catchUpWindowMs: number;
+  // Fires one schedule may make in one local day: a ten-minute schedule running all day is the worst case it allows.
+  readonly maxFiresPerDay: number;
+  // Consecutive failed fires after which a schedule pauses itself, so a broken target stops costing turns.
+  readonly maxConsecutiveFailures: number;
+  // Fires one schedule keeps as its own history, oldest dropped first.
+  readonly fireJournalSize: number;
+  // How long an ended schedule stays in the list, so a person can still ask what it was.
+  readonly endedRetentionDays: number;
+  // How often a look leaves its heartbeat in the store. A look with nothing due writes nothing until this passes, so a
+  // quiet schedule does not commit every ten seconds, and a look that stopped is still visible from outside.
+  readonly heartbeatMs: number;
 }
 
 /** The defaults, as the settings schema says them: the entry id, the zone and the notify Thread have none. */
@@ -32,9 +45,29 @@ export const DEFAULT_SCHEDULE_CONFIG: Omit<ScheduleConfig, "entry" | "timeZone">
   briefMaxChars: 2000,
   nameMaxChars: 120,
   maxLeadDays: 366,
+  catchUpWindowMs: 7 * 24 * 3_600_000,
+  maxFiresPerDay: 144,
+  maxConsecutiveFailures: 5,
+  fireJournalSize: 20,
+  endedRetentionDays: 30,
+  heartbeatMs: 60_000,
 });
 
-const POSITIVE = ["tickMs", "maxFiresPerTick", "minIntervalMs", "maxSchedules", "briefMaxChars", "nameMaxChars", "maxLeadDays"] as const;
+const POSITIVE = [
+  "tickMs",
+  "maxFiresPerTick",
+  "minIntervalMs",
+  "maxSchedules",
+  "briefMaxChars",
+  "nameMaxChars",
+  "maxLeadDays",
+  "catchUpWindowMs",
+  "maxFiresPerDay",
+  "maxConsecutiveFailures",
+  "fireJournalSize",
+  "endedRetentionDays",
+  "heartbeatMs",
+] as const;
 
 /** The config a deployment runs with: defaults, then this entry's own settings, checked. */
 export function resolveScheduleConfig(partial: Partial<ScheduleConfig> = {}): ScheduleConfig {
