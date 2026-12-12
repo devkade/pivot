@@ -1,7 +1,7 @@
 // The page's ages and clock times (src/state/time.ts), at a fixed now.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ago, clock } from "../src/state/time.ts";
+import { ago, clock, duration } from "../src/state/time.ts";
 
 const now = new Date(2026, 11, 1, 12, 30).getTime();
 const minute = 60_000;
@@ -31,4 +31,22 @@ test("a minute before midnight is 방금 as an age and 어제 as a clock time", 
   const midnight = new Date(2026, 11, 1, 0, 0, 10).getTime();
   assert.equal(ago(then, midnight), "방금");
   assert.equal(clock(then, midnight), "어제 23:59");
+});
+
+test("how long a run took, in the units a person reads it in", () => {
+  assert.equal(duration(0), "1초 미만");
+  assert.equal(duration(940), "1초 미만");
+  assert.equal(duration(48_000), "48초");
+  assert.equal(duration(3 * minute), "3분");
+  assert.equal(duration(3 * minute + 12_000), "3분 12초");
+  assert.equal(duration(2 * hour), "2시간");
+  assert.equal(duration(2 * hour + 5 * minute), "2시간 5분");
+  assert.equal(duration(26 * hour), "1일 2시간");
+  assert.equal(duration(-5_000), "1초 미만", "a span the clock ran backwards on is no less than none");
+  // The seconds are floored, so nothing ever reads 60초 or 60분: a span under the next unit stays in the one below it.
+  assert.equal(duration(1_500), "1초");
+  assert.equal(duration(59_999), "59초");
+  assert.equal(duration(59 * minute + 59_000), "59분 59초");
+  assert.equal(duration(hour), "1시간", "a round hour names no minutes");
+  assert.equal(duration(24 * hour), "1일", "and a whole day names no hours");
 });

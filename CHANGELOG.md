@@ -44,6 +44,20 @@ message says why and which tests or runs stand behind it. Releases are identifie
   (`report-pele.test.ts`, `structure-source.test.ts`, `report-pele.e2e.test.ts`, `report-picture.e2e.test.ts`). Source-checkout
   upgrades must restart the supervisor before publishing the new four-file console; an old publisher's staged build
   stops with restart instructions rather than losing the diagram bundle (`console-assets.test.ts`).
+- Console: a folded run's line says what the turn did, not only how many steps it took. It carries the files the run edited
+  (`파일 2개 편집`, each file once however many edits went into it, and never an edit that failed), the shell commands it ran
+  (`명령 3개`) and, once the run has finished, what it took from its first step to its last (`소요 3분 12초`). A narrow screen
+  shrinks the line and the whole of it is on the button. The answer stays its own row outside the fold, which a test now
+  states (`fold.test.ts`, `render.test.ts`, `time.test.ts`).
+
+- Console: a phone's drawer and the shortcuts sheet take a place in the page's history, so Back closes them and leaves the
+  view behind them where it was instead of leaving that view. Both also close on a downward pull at a grip: past 30% of
+  the surface's height, or a flick faster than a scroll. Neither costs a Back of its own: the entry goes away when the
+  page closes the surface itself, a view opened from the drawer takes that entry over, and a reload steps out of the one
+  it landed on. The sheet is a bottom sheet on a phone now, and it focuses itself rather than the search field, which
+  would bring the keyboard up over it; on a desktop it keeps the centred dialog and no grip, and Back closes it there too
+  (`overlay-history.test.ts`, `dismiss.test.ts`, `overlay-dismiss.e2e.test.ts`).
+
 - The host's `/api/say` accepts up to four images, including image-only messages. Uploads are sniffed from bytes,
   decoded and prepared once before Main receives them, with a 1568 px maximum edge, 200 px minimum short edge and
   1 MB base64 target. SVG, damaged or oversized uploads and image input when processing is disabled are refused
