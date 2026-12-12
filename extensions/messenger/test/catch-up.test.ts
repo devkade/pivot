@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { entryId, type ExtensionHandle, type Receive, type Trigger } from "@pivot/extension-api";
-import { createMemoryCursors, createMemoryStore, type MemoryCursors } from "@pivot/extension-api/testing";
+import { createFakeSourceContext, createMemoryCursors, type MemoryCursors } from "@pivot/extension-api/testing";
 import fc from "fast-check";
 import { createDiscordMessenger, discordThreadKey } from "../src/index.ts";
 import { BOT_ID, CHANNEL_ID, createFakeTransport, TEST_CONFIG, testConfig, type FakeTransport } from "./fake-transport.ts";
@@ -36,7 +36,7 @@ async function startOn(transport: FakeTransport, cursors: MemoryCursors, receive
   const handle = (await extension.start(async (t) => {
     await receive(t);
     cursors.record(t);
-  }, { core: { report: async () => {} }, cursors, store: createMemoryStore() })) as ExtensionHandle;
+  }, createFakeSourceContext({ cursors }))) as ExtensionHandle;
   await extension.whenIdle();
   return { extension, handle };
 }
@@ -111,7 +111,7 @@ describe("discord messenger catch-up", () => {
     const handle = (await extension.start(async (t) => {
       seen.push(t.text);
       cursors.record(t);
-    }, { core: { report: async () => {} }, cursors, store: createMemoryStore() })) as ExtensionHandle;
+    }, createFakeSourceContext({ cursors }))) as ExtensionHandle;
     assert.deepEqual(seen, ["m1", "m2", "m3", "m4"]);
     assert.equal(extension.health().find((e) => e.key === "catch-up")!.status, "degraded");
     assert.equal(pending.length, 1);
@@ -149,7 +149,7 @@ describe("discord messenger catch-up", () => {
         attempts.push(trigger.text);
         if (reject) throw new Error("core unavailable");
         cursors.record(trigger);
-      }, { core: { report: async () => {} }, cursors, store: createMemoryStore() })) as ExtensionHandle;
+      }, createFakeSourceContext({ cursors }))) as ExtensionHandle;
       try {
         assert.deepEqual(attempts, rejectFirst ? ["first person"] : []);
         assert.equal(cursors.get(SOURCE, key), "0");
@@ -218,7 +218,7 @@ describe("discord messenger catch-up", () => {
       const handle = (await extension.start(async (t) => {
         seen.push(t.text);
         cursors.record(t);
-      }, { core: { report: async () => {} }, cursors, store: createMemoryStore() })) as ExtensionHandle;
+      }, createFakeSourceContext({ cursors }))) as ExtensionHandle;
       assert.equal(extension.health().find((e) => e.key === "catch-up")!.status, "degraded");
       assert.equal(pending.length, 1);
       pending.shift()!();
@@ -495,7 +495,7 @@ describe("discord messenger catch-up", () => {
       const handle = (await extension.start(async (t) => {
         seen.push(t.text);
         cursors.record(t);
-      }, { core: { report: async () => {} }, cursors, store: createMemoryStore() })) as ExtensionHandle;
+      }, createFakeSourceContext({ cursors }))) as ExtensionHandle;
       assert.deepEqual([...seen].sort(), ["a0", "b0", "b1", "top"]);
       assert.equal(extension.health().find((e) => e.key === "catch-up")!.status, "degraded");
       assert.equal(pending.length, 1);
@@ -544,7 +544,7 @@ describe("discord messenger catch-up", () => {
           const key = trigger.threadKeys[0]!;
           seen.set(key, [...(seen.get(key) ?? []), trigger.text]);
           cursors.record(trigger);
-        }, { core: { report: async () => {} }, cursors, store: createMemoryStore() })) as ExtensionHandle;
+        }, createFakeSourceContext({ cursors }))) as ExtensionHandle;
         try {
           const ready = new Map([...backlog].filter((_, index) => !threads[index]!.fails));
           assert.deepEqual(seen, ready);
