@@ -599,6 +599,67 @@ test("delivered Ctrl+W closes the current centre tab without losing a composer d
   }
 });
 
+// Each area's selected tab is in the page's tab order (parts/tab-bar.tsx), so Tab alone carries a person from one area to
+// the other. The close shortcut has to follow that focus, and only that: a focus that starts outside both areas says
+// nothing about which area a person is in, so the last active one still decides.
+const RIGHT_TAB = 'aside.mainbar [role="tab"][aria-selected="true"]';
+
+const focusedIs = (page: Page, selector: string) => page.evaluate((query) => document.activeElement === document.querySelector(query), selector);
+
+/** Tabs until focus reaches `selector`, so the crossing is the keyboard's and never a click's. */
+async function tabTo(page: Page, selector: string): Promise<boolean> {
+  for (let presses = 0; presses < 40; presses++) {
+    await page.keyboard.press("Tab");
+    if (await focusedIs(page, selector)) return true;
+  }
+  return false;
+}
+
+/** Waits until one of the two tabs is gone, so a wrong area fails the assertion below instead of timing out. */
+const oneTabLeft = (page: Page) => page.waitForFunction(() => document.querySelectorAll('.tab-label[data-view="main"], .tab-label[data-view="ticket:T1"]').length === 1);
+
+test("Ctrl+W closes the tab in the area keyboard focus entered, not the one the mouse last touched", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, WIDE);
+  try {
+    await page.waitForSelector('.tab-label[data-view="ticket:T1"]');
+    // Two areas: the Ticket stays in the centre, Main moves to the right one.
+    await moveTabToArea(page, "main", "right");
+    await page.waitForSelector(RIGHT_TAB);
+    // The mouse sets the area it clicked, as it does today: the centre tab is selected and has focus.
+    await page.click('.body-tabs [role="tab"][data-view="ticket:T1"]');
+    assert.equal(await focusedIs(page, '.body-tabs [role="tab"][data-view="ticket:T1"]'), true, "the click focuses the centre tab");
+    // Then keyboard only: Tab out of the centre, into the right area's selected tab, without activating it.
+    assert.equal(await tabTo(page, RIGHT_TAB), true, "Tab reaches the right area's selected tab without a click");
+    await page.keyboard.press("Control+w");
+    await oneTabLeft(page);
+    assert.equal(await page.locator('.tab-label[data-view="main"]').count(), 0, "the right area's tab, the one keyboard focus is in, closed");
+    assert.equal(await page.locator('.tab-label[data-view="ticket:T1"]').count(), 1, "the centre tab, which keyboard focus left, stays open");
+    assert.equal(page.isClosed(), false, "the delivered chord closes Pivot's tab, not the page");
+  } finally {
+    await context.close();
+  }
+});
+
+test("a close whose focus starts outside both areas keeps the last active one", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, WIDE);
+  try {
+    await page.waitForSelector('.tab-label[data-view="ticket:T1"]');
+    await moveTabToArea(page, "main", "right");
+    await page.waitForSelector(RIGHT_TAB);
+    await page.click('.body-tabs [role="tab"][data-view="ticket:T1"]');
+    // The sidebar is neither tab area: focus there leaves the centre as the area the mouse last entered.
+    await page.focus(".sidebar .lnav");
+    assert.equal(await focusedIs(page, ".sidebar .lnav"), true, "focus is on the sidebar row");
+    assert.equal(await focusedIs(page, RIGHT_TAB), false, "and outside both areas");
+    await page.keyboard.press("Control+w");
+    await oneTabLeft(page);
+    assert.equal(await page.locator('.tab-label[data-view="ticket:T1"]').count(), 0, "the last active area's tab closed");
+    assert.equal(await page.locator('.tab-label[data-view="main"]').count(), 1, "the area the keyboard never entered keeps its tab");
+  } finally {
+    await context.close();
+  }
+});
+
 test("opening the selected Ticket from the narrow overlay closes it and focuses the Ticket", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, { width: 800, height: 800 });
   const focused = () =>
