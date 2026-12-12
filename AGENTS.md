@@ -2,7 +2,7 @@
 
 Reach for the doc that answers the question:
 
-- Term or concept (Ticket, Router, Executor): `GLOSSARY.md`.
+- Term or concept (Ticket, Router, Executor): `GLOSSARY.md`. A deployment's `bot/AGENTS.md` and `agent/AGENTS.md` are the person's (a Prompt layer), never where Pivot's own behaviour goes: `docs/environments.md#prompts-per-environment`.
 - What changed for a person, release by release: `CHANGELOG.md`. Add entries under Unreleased; Git merges the file with the union driver (`.gitattributes`), so two entries never conflict, but a line both sides edited comes out twice. See [Release and deploy](docs/environments.md#release-and-deploy) to promote them. `pnpm run check:changelog` protects released sections.
 - Why a decision was made: `git log` on the files involved (commit messages carry the reasons). The decision records this repo kept until 2026-11-10 are at the `adr-archive` tag.
 - Structure and which dependency does what (durable, chord, telemetry): `docs/architecture/overview.md`.
