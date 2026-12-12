@@ -15,6 +15,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
   doctype, so a document that opens with a `<header>` or a comment that spells `<head>` no longer pushes the policy into a
   place the browser ignores and can load what it likes; the frame keeps its empty sandbox, so the document still runs no
   script (`picture.test.ts`, `report-picture.e2e.test.ts`, #421).
+- Console: a choice staged on an Interview that a newer Report republished is no longer sent with the old label. The
+  staged choice carries the Report it was made on, the card draws it as unchosen when another version asks the question,
+  and the composer waits for a choice from the version on screen, so what the Executor receives is what the person read
+  (`state.test.ts`, #509).
 - Console: a Models or Extensions panel save made from a read an external editor overtook is refused with
   `changed before saving` instead of publishing its snapshot over the editor's setting; the panel re-reads, so retrying the
   save keeps both changes (`models-panel.test.ts`, `entries-panel.test.ts`, #505).

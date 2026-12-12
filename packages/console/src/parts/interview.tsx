@@ -2,7 +2,7 @@
 import { useId, type Ref } from "react";
 import { cx } from "../lib/cx.ts";
 import { useStore } from "../lib/hooks.ts";
-import { answerChoiceKey, type InterviewAnswer } from "../state/actions/answer.ts";
+import { stagedChoice, type InterviewAnswer } from "../state/actions/answer.ts";
 import type { Picture, SurfaceMessages } from "../state/types.ts";
 import { ReportPicture, type ReadFile } from "./picture.tsx";
 import { asText, isRecord, readSurface, resolve, SurfaceFrame, type ComponentProps, type Surface, type SurfaceRegistry } from "./surface.tsx";
@@ -126,10 +126,12 @@ export function InterviewForm({ messages, draft, open, answered, phase, ticketId
 }) {
   return <div className="interview-form flex flex-col gap-2 rounded-sm border border-hair bg-paper px-3 py-2"><SurfaceFrame messages={messages} catalogId={INTERVIEW_CATALOG} registry={INTERVIEW_REGISTRY} context={{ draft, open, answered, phase, ticketId, readFile, onChoose, onFocusQuestion }} fallback={<p className="m-0 text-xs text-faint">구조화된 부분을 표시할 수 없습니다.</p>} /></div>;
 }
-export function InterviewCard({ messages, open, ticketId, readFile }: {
+export function InterviewCard({ messages, open, ticketId, reportSeq, readFile }: {
   readonly messages: SurfaceMessages | undefined;
   readonly open?: readonly string[] | undefined;
   readonly ticketId?: string | undefined;
+  // The Report this surface came from: a choice staged on another one is drawn as unchosen, so it is picked again here.
+  readonly reportSeq?: number | undefined;
   readonly readFile?: ReadFile | undefined;
   readonly onAnswer: (answers: readonly InterviewAnswer[], clientMessageId: string) => Promise<void>;
   readonly newId: () => string;
@@ -138,9 +140,9 @@ export function InterviewCard({ messages, open, ticketId, readFile }: {
   const surface = readSurface(messages, INTERVIEW_CATALOG, Object.keys(INTERVIEW_REGISTRY));
   const draft = Object.fromEntries((surface ? openQuestions(surface, undefined, new Set()) : []).map((question) => {
     const id = asText(question.questionId);
-    const choice = ticketId ? state.answerChoices.get(answerChoiceKey(ticketId, id)) : undefined;
+    const choice = ticketId ? stagedChoice(state, ticketId, { id }, reportSeq) : undefined;
     return [id, { ...(choice ? { choice } : {}), text: "" }];
   }));
   const sending = ticketId !== undefined && [...state.sending].some((key) => key === `ticket:${ticketId}` || key.startsWith(`report:${ticketId}:`));
-  return <InterviewForm messages={messages} draft={draft} open={open === undefined ? undefined : new Set(open)} answered={new Set()} phase={sending ? "sending" : "editing"} ticketId={ticketId} readFile={readFile} onFocusQuestion={(id) => { if (ticketId) actions.selectAnswer(ticketId, id); }} onChoose={(id, choice) => { if (ticketId) actions.chooseAnswer(ticketId, id, choice); }} />;
+  return <InterviewForm messages={messages} draft={draft} open={open === undefined ? undefined : new Set(open)} answered={new Set()} phase={sending ? "sending" : "editing"} ticketId={ticketId} readFile={readFile} onFocusQuestion={(id) => { if (ticketId) actions.selectAnswer(ticketId, id); }} onChoose={(id, choice) => { if (ticketId) actions.chooseAnswer(ticketId, id, choice, reportSeq); }} />;
 }

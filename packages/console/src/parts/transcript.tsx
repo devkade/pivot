@@ -340,6 +340,7 @@ export function ReportContent({ row, markdownKey, readFile, openQuestions, answe
           messages={row.reportInterview}
           open={openQuestions(ticketId)}
           ticketId={ticketId}
+          reportSeq={row.reportSeq}
           readFile={readFile}
           onAnswer={(answers, clientMessageId) => answerInterview(ticketId, answers, clientMessageId)}
           newId={newAnswerId}
