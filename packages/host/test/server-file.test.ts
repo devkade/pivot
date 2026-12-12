@@ -108,6 +108,61 @@ test("a file reads by its kind; an image comes back as base64; a missing one say
   }
 });
 
+test("video files are bounded, sniffed and returned as fixed-MIME base64, never as text", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pivot-video-"));
+  const mp4 = Buffer.from("000000186674797069736f6d0000000069736f6d6d703432", "hex");
+  const webm = Buffer.from("1a45dfa3874282847765626d", "hex");
+  const cap = 4 * 1024 * 1024;
+  await mkdir(join(root, ".scratch"));
+  for (const [path, bytes] of [
+    [".scratch/clip.mp4", mp4], ["clip.WEBM", webm],
+    ["limit.mp4", Buffer.concat([mp4, Buffer.alloc(cap - mp4.length)])],
+    ["over.mp4", Buffer.concat([mp4, Buffer.alloc(cap + 1 - mp4.length)])],
+    ["wrong.mp4", webm], ["wrong.webm", mp4], ["text.mp4", Buffer.from("not a movie")],
+    ["quicktime.mp4", Buffer.from("0000001466747970717420200000000071742020", "hex")],
+    ["avif.mp4", Buffer.from("0000001466747970617669660000000061766966", "hex")],
+    ["truncated.mp4", mp4.subarray(0, 16)],
+    ["truncated.webm", webm.subarray(0, 10)],
+    ["matroska.webm", Buffer.from("1a45dfa38b4282886d6174726f736b61", "hex")],
+    ["fake.webm", Buffer.from("1a45dfa3874285847765626d", "hex")],
+    ...["mov", "mkv", "avi", "m4v"].map((ext) => [`clip.${ext}`, mp4] as const),
+  ] as const) await writeFile(join(root, path), bytes);
+  await symlink(join(root, "clip.mov"), join(root, "disguised.mp4"));
+  try {
+    await withServer(root, async (server) => {
+      const call = (path: string): Promise<Answer> => send(server.port, filePath(path), { headers: loopback(server) });
+      for (const [path, mime, bytes] of [[".scratch/clip.mp4", "video/mp4", mp4], ["clip.WEBM", "video/webm", webm]] as const) {
+        const answer = await call(path);
+        assert.equal(answer.status, 200);
+        assert.deepEqual(bodyOf(answer), { path, kind: "video", mime, data: bytes.toString("base64") });
+      }
+      const limit = await call("limit.mp4");
+      assert.equal(limit.status, 200, "exactly 4 MiB is accepted");
+      assert.equal(Buffer.from(bodyOf(limit).data!, "base64").length, cap);
+      const over = await call("over.mp4");
+      assert.equal(over.status, 400, "4 MiB plus one byte is refused");
+      assert.match(messageOf(over), /4194304 bytes/);
+      for (const path of ["wrong.mp4", "wrong.webm", "text.mp4", "quicktime.mp4", "avif.mp4", "truncated.mp4", "truncated.webm", "matroska.webm", "fake.webm"]) {
+        const answer = await call(path);
+        assert.equal(answer.status, 400, path);
+        assert.match(messageOf(answer), /does not match/);
+      }
+      for (const ext of ["mov", "mkv", "avi", "m4v"]) {
+        const answer = await call(`clip.${ext}`);
+        assert.equal(answer.status, 400);
+        assert.match(messageOf(answer), /unsupported video format/);
+      }
+      const main = (path: string): Promise<Answer> => send(server.port, `/api/main/file?path=${encodeURIComponent(join(root, path))}`, { headers: loopback(server) });
+      assert.deepEqual(bodyOf(await main(".scratch/clip.mp4")), { path: ".scratch/clip.mp4", kind: "video", mime: "video/mp4", data: mp4.toString("base64") });
+      assert.equal((await main("clip.mov")).status, 400, "Main's file reader shares the format boundary");
+      assert.equal((await call("disguised.mp4")).status, 400, "real target determines the format");
+      assert.equal((await call("missing.mp4")).status, 404);
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("a path that climbs out, is absolute, or follows a symlink outside the folder is refused", async () => {
   const root = await mkdtemp(join(tmpdir(), "pivot-file-"));
   const ticket = join(root, "ticket");

@@ -1,11 +1,13 @@
 import type { JsonObject, TaskId } from "@earendil-works/pi-durable";
-import type { Report, ReportState } from "@pivot/extension-api";
+import type { Report, ReportBlock, ReportParts, ReportState } from "@pivot/extension-api";
 import type { ReportResult, TicketStage } from "./api.ts";
 import { applyReport, checkReportFields, endingOf, type ReportEffect, sameReport, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
 import { TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, type EndingState, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
-import { answerHow, NOTE_MARK } from "./messages.ts";
+import { diagramFenceProblem } from "./diagram-source.ts";
+import { answerHow } from "./messages.ts";
+import { runDoneCheck } from "./done-check.ts";
 import { checkInterviewInput, lowerInterviewSurface } from "./interview-surface.ts";
 import { checkReportPicture } from "./report-picture.ts";
 import { checkReportBody, checkReportParts, surfaceJson, tryLowerReportSurface } from "./report-surface.ts";
@@ -33,11 +35,16 @@ const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 // An ended period reads `open` when it failed: the Ticket stays retryable.
 const endedStage = (state: EndingState): TicketStage => (state === "ready" ? "completed" : state === "dropped" ? "dropped" : "open");
 
-// A Report the core's own progress tool sends: `heartbeat` marks the heartbeat form so the self-check's "did this run
-// report?" stays false (S10), and `note` marks the news form of the same tool (S11): also not an outcome, and its relay line
-// says what it is. No extension can set either: the extension API's Report has no such field, and Core.report takes a
-// Report.
-type ReportInput = Report & { readonly heartbeat?: boolean; readonly note?: boolean };
+type ReportInput = Report;
+
+/** Every Markdown surface of a Report that the page draws: its summary, its evidence, the parts' prose and its prose blocks. */
+function reportProse(text: string, evidence: string | undefined, parts: ReportParts | undefined, body: readonly ReportBlock[] | undefined): readonly string[] {
+  const prose = [text, ...(evidence === undefined ? [] : [evidence])];
+  if (parts?.how !== undefined) prose.push(parts.how);
+  if (parts?.differences !== undefined) prose.push(parts.differences);
+  for (const block of body ?? []) if (block.kind === "markdown") prose.push(block.text);
+  return prose;
+}
 
 export async function report(rt: Runtime, input: ReportInput): Promise<ReportResult> {
   if (
@@ -50,7 +57,13 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     throw new CoreError("invalid_input", "report: ticketId, a known state and text are required");
   }
   checkReportFields(input);
-  const evidence = input.evidence ?? null;
+  // The Ticket's done-when check, before anything is recorded: a ready Report is measured first, and one the check refused
+  // ends here with nothing written, so the session can fix the cause in the same run. A Ticket with no `doneWhen` never
+  // reaches the runner and its evidence is exactly what it sent.
+  const doneCheck = input.state === "ready" ? await runDoneCheck(rt, input.ticketId) : ({ kind: "none" } as const);
+  if (doneCheck.kind === "refused") return { result: "refused", stage: "open", check: doneCheck.check };
+  const gateLine = doneCheck.kind === "accepted" ? doneCheck.line : undefined;
+  const evidence = gateLine === undefined ? (input.evidence ?? null) : input.evidence === undefined || input.evidence === "" ? gateLine : `${input.evidence}\n\n${gateLine}`;
   const normalized = input.picture === undefined ? undefined : checkReportPicture(input.picture);
   const parts = input.parts === undefined ? undefined : checkReportParts(input.parts, normalized);
   // A Report says its body once: the ordered blocks of a new Report, or the older fixed-order parts that carry one
@@ -58,6 +71,12 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   const body = input.body === undefined ? undefined : checkReportBody(input.body);
   if (body !== undefined && (parts !== undefined || normalized !== undefined)) {
     throw new CoreError("invalid_input", "report: send body or parts, never both; a Report's body is the blocks in the order it is read");
+  }
+  // The page draws a closed `mermaid` fence in a Report's prose as a diagram too, so a fence nothing could draw is
+  // refused for the same reason a picture's source is: the reader would otherwise get the same note and the same text.
+  for (const prose of reportProse(input.text, input.evidence, parts, body)) {
+    const problem = diagramFenceProblem(prose);
+    if (problem !== undefined) throw new CoreError("invalid_input", `report: ${problem}`);
   }
   // Trimmed text and a resolved choice/text kind: the attention reducer and the surface both read this value, never the
   // model's raw input.
@@ -144,15 +163,27 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       // parts and the interview stay because a repeat is recognised against them.
       ...(interview === undefined ? {} : { interview: interview as unknown as JsonObject }),
       ...(picture === undefined ? {} : { picture }),
-      ...(input.heartbeat === true ? { heartbeat: true } : {}),
-      ...(input.note === true ? { note: true } : {}),
     };
     if (ending !== undefined) state.result = { state: ending, text: input.text, evidence, at: now, seq };
 
-    const startThread = inputOf(record).startThread;
+    const ticket = inputOf(record);
+    const { startThread } = ticket;
+    const hasChannel = rt.channel(ticket.source.entry) !== undefined;
+    const requestId = `report:${input.ticketId}:${seq}`;
+    const fields = { evidence, picture, surface, interviewSurface, seq, startThread, at: now };
+    // A data-only write is visible immediately without giving a concurrent Main run a new reply destination. A progress
+    // Report that changes no question stays in history when its Ticket has no channel to answer in: the person reads it
+    // in the console, and no Main turn is spent relaying it. An idle Report is passive wherever it comes from.
+    if (!effect.changed && interview === undefined && (input.state === "idle" || (input.state === "progress" && !hasChannel))) {
+      await rt.root.admit(tx, {
+        type: "write", requestId,
+        entry: { kind: "pivot.status", data: reportEntryData(input, { ...fields, replyThreads: [] }, effect, state) },
+      });
+      return { kind: "accepted", stage: "open" };
+    }
     const threads = (await tx.doc(TicketThreadsDoc, input.ticketId, null)).threads;
     const attached = threads.filter((thread) => thread.kind === "attached").map((thread) => thread.threadKey);
-    const latestMessage = latestMessageOf(input.state, state.deliveries?.at(-1)?.threadKey ?? inputOf(record).resume?.threadKey);
+    const latestMessage = latestMessageOf(input.state, state.deliveries?.at(-1)?.threadKey ?? ticket.resume?.threadKey);
     const replyThreads = [startThread, ...attached, ...(latestMessage === undefined ? [] : [latestMessage])];
     const threadsLine = [
       `threads: start ${startThread}`,
@@ -178,19 +209,20 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     await rt.root.admit(tx, {
       type: "input",
       content: [
-        `[report ticket ${await shownIn(tx, input.ticketId)}] state: ${input.state}${input.note === true ? NOTE_MARK : ""}; ${answerHow(startThread, rt.channel(inputOf(record).source.entry) !== undefined)}`,
+        `[report ticket ${await shownIn(tx, input.ticketId)}] state: ${input.state}; ${answerHow(startThread, hasChannel)}`,
         input.text,
         ...(evidence === null ? [] : [`evidence: ${evidence}`]),
+        ...(input.state === "ready" ? [`verification: no independent check; ${evidence?.trim() ? "Executor evidence only" : "no evidence supplied"}`] : []),
         ...questionLines,
         `status: ${statusOf(undefined, state)}`,
-        `title: ${shortTitle(inputOf(record).title, inputOf(record).brief)}`,
+        `title: ${shortTitle(ticket.title, ticket.brief)}`,
         threadsLine,
       ].join("\n"),
-      requestId: `report:${input.ticketId}:${seq}`,
+      requestId,
       whenBusy: "followUp", onAbort: "keep",
       entry: {
         kind: "pivot.report",
-        data: reportEntryData(input, { evidence, picture, surface, interviewSurface, seq, startThread, replyThreads, at: now }, effect, state),
+        data: reportEntryData(input, { ...fields, replyThreads }, effect, state),
       },
     });
     return {
@@ -248,13 +280,11 @@ function reportEntryData(
     ...(effect.escalated.length === 0 ? {} : { escalated: [...effect.escalated] }),
     ...(effect.withdrawn.length === 0 ? {} : { withdrawn: effect.withdrawn.map((item) => item.id) }),
     open: (state.attention?.open ?? []).map((item) => ({ id: item.id, blocking: item.blocking })),
-    ...(input.heartbeat === true ? { heartbeat: true } : {}),
-    ...(input.note === true ? { note: true } : {}),
   };
 }
 
-// A progress Report (a heartbeat or a note) belongs in the Ticket's own threads: naming where the person last wrote sent
-// heartbeats to that thread, which can be the channel the request came from. Only a Report that answers names it.
+// An interim Report belongs in the Ticket's own threads, not the channel the request came from.
+// Only a Report that answers names the latest message's thread.
 function latestMessageOf(state: string, thread: string | undefined): string | undefined {
   return state === "progress" ? undefined : thread;
 }

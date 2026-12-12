@@ -1,9 +1,8 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { AssistantEntry, CompactionEntry, LiveDoc, ResetEntry, SystemEntry, ToolResultEntry, UserEntry } from "@earendil-works/pi-durable";
-import type { EntryId, EntryRecord, LiveState } from "@earendil-works/pi-durable";
-import type { BlockEvent } from "@pivot/extension-api";
-import type { ConversationActivity, ConversationEntry, EntriesPage, EntriesQuery, EntryKind, EntryWatch, PartialAnswer, WatchEntriesInput } from "./api.ts";
-import { BlockStream, outputSnapshotOf } from "./block-stream.ts";
+import type { Conversation, Cursor, EntryId, EntryQuery, EntryRecord, LiveState } from "@earendil-works/pi-durable";
+import type { BlockEvent, ImageRef } from "@pivot/extension-api";
+import type { ConversationActivity, ConversationEntry, ConversationRef, EntriesPage, EntriesQuery, EntryKind, EntryWatch, PartialAnswer, WatchEntriesInput } from "./api.ts";import { BlockStream, outputSnapshotOf } from "./block-stream.ts";
 import { partialAnswerOf, samePartialAnswer } from "./partial-answer.ts";
 import { conversationOf, validConversationRef } from "./conversations.ts";
 import { CTX } from "./ctx.ts";
@@ -29,18 +28,41 @@ function userKind(text: string): EntryKind {
   return "trigger";
 }
 
+/**
+ * The images a stored entry names, if the value still reads as them. A page never fails over one entry: a record written
+ * by another version, or tampered with, draws as a message with no images.
+ */
+function imageRefsOf(value: unknown): readonly ImageRef[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const refs: ImageRef[] = [];
+  for (const item of value) {
+    if (typeof item !== "object" || item === null) return undefined;
+    const { ref, mimeType, base64Length, width, height } = item as Record<string, unknown>;
+    if (typeof ref !== "string" || typeof mimeType !== "string" || typeof base64Length !== "number") return undefined;
+    if (typeof width !== "number" || typeof height !== "number") return undefined;
+    refs.push({ ref, mimeType, base64Length, width, height });
+  }
+  return refs;
+}
+
 /** One stored entry as rendered lines, oldest first. Bookkeeping entries render to nothing. */
 function renderEntry(entry: EntryRecord): ConversationEntry[] {
   const message = entry.model?.[0];
   const at = (message as { timestamp?: number } | undefined)?.timestamp ?? 0;
   const id = String(entry.id);
   if (entry.kind === "pivot.trigger") {
-    const raw = (entry.data as { text?: unknown } | undefined)?.text;
-    return [{ id, at, kind: "trigger", text: typeof raw === "string" ? raw : textOf(message) }];
+    const data = entry.data as { text?: unknown; images?: unknown } | undefined;
+    const text = typeof data?.text === "string" ? data.text : textOf(message);
+    const images = imageRefsOf(data?.images);
+    return [{ id, at, kind: "trigger", text, ...(images === undefined ? {} : { images }) }];
   }
   // The user's message went straight to a Ticket's Executor, not to Main: Main's own conversation holds only the notice, so it
   // reads as a note rather than as something a person said in a thread (pivot.trigger, above).
   if (entry.kind === "pivot.user-input") return [{ id, at, kind: "system", text: textOf(message) }];
+  if (entry.kind === "pivot.status") {
+    const { report } = reportOf(entry.data);
+    return report ? [{ id, at: report.receivedAt ?? at, kind: "report", text: report.text, report }] : [];
+  }
   if (entry.kind === "pivot.report") return [{ id, at, kind: "report", text: textOf(message), ...reportOf(entry.data) }];
   if (entry.kind === "pivot.ticket-created" || entry.kind === "pivot.fault") return [{ id, at, kind: "system", text: textOf(message) }];
   if (UserEntry.is(entry)) {
@@ -122,6 +144,52 @@ export async function readEntries(rt: Runtime, query: EntriesQuery): Promise<Ent
     items: page.items.flatMap((entry) => renderEntry(entry).reverse()),
     ...(page.next !== undefined && oldest !== undefined ? { next: String(oldest.id) } : {}),
   };
+}
+
+/** How far `read_entry` looks on each side of the entry it was asked for, at most. */
+export const ENTRY_WINDOW_MAX = 5;
+
+/** One stored entry of a conversation, as the console draws it. */
+export interface WindowEntry {
+  /** The stored entry's own id, as the console's rows carry it. */
+  readonly id: string;
+  /** What the console draws for it, oldest part first; empty when it draws nothing. */
+  readonly lines: readonly ConversationEntry[];
+}
+
+export interface EntryWindow {
+  /** False when this conversation holds no stored entry with the id it was asked for. */
+  readonly found: boolean;
+  /** The entries around the one asked for, oldest first, including it when it exists. */
+  readonly entries: readonly WindowEntry[];
+}
+
+// One entry of a conversation by its id, with up to `around` entries on each side. Ids are global to the Pivot session, so
+// an id that belongs to another conversation (a Ticket's Executor) is a gap here and reads as not found, and the entries on
+// each side are counted, not the ids: a gap in the ids on one side never shortens the window. A compaction marker or a
+// reset never removes what came before it: the range scans the raw history, not the context.
+export async function readEntryWindow(rt: Runtime, conversationRef: ConversationRef, entryId: number, around: number): Promise<EntryWindow> {
+  const conversation = await conversationOf(rt, conversationRef, "read_entry");
+  if (conversation === undefined) return { found: false, entries: [] };
+  const older = await entriesAround(conversation, { maxEntryId: entryId as EntryId }, around + 1);
+  if (older[0]?.id !== entryId) return { found: false, entries: [] };
+  const newer = around === 0 ? [] : await entriesAround(conversation, { minEntryId: (entryId + 1) as EntryId, order: "ascending" }, around);
+  const window = [...older.reverse(), ...newer];
+  return { found: true, entries: window.map((entry) => ({ id: String(entry.id), lines: renderEntry(entry) })) };
+}
+
+// `limit` entries of a range, following the page cursor. A scan may hand back less than it was asked for while more
+// entries remain (a range is read fork-aware, and entries ids are global), so a single page could report an existing
+// entry as unknown or cut a window short.
+async function entriesAround(conversation: Conversation, query: Omit<EntryQuery, "conversationId">, limit: number): Promise<EntryRecord[]> {
+  const items: EntryRecord[] = [];
+  let cursor: Cursor | undefined;
+  do {
+    const page = await conversation.entries(query, limit - items.length, cursor, CTX);
+    items.push(...page.items);
+    cursor = page.next;
+  } while (cursor !== undefined && items.length < limit);
+  return items;
 }
 
 export function conversationActivityOf(live: LiveState | undefined): ConversationActivity | undefined {

@@ -19,12 +19,14 @@ import { shortTitle } from "./ticket-names.ts";
 import { ticketIdFrom } from "./slug.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { LIST_MAX_LIMIT, LIVE_STATUSES, TICKET_STATUSES } from "./search.ts";
-import { NOTE_MAX } from "./progress.ts";
+import { PROGRESS_TEXT_MAX } from "./progress.ts";
 import { EndExecutorRound, endExecutorRound } from "./executor-round.ts";
 import type { createTicketTasks } from "./ticket-task.ts";
-import { formatHealth, formatPage, formatTicket } from "./view-text.ts";
+import { formatEntryWindow, formatHealth, formatPage, formatTicket } from "./view-text.ts";
 import { readPrompt } from "./prompt-files.ts";
+import { ENTRY_WINDOW_MAX, readEntryWindow } from "./entries.ts";
 import { checkInterviewInput, interviewInputSchema } from "./interview-surface.ts";
+import { DONE_WHEN_MAX_CHARS, doneCheckRefusalText } from "./done-check.ts";
 import { checkReportPicture, refuseOldPicturePreviews, refuseOldPictureShape } from "./report-picture.ts";
 import { isRecord } from "./type-guards.ts";
 import { reportPictureSchema } from "./report-picture-schema.ts";
@@ -135,6 +137,13 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         model: str({ description: "Model id in that provider" }),
       }, { description: "Set only when the person explicitly asked for a model for this work; never choose one on your own judgement. Omit to use the configured Executor model" })),
       thinkingLevel: opt(oneOf(THINKING_LEVELS, { description: "Set only when the person explicitly asked for a thinking level for this work; never choose one on your own judgement. Omit to use the Executor's configured level" })),
+      doneWhen: opt(
+        str({
+          maxLength: DONE_WHEN_MAX_CHARS,
+          description:
+            "One shell command that must pass before the ticket's ready report counts, such as `pnpm run check:static`. Set it only when the person's own words name a check or name passing tests as the end of the work; never invent one. One line; chain with && or ;.",
+        }),
+      ),
       workspace: opt(
         obj({
           path: str({ description: "Absolute path of the git repository the work is in, from evidence in the request" }),
@@ -159,6 +168,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.executor === undefined ? {} : { executor: args.executor }),
           ...(args.model === undefined ? {} : { model: args.model }),
           ...(args.thinkingLevel === undefined ? {} : { thinkingLevel: args.thinkingLevel }),
+          ...(args.doneWhen === undefined ? {} : { doneWhen: args.doneWhen }),
           ...(args.workspace === undefined ? {} : { workspace: args.workspace }),
         });
         return text(await ticketOpeningResult(runtime, result, shortTitle(args.title, args.brief)));
@@ -306,10 +316,36 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     },
   });
 
+  // Main-only, unlike the read tools both roles share: an Executor's conversation keeps its own entries and no tool of its
+  // own reads them, and only Main holds the entry id a reply line names. Ids are global to the instance, so an id from a
+  // Ticket's Executor conversation is absent here; the refusal says where ids come from rather than claiming it was never
+  // written.
+  const readEntryTool = defineTool({
+    name: "read_entry",
+    description: readPrompt("tools/read_entry.md"),
+    parameters: obj({
+      entryId: int({ minimum: 1, description: "A conversation entry id, as a trigger card's in reply to: line names it" }),
+      around: opt(int({ minimum: 0, maximum: ENTRY_WINDOW_MAX, description: `How many entries on each side of it to show too, 0 to ${ENTRY_WINDOW_MAX}; default 0` })),
+    }),
+    replay: "safe",
+    async execute(args) {
+      try {
+        const runtime = runtimeOf();
+        const window = await readEntryWindow(runtime, "main", args.entryId, args.around ?? 0);
+        if (!window.found) {
+          return text(`unknown_entry: no entry ${args.entryId} in Main's own conversation (an id from a Ticket's Executor conversation, or a platform message id, is not one)`, true);
+        }
+        return text(formatEntryWindow(window, args.entryId, runtime.timeZone));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  });
+
   const reportParameters = obj({
     state: oneOf(REPORT_STATES, { description: "progress, idle, ready, blocked, failed or dropped" }),
     text: str({ description: "The summary a person reads" }),
-    evidence: opt(str({ description: "On ready: what you checked (commands run, results)" })),
+    evidence: opt(str({ description: "On ready: verification from the real surface; tests, lint, typecheck and CI go in one `checks:` line in `text`" })),
     body: opt(reportBodySchema),
     parts: opt(reportPartsSchema),
     picture: opt(reportPictureSchema),
@@ -364,6 +400,9 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.blocking === undefined ? {} : { blocking: args.blocking }),
           ...(args.withdraw === undefined ? {} : { withdraw: args.withdraw }),
         });
+        // The ticket's done-when check measured this report and refused it: nothing was recorded, and the command's own
+        // output is the whole of what the session needs to fix it in this same run.
+        if (result.result === "refused") return text(doneCheckRefusalText(result.check), true);
         const view = await runtime.api.read({ kind: "ticket", ticketId });
         const tail =
           view === undefined
@@ -384,12 +423,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     name: "progress",
     description: readPrompt("tools/progress.md"),
     parameters: obj({
-      step: str({ description: "What you are doing now, in a few words" }),
-      detail: opt(str({ description: "The last command you ran, or what you found; optional" })),
-      blocker: opt(str({ description: "What a long step is waiting on; optional" })),
-      // The limit is declared here, in the tool's own signature, so the model writes within it: the schema travels to the
-      // provider as JSON Schema, and progress.ts checks the same constant at the boundary. Nothing trims a note to fit.
-      note: opt(str({ maxLength: NOTE_MAX, description: "Substantive finding, plan change, risk or decision and its consequence, not a plan restatement or routine step completion. Sent at once to Main only, up to 600 characters; optional" })),
+      text: str({ maxLength: PROGRESS_TEXT_MAX, description: "The findings, decisions, scope changes or milestones since your last progress report, and what they change. Not a step or liveness update." }),
     }),
     replay: "safe",
     async execute(args, api) {
@@ -399,21 +433,12 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       try {
         const result = await runtime.api.progress({
           ticketId,
-          step: args.step,
-          ...(args.detail === undefined ? {} : { detail: args.detail }),
-          ...(args.blocker === undefined ? {} : { blocker: args.blocker }),
-          ...(args.note === undefined ? {} : { note: args.note }),
+          text: args.text,
         });
-        if (result.result === "relayed") {
-          if (args.note !== undefined) return text("note relayed; the Main Session passes it on in the ticket's thread in one or two sentences, and the ticket goes on");
-          return text("progress relayed; Pivot posts it in the ticket's thread as one status line. That is a heartbeat: if the words change what the person should know or do, put them in note in the same call");
-        }
-        if (result.result === "repeat") return text("note not relayed: that is the note you sent last; keep working and add something new when there is something new");
-        if (result.result === "capped") return text(`note not relayed: this ticket already sent its ${result.cap} notes; report when the step is done`);
-        if (result.result === "ignored") return text("progress not relayed: the ticket ended or its stop was decided");
-        const seconds = Math.max(0, Math.ceil(result.waitMs / 1000));
-        const why = result.reason === "unchanged" ? "that is the step the last heartbeat gave" : "a heartbeat or a note went out less than fifteen minutes ago";
-        return text(`progress not relayed: ${why}; ${seconds} seconds remain in the heartbeat cadence; keep working and do not retry before then, or send a non-progress report when needed`);
+        if (result.result === "relayed") return text("progress report relayed to Main; keep working and collect meaningful changes for the next one, never report just because a step or time passed");
+        if (result.result === "repeat") return text("progress report not relayed: the same report was already sent; keep working");
+        if (result.result === "capped") return text(`progress report not relayed: this period already sent ${result.cap} of them; questions and outcome reports remain available`);
+        return text("progress report not relayed: the ticket ended or its stop was decided");
       } catch (error) {
         return failure(error);
       }
@@ -458,11 +483,11 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
   return {
     main: defineExtension({
       name: CORE_EXTENSION_NAMES.main,
-      tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketsTool, readHealthTool, shellJobOpenTool],
+      tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketsTool, readHealthTool, readEntryTool, shellJobOpenTool],
       sections: toolSections("main"),
       tasks: [tasks.Ticket, tasks.Job, tasks.Opening], hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf)],
     }),
-    // Two tools, as before the note experiment: `progress` carries the news in its optional `note` field.
+    // Progress and outcome/question Reports share the Report relay.
     executor: defineExtension({ name: CORE_EXTENSION_NAMES.executor, tools: [reportTool, progressTool, shellJobOpenTool], tasks: [EndExecutorRound],
       hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf), endExecutorRound(runtimeOf)] }),
   };

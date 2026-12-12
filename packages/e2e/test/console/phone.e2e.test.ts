@@ -1,9 +1,10 @@
-// The v29p phone frame: a new tab first, two drawers above an inert open view, accessible navigation and content that
-// fits 390×844 and 320×640 in either theme, including while the visual viewport shrinks for the keyboard.
+// The v29p phone frame: Main in the centre of a first visit, two drawers (the left sidebar and the right tab area) above an
+// inert open view, accessible navigation, and content that fits 390×844 and 320×640 in either theme, including while the
+// visual viewport shrinks for the keyboard.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
-import { launchBrowser, openConsole, startConsole, type ConsoleServer, type FakeEntry, type Viewport } from "./page.ts";
+import { launchBrowser, MAIN_IN_RIGHT, openConsole, startConsole, type ConsoleServer, type FakeEntry, type Viewport } from "./page.ts";
 
 const NOW = Date.now();
 // A token no line can break at, to show that it wraps rather than widening the page.
@@ -89,19 +90,14 @@ for (const viewport of PHONES) {
     test(`${viewport.width}×${viewport.height} ${colorScheme}: the new tab, drawers, Ticket and settings fit the screen`, async () => {
       const { context, page } = await openConsole(browser, server.url, viewport, { colorScheme });
       try {
-        await page.waitForSelector(".new-tab");
+        await page.waitForSelector('.phone-item .conv[data-view="main"] >> text=main entry 30');
         assert.equal(await page.locator("h1.phone-heading.sr-only").count(), 1);
         assert.equal(await page.locator("h1").count(), 1, "the drawer brand does not add a heading");
-        assert.equal(await page.locator(".mainbar-wide").count(), 0, "the phone has no wide mode");
-        const found = (await overflowing(page)).map((line) => `new tab: ${line}`);
+        const found = (await overflowing(page)).map((line) => `Main: ${line}`);
         await page.click('.drawer-right-toggle');
-        await page.waitForSelector('#phone-right .conv[data-view="main"] >> text=main entry 30');
-        await page.waitForFunction(() => {
-          const scroller = document.querySelector("#phone-right .conv-scroller")!;
-          return scroller.clientHeight > 0 && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 1;
-        });
-        assert.ok(await inView(page, '#phone-right .conv-rows > [data-row-key="main.30"]'));
-        found.push(...(await overflowing(page)).map((line) => `Main drawer: ${line}`));
+        await page.waitForSelector("#phone-right .empty-area");
+        found.push(...(await overflowing(page)).map((line) => `right drawer: ${line}`));
+        assert.equal(await page.locator('#phone-right .conv[data-view="main"]').count(), 0, "Main is in the centre, and its drawer holds no second copy");
         await page.click(listToggle);
         assert.ok(await inView(page, "#phone-left .conn"));
         found.push(...(await overflowing(page)).map((line) => `left drawer: ${line}`));
@@ -171,7 +167,8 @@ for (const viewport of PHONES) {
 
 for (const viewport of PHONES) {
   test(`${viewport.width} wide: compact composers keep 44 px controls and 16 px fields`, async () => {
-    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
+    // Main in the right area, as a visit that moved it there leaves it: the drawer's composer is Main's.
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport, { storage: MAIN_IN_RIGHT });
     try {
       const composer = page.locator('.phone-item .composer');
       await composer.waitFor();
@@ -265,7 +262,7 @@ test("with the on-screen keyboard open, the composer stays above it and only the
       view.dispatchEvent(new Event("scroll"));
     });
     assert.ok(await inView(page, '.composer[data-view="ticket:T1"]'), "the composer is inside what the keyboard leaves");
-    assert.ok(await inView(page, ".tabbar"), "the bar stays at the top of what shows");
+    assert.ok(await inView(page, ".frame > .tabbar"), "the bar stays at the top of what shows");
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("composer-input")), true, "the input keeps focus");
     assert.deepEqual(await overflowing(page), []);
   } finally {
@@ -287,6 +284,8 @@ test("the palette opens and folds Inbox, and opens Main as a centre tab", async 
     await page.fill(".palette-query", "Inbox 목록");
     await page.keyboard.press("Enter");
     assert.equal(await page.isVisible("#phone-left"), false);
+    // A fold key works outside a field: the palette hands focus back to the composer, which would type the bracket.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press("]");
     assert.ok(await page.isVisible("#phone-left"));
     await page.keyboard.press("ControlOrMeta+KeyK");
@@ -373,15 +372,23 @@ test("the left drawer has Inbox, Tickets, Main and a workspace foot; Main opens 
     assert.equal(await page.isVisible("#phone-left"), false);
     assert.equal(await page.isVisible('.phone-item .conv[data-view="main"]'), true);
     assert.equal(await page.locator('.body-tabs [role="tab"][aria-selected="true"]').textContent(), "Main");
-    // The right drawer splits Main and the job list, as the left one splits Inbox and Tickets.
+    // The right drawer is the desktop's right tab area: it holds tabs of its own, and says so when it has none.
     await page.click(".drawer-right-toggle");
-    assert.equal(await page.getAttribute("#phone-right .right-main", "aria-pressed"), "true");
-    await page.click("#phone-right .right-jobs");
+    assert.equal(await page.isVisible("#phone-right .empty-area"), true, "an empty right area says it holds nothing");
+    assert.equal(await page.locator('#phone-right .conv[data-view="main"]').count(), 0, "Main is in the centre, and not twice");
+    await page.keyboard.press("Escape");
+    // The job list opens as a tab in the centre, and can then be moved into the drawer's area.
+    await page.keyboard.press("ControlOrMeta+KeyK");
+    await page.fill(".palette-query", "작업 목록");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".phone-item .jobs-pane");
+    assert.equal(await page.locator('.body-tabs [role="tab"][aria-selected="true"]').textContent(), "작업");
+    const jobTab = page.locator('.tab:has(> .tab-label[data-view="jobs"])');
+    await jobTab.locator("summary.tab-more").click();
+    await jobTab.locator('[role="menuitem"]:has-text("오른쪽으로 이동")').click();
+    await page.click(".drawer-right-toggle");
     await page.waitForSelector("#phone-right .jobs-pane");
-    assert.equal(await page.getAttribute("#phone-right .right-jobs", "aria-pressed"), "true");
-    assert.equal(await page.locator('#phone-right .conv[data-view="main"]').count(), 0, "Main gives way");
-    await page.click("#phone-right .right-main");
-    await page.waitForSelector('#phone-right .conv[data-view="main"]');
+    assert.deepEqual(await page.locator("#phone-right .right-tabs [role=tab]").allTextContents(), ["작업"], "the drawer's own tab bar");
   } finally {
     await context.close();
   }
@@ -419,7 +426,7 @@ for (const viewport of PHONES) {
     try {
       await page.waitForSelector(".report-page");
       assert.deepEqual(await page.locator(".report-actions button").allTextContents(), ["Ticket 세션으로", "Main 대화로", "확인함"]);
-      const path = await page.locator(".location-path").boundingBox();
+      const path = await page.locator(".phone-item .location-path").boundingBox();
       const actions = await page.locator(".report-actions").boundingBox();
       assert.ok(path !== null && actions !== null && actions.y >= path.y + path.height, "actions are below the path");
       assert.deepEqual(await overflowing(page), []);
@@ -434,3 +441,53 @@ for (const viewport of PHONES) {
     }
   });
 }
+
+test("390 wide: reopening the Report the right area holds shows it in the drawer, and opens no second tab", async () => {
+  const fixture = await startConsole({
+    tickets: [{ ticketId: "R1", title: "Phone report", status: "completed", updatedAt: NOW, latestReport: { state: "ready", text: "The work is ready.", receivedAt: NOW, seq: 1 } }],
+    entries: {
+      main: [{ id: "r1", at: NOW, kind: "report", text: "report 1", report: { ticketId: "R1", seq: 1, receivedAt: NOW, state: "ready", text: "The work is ready." } }],
+      R1: [],
+    },
+  });
+  // Main in the centre and this Report's tab in the right area, as a visit that moved it into the drawer and came back to
+  // Main leaves the page. The drawer starts shut, so the centre is what a person sees.
+  const storage = {
+    "pivot.tab-layout": JSON.stringify({
+      version: 1,
+      areas: { center: { tabs: ["#/main"], activeKey: "main" }, right: { tabs: ["#/report/R1/1"], activeKey: "report:R1:1" } },
+      focusedArea: "center",
+      rightCollapsed: false,
+    }),
+  };
+  const { context, page } = await openConsole(browser, `${fixture.url}#/main`, { width: 390, height: 844 }, { storage });
+  try {
+    // Main's own card is where a person reopens it: the group starts shut, and its finished Report is the link into it.
+    const reopen = async () => {
+      const head = page.locator('.conv[data-view="main"] .report-group-head').first();
+      if (await head.getAttribute("aria-expanded") !== "true") await head.click();
+      await page.locator('.conv[data-view="main"] .report-ref').last().click();
+    };
+    const tabs = page.locator('.tab-label[data-view="report:R1:1"]');
+    await page.waitForSelector('.conv[data-view="main"] .report-group');
+    assert.equal(await page.isVisible("#phone-right"), false, "the drawer starts shut over the centre's Main");
+    assert.deepEqual([await tabs.count(), await page.isVisible("#phone-right .report-page")], [1, false], "the Report is in the drawer, out of sight");
+    await reopen();
+    await page.waitForSelector('#phone-right .report-page[data-report-view="report:R1:1"]');
+    assert.equal(await page.isVisible('#phone-right .report-page[data-report-view="report:R1:1"]'), true, "the Report shows where it lives");
+    assert.equal(await page.getAttribute(".drawer-right-toggle", "aria-expanded"), "true", "its drawer opened on it");
+    assert.equal(await onTop(page), "right");
+    assert.equal(await tabs.count(), 1, "one tab, never a second home");
+    assert.equal(await page.isVisible('.phone-item .conv[data-view="main"]'), true, "Main still waits in the centre behind the drawer");
+    // Shut the drawer and ask for the same Report again: it is already the selected tab of its area, and still has to show.
+    await page.keyboard.press("Escape");
+    assert.equal(await page.isVisible("#phone-right"), false);
+    await reopen();
+    await page.waitForSelector('#phone-right .report-page[data-report-view="report:R1:1"]', { state: "visible" });
+    assert.equal(await page.getAttribute(".drawer-right-toggle", "aria-expanded"), "true", "the drawer opens on it again");
+    assert.equal(await tabs.count(), 1, "still one tab");
+  } finally {
+    await context.close();
+    await fixture.close();
+  }
+});

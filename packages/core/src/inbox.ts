@@ -9,7 +9,7 @@
 // tells nobody, since the run that reported need not be woken for news it can do nothing with. The one bulk sweep at
 // deploy stays quiet too.
 
-import type { InboxAction, InboxHow, InboxMarks, InboxReportRef, TicketId } from "./api.ts";
+import type { InboxAction, InboxHow, InboxMark, InboxMarks, InboxReportRef, InboxWriteResult, TicketId } from "./api.ts";
 import type { ReportState } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
 import { deliverJobEnd } from "./deliver.ts";
@@ -153,8 +153,10 @@ function applyReportMark(mark: InboxMarkState, report: LatestReport, action: Ext
  * best-effort, because a sealed period has nobody to tell and a closing core may fail the hand-over. A mark handled by a
  * quiet confirmation has neither: it commits alone.
  */
-export async function inboxAction(rt: Runtime, input: InboxAction): Promise<InboxMarks> {
+export async function inboxAction(rt: Runtime, input: InboxAction): Promise<InboxWriteResult> {
   const action = checked(input);
+  // The mark this write leaves, so a page can be told one mark instead of the whole Inbox.
+  let changed: InboxMark | undefined;
   const outcome = await rt.harness.commit(async (tx): Promise<Handled | undefined> => {
     const record = await findTicketIn(tx, action.ticketId);
     if (record === undefined) throw new CoreError("unknown_ticket", `inbox: no Ticket ${action.ticketId}`);
@@ -177,6 +179,7 @@ export async function inboxAction(rt: Runtime, input: InboxAction): Promise<Inbo
         const applied = applyReportMark(mark, latest, action, now);
         if (!applied.changed) return undefined;
         marks.marks[action.ticketId] = mark;
+        changed = mark;
         // Reading and quiet confirmation send no news to Main and never wake an Executor.
         if (applied.handled === undefined || applied.handled === "read") return undefined;
         const note = handledOf(action.ticketId, await shownIn(tx, action.ticketId), latest, applied.handled);
@@ -195,6 +198,7 @@ export async function inboxAction(rt: Runtime, input: InboxAction): Promise<Inbo
         if (latest === undefined) return undefined;
         if (!applyReportMark(mark, latest, action, now).changed) return undefined;
         marks.marks[action.ticketId] = mark;
+        changed = mark;
         return undefined;
       }
       case "aside":
@@ -207,11 +211,13 @@ export async function inboxAction(rt: Runtime, input: InboxAction): Promise<Inbo
         if (action.kind === "aside") mark.aside.push(action.questionId);
         else mark.aside.splice(at, 1);
         marks.marks[action.ticketId] = mark;
+        changed = mark;
         return undefined;
       }
     }
   }, CTX);
 
   if (outcome !== undefined && outcome.how !== "bulk") void deliverJobEnd(rt, outcome.ticketId, noteToExecutor(outcome), noteKey(outcome)).catch(rt.reportExtension);
-  return readInbox(rt);
+  const inbox = await readInbox(rt);
+  return { ...inbox, changed: changed === undefined ? null : { ticketId: action.ticketId, mark: changed } };
 }

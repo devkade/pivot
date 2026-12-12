@@ -12,7 +12,7 @@
 // - A call that cannot be answered rejects with a `CoreError`. `retryable` says whether the same call may be repeated
 //   unchanged; every entry point is safe to repeat (see its idempotency note).
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { BlockEvent, HealthEntry, Report, StoredReportPicture, ReportState, ReportSurface, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
+import type { BlockEvent, HealthEntry, ImageRef, Report, StoredReportPicture, ReportState, ReportSurface, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
 import type { AbortCompactionResult, ClearInput, ClearResult, CompactInput, CompactionStatus, CompactResult, ConversationRef } from "./api-conversation.ts";
 
 export type * from "./api-conversation.ts";
@@ -109,6 +109,17 @@ export interface CreateTicketInput {
   readonly index?: number;
   /** What the Executor Session is asked to do. Non-empty. */
   readonly brief: string;
+  /**
+   * One shell command that must pass before a `ready` Report is recorded: the Ticket's own check, such as
+   * `pnpm run check:static`. Set only when the person's own words name such a check (a command, or "tests pass" as the end
+   * of the work); never invented. It is validated as a one-line command and stored on the Ticket (its periods copy it).
+   *
+   * The core runs it in the Ticket's directory before it records a ready Report. A passing run attaches the measured
+   * result to that Report's evidence; a failing one refuses the Report and returns the end of its output to the session, at
+   * most `MAX_DONE_CHECK_REFUSALS` times, after which the next ready Report is accepted with the failure attached. The gate
+   * never keeps a Ticket open and never blocks a person, and a Ticket without `doneWhen` behaves exactly as before.
+   */
+  readonly doneWhen?: string;
   /** Concise work title in the person's language: 3–5 words (2 for compact noun phrases), at most 64 characters. Missing or invalid: a generic work-report title, never the brief. */
   readonly title?: string;
   /**
@@ -222,6 +233,19 @@ export interface ReplyResult {
   readonly receipt: Receipt;
 }
 
+/** What a refused ready Report measured: the command, its result, and where this refusal sits among the allowed rounds. */
+export interface ReportRefusal {
+  readonly command: string;
+  readonly exitCode: number;
+  readonly timedOut: boolean;
+  /** The end of the command's combined output, as the session and the person read it. */
+  readonly output: string;
+  /** Which refusal this is, from 1. */
+  readonly round: number;
+  /** The refusal after which a ready Report is accepted with the failure attached. */
+  readonly maxRounds: number;
+}
+
 /** @slice S1a */
 export type ReportResult =
   /**
@@ -235,40 +259,28 @@ export type ReportResult =
    * The period already has a result, ended, or the Report is a repeat. A Report that arrives after a stop was decided is
    * also ignored, with `stage: "stopped"` (S6).
    */
-  | { readonly result: "ignored"; readonly stage: TicketStage };
+  | { readonly result: "ignored"; readonly stage: TicketStage }
+  /**
+   * A `ready` Report the Ticket's `doneWhen` check refused (done-check.ts): nothing was recorded, and the session can fix
+   * the cause and report ready again in the same run. `check.output` is the end of the command's output; `round` counts
+   * this period's refusals. After `maxRounds` the next ready Report is accepted with the failure attached as evidence.
+   */
+  | { readonly result: "refused"; readonly stage: TicketStage; readonly check: ReportRefusal };
 
-/**
- * One call from an Executor Session while it works (S10), either a heartbeat or — with `note` — a news report (S11).
- * @slice S10
- */
+/** A meaningful report of findings, decisions, scope changes or milestones since the last one. @slice S10 */
 export interface ProgressInput {
   readonly ticketId: TicketId;
-  /** What the session is doing now, in a few words. */
-  readonly step: string;
-  /** The last command it ran, or a notable fact. */
-  readonly detail?: string;
-  /** What a long step is waiting on. When nothing can happen until a person acts, report `blocked` instead. */
-  readonly blocker?: string;
-  /**
-   * Something the person should hear before the work ends, in one or two sentences: the brief's premise turned out wrong,
-   * a partial result is already usable, the work will take far longer than they expect, or a risky step is next. At most
-   * `NOTE_MAX` characters; a longer one is refused, never trimmed.
-   */
-  readonly note?: string;
+  /** Findings, decisions, scope changes or milestones and their consequence. At most 600 characters, never trimmed. */
+  readonly text: string;
 }
 
 /** @slice S10 */
 export type ProgressResult =
-  /** The heartbeat or news report was recorded as the Ticket's latest Report and relayed to the Main Session. */
+  /** The progress report was recorded and relayed to the Main Session. */
   | { readonly result: "relayed"; readonly at: number }
-  /**
-   * Nothing was written and nothing was relayed. `unchanged`: the same step was the last heartbeat; `rate`: one went out
-   * less than the relay window ago. `waitMs` is when the next heartbeat may be relayed. Only a heartbeat is skipped.
-   */
-  | { readonly result: "skipped"; readonly reason: "unchanged" | "rate"; readonly waitMs: number }
-  /** The news repeats the note this period relayed last: nothing was written and nothing was relayed. */
+  /** The report repeats the latest one: nothing was written or relayed. */
   | { readonly result: "repeat" }
-  /** This period already relayed its notes' cap; the rest are refused so a chatty session cannot become a log. */
+  /** This period already relayed its progress-report cap. */
   | { readonly result: "capped"; readonly cap: number }
   /** The Ticket ended, or a stop was decided: nothing reaches the Main Session. */
   | { readonly result: "ignored" };
@@ -333,6 +345,8 @@ export interface QuestionView {
  * the Unix epoch): the reader subtracts its own clock, so nothing here goes stale in storage.
  */
 export interface TicketActivity {
+  /** A shell job owned by this Ticket is running, even if the model run has ended to wait for it. */
+  readonly jobRunning?: true;
   /** Present when the Executor runs outside a conversation the core can observe. */
   readonly unavailable?: true;
   /** Present while a run is in flight on the Ticket's Executor conversation. */
@@ -437,7 +451,7 @@ export interface TicketSummary {
     readonly text: string;
     readonly receivedAt: number;
     readonly seq?: number;
-    /** A progress-tool heartbeat without a note. Every progress-state Report is Main/history only. */
+    /** Legacy heartbeat mark, retained for stored history. Every progress-state Report is Main/history only. */
     readonly heartbeat?: boolean;
   };
   /** The open questions, text clipped. */
@@ -492,6 +506,16 @@ export interface InboxMarks {
 }
 
 /**
+/**
+ * One write's answer: the whole Inbox, exactly as every write answered before, plus the one mark this write left (null
+ * when it changed nothing). A page that only needs to know what its own write did takes `changed` and never reads the
+ * whole map, so the answer to a 확인함 does not grow with the Inbox.
+ */
+export interface InboxWriteResult extends InboxMarks {
+  readonly changed: { readonly ticketId: TicketId; readonly mark: InboxMark } | null;
+}
+
+/**
  * One write to the Inbox. `seen` opens a final Report without handling it; `handle` is the person's own
  * handling: `read` is the quiet 확인함, which tells nobody, `explicit` the 처리 that tells Main and the Executor, `reply`
  * a message to Main about it; `unhandle` returns a handled Report to the list, read; `unread` makes a read Report fresh
@@ -539,7 +563,7 @@ export type ReadQuery =
   /** One Ticket. With `activity`, an open Ticket's view also says what its Executor is doing (`TicketView.activity`). @slice S1a */
   | { readonly kind: "ticket"; readonly ticketId: TicketId; readonly activity?: boolean }
   /** Every Ticket whose stage is `open`, oldest first. @slice S1a */
-  | { readonly kind: "open-tickets" }
+  | { readonly kind: "open-tickets"; readonly activity?: boolean }
   /** The Disposition of one Trigger. @slice S1a */
   | { readonly kind: "disposition"; readonly source: SourceInstance; readonly triggerId: string }
   /** What one Thread is subscribed to. @slice S1a */
@@ -683,6 +707,11 @@ export interface ConversationEntry {
     readonly receivedAt?: number;
     /** Kept in history and relayed to Main, but excluded from Inbox arrivals. */
     readonly heartbeat?: boolean;
+    /**
+     * The news form of the same progress Report (the Executor telling the person something rather than its usual step
+     * log). Absent on an entry written before it was served, which is ordinary progress: it is never inferred.
+     */
+    readonly note?: boolean;
   };
   /** `assistant` only: the tokens the turn reported and what they cost. */
   readonly usage?: {
@@ -694,6 +723,12 @@ export interface ConversationEntry {
     /** `cost.total`: what the provider billed, or the catalogue's estimate of it. */
     readonly cost: number;
   };
+  /**
+   * `trigger` only: the images the person sent with the message, by ref, in the order they were sent. The bytes are not
+   * here (a transcript page would be megabytes); a reader fetches them by ref. Absent on a message without images and on
+   * an entry written before images existed.
+   */
+  readonly images?: readonly ImageRef[];
 }
 
 /** @slice S9 */
@@ -818,6 +853,12 @@ export interface Core {
    * Idempotent: once a terminal result is recorded or the period has ended, further Reports return `ignored`.
    * A Report with `question`, `withdraw`, or state `blocked` or `idle` changes `TicketView.status` and `questions`
    * in the same commit as its relay (S5).
+   *
+   * A `ready` Report for a Ticket created with `doneWhen` runs that command first, in the Ticket's directory: a passing run
+   * attaches its measured result to the Report's evidence, and a failing one returns `refused` with the end of the output,
+   * recording nothing, until the last round (`MAX_DONE_CHECK_REFUSALS`) after which the ready Report is accepted with the
+   * failure attached. The gate never blocks a person: a stop decided while the command runs wins, and the Report is
+   * `ignored`.
    * Rejects `invalid_input` (unknown state, a malformed or over-limit question, `question` with `ready`/`dropped`),
    * `unknown_ticket`, `unavailable`.
    *
@@ -826,22 +867,13 @@ export interface Core {
   report(report: Report): Promise<ReportResult>;
 
   /**
-   * An Executor Session tells the Main Session what it is doing now, and — when it has news — what the person should hear
-   * before the work ends. `progress` rides the Report relay: each call is recorded as a `progress` Report, so the Main
-   * Session relays its full content in the Ticket's thread, and no result is recorded and no stage changes. A heartbeat
-   * and every other progress-state Report are Main-only, outside the Inbox. Without `note`
-   * it is a heartbeat: the step is relayed only when it differs from the last relayed
-   * heartbeat and at least the relay window has passed; otherwise nothing is written and nothing reaches the Main Session.
-   * Both forms share a three-minute minimum interval with explicit progress Reports; early calls are refused with the
-   * remaining seconds. Questions and non-progress states bypass it. With `note` it is a news report (S11): eligible words
-   * go out at once, without the fifteen-minute heartbeat window, because a note exists for the moment
-   * the window would hold; the cap in `NOTE_CAP` and the refusal of the same text twice are what bound it. Both forms move
-   * the Ticket's progress signal and neither records a result, so a run that ends right after one is still asked for its
-   * Report.
-   *
-   * Rejects `invalid_input` (empty ticketId or step, a non-string detail, blocker or note, an empty note, a note longer than
-   * `NOTE_MAX`), `unknown_ticket`, `unavailable`. A call for a Ticket that ended, or whose stop was decided, is `ignored`; a
-   * note identical to the last one this period relayed is `repeat`.
+   * An Executor sends one meaningful progress report: findings, decisions, scope changes or milestones, never a step or
+   * stage update. There is no heartbeat window or scheduled relay. Accepted reports are progress-state Reports in Main and
+   * Ticket history, outside the Inbox, and do not count as the run's outcome. The existing three-minute minimum interval is
+   * an anti-flood refusal, not a reminder to report; questions and non-progress states bypass it. The tool accepts at most
+   * 600 characters and twelve reports per period. Repeated text is not relayed again. Stored heartbeat/note flags remain readable.
+   * Rejects `invalid_input` (empty ticketId or text, non-string or overlong text), `unknown_ticket`, `unavailable`.
+   * An ended or stopping Ticket is `ignored`.
    *
    * @slice S10
    */
@@ -865,9 +897,9 @@ export interface Core {
   /**
    * Starts a new Assignment on a Ticket whose newest period ended `failed` (the Executor reported it could not do the work)
    * or faulted. It starts a new period on the same Executor conversation, like a Resume, or on a fresh one when `executor`
-   * names another Executor. A Ticket whose period is open, or that ended Completed or Dropped, returns `not_retryable`. A
-   * repeat returns the same Assignment number and starts nothing. Rejects `invalid_input`, `unknown_ticket`,
-   * `ticket_stopped`, or `unavailable`.
+   * names another Executor. A Ticket whose period is open, or that ended Completed or Dropped, returns `not_retryable`; so
+   * does a retry naming another Executor than the one an open retry already runs on. A repeat of the same call returns the
+   * same Assignment number and starts nothing. Rejects `invalid_input`, `unknown_ticket`, `ticket_stopped`, or `unavailable`.
    *
    * @slice S6
    */
@@ -964,7 +996,7 @@ export interface Core {
    *
    * @slice S12
    */
-  inbox(action: InboxAction): Promise<InboxMarks>;
+  inbox(action: InboxAction): Promise<InboxWriteResult>;
 
   /**
    * Compacts one conversation now (Main by default), through Durable's own compaction task, so Main's summary is still the

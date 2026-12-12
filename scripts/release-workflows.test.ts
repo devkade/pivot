@@ -14,8 +14,8 @@ const workflow = (name: string): string => readFileSync(join(ROOT, ".github", "w
 test("a release tag push runs the tag's gate, and nothing else triggers it", () => {
   const text = workflow("release.yml");
   assert.match(text, /on:\n {2}push:\n {4}tags: \["v\*\.\*\.\*"\]/, "the only trigger is a v*.*.* tag push");
-  assert.match(text, /node scripts\/check-release\.ts --tag "\$GITHUB_REF_NAME"/);
-  assert.match(text, /node scripts\/check-changelog\.ts --tag "\$GITHUB_REF_NAME"/);
+  assert.match(text, /node scripts\/checks\/check-release\.ts --tag "\$GITHUB_REF_NAME"/);
+  assert.match(text, /node scripts\/checks\/check-changelog\.ts --tag "\$GITHUB_REF_NAME"/);
   assert.match(text, /fetch-depth: 0/, "the gates read the tag before this one: a shallow clone has no history");
   assert.match(text, /cancel-in-progress: false/, "a release tag is never re-run into a cancellation");
 });
@@ -37,12 +37,12 @@ test("the tag workflow publishes and deploys nothing", () => {
 test("a change to CHANGELOG.md alone runs the released-section gate, because check.yml skips markdown", () => {
   const changelog = workflow("changelog.yml");
   assert.match(changelog, /paths: \["CHANGELOG\.md"\]/);
-  assert.match(changelog, /node scripts\/check-changelog\.ts --base "\$BASE"/);
+  assert.match(changelog, /node scripts\/checks\/check-changelog\.ts --base "\$BASE"/);
   assert.match(changelog, /format\('origin\/\{0\}', github\.base_ref\) \|\| github\.event\.before/, "a PR's base, or the commit a push replaced");
   assert.match(workflow("check.yml"), /\*\*\/\*\.md/, "the premise: check.yml ignores a markdown-only change");
 });
 
-test("the existing workflows still declare what docs/ci.md says they do", () => {
+test("the check workflow declares the unit and e2e jobs", () => {
   const check = workflow("check.yml");
   assert.match(check, /name: check\n/);
   for (const job of ["unit:", "e2e:"]) assert.ok(check.includes(job), `check.yml still has ${job}`);

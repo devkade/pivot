@@ -12,6 +12,17 @@ after(closeLoader);
 
 const render = (picture: Picture) => draw(createElement(part.ReportPicture, { picture }));
 
+// A diagram's only control for its source: the code icon, one stable name, and the pressed state that says which view is
+// showing (a name that renamed itself would make a screen reader hear two different buttons).
+const sourceToggle = (root: Parameters<typeof only>[0]) => {
+  const toggle = only(root, "picture-toggle");
+  assert.equal(toggle.getAttribute("aria-label"), "원문 보기");
+  assert.equal(toggle.getAttribute("title"), "원문 보기");
+  assert.equal(toggle.textContent, "", "the mark is an icon, not the `</>` characters");
+  assert.equal(tagged(toggle, "icon").length, 1);
+  return toggle;
+};
+
 test("a sequence draws actors and arrows as a diagram, with the text behind a toggle", () => {
   const root = render({
     type: "sequence",
@@ -25,59 +36,29 @@ test("a sequence draws actors and arrows as a diagram, with the text behind a to
   assert.equal(tagged(root, "picture-svg").length, 1);
   assert.match(root.textContent, /person/);
   assert.match(root.textContent, /fix the build/);
-  assert.match(only(root, "picture-toggle").textContent, /텍스트로 보기/);
+  assert.equal(sourceToggle(root).getAttribute("aria-pressed"), "false");
 });
 
-test("a structure is a graph: every node, an arrow per edge, and the edges named in the drawing", () => {
+test("stored graphs keep the readable edge list before the lazy renderer loads", () => {
   const root = render({
     type: "structure",
-    nodes: [
-      { id: "person", label: "person" },
-      { id: "core", label: "core", group: "server" },
-      { id: "db", label: "db", group: "server" },
-    ],
-    edges: [
-      { from: "person", to: "core", label: "asks" },
-      { from: "core", to: "db", label: "writes" },
-    ],
+    nodes: [{ id: "person", label: "person" }, { id: "core", label: "core", group: "server" }],
+    edges: [{ from: "person", to: "core", label: "asks" }, { from: "core", to: "core", label: "retry" }],
   });
   assert.equal(tagged(root, "picture-structure").length, 1);
-  const svg = only(root, "picture-svg");
-  for (const label of ["person", "core", "db"]) assert.match(svg.textContent, new RegExp(label));
-  assert.match(svg.textContent, /asks/, "an edge keeps its label in the drawing");
-  const arrows = walk(svg).filter((node) => node.tagName === "path" && String(node.getAttribute("markerEnd") ?? "").includes("url(#"));
-  assert.equal(arrows.length, 2, "one arrow per edge, and no unconnected boxes");
-  assert.equal(only(root, "picture-toggle").textContent, "텍스트로 보기");
+  assert.match(root.textContent, /person → core: asks/);
+  assert.match(root.textContent, /core → core: retry/);
+  assert.doesNotMatch(root.textContent, /flowchart TB|n0/);
+  assert.match(root.textContent, /asks/);
+  assert.match(root.textContent, /retry/);
+  assert.equal(sourceToggle(root).getAttribute("aria-pressed"), "false");
 });
 
-test("a graph draws a loop for an edge that returns to its own node", () => {
-  const root = render({ type: "structure", nodes: [{ id: "worker", label: "worker" }], edges: [{ from: "worker", to: "worker", label: "retries" }] });
-  const svg = only(root, "picture-svg");
-  const arrows = walk(svg).filter((node) => node.tagName === "path" && node.getAttribute("markerEnd") !== undefined);
-  assert.equal(arrows.length, 1, "the loop is drawn as one arrow back to its own node");
-  assert.match(svg.textContent, /retries/);
-});
-
-test("a cyclic graph leaves no empty layer, so every node still draws", () => {
-  // The level pass pushes every node off level 0: `a` sits below `c`, and `b` and `c` below each other. The layout must
-  // skip the levels no node landed on instead of reading the hole as a layer (#480).
-  const root = render({
-    type: "structure",
-    nodes: [
-      { id: "a", label: "a" },
-      { id: "b", label: "b" },
-      { id: "c", label: "c" },
-    ],
-    edges: [
-      { from: "b", to: "c" },
-      { from: "c", to: "b" },
-      { from: "c", to: "a" },
-    ],
-  });
-  const svg = only(root, "picture-svg");
-  const arrows = walk(svg).filter((node) => node.tagName === "path" && node.getAttribute("markerEnd") !== undefined);
-  assert.equal(arrows.length, 3, "every edge of a cyclic graph is still drawn");
-  for (const label of ["a", "b", "c"]) assert.match(svg.textContent, new RegExp(label), `the graph still draws ${label}`);
+test("new Pele pictures keep source and the source toggle available", () => {
+  const root = render({ type: "pele", source: "flowchart LR\nA --> B" });
+  assert.equal(tagged(root, "picture-pele").length, 1);
+  assert.match(root.textContent, /A --> B/);
+  assert.equal(sourceToggle(root).getAttribute("aria-pressed"), "false");
 });
 
 test("a stored structure still draws its columns, so an old Report keeps its picture", () => {
@@ -182,4 +163,85 @@ test("a file picture says it cannot read one when the page has no reader", () =>
   const root = render({ type: "file", path: "out/report.html", kind: "html" });
   assert.match(root.textContent, /out\/report\.html/);
   assert.match(root.textContent, /파일을 열 수 없습니다/);
+});
+
+// The policy a document's frame carries is the viewer's promise (#180/#226): it keeps the file from loading anything of
+// its own. A `<meta>` policy covers only the bytes that follow it, so it has to lead the document, right after its
+// doctype (#421).
+const POLICY = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">`;
+
+const confined = (html: string): string => part.withPolicy(html);
+
+/** The bytes before the policy: what the document opens with, and nothing else. */
+const lead = (html: string): string => {
+  const page = confined(html);
+  const at = page.indexOf(POLICY);
+  assert.notEqual(at, -1, `the policy is there: ${JSON.stringify(html)}`);
+  return page.slice(0, at);
+};
+
+test("the policy follows the doctype, which keeps the document in standards mode", () => {
+  for (const [document, doctype] of [
+    ["<!doctype html><html><head><title>t</title></head><body></body></html>", "<!doctype html>"],
+    ["  <!DOCTYPE HTML><h1>bare</h1>", "  <!DOCTYPE HTML>"],
+    ["<!DoCtYpE  html ><p>x</p>", "<!DoCtYpE  html >"],
+    // A leading byte order mark is stripped as the stream is read; one anywhere else is content.
+    ["\ufeff<!doctype html><p>x</p>", "\ufeff<!doctype html>"],
+    ["<!-- lead --><!doctype html><p>x</p>", "<!-- lead --><!doctype html>"],
+    ["<!-- seen --!><!doctype html><p>x</p>", "<!-- seen --!><!doctype html>"],
+  ] as const) {
+    assert.equal(lead(document), doctype, `the policy comes right after the doctype: ${JSON.stringify(document)}`);
+    assert.equal(confined(document), doctype + POLICY + document.slice(doctype.length), `and the document's own bytes are untouched: ${JSON.stringify(document)}`);
+  }
+});
+
+test("a document with no doctype gets the policy as its first byte", () => {
+  for (const document of ["<h1>bare</h1>", "<html><head><title>t</title></head><body></body></html>", "<script>window.ran = 1</script>"]) {
+    assert.equal(confined(document), POLICY + document, `the policy leads the document: ${JSON.stringify(document)}`);
+  }
+});
+
+test("a space the parser reads as content keeps the policy in front of the doctype", () => {
+  // The parser skips only ASCII whitespace before a doctype: a no-break space or an ideographic space is body text, the
+  // doctype after it is ignored, and the policy would then sit in the body where it counts for nothing (#421, review).
+  for (const document of ["\u00a0<!doctype html><img src=\"http://127.0.0.1/pixel.png\">", "\u3000<!doctype html><p>x</p>", " \ufeff<!doctype html><p>x</p>"]) {
+    assert.equal(confined(document), POLICY + document, `the policy leads the document: ${JSON.stringify(document)}`);
+  }
+});
+
+test("the policy leads every byte of a document, whatever it opens with", () => {
+  // A `<header>` and a comment that spells `<head>` both match a search for the document's own head, which used to put
+  // the policy where a browser ignores it and left the document free to load what it likes (#421).
+  for (const document of [
+    "<!doctype html><html><body><header><h1>t</h1></header><script>window.ran = 1</script></body></html>",
+    "<!doctype html><!-- <head> --><html><body><script>window.ran = 1</script></body></html>",
+    "<!doctype html><header><h1>t</h1></header><html><head></head><body></body></html>",
+    "<!doctype html><script>window.ran = 1</script><html><head><title>t</title></head><body></body></html>",
+    "<!doctype html><img src=\"http://127.0.0.1/pixel.png\"><h1>t</h1>",
+  ]) {
+    assert.equal(lead(document), "<!doctype html>", `nothing of the document's own comes before the policy: ${JSON.stringify(document)}`);
+    assert.ok(!lead(document).includes("<!--"), "and the policy is never sealed inside a comment");
+  }
+});
+
+test("the policy comes before content a comment the browser ends early would open", () => {
+  // A browser ends a comment at `-->`, at `--!>`, and at once when it opens with `<!-->` or `<!--->`. Read as longer,
+  // the comment would swallow the doctype and put the policy after the image it already opened (#421, review).
+  for (const document of [
+    '<!--><img src="http://127.0.0.1/pixel.png">--><!doctype html>',
+    '<!---><img src="http://127.0.0.1/pixel.png">--><!doctype html>',
+    '<!-- --!><img src="http://127.0.0.1/pixel.png"><!-- --><!doctype html>',
+  ]) {
+    const page = confined(document);
+    assert.ok(page.indexOf(POLICY) < page.indexOf("<img"), `the policy precedes the image: ${JSON.stringify(document)}`);
+    assert.doesNotMatch(page.slice(0, page.indexOf(POLICY)), /[^\s]/, `and nothing but whitespace comes before it: ${JSON.stringify(document)}`);
+  }
+});
+
+test("a document's frame carries no script permission at all", () => {
+  const document = '<!doctype html><html><head><title>t</title></head><body><h1>report body</h1><script>window.ran = 1</script></body></html>';
+  const page = confined(document);
+  assert.doesNotMatch(page, /script-src|nonce|allow-scripts/, "the document admits no script");
+  assert.equal(page.match(/<script/g)?.length, 1, "the document keeps its own script, unrun");
+  assert.equal(page.slice(page.indexOf(POLICY) + POLICY.length), document.slice("<!doctype html>".length), "and none of its bytes were rewritten");
 });

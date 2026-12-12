@@ -3,6 +3,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
+import { imageLimits } from "@earendil-works/pi-durable/tools";
 import { preparePivotHost, ReloadNeedsRestart, type PivotHost } from "./assemble.ts";
 import { agentBundles, type AgentBundles } from "./agent-entries.ts";
 import { composeFromConfig, type Composed } from "./compose.ts";
@@ -16,8 +17,8 @@ import { assertLayoutCurrent } from "./home-layout.ts";
 import { lifecycleLine } from "./lifecycle-log.ts";
 import { logStamp } from "./log-stamp.ts";
 import { describeFailure } from "./open-loop.ts";
-import { createEntriesPanel } from "./entries-panel.ts";
-import { createModelsPanel } from "./models-panel.ts";
+import { createEntriesPanel } from "./panels/entries-panel.ts";
+import { createModelsPanel } from "./panels/models-panel.ts";
 import { createSettingsFile } from "./settings-file.ts";
 import { AGENT_DIR, BOT_DIR, PID_PATH, paths, STATE_DIR, STORAGE_PATH, ticketWorkRoot } from "./paths.ts";
 import { openSqliteStorage } from "./storage.ts";
@@ -28,7 +29,7 @@ import { startHotReload, type HotReload } from "./hot-reload.ts";
 import { isSupervisorMessage, PROCESS_START_ENV, processStartOf, type ChildMessage, type ReloadResult } from "./supervisor-protocol.ts";
 import { canonicalJson, createChangeRecorder, recordProcessOpen } from "./process-telemetry.ts";
 import { authorityFromEnv } from "./tailnet.ts";
-import { createUpdateWatch } from "./update-check.ts";
+import { createUpdateWatch } from "./panels/update-check.ts";
 import { eventCounter } from "./event-metrics.ts";
 import { openTelemetry } from "./telemetry.ts";
 
@@ -75,7 +76,7 @@ try {
 } catch (error) {
   exitOnConfigError(error);
 }
-// Built once per process: Photon's WebAssembly for a large image in `read` (`executors.builtin.images`, on by default),
+// Built once per process: Photon for message image intake and large images in `read` (`executors.builtin.images`, on by default),
 // and the skill section's renderer, which re-reads `executors.builtin.skills` before every Executor request.
 // The pnpm store this tree was installed from is read once too: a shell that runs pnpm is told it rather than resolving
 // one from its own HOME (pnpm-store.ts).
@@ -157,11 +158,22 @@ const prepared = await preparePivotHost({
   ...(prompts.main ? { mainPromptSuffix: prompts.main } : {}),
   ...(prompts.executor ? { executorPromptSuffix: prompts.executor } : {}),
   workspaces: gitWorkspaces({ agentDir: AGENT_DIR }),
+  // A Ticket's done-when check runs with the same pnpm store the Executor's shells are told about (pnpm-store.ts), so a check
+  // in a worktree never rebuilds node_modules into a second store.
+  ...(pnpmStoreDir === undefined ? {} : { pnpmStoreDir }),
   // `server.enabled: false`: no server object, so nothing binds a port at all (structure 01, answer 4b).
   ...(config.server.enabled
     ? {
         server: {
           identity: serverIdentityOf(paths, config.instance),
+          ...(images === undefined ? {} : { images }),
+          imageLimits: () => {
+            const mainRef = effective?.mainModel ?? models.mainModel;
+            const executorRef = effective?.executorModel ?? models.executorModel;
+            const main = imageLimits(models.models.getModel(mainRef.provider, mainRef.modelId));
+            const executor = imageLimits(models.models.getModel(executorRef.provider, executorRef.modelId));
+            return { maxWidth: Math.min(main.maxWidth, executor.maxWidth), maxHeight: Math.min(main.maxHeight, executor.maxHeight), maxBytes: Math.min(main.maxBytes, executor.maxBytes) };
+          },
           // What a person's Host header must name: the public port. Under the supervisor that port is the proxy's
           // (PIVOT_PUBLIC_PORT) and this process binds a loopback port of its own that only the proxy connects to.
           door: authority === undefined ? { kind: "loopback" as const, port: publicPort ?? config.server.port ?? 0 } : { kind: "tailnet" as const, ...authority },
@@ -206,6 +218,7 @@ const prepared = await preparePivotHost({
   ...(config.main.codemode ? { mainCodemode: true, mainCodemodeInlineBudget: config.main.codemodeInlineBudget ?? 0 } : {}),
   mainLoopRounds: config.main.loopRounds,
   timeZone: config.timeZone,
+  ...(config.reportLanguage === undefined ? {} : { reportLanguage: config.reportLanguage }),
   ...(config.runtime.restartLimit === undefined ? {} : { restartLimit: config.runtime.restartLimit }),
   ...(config.runtime.compaction === undefined ? {} : { compaction: config.runtime.compaction }),
   onEvent: (event) => {

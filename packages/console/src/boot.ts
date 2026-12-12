@@ -1,5 +1,4 @@
 import type { Console } from "./lib/console.tsx";
-import { firstScreen } from "./state/frame.ts";
 import { formatRoute, hashFollower, parseRoute } from "./state/route.ts";
 
 const HEALTH_EVERY_MS = 30_000;
@@ -33,13 +32,31 @@ export async function boot({ store, actions }: Console): Promise<void> {
   // page's own run of visits, so the location bar's back and forward know whether there is a visit to go to.
   function writeRoute(push: boolean) {
     const hash = formatRoute(state.view);
-    if (location.hash === hash) return;
-    if (!push) history.replaceState({ visit: state.visit.at }, "", hash);
+    // A workspace a person emptied on purpose keeps its last URL, marked on the entry: a reload must not reseed a Main
+    // nobody opened (state/tab-layout.ts, `emptyWorkspace`).
+    const empty = state.layout.areas.center.tabs.length === 0 && state.layout.areas.right.tabs.length === 0;
+    const mark = (entry: Record<string, unknown>) => (empty ? { ...entry, emptyWorkspace: true } : entry);
+    if (location.hash === hash) {
+      if (empty) history.replaceState(mark({ visit: state.visit.at }), "", hash);
+      return;
+    }
+    if (!push) history.replaceState(mark({ visit: state.visit.at }), "", hash);
     else {
       const at = state.visit.at + 1;
-      history.pushState({ visit: at }, "", hash);
+      history.pushState(mark({ visit: at }), "", hash);
       actions.setVisit(at, at);
     }
+  }
+
+  // A workspace a person emptied stays empty across a reload: closing the last tab does not change the URL, so the
+  // entry's mark is written here rather than where a view opens (state/tab-layout.ts reads it back).
+  function markEmpty(): void {
+    const empty = state.layout.areas.center.tabs.length === 0 && state.layout.areas.right.tabs.length === 0;
+    const entry: unknown = history.state;
+    const marked = typeof entry === "object" && entry !== null && "emptyWorkspace" in entry && entry.emptyWorkspace === true;
+    if (empty === marked) return;
+    const visit = typeof entry === "object" && entry !== null && "visit" in entry && typeof entry.visit === "number" ? entry.visit : state.visit.at;
+    history.replaceState(empty ? { visit, emptyWorkspace: true } : { visit }, "", location.href);
   }
 
   // The entry's own place, as this page wrote it (history state is the browser's, so it is read as unknown).
@@ -48,17 +65,27 @@ export async function boot({ store, actions }: Console): Promise<void> {
     return typeof entry === "object" && entry !== null && "visit" in entry && typeof entry.visit === "number" ? entry.visit : undefined;
   }
 
-  // A reload keeps the entry's place; what lay ahead of it is not known, so forward starts off.
+  // A reload keeps the entry's place; what lay ahead of it is not known, so forward starts off. The emptied mark is the
+  // entry's too, and it is kept: it is what stops this reload from seeding a tab the person closed.
+  const emptiedAtLoad = (() => {
+    const entry: unknown = history.state;
+    return typeof entry === "object" && entry !== null && "emptyWorkspace" in entry && entry.emptyWorkspace === true;
+  })();
   const reloadedAt = visitOf() ?? 0;
-  history.replaceState({ visit: reloadedAt }, "");
+  history.replaceState(emptiedAtLoad ? { visit: reloadedAt, emptyWorkspace: true } : { visit: reloadedAt }, "");
   actions.setVisit(reloadedAt, reloadedAt);
 
-  // With no route named, Main is the first screen: in its sidebar beside a new tab on the desktop, its drawer's button
-  // on the phone.
+  // The areas are whatever the saved layout restored — a first visit has Main in the centre — and the URL, when it names
+  // a view, opens that one where it lives (a Report already in the right area stays there): nothing is moved to make the
+  // URL true, and a URL naming nothing seeds no tab.
   const named = parseRoute(location.hash);
-  actions.open(firstScreen(named === undefined ? undefined : await actions.resolve(named)));
+  // A workspace a person emptied keeps its URL and stays empty: the entry says so, and the URL must not seed it back.
+  // Any other entry — a reload of a page with tabs, or a link someone followed — opens what it names.
+  const nothingOpen = state.layout.areas.center.tabs.length === 0 && state.layout.areas.right.tabs.length === 0;
+  if (named !== undefined && !(emptiedAtLoad && nothingOpen)) actions.open(await actions.resolve(named), "center");
   writeRoute(false);
   store.on("view", () => writeRoute(true));
+  store.on("tabs", markEmpty);
   const followHash = hashFollower({
     hash: () => location.hash,
     resolve: actions.resolve,

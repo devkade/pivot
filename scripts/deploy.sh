@@ -119,8 +119,8 @@ for file in "$db" "$telemetry"; do
   fi
 done
 migrating=1
-"$node" packages/host/src/migrate-cli.ts --settings-only
-"$node" packages/host/src/check-config-cli.ts
+"$node" packages/host/src/cli/migrate-cli.ts --settings-only
+"$node" packages/host/src/cli/check-config-cli.ts
 
 start_bytes=0
 if [[ -f "$log" ]]; then start_bytes="$(wc -c < "$log")"; fi
@@ -128,7 +128,7 @@ switch_link "releases/$tag" "$current" activate
 switched=1
 starting=1
 if [[ "$mode" == install ]]; then
-  PIVOT_LAUNCHD_DIR="$current" "$node" packages/host/src/launchd-cli.ts install --yes
+  PIVOT_LAUNCHD_DIR="$current" "$node" packages/host/src/cli/launchd-cli.ts install --yes
 else
   launchctl bootstrap "$domain" "$plist"
 fi

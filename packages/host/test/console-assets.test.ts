@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { assetOf } from "../src/server/assets.ts";
-import { viteBin } from "../src/console-page.ts";
+import { PAGE_FILES, viteBin } from "../src/console-page.ts";
 
 // The page the gate builds and the page this file builds are the same build, run by the same entry point.
 const VITE = viteBin(fileURLToPath(new URL("../../../", import.meta.url)));
@@ -21,7 +21,7 @@ test("every file the console build writes is served, at its path below the outpu
   try {
     await promisify(execFile)(process.execPath, [VITE, "build", CONSOLE, "--outDir", out, "--emptyOutDir", "--bypass-lock"]);
     const files = (await readdir(out, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => relative(out, join(entry.parentPath, entry.name)).split(sep).join("/"));
-    assert.ok(files.includes("index.html") && files.includes("app.js") && files.includes("app.css"), `the build wrote the page: ${files.join(", ")}`);
+    assert.deepEqual(files.sort(), [...PAGE_FILES].sort(), "the build and publisher agree, including the lazy diagram chunk");
     assert.deepEqual(
       files.filter((name) => assetOf(name) === undefined),
       [],
@@ -32,6 +32,23 @@ test("every file the console build writes is served, at its path below the outpu
   }
 });
 
-test("only the three built files are served: a source path, a parent path and a manifest are not", () => {
-  for (const name of ["server.ts", "../package.json", "src/main.tsx", "app.js.map", ".gitkeep", "state/store.js"]) assert.equal(assetOf(name), undefined, name);
+// #534: fresh-process builds miss the publisher retained by an already-running supervisor.
+test("an already-running three-file publisher cannot stage the four-file console", async () => {
+  const out = await mkdtemp(join(tmpdir(), "pivot-old-publisher-"));
+  const env = { ...process.env };
+  delete env.PIVOT_CONSOLE_PUBLISH_FILES;
+  try {
+    await assert.rejects(
+      promisify(execFile)(process.execPath, [VITE, "build", CONSOLE, "--outDir", join(out, ".dist-next-old-publisher"), "--emptyOutDir", "--bypass-lock"], { env }),
+      /Restart the Pivot supervisor/,
+    );
+    assert.deepEqual(await readdir(out), [], "an incompatible gate publishes nothing, leaving the old page intact");
+  } finally {
+    await rm(out, { recursive: true, force: true });
+  }
+});
+
+test("only the four built files are served: a source path, a parent path and a manifest are not", () => {
+  assert.equal(assetOf("diagram.js")?.contentType, "text/javascript; charset=utf-8");
+  for (const name of ["server.ts", "../package.json", "src/main.tsx", "app.js.map", "diagram.js.map", "../diagram.js", "chunks/diagram.js", ".gitkeep", "state/store.js"]) assert.equal(assetOf(name), undefined, name);
 });

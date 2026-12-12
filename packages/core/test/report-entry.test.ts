@@ -106,3 +106,12 @@ test("a record from before surfaces, with no ticket id, keeps its summary and ev
   assert.equal(report?.surfaceUnreadable, undefined);
   assert.equal(report?.evidence, "ran it");
 });
+
+test("a stored note is served as a note, and an unmarked progress Report never becomes one", () => {
+  assert.equal(reportOf(data({ state: "progress", note: true })).report?.note, true, "the news form keeps the mark the core stored");
+  for (const fields of [{ state: "progress" }, { state: "progress", note: false }, { state: "progress", heartbeat: true }, { state: "progress", note: "yes" }]) {
+    const report = reportOf(data(fields)).report;
+    assert.equal(report?.note, undefined, `${JSON.stringify(fields)}: only a stored true is a note`);
+  }
+  assert.equal(reportOf(data({ state: "progress", heartbeat: true })).report?.heartbeat, true, "a heartbeat is still its own mark");
+});

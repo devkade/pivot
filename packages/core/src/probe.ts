@@ -1,13 +1,16 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { AgentDoc, CompactionEntry, ResetEntry } from "@earendil-works/pi-durable";
 import type { EntryRecord } from "@earendil-works/pi-durable";
+import { attachmentOf } from "./attachment.ts";
 import type { PivotProbe } from "./failpoints.ts";
 import { CTX } from "./ctx.ts";
-import { OutboxDoc, TicketStateDoc } from "./docs.ts";
+import { OutboxDoc, TicketStateDoc, TriggerDoc } from "./docs.ts";
 import { submitToExecutor } from "./executor-context.ts";
+import { parseTriggerRef, triggerKeyOf } from "./ids.ts";
 import { sweepOutbox } from "./recovery.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { endedOf, findTicketRead, inputOf, periodsIn } from "./ticket-lookup.ts";
+import { triggerFromState } from "./trigger-state.ts";
 
 const textOf = (message: Message): string => {
   const content = message.content as string | { type: string; text?: string }[];
@@ -110,6 +113,17 @@ export function createProbe(rt: Runtime): PivotProbe {
     },
     async executorPrompt(ticketId) {
       return (await rt.harness.snapshot(AgentDoc, await laneOf(ticketId), CTX))?.instructions;
+    },
+    async attachment(ref) {
+      const stored = await attachmentOf(rt, ref);
+      if (stored === undefined) return undefined;
+      return { ref: stored.ref, mimeType: stored.mimeType, data: stored.data, base64Length: stored.base64Length, width: stored.width, height: stored.height };
+    },
+    async trigger(ref) {
+      const parsed = parseTriggerRef(ref);
+      if (parsed === undefined) return undefined;
+      const state = await rt.harness.snapshot(TriggerDoc, triggerKeyOf(parsed.source, parsed.triggerId), CTX);
+      return state === undefined ? undefined : triggerFromState(state);
     },
     async mainCompactions() {
       let count = 0;

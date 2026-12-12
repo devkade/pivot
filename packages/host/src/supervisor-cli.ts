@@ -148,7 +148,7 @@ async function gate(): Promise<{ ok: boolean; output: string }> {
     if (!built.ok || built.dir === undefined) return { ok: false, output: `console build failed:\n${built.output}` };
     staged = built.dir;
   }
-  const config = await run(process.execPath, [join(REPO, "packages/host/src/check-config-cli.ts")]);
+  const config = await run(process.execPath, [join(REPO, "packages/host/src/cli/check-config-cli.ts")]);
   if (!config.ok) {
     if (staged !== undefined) await discardPage(staged);
     return { ok: false, output: `check-config failed:\n${config.output}` };

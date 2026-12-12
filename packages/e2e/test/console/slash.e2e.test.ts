@@ -170,7 +170,6 @@ for (const [viewport, rules, colorScheme] of [
   test(`${viewport.width} wide, ${colorScheme}: / lists every command, a click on /help runs it, and the menu, /help's and /session's lines keep the look rules`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/main`, viewport, { colorScheme });
     try {
-      if (viewport.width <= 720) await page.click(".drawer-right-toggle");
       await page.click(FIELD);
       await page.keyboard.type("/");
       await page.waitForSelector(MENU);

@@ -73,7 +73,10 @@ test("LR1: after two compactions an answer, a status question and an old-work re
 });
 
 test("LR2: every summary is bounded and smaller than the context it replaced; the open Tickets carry over", TEST_OPTIONS, async () => {
-  await withCompaction({ ...COMPACTING }, async (world) => {
+  // Little is kept verbatim, so a compaction always replaces much more than the summary and the kept messages together: the
+  // Main prompt is part of every request the window counts, so a larger prompt starts the first compaction with fewer
+  // message characters, and a kept window that is large against them would make the context grow across a compaction.
+  await withCompaction({ ...COMPACTING, compaction: { ...COMPACTING.compaction, keepRecentTokens: 100 } }, async (world) => {
     const { a, b } = await threeTickets(world);
     const samples: { summary: string; before: number; after: number }[] = [];
     let seen = 0;

@@ -17,6 +17,8 @@ interface RoleRow {
   readonly role: string;
   readonly model: ModelRef;
   readonly thinkingLevel?: string;
+  readonly inheritedThinkingLevel?: string;
+  readonly builtinThinkingLevel?: string;
   readonly path: string;
   readonly inEffect: boolean;
 }
@@ -27,7 +29,8 @@ interface Option {
 }
 
 interface ModelChange {
-  readonly model: ModelRef;
+  // Left out when only the level changes: the host keeps the model the file holds, so a stale row cannot write one back.
+  readonly model?: ModelRef;
   readonly thinkingLevel?: string | null;
 }
 
@@ -52,15 +55,14 @@ function modelOptions(row: Pick<RoleRow, "model">, catalogue: readonly Catalogue
   return { value, stale, groups };
 }
 
-// Only Main's: the Executor's level is its own entry's setting (`executors.builtin.thinking`). The first option drops
-// the key so the host's default applies.
-function levelOptions(row: Pick<RoleRow, "role" | "model" | "thinkingLevel">, catalogue: readonly CatalogueItem[]) {
-  if (row.role !== "main") return undefined;
+// Clearing a level removes only that role's key; the Executor then inherits the shared default.
+function levelOptions(row: RoleRow, catalogue: readonly CatalogueItem[]) {
   const model = catalogue.find((item) => item.provider === row.model.provider && item.model === row.model.model);
   const level = row.thinkingLevel;
-  const fallback = { value: "", label: `기본 사고 수준${level === undefined ? "" : ` (${thinkingLabel(level)})`}` };
+  const fallback = { value: "", label: row.role === "executor" ? `상속 (${row.inheritedThinkingLevel === undefined ? "기본값" : thinkingLabel(row.inheritedThinkingLevel)})` : `기본 사고 수준${level === undefined ? "" : ` (${thinkingLabel(level)})`}` };
   const levels = model?.thinkingLevels ?? [];
-  return { value: level !== undefined && levels.includes(level) ? level : "", options: [fallback, ...levels.map((value) => ({ value, label: thinkingLabel(value) }))] };
+  const stale = row.role === "executor" && level !== undefined && !levels.includes(level) ? [{ value: level, label: `${thinkingLabel(level)} (현재 지원되지 않음)`, disabled: true }] : [];
+  return { value: row.role === "main" && level !== undefined && !levels.includes(level) ? "" : level ?? "", options: [fallback, ...stale, ...levels.map((value) => ({ value, label: thinkingLabel(value) }))] };
 }
 
 const SELECT = "model-select min-w-0 max-w-none rounded-sm border border-solid border-soft bg-paper px-1 text-xs disabled:opacity-60 phone:text-[16px]";
@@ -101,15 +103,19 @@ function ModelRow({ row, catalogue, busy, send }: { readonly row: RoleRow; reado
         {levels && (
           <select
             className={levelSelectClass}
-            aria-label="Main 사고 수준"
+            aria-label={`${role} 사고 수준`}
             disabled={busy}
             value={levels.value}
-            onChange={(event) => void send("main", { model: row.model, thinkingLevel: event.currentTarget.value || null })}
+            onChange={(event) => {
+              const level = event.currentTarget.value;
+              void send(row.role, { thinkingLevel: level === "" ? null : level });
+            }}
           >
-            {levels.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            {levels.options.map((option) => <option key={option.value} value={option.value} disabled={"disabled" in option && option.disabled === true}>{option.label}</option>)}
           </select>
         )}
       </div>
+      {row.builtinThinkingLevel !== undefined && <p className={panelStyles.meta}>실제 built-in Executor에는 executors.builtin.thinking ({thinkingLabel(row.builtinThinkingLevel)})이 우선 적용됩니다.</p>}
     </div>
   );
 }
@@ -173,6 +179,7 @@ export function Models({ api, modelSaved, ref }: PanelSectionProps) {
         body: JSON.stringify({ role, ...body }),
       });
       setRoles((previous) => previous?.map((row) => (row.role === result.row.role ? result.row : row)));
+      await load();
       void modelSaved?.(result.row.role);
       setNote(`${ROLES[result.row.role] ?? result.row.role}: ${APPLIED[result.applied] ?? result.applied}${result.warning === undefined ? "" : ` — ${result.warning}`}`);
     } catch (failure) {

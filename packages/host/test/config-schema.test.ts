@@ -43,6 +43,25 @@ describe("the sample settings file", () => {
 });
 
 describe("the generated editor schema", () => {
+  it("describes every leaf delivered to the editor, including extension entry fields", () => {
+    const check = (value: unknown, path: string): void => {
+      assert.ok(value !== null && typeof value === "object", `${path} must be a schema`);
+      const schema = value as { properties?: Record<string, unknown>; description?: unknown; additionalProperties?: unknown };
+      if (schema.properties) {
+        for (const [key, property] of Object.entries(schema.properties)) {
+          if (key !== "$schema") check(property, `${path}.${key}`);
+        }
+      } else {
+        assert.ok(typeof schema.description === "string", `${path} needs a description`);
+        assert.ok(schema.description.trim().length > 0, `${path} needs a non-empty description`);
+      }
+      if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
+        check(schema.additionalProperties, `${path}.*`);
+      }
+    };
+    check(configJsonSchema(loaded.entries), "config");
+  });
+
   it("validates the sample settings file", () => {
     assert.equal(validate.check(sample), true);
   });

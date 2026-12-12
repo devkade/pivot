@@ -10,6 +10,12 @@ function laterThan(id: string, than: string | undefined): boolean {
   return than === undefined || BigInt(id) > BigInt(than);
 }
 
+// A message id is a Snowflake, so one less sits below it and above everything before it: a baseline there keeps the
+// history out and still lets a read include the message itself.
+function justBefore(id: string): string {
+  return String(BigInt(id) - 1n);
+}
+
 function historyReader(transport: DiscordTransport, channelId: string, retry: () => void) {
   return async (after: string, limit: number) => {
     try {
@@ -68,6 +74,10 @@ export function createReceiver(deps: ReceiverDeps): Receiver {
   // Live events for a channel that is behind wait for catch-up (CP-D3). Its optional scan position includes
   // skipped records, but is never persisted as the core's delivery cursor.
   const behind = new Map<string, string | undefined>();
+  // Channels waiting for a baseline. Catch-up never reads one (from its start it would take in the history the seed
+  // keeps out, CP-D4); a live message in one is taken as the baseline instead (adoptBaseline).
+  const unseeded = new Set<string>();
+  // When the catch-up state last changed: the health entry's age.
   let catchUpAt = now();
   let queue: Promise<void> = Promise.resolve();
   const retries = new Set<Promise<void>>();
@@ -89,19 +99,61 @@ export function createReceiver(deps: ReceiverDeps): Receiver {
         return queue;
       }
 
-      function markBehind(channelId: string): void {
-        if (behind.has(channelId)) return;
-        behind.set(channelId, undefined);
-        catchUpAt = now();
+      // Runs `task` on the ordered queue after retryMs, and keeps whenIdle waiting until it has run.
+      function retryLater(task: () => Promise<void>): void {
         let done!: () => void;
         const retry = new Promise<void>((resolve) => (done = resolve));
         retries.add(retry);
         schedule(() => {
-          void enqueue(() => catchUp(channelId)).finally(() => {
+          void enqueue(task).finally(() => {
             retries.delete(retry);
             done();
           });
         }, retryMs);
+      }
+
+      function markBehind(channelId: string): void {
+        if (behind.has(channelId)) return;
+        behind.set(channelId, undefined);
+        catchUpAt = now();
+        retryLater(() => catchUp(channelId));
+      }
+
+      // Seeds a channel with no stored cursor at its newest message, so history from before Pivot watched it stays out
+      // (CP-D4). A failed read is the channel's own: it stays pending and retried, and the pass around it goes on.
+      async function seed(channelId: string): Promise<void> {
+        try {
+          const [newest] = await transport.getMessages(channelId, 1);
+          await context.cursors.seed(source, discordThreadKey(channelId), newest?.id ?? "0");
+        } catch (error) {
+          // A channel that is gone has no history to keep out and nothing to retry: stop waiting for it.
+          if (error instanceof DiscordGoneError) {
+            if (unseeded.delete(channelId)) catchUpAt = now();
+            return;
+          }
+          console.error(`discord messenger: seeding channel ${channelId} failed:`, error instanceof Error ? error.message : error);
+          unseeded.add(channelId);
+          catchUpAt = now();
+          retryLater(() => seed(channelId));
+          return;
+        }
+        // The channel has its baseline: health stops naming it.
+        if (unseeded.delete(channelId)) catchUpAt = now();
+      }
+
+      // A live message in a channel whose baseline never landed becomes that baseline, anchored just before itself: the
+      // history from before Pivot watched it stays out, and the message is taken instead of waiting behind a baseline
+      // that would land past it. false: the write failed, so the channel keeps waiting for its own seed retry.
+      async function adoptBaseline(event: DiscordMessageEvent): Promise<boolean> {
+        const channelId = event.channelId;
+        try {
+          await context.cursors.seed(source, discordThreadKey(channelId), justBefore(event.id));
+        } catch (error) {
+          console.error(`discord messenger: baseline for channel ${channelId} failed:`, error instanceof Error ? error.message : error);
+          return false;
+        }
+        if (unseeded.delete(channelId)) catchUpAt = now();
+        return true;
       }
 
       // Best effort: a failed reaction or an unusable reply target never blocks delivery. Only top-level messages
@@ -147,17 +199,18 @@ export function createReceiver(deps: ReceiverDeps): Receiver {
       }
 
       // Every listed Thread, or only `only` (a retry). A channel with no listed cursor resumes from what this object
-      // delivered, else from its start.
+      // delivered, else from its start. A channel still waiting for its baseline is skipped: its seed retry owns it.
       async function catchUp(only?: string): Promise<void> {
         const listed = await context.cursors.list(source);
         const targets = new Map<string, string>();
         for (const c of listed) if (c.threadKey.startsWith(KEY_PREFIX)) targets.set(channelOf(c.threadKey), c.after);
         if (only !== undefined) {
-          await catchUpChannel(only, targets.get(only) ?? cursor.get(only) ?? "");
+          if (!unseeded.has(only)) await catchUpChannel(only, targets.get(only) ?? cursor.get(only) ?? "");
         } else {
           for (const top of topChannels) if (!targets.has(top)) targets.set(top, cursor.get(top) ?? "");
           for (const [channelId, after] of targets) {
             if (!active) return;
+            if (unseeded.has(channelId)) continue;
             await catchUpChannel(channelId, after);
           }
         }
@@ -170,6 +223,7 @@ export function createReceiver(deps: ReceiverDeps): Receiver {
           if (isOwn(event) || event.author.id === open?.botUserId) return Promise.resolve(deps.posted(event));
           return enqueue(async () => {
             if (behind.has(event.channelId)) return;
+            if (unseeded.has(event.channelId) && !(await adoptBaseline(event))) return;
             await ingest(event);
           });
         },
@@ -192,15 +246,17 @@ export function createReceiver(deps: ReceiverDeps): Receiver {
       deps.connected(open.botUserId);
       started = true;
       // First start of each watched channel: seed it at its newest message so older history is not ingested (CP-D4);
-      // a channel added later is seeded the same way. start resolves after the catch-up, so what was posted while
-      // Pivot was down arrives before anything live.
+      // a channel added later is seeded the same way, and one whose read failed is retried without holding up the
+      // others. start resolves after the catch-up, so what was posted while Pivot was down arrives before anything live.
       await enqueue(async () => {
         const listed = await context.cursors.list(source);
         for (const top of topChannels) {
-          const channelKey = discordThreadKey(top);
-          if (listed.some((c) => c.threadKey === channelKey)) continue;
-          const [newest] = await transport.getMessages(top, 1);
-          await context.cursors.seed(source, channelKey, newest?.id ?? "0");
+          if (listed.some((c) => c.threadKey === discordThreadKey(top))) {
+            // A stored cursor is a baseline, whoever wrote it: never keep a channel waiting past one.
+            if (unseeded.delete(top)) catchUpAt = now();
+            continue;
+          }
+          await seed(top);
         }
         await catchUp();
       });
@@ -216,6 +272,12 @@ export function createReceiver(deps: ReceiverDeps): Receiver {
     health(): readonly HealthEntry[] {
       const status: HealthStatus =
         connection.state === "connected" ? "ok" : connection.state === "error" ? "degraded" : "down";
+      // Both ways a channel can still owe messages: a Thread behind its cursor, and a channel whose baseline never
+      // landed, which no catch-up can read until it has one.
+      const pending = [
+        behind.size === 0 ? undefined : `${behind.size} thread(s) behind`,
+        unseeded.size === 0 ? undefined : `not seeded: ${[...unseeded].join(", ")}`,
+      ].filter((line): line is string => line !== undefined);
       return [
         {
           key: "connection",
@@ -225,8 +287,8 @@ export function createReceiver(deps: ReceiverDeps): Receiver {
         },
         {
           key: "catch-up",
-          status: behind.size === 0 ? "ok" : "degraded",
-          detail: behind.size === 0 ? "caught up" : `${behind.size} thread(s) behind`,
+          status: pending.length === 0 ? "ok" : "degraded",
+          detail: pending.length === 0 ? "caught up" : pending.join("; "),
           updatedAt: catchUpAt,
         },
       ];

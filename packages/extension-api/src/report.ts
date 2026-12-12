@@ -1,3 +1,5 @@
+import type { ExecutorImage } from "./executor.ts";
+
 export type ReportState = "progress" | "idle" | "ready" | "blocked" | "failed" | "dropped";
 
 export type AssignmentReason = "start" | "retry" | "resume";
@@ -9,6 +11,12 @@ export interface Assignment {
   readonly number: number;
   // The request on start; the person's new message on resume.
   readonly brief: string;
+  // Materialized at handoff, never stored in the Ticket input. Append these parts when submitting the brief as a model
+  // input. Restored opening images precede new images, and their trace is in firstBrief: include that brief too if the
+  // current brief does not already contain it. A profile-less Executor gets the opening images again on retry/resume,
+  // since the core cannot read its context. The brief may also carry image fitting/missing-document notes.
+  // Absent leaves the text-only path unchanged.
+  readonly images?: readonly ExecutorImage[];
   // The Ticket's first brief, present on a later Assignment (retry, resume). An Executor whose conversation no longer
   // reads it (`ExecutorConversation.reads`, after a compaction) sends it again: the brief above says only what is new.
   readonly firstBrief?: string;
@@ -48,9 +56,6 @@ export type ReportPicture =
       readonly actors: readonly string[];
       readonly messages: readonly { readonly from: string; readonly to: string; readonly label: string }[];
     }
-  // A graph: nodes and the edges between them, drawn as boxes joined by labelled arrows. `group` names the container a
-  // node belongs to, so several boxes that are one part of the system read as one.
-  | { readonly type: "structure"; readonly nodes: readonly ReportGraphNode[]; readonly edges: readonly ReportGraphEdge[] }
   // Bar and line: one value per category. Scatter: x and y pairs. Always with a table view of the values.
   | (ReportChartLabels & {
       readonly type: "chart";
@@ -59,10 +64,10 @@ export type ReportPicture =
       readonly series: readonly ReportChartValues[];
     })
   | (ReportChartLabels & { readonly type: "chart"; readonly variant: "scatter"; readonly series: readonly ReportChartPoints[] })
-  // Mermaid source, drawn by the console's bundled renderer in strict security mode; the source is the fallback.
-  | { readonly type: "mermaid"; readonly source: string }
+  // Mermaid-syntax source rendered by Pele; the source is also the text and error fallback.
+  | { readonly type: "pele"; readonly source: string }
   // A file inside the Ticket's working folder: the report shows a preview card and opens it by its kind.
-  | { readonly type: "file"; readonly path: string; readonly kind: "html" | "image" | "markdown" };
+  | { readonly type: "file"; readonly path: string; readonly kind: "html" | "image" | "markdown" | "video" };
 
 /** One node of a structure graph. `id` is what its edges name; `label` is what a person reads. */
 export interface ReportGraphNode {
@@ -88,7 +93,9 @@ export interface StoredReportStructureColumns {
 export type StoredReportPicture =
   | ReportPicture
   | { readonly type: "table"; readonly columns: readonly string[]; readonly rows: readonly (readonly string[])[] }
-  | StoredReportStructureColumns;
+  | StoredReportStructureColumns
+  | { readonly type: "structure"; readonly nodes: readonly ReportGraphNode[]; readonly edges: readonly ReportGraphEdge[] }
+  | { readonly type: "mermaid"; readonly source: string };
 
 /** One verification command and the lines it printed. */
 export interface ReportCommand {

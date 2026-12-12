@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
-import type { AssignmentProgress, ExecutorContext, ExecutorRun, ProgressOutcome, Report, RunOutcome } from "@pivot/extension-api";
+import type { AssignmentProgress, ExecutorContext, ExecutorInput, ExecutorRun, ProgressOutcome, Report, RunOutcome } from "@pivot/extension-api";
 import type { ProgressResult } from "./api.ts";
 import { createFileClaimStore } from "./claim-store.ts";
 import { CTX } from "./ctx.ts";
@@ -22,7 +22,7 @@ export function workRootOf(rt: Runtime): string {
 
 function progressOutcome(result: ProgressResult): ProgressOutcome {
   if (result.result === "relayed") return "relayed";
-  if (result.result === "skipped") return "throttled";
+  if (result.result === "capped") return "throttled";
   return "ignored";
 }
 
@@ -53,14 +53,14 @@ async function recordSubmission(rt: Runtime, ticketId: string, key: string): Pro
 }
 
 // The Report states that say something about how a run ended: everything except `progress`, which a session sends while it
-// is still working, whether the progress tool marked it a heartbeat or a note (its `note` field, S11). `idle` is one of them on purpose: a session that
+// is still working. `idle` is one of them on purpose: a session that
 // reports idle is deliberately waiting for a person, and a nudge would only force it to fail the Ticket.
 const REPORTED_STATES: ReadonlySet<string> = new Set(["ready", "failed", "dropped", "blocked", "idle"]);
 
 // A `progress` Report that asks the person a question also answers the run: the session handed a decision to a person and
 // is waiting, the Ticket reads `attention`, and Main asks. Nudging it would only push the session to report `failed`
 // before the person had a chance to answer (packages/e2e compaction K4 failed that way). A `progress` Report with no
-// question, a heartbeat or a note, still does not count.
+// question still does not count.
 function endsRun(report: StoredReport): boolean {
   if (REPORTED_STATES.has(report.state)) return true;
   return report.state === "progress" && typeof report.question === "string" && report.question.trim() !== "";
@@ -71,7 +71,7 @@ function endsRun(report: StoredReport): boolean {
 // `reported` used to be "any Report since the submission", so a `report(state: progress)` counted as the run having done
 // its job: a session that reported progress and was then cut off at `maxTurns` left the Ticket in `settle` with no run
 // left, no nudge and no `failed` Report, and a restart could not revive it (ticket 4d1a98966bb7e16e). A progress Report
-// is a heartbeat about the work, never a claim about the run's outcome, so only a Report in one of the states above
+// is a progress report about the work, never a claim about the run's outcome, so only a Report in one of the states above
 // answers a run. Durable keeps no per-run turn boundary (`pi.live.run` holds only the newest run), so "a Report that
 // arrived after the run's last turn began" cannot be observed here; a run cut off at the turn limit is continued by the
 // self-check instead (builtin-self-check.ts), which is the answer a cut-off run actually needs.
@@ -123,7 +123,7 @@ export async function submitToExecutor(
   rt: Runtime,
   ticketId: string,
   lane: ConversationId,
-  input: string,
+  input: ExecutorInput,
   key: string,
   options?: { readonly whenBusy?: "steer" | "followUp" },
 ): Promise<ExecutorRun> {
@@ -169,13 +169,11 @@ export function executorContextFor(rt: Runtime, ticket: TicketInput, lane: Conve
       progressOutcome(
         await rt.api.progress({
           ticketId: ticket.ticketId,
-          step: signal.step,
-          ...(signal.detail === undefined ? {} : { detail: signal.detail }),
-          ...(signal.blocker === undefined ? {} : { blocker: signal.blocker }),
+          text: signal.text,
         }),
       ),
   };
-  const base = { core, workDir, ticketId: ticket.ticketId, claim: createFileClaimStore(workDir) };
+  const base = { core, workDir, ticketId: ticket.ticketId, claim: createFileClaimStore(workDir), ...(ticket.reportLanguage === undefined ? {} : { reportLanguage: ticket.reportLanguage }) };
   if (lane === undefined) return base;
   return {
     ...base,

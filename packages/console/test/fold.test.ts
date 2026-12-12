@@ -5,37 +5,125 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildRows, defaultLevel, entry, toggleFold, reportBody, reportState, runOf, type Row } from "./kit.ts";
+import { buildRows, defaultLevel, entry, groupOf, toggleFold, reportBody, reportState, runOf, workedTurn, type Entry, type Row } from "./kit.ts";
 
-test("any heartbeat keeps its full text in Main, not an arrival link to a Report tab", () => {
+/** The rows Main draws: the one view that folds a Ticket's consecutive Reports into a card of their own. */
+const mainRows = (entries: readonly Entry[]): readonly Row[] => buildRows(entries, { role: "main", groups: true }).rows;
+
+test("any heartbeat keeps its full text in Main, not a link standing in for the Report", () => {
   const text = `Inspect then verify.\n\n${"Substantive detail stays readable. ".repeat(18)}\n\nFinal line is not truncated.`;
   const start = entry({ id: "heartbeat", kind: "report", text: "relay metadata", report: { state: "progress", text, heartbeat: true, ticketId: "ticket", seq: 7 } });
-  const row = buildRows([start], { role: "main" }).rows[0]!;
-  assert.equal(row.kind, "progress");
-  assert.equal(row.text, text);
-  assert.equal(row.reportTicketId, "ticket");
-  assert.equal(row.reportSeq, undefined);
-  assert.equal(buildRows([{ ...start, report: { ...start.report!, heartbeat: false } }], { role: "main" }).rows[0]?.kind, "progress", "notes, explicit and unmarked legacy progress remain Main-only");
+  const group = groupOf(mainRows([start]));
+  const [item] = group.reports;
+  assert.equal(item?.kind, "report");
+  assert.equal(item?.text, text, "the whole body, not a one-line summary");
+  assert.equal(item?.reportHeartbeat, true, "a heartbeat is marked as one");
+  assert.equal(item?.reportNote, undefined, "and is not turned into a note");
+  assert.equal(group.reportTicketId, "ticket");
+  assert.equal(group.reportState, "progress", "an interim group says where the run last stood");
 });
 
-test("every ordinary interim Report keeps full text in Main without a Report-tab arrival", () => {
+test("every ordinary interim Report keeps full text in Main, marked as a note only when the core said so", () => {
   for (const state of ["progress", "idle", "blocked", "attention", "future-interim"]) {
     const text = `${state} full interim body\nNo truncation.`;
-    const row = buildRows([entry({ id: state, kind: "report", report: { state, text, ticketId: "ticket", seq: 8 } })]).rows[0]!;
-    assert.equal(row.kind, "progress", state);
-    assert.equal(row.text, text);
-    assert.equal(row.reportSeq, undefined, "there is no Report-tab arrival link");
+    const group = groupOf(mainRows([entry({ id: state, kind: "report", report: { state, text, ticketId: "ticket", seq: 8 } })]));
+    assert.equal(group.reports[0]?.text, text, state);
+    assert.equal(group.reports[0]?.reportNote, undefined, state);
   }
+  // The core stores `note: true` on the news form. Nothing is inferred from a missing heartbeat: an entry written before
+  // the core served the mark stays ordinary progress.
+  const note = groupOf(mainRows([entry({ id: "note", kind: "report", report: { state: "progress", text: "news", ticketId: "ticket", seq: 9, note: true } })]));
+  assert.equal(note.reports[0]?.reportNote, true);
+  const old = groupOf(mainRows([entry({ id: "old", kind: "report", report: { state: "progress", text: "news", ticketId: "ticket", seq: 10 } })]));
+  assert.equal(old.reports[0]?.reportNote, undefined);
 });
 
 test("progress with an Interview keeps its Report link and structured question payload", () => {
   const interview = { messages: [] };
-  const report = { state: "progress", text: "Please decide while I work", ticketId: "ticket", seq: 8, receivedAt: 100, interview };
-  const row = buildRows([entry({ id: "question", kind: "report", report })]).rows[0]!;
-  assert.equal(row.kind, "report");
-  assert.equal(row.reportSeq, 8);
-  assert.equal(row.reportReceivedAt, 100);
-  assert.equal(row.reportInterview, interview.messages);
+  const reportEntry = { state: "progress", text: "Please decide while I work", ticketId: "ticket", seq: 8, receivedAt: 100, interview };
+  const group = groupOf(mainRows([entry({ id: "question", kind: "report", report: reportEntry })]));
+  assert.equal(group.reports[0]?.reportSeq, 8);
+  assert.equal(group.reports[0]?.reportReceivedAt, 100);
+  assert.equal(group.reports[0]?.reportInterview, interview.messages);
+});
+
+/** A Report entry as a Ticket's Executor sends one. */
+const reportOf = (id: string, ticketId: string, state: string, seq: number) =>
+  entry({ id, kind: "report", at: 1_000 + seq, report: { state, text: `${id} body`, ticketId, seq } });
+
+test("A A A is one group, and A B A is three: only the same Ticket's consecutive Reports meet", () => {
+  const one = mainRows([reportOf("r1", "A", "progress", 1), reportOf("r2", "A", "progress", 2), reportOf("r3", "A", "ready", 3)]);
+  assert.equal(one.length, 1);
+  const only = groupOf(one);
+  assert.deepEqual(only.reports.map((item) => item.id), ["r1", "r2", "r3"]);
+  assert.equal(only.reportState, "ready", "the head says where the run last stood");
+  assert.equal(only.reportContinued, undefined, "the Ticket's first run says nothing about continuing");
+  assert.equal(only.key, "r1", "the group is keyed by its first entry, so an expansion is remembered by it");
+
+  const crossed = mainRows([reportOf("a1", "A", "progress", 1), reportOf("b1", "B", "progress", 1), reportOf("a2", "A", "progress", 2)]);
+  assert.deepEqual(crossed.map((row) => row.kind), ["report-group", "report-group", "report-group"], "an older group is never reopened");
+  assert.deepEqual(crossed.map((row) => row.reportTicketId), ["A", "B", "A"]);
+  assert.equal(groupOf(crossed, 0).reportContinued, undefined);
+  assert.equal(groupOf(crossed, 2).reportContinued, true, "the second A marks the resumption");
+});
+
+test("every entry that is not a Report ends the group: a person, Main, a tool, a thought, a system line", () => {
+  for (const between of [
+    entry({ id: "person", kind: "trigger", text: "do it" }),
+    entry({ id: "answer", kind: "assistant", text: "on it" }),
+    entry({ id: "tool", kind: "tool_call", tool: "bash", args: "{}", callId: "c1" }),
+    entry({ id: "thought", kind: "thinking", text: "hmm" }),
+    entry({ id: "system", kind: "system", text: "note" }),
+  ]) {
+    const rows = mainRows([reportOf("r1", "A", "progress", 1), between, reportOf("r2", "A", "progress", 2)]);
+    assert.equal(rows.filter((row) => row.kind === "report-group").length, 2, `${between.kind} splits the run`);
+    assert.equal(groupOf(rows, 1).reportContinued, true, `${between.kind}: the run after it is a resumption`);
+  }
+});
+
+test("ready, failed and dropped close a run: a Report after one is a new group of the same Ticket", () => {
+  for (const ended of ["ready", "failed", "dropped"]) {
+    const rows = mainRows([reportOf("r1", "A", "progress", 1), reportOf("r2", "A", ended, 2), reportOf("r3", "A", "progress", 3)]);
+    assert.equal(rows.length, 2, ended);
+    assert.deepEqual(groupOf(rows, 0).reports.map((item) => item.id), ["r1", "r2"]);
+    assert.deepEqual(groupOf(rows, 1).reports.map((item) => item.id), ["r3"], `${ended} ended the run before it`);
+    assert.equal(groupOf(rows, 1).reportContinued, true);
+  }
+});
+
+test("a Report from a core with no structured fields keeps its own row and ends any group", () => {
+  const old = entry({ id: "old", kind: "report", at: 1, text: "[report ticket T1] state: ready; reply in thread discord:1\nWrite-up: done" });
+  const rows = mainRows([reportOf("r1", "A", "progress", 1), old, reportOf("r2", "A", "progress", 2)]);
+  assert.deepEqual(rows.map((row) => row.kind), ["report-group", "report", "report-group"]);
+  assert.equal(rows[1]?.reportState, "ready", "its state still comes out of Main's own header line");
+  assert.match(rows[1]?.reportBody ?? "", /Write-up: done/);
+});
+
+test("a Report the core delivered twice is drawn once, wherever the two reads fall", () => {
+  const twice = mainRows([reportOf("r1", "A", "progress", 1), reportOf("r1-again", "A", "progress", 1), reportOf("r2", "A", "progress", 2)]);
+  assert.deepEqual(groupOf(twice).reports.map((item) => item.id), ["r1", "r2"], "the same place in the count is one Report");
+  // A second read after anything else is still the same Report: its place in the count is the whole of its identity, so
+  // it cannot be drawn again in a card of its own with a count of one.
+  const afterAnswer = mainRows([reportOf("r1", "A", "progress", 1), entry({ id: "answer", at: 1_500, kind: "assistant", text: "on it" }), reportOf("r1-again", "A", "progress", 1)]);
+  assert.deepEqual(afterAnswer.flatMap((row) => row.reports?.map((item) => item.id) ?? []), ["r1"], "a read after Main's own answer is not a second card");
+  const afterEnd = mainRows([reportOf("r1", "A", "progress", 1), reportOf("r2", "A", "ready", 2), reportOf("r1-again", "A", "progress", 1)]);
+  assert.deepEqual(afterEnd.flatMap((row) => row.reports?.map((item) => item.id) ?? []), ["r1", "r2"], "nor is one after the run it ended");
+  // A read that is dropped never happened, so it cannot split the run around it: another Ticket's Report between two reads
+  // of A's Report leaves A's card open, and the Report after it joins that card instead of starting a resumption.
+  const interrupted = mainRows([reportOf("b1", "B", "progress", 1), reportOf("a1", "A", "progress", 1), reportOf("b1-again", "B", "progress", 1), reportOf("a2", "A", "progress", 2)]);
+  assert.deepEqual(interrupted.map((row) => row.reportTicketId), ["B", "A"], "one card per Ticket, not a resumption for nothing");
+  assert.deepEqual(groupOf(interrupted, 1).reports.map((item) => item.id), ["a1", "a2"], "A's card holds both of its Reports");
+  assert.equal(groupOf(interrupted, 1).reportContinued, undefined, "and says nothing about continuing");
+  const unnamed = mainRows([reportOf("r1", "A", "progress", 1), entry({ id: "loose", kind: "report", report: { state: "progress", text: "no ticket", seq: 1 } })]);
+  assert.deepEqual(unnamed.map((row) => row.kind), ["report-group", "report"], "a Report that names no Ticket cannot join one");
+});
+
+test("a Report's own document is one row of that Report, not a card of its run", () => {
+  // `report-page.tsx` draws a single Report through the same builder; folding it would hand the page a group with no body.
+  const [row] = buildRows([reportOf("r1", "A", "ready", 1)]).rows;
+  assert.equal(row?.kind, "report");
+  assert.equal(row?.reports, undefined, "grouping is Main's option, off for everything else");
+  assert.equal(row?.reportState, "ready");
 });
 
 /** One turn: a thought, then three tool calls, the last of which failed. */
@@ -61,6 +149,56 @@ test("one run is one row, and its summary counts every item and names the error"
   assert.equal(run.summary.error?.tool, "bash", "the failed tool is named");
   assert.equal(run.summary.error?.line, "Error: no such table: entries", "and its first output line, not a bare count");
   assert.equal(working, false, "every call has its result");
+});
+
+test("a run counts the files it edited, the commands it ran and how long it took", () => {
+  const run = runOf(buildRows(workedTurn, { role: "main" }).rows);
+  assert.equal(run.summary.edits, 2, "two files edited, not two edit calls counted twice over one file");
+  assert.equal(run.summary.commands, 2, "bash calls are the commands");
+  assert.equal(run.summary.elapsed, 129_000, "from the first step to the last, as the entries are stamped");
+});
+
+test("an answer is its own row, never a step the work folds away", () => {
+  const rows = buildRows([
+    ...workedTurn,
+    entry({ id: "answer", at: 131_000, kind: "assistant", text: "The divider no longer takes the rail's presses." }),
+  ], { role: "main" }).rows;
+  assert.deepEqual(rows.map((row) => row.kind), ["steps", "assistant"], "the work folds; the answer stands beside it");
+  assert.equal(rows[1]?.text, "The divider no longer takes the rail's presses.", "with its whole text, not inside a fold");
+});
+
+test("an edit that failed changed no file, so it is not counted as one", () => {
+  const run = runOf(buildRows([
+    entry({ id: "f1", at: 1_000, kind: "tool_call", tool: "edit", callId: "e1", args: JSON.stringify({ path: "/tmp/project/a.ts", oldText: "x", newText: "y" }) }),
+    entry({ id: "f2", at: 2_000, kind: "tool_result", tool: "edit", callId: "e1", isError: true, text: "Error: oldText not found" }),
+  ], { role: "main" }).rows);
+  assert.equal(run.summary.edits, 0, "nothing on disk changed");
+  assert.equal(run.summary.errors, 1, "though the failure is still named on the line");
+});
+
+test("one file edited through write and again through edit is one file", () => {
+  const run = runOf(buildRows([
+    entry({ id: "g1", at: 1_000, kind: "tool_call", tool: "write", callId: "w1", args: JSON.stringify({ path: "/tmp/project/a.ts", content: "one" }) }),
+    entry({ id: "g2", at: 2_000, kind: "tool_result", tool: "write", callId: "w1", text: "wrote a.ts" }),
+    entry({ id: "g3", at: 3_000, kind: "tool_call", tool: "edit", callId: "e1", args: JSON.stringify({ path: "/tmp/project/a.ts", oldText: "one", newText: "two" }) }),
+    entry({ id: "g4", at: 4_000, kind: "tool_result", tool: "edit", callId: "e1", text: "edited a.ts" }),
+  ], { role: "main" }).rows);
+  assert.equal(run.summary.edits, 1, "the path is counted once, whatever touched it");
+});
+
+test("an edit whose path cannot be read still counts, so the line never hides work", () => {
+  const run = runOf(buildRows([
+    entry({ id: "h1", at: 1_000, kind: "tool_call", tool: "edit", callId: "e1", args: "not json at all" }),
+    entry({ id: "h2", at: 2_000, kind: "tool_result", tool: "edit", callId: "e1", text: "edited" }),
+  ], { role: "main" }).rows);
+  assert.equal(run.summary.edits, 1);
+});
+
+test("a run that read and thought but changed nothing counts no edit and no command", () => {
+  const run = runOf(buildRows(TURN, { role: "main" }).rows);
+  assert.equal(run.summary.edits, 0, "no edit call, no edit");
+  assert.equal(run.summary.commands, 2, "the two bash calls, one of which failed");
+  assert.equal(run.summary.elapsed, 0, "the kit's entries share one timestamp");
 });
 
 test("Main and an Executor both start folded, and a run holds every step whatever its level", () => {

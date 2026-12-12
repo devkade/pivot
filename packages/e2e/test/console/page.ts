@@ -10,6 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { Models } from "@earendil-works/pi-ai";
+import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import type { BlockEvent } from "@pivot/extension-api";
 import { CoreError, type ConsoleCore, type ConversationActivity, type PartialAnswer } from "@pivot/core";
 import { startHostServer, updateOff, type HostServer, type UpdateState } from "@pivot/host";
@@ -60,6 +61,8 @@ export interface FakeEntry {
     readonly interview?: unknown;
     readonly seq?: number;
     readonly receivedAt?: number;
+    /** The news form of a progress Report, as the core stores it on the entry. */
+    readonly note?: boolean;
   };
 }
 
@@ -86,6 +89,8 @@ export interface FakeTicket {
 }
 
 export interface ConsoleFixture {
+  /** Asks for the host's picture intake: a test that pastes images needs it, and every other fixture skips its startup. */
+  readonly images?: boolean;
   readonly activity?: Readonly<Record<string, ConversationActivity>>;
   /** The instance's ticket tree exposed to Main's local media reader. */
   readonly ticketFileRoot?: string;
@@ -148,7 +153,7 @@ export interface ConsoleServer {
   setUpdate(state: UpdateState | undefined): void;
   /** Ends every open follow, as a host that goes away does; a page then reopens its follows on its own. */
   dropFollows(): void;
-  /** Holds the next message to Main in flight until `release`, so a test can act while the send waits. */
+  /** Holds the next message in flight until `release`, whether it goes to Main or to a Ticket's Executor, so a test can act while the composer waits. */
   readonly say: { hold(): void; release(): void };
   /** Makes the next answer request fail, as a host or core that is down would; the card keeps the answer and retries. */
   readonly answer: { failNext(): void; loseNext(): void };
@@ -175,7 +180,8 @@ type Listener = {
 
 type CoreTicket = { -readonly [K in keyof FakeTicket]: FakeTicket[K] };
 
-// A gate one test holds closed across a person's send to Main: the HTTP request stays in flight while the page is used.
+// A gate one test holds closed across a message a person sends, to Main or to a Ticket's Executor: the HTTP request
+// stays in flight at the core while the page is used.
 type SayGate = { hold(): void; release(): void; wait(): Promise<void> };
 function sayGate(): SayGate {
   let held: { promise: Promise<void>; resolve: () => void } | undefined;
@@ -294,7 +300,8 @@ function fakeCore(
       }
       if (action.kind === "aside" && !mark.aside.includes(action.questionId)) mark.aside.push(action.questionId);
       if (action.kind === "unaside") mark.aside = mark.aside.filter((id) => id !== action.questionId);
-      return { marks, asOf: 0 };
+      // As the core does: the whole map, and the one mark this write left for a page that asked with `?mark=1`.
+      return { marks, asOf: 0, changed: marks[action.ticketId] === undefined ? null : { ticketId: action.ticketId, mark: marks[action.ticketId] } };
     },
     // The core's answers: an open Ticket stops, a Stopped one is already stopped, any other ended one is left as it is.
     stop: async (input: { ticketId: string }) => {
@@ -332,7 +339,9 @@ function fakeCore(
     // by its trigger id, so a retry after a lost response returns the recorded one; `loseNext` records it and still fails
     // the response, which is what a lost answer looks like to the page.
     receive: async (input: unknown, options?: { deliverTo?: string; answers?: readonly string[] }) => {
-      if (options?.deliverTo === undefined) await gate.wait();
+      // A message waits at the gate whether it is for Main or for a Ticket's Executor; an answer never does, so a card's
+      // retry is not held by a test watching a send.
+      if (options?.answers === undefined) await gate.wait();
       const ticket = options?.deliverTo === undefined ? undefined : tickets.find((each) => each.ticketId === options.deliverTo);
       if (ticket?.status === "stopped") throw new CoreError("ticket_stopped", `receive: Ticket ${ticket.ticketId} was stopped and never resumes`);
       const answerIds = options?.answers;
@@ -368,6 +377,16 @@ function fakeCore(
   } as unknown as ConsoleCore;
 }
 
+/**
+ * The picture processor a running host builds: message image intake is the host's own work, so the console's page reaches
+ * it only when the fixture can prepare a picture too. Built once per process, as the host builds it once.
+ */
+let pictures: ReturnType<typeof createNodePhotonImages> | undefined;
+function preparedPictures(): ReturnType<typeof createNodePhotonImages> {
+  pictures ??= createNodePhotonImages();
+  return pictures;
+}
+
 const noModels = (): Models => ({ getAvailable: async () => [], getModel: () => undefined }) as unknown as Models;
 
 export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServer> {
@@ -395,6 +414,9 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
   const server: HostServer = await startHostServer({
     core: () => core,
     models: noModels,
+    // The console's picture intake is the host's own work: a pasted image reaches Main only when the host can prepare it,
+    // so a fixture that pastes one asks for the processor every other fixture never pays for.
+    ...(fixture.images === true ? { images: await preparedPictures() } : {}),
     identity: { instance: "console-test", home: "~", defaultHome: true },
     door: { kind: "loopback", port: 0 },
     staticDir: await builtPage(),
@@ -510,14 +532,32 @@ const DRAW_TIMEOUT_MS = 10_000;
  * A fresh page (its own storage) at `viewport`, opened on `url`, with the shell drawn. A script error fails it. `media`
  * sets the appearance and the motion preference the page reads from the system.
  */
+export interface ConsoleOptions {
+  readonly colorScheme?: "light" | "dark";
+  readonly reducedMotion?: "reduce" | "no-preference";
+  /**
+   * What the browser already had stored when the page first loads (a saved tab layout, a width). It is written once,
+   * before the page's own scripts run, and never again after a reload, so a test can start from an earlier visit.
+   */
+  readonly storage?: Readonly<Record<string, string>>;
+}
+
 export async function openConsole(
   browser: Browser,
   url: string,
   viewport: Viewport,
-  media: { colorScheme?: "light" | "dark"; reducedMotion?: "reduce" | "no-preference" } = {},
+  options: ConsoleOptions = {},
 ): Promise<{ context: BrowserContext; page: Page }> {
+  const { storage, ...media } = options;
   const context = await browser.newContext({ viewport, ...media });
   context.setDefaultTimeout(DRAW_TIMEOUT_MS);
+  if (storage !== undefined) {
+    await context.addInitScript((entries: Record<string, string>) => {
+      if (sessionStorage.getItem("pivot-test-seeded") === "1") return;
+      sessionStorage.setItem("pivot-test-seeded", "1");
+      for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
+    }, { ...storage });
+  }
   const page = await context.newPage();
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -527,7 +567,9 @@ export async function openConsole(
   });
   await page.goto(url);
   try {
-    await page.waitForSelector("#app[data-shell] .conv-rows", { state: "attached" });
+    // The shell's tab bar is the one thing every state draws: a page can open on a new tab, or on a window whose
+    // centre holds nothing, and still be ready.
+    await page.waitForSelector("#app[data-shell] .tabbar", { state: "attached" });
   } catch (error) {
     await context.close();
     throw new Error(`the page did not draw a shell${errors.length > 0 ? `: ${errors.join("; ")}` : ""}`, { cause: error });
@@ -538,3 +580,24 @@ export async function openConsole(
   }
   return { context, page };
 }
+
+/**
+ * Moves an open tab into the other area through the tab's own menu, which is the keyboard path a person has: the tray of
+ * commands (pin, place, the other area, close) that replaced the one fixed right sidebar.
+ */
+export async function moveTabToArea(page: Page, key: string, area: "center" | "right"): Promise<void> {
+  const tab = page.locator(`.tab:has(> .tab-label[data-view="${key}"])`);
+  await tab.locator("summary.tab-more").click();
+  await tab.locator('[role="menuitem"]', { hasText: area === "right" ? "오른쪽으로 이동" : "가운데로 이동" }).click();
+  await tab.locator("summary.tab-more").evaluate((node) => (node.parentElement as HTMLDetailsElement).removeAttribute("open"));
+}
+
+/** A saved layout that keeps Main in the right area, as a visit that moved it there leaves it. */
+export const MAIN_IN_RIGHT: Readonly<Record<string, string>> = {
+  "pivot.tab-layout": JSON.stringify({
+    version: 1,
+    areas: { center: { tabs: [], activeKey: undefined }, right: { tabs: ["#/main"], activeKey: "main" } },
+    focusedArea: "center",
+    rightCollapsed: false,
+  }),
+};

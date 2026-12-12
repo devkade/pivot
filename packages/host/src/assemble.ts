@@ -3,11 +3,12 @@ import type { ModelThinkingLevel, Models } from "@earendil-works/pi-ai";
 import type { CompactionSettings, HarnessOptions, ModelRef, Storage } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
-import { createPivotCore, type BuiltinExecutorOptions, type ExecutorEntryOptions, type Workspaces, type IdentityResolution, type LiveSettings, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
+import { createPivotCore, type BuiltinExecutorOptions, type DoneChecks, type ExecutorEntryOptions, type Workspaces, type IdentityResolution, type LiveSettings, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
 import type { WatchdogFactory } from "@pivot/extension-api";
 import { startHostServer, type HostServer, type HostServerOptions } from "./server/index.ts";
 import { runPivot, type RunPivotOptions } from "./open-loop.ts";
 import { loadPivotRegistry, type NamedFacet, type PivotRegistry } from "./registry.ts";
+import { doneCheckRunner } from "./done-check.ts";
 
 // Maps a conversation's agent cwd (the Executor profile's workDir) to a local ExecutionEnv; creates the directory.
 export const workDirEnv: NonNullable<HarnessOptions["env"]> = async (target) => {
@@ -44,6 +45,10 @@ export interface HostConfig {
   readonly executorPromptSuffix?: string;
   // Per-Ticket git worktrees (workspace.ts). Absent: create_ticket refuses a workspace.
   readonly workspaces?: Workspaces;
+  // The pnpm store this tree was installed from (pnpm-store.ts), handed to a Ticket's done-when check as a plain path.
+  readonly pnpmStoreDir?: string;
+  // Runs a Ticket's done-when check. Absent: the runner below is built from `builtinExecutor`, and without one no check runs.
+  readonly doneChecks?: DoneChecks;
   readonly loop?: RunPivotOptions;
   // The host's HTTP server (structure 06): the API, the page and the composed webhook routes. Absent (or
   // `server.enabled: false` in the settings): nothing listens on the port.
@@ -65,6 +70,9 @@ export interface HostConfig {
   readonly mainLoopRounds?: number;
   // The zone the read tools render times in (`config.json` `timeZone`). Absent or "UTC": ISO 8601 UTC, as before.
   readonly timeZone?: string;
+  // `config.json` `reportLanguage`: the language every Report, question and progress note is written in. Absent: each
+  // Ticket reads it off the message that opened it.
+  readonly reportLanguage?: string;
   // The resolved map a stored package name now reads as (compose.ts's `identity`), for the core's one-time migration
   // of stored identity (03). Absent: `{}`, so only the person's own rename to `user` still applies.
   readonly migrateIdentity?: Readonly<Record<string, IdentityResolution>>;
@@ -193,6 +201,19 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     ...(config.mainPromptSuffix ? { mainPromptSuffix: config.mainPromptSuffix } : {}),
     ...(config.executorPromptSuffix ? { executorPromptSuffix: config.executorPromptSuffix } : {}),
     ...(config.workspaces ? { workspaces: config.workspaces } : {}),
+    // A Ticket's done-when check runs in its own directory with the Executor shells' narrow environment; the host owns the
+    // process, the core owns the decision (done-check.ts in each).
+    ...(config.doneChecks !== undefined
+      ? { doneChecks: config.doneChecks }
+      : config.builtinExecutor === undefined
+        ? {}
+        : {
+            doneChecks: doneCheckRunner({
+              workRoot: config.builtinExecutor.workRoot,
+              agentHome: config.builtinExecutor.agentHome,
+              ...(config.pnpmStoreDir === undefined ? {} : { pnpmStoreDir: config.pnpmStoreDir }),
+            }),
+          }),
     ...(config.testHooks ? { testHooks: config.testHooks } : {}), replyNudge: config.replyNudge ?? true,
     ...(config.restartLimit !== undefined ? { restartLimit: config.restartLimit } : {}),
     ...(config.compaction ? { compaction: config.compaction } : {}),
@@ -200,6 +221,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     ...(config.mainCodemode === true ? { mainCodemode: true } : {}),
     ...(config.mainCodemodeInlineBudget === undefined ? {} : { mainCodemodeInlineBudget: config.mainCodemodeInlineBudget }), ...(config.mainLoopRounds === undefined ? {} : { mainLoopRounds: config.mainLoopRounds }),
     ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }),
+    ...(config.reportLanguage === undefined ? {} : { reportLanguage: config.reportLanguage }),
     ...(config.migrateIdentity === undefined ? {} : { migrateIdentity: config.migrateIdentity }),
   });
   const loaded = await loadPivotRegistry({ core: core.facet, extensions: config.extensions });

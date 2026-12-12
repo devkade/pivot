@@ -3,17 +3,18 @@ import { useEffect, useRef } from "react";
 import { cx } from "../lib/cx.ts";
 import { useStore } from "../lib/hooks.ts";
 import { reportEntry, ticketOf } from "../state/actions/index.ts";
-import { askingReportSeq, isResult, sameReport } from "../state/inbox.ts";
+import { belongsToReport, isResult, sameReport } from "../state/inbox.ts";
 import { WorkingIndicator } from "./working.tsx";
 import { buildRows } from "../state/rows.ts";
 import { viewKey } from "../state/store.ts";
 import { clock } from "../state/time.ts";
-import { stateLabel } from "../state/tools.ts";
+import { reportKind, reportKindLabel, reportStateWord } from "../state/model.ts";
 import type { View } from "../state/types.ts";
 import { Composer } from "./composer.tsx";
 import { useReportReaders } from "./conversation.tsx";
 import { Icon } from "./icons.tsx";
 import { ReportContent } from "./transcript.tsx";
+import { reportEvidence } from "./report-surface.tsx";
 
 const META = "font-mono text-xs text-faint";
 const CHIP = "report-flag inline-flex min-h-5 items-center rounded-full px-2 text-xs font-medium";
@@ -46,17 +47,19 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
   const report = entry?.report;
   const handled = state.inbox.marks[view.ticketId]?.handled;
   const isHandled = handled != null && report?.receivedAt !== undefined && sameReport(handled, { seq: view.seq, receivedAt: report.receivedAt });
-  const questions = (ticket?.questions ?? []).filter((question) => (question.reportSeq ?? (entry === undefined ? undefined : askingReportSeq([entry], view.ticketId, question.id))) === view.seq);
+  const questions = (ticket?.questions ?? []).filter((question) => belongsToReport(question, view, entry));
   const asking = questions.length > 0;
   // Question links keep their answer document, but an interim Report's body belongs only in Main.
   const row = entry === undefined ? undefined : report !== undefined && !isResult(report.state)
     ? { kind: "report", id: entry.id, key: entry.id, at: entry.at, reportTicketId: view.ticketId, reportInterview: report.interview?.messages,
-      ...(report.interview === undefined ? { reportBody: questions.map((question) => question.text ?? "").join("\n\n") || "중간 보고는 Main 대화에서 볼 수 있습니다." } : {}) }
+      ...(report.interview === undefined ? { reportBody: questions.map((question) => question.text ?? "").join("\n\n") || "이 보고는 Main 대화에서 볼 수 있습니다." } : {}) }
     : buildRows([entry]).rows[0];
   const flag = isHandled && !asking ? <span className={cx(CHIP, "text-ok [box-shadow:inset_0_0_0_1px_var(--soft)]")}>처리됨</span>
     : asking ? <span className={WARN_CHIP}>답변 필요</span>
     : report === undefined ? null
-    : <span className={TONE[report.state] ?? QUIET_CHIP}>{report.state === "ready" ? "완료 보고" : stateLabel(report.state)}</span>;
+    // The document says whose report it is as well as how it ended (`작업자 완료 보고`); the word itself is built from the
+    // same place the chip and the Inbox row read, so the three cannot drift apart (#556, `reportKindLabel`).
+    : <span className={TONE[report.state] ?? QUIET_CHIP} data-report-kind={reportKind({ state: report.state })}>{report.state === "ready" ? `작업자 ${reportKindLabel(reportKind({ state: report.state }))}` : reportStateWord(report.state)}</span>;
   const gate = asking ? (
     <div className="report-gate gate-banner mt-1 flex items-start gap-3 rounded-sm bg-page py-2 pr-3 pl-4 text-sm [box-shadow:inset_0_0_0_1px_var(--soft),inset_3px_0_0_color-mix(in_oklch,var(--warn)_60%,transparent)]" role="note">
       <span className="mt-0.5 flex-none text-warn"><Icon name="warn" size={18} /></span>
@@ -72,6 +75,12 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
             <p className="m-0 mt-2 flex items-baseline gap-2"><span className="text-sm font-medium">{`${ticket?.displayId ?? "Ticket"} Executor`}</span>{report?.receivedAt === undefined ? null : <time className={cx("ml-auto", META)} dateTime={new Date(report.receivedAt).toISOString()}>{clock(report.receivedAt, Date.now())}</time>}</p>
             <p className={cx("m-0", META)}>{`to you · via Main · Report #${view.seq}`}</p>
             <div className="report-flags flex flex-wrap gap-2 pt-3">{flag}</div>
+            {report === undefined || !isResult(report.state) ? null : (
+              <dl className="report-assurance m-0 mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-sm bg-page p-3 text-xs">
+                <dt className="text-mute">독립 검증</dt><dd className="report-verification m-0 text-ink">확인되지 않음</dd>
+                <dt className="text-mute">근거</dt><dd className="report-evidence-source m-0 text-ink">{reportEvidence(report)?.trim() ? "작업자 제공 · 아래 보고에서 확인" : "제공되지 않음"}</dd>
+              </dl>
+            )}
           </header>
           {row === undefined ? <p className={cx("report-missing py-7 text-center", META)}>{state.conversations.get("main")?.exhausted ? "Main 기록에 이 보고가 없습니다" : "Main 기록에서 이 보고를 불러오는 중…"}</p> : (
             <div className="report-body mt-3 flex flex-col gap-3 text-base"><ReportContent row={row} markdownKey={`${key}:${row.key ?? row.id}`} readFile={readFile} openQuestions={openQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} afterLead={gate} /></div>

@@ -11,6 +11,21 @@ export type { TriggerAPI } from "./trigger-api.ts";
 export type { ChannelAPI, ChannelPost, ChannelSendResult, SendAttempt } from "./channel-api.ts";
 export { postIsAfter } from "./channel-api.ts";
 export { splitText, textLength } from "./text.ts";
+export {
+  decodeImageData,
+  IMAGE_MAX_BASE64_BYTES,
+  IMAGE_MAX_EDGE,
+  IMAGE_REQUEST_MAX_BYTES,
+  IMAGE_UPLOAD_MAX_BYTES,
+  IMAGES_PER_MESSAGE_MAX,
+  INLINE_IMAGE_MIME_TYPES,
+  imageDimensions,
+  imageRefOf,
+  preparationLimits,
+  sniffImageMimeType,
+} from "./image.ts";
+export type { ImageMimeType, ImageRef, TriggerImage } from "./image.ts";
+export { prepareImage } from "./prepare-image.ts";
 export type { TextLimit, TextUnit } from "./text.ts";
 export { verifyHmac, verifySecret, WEBHOOK_BODY_BYTES, WEBHOOK_MAX_HEADERS } from "./webhook-api.ts";
 export type { DoorRoute, PublicReply, PublicRoute, VerifiedSender, WebhookAPI, WebhookRequest, WebhookRoute, WebhookTrigger } from "./webhook-api.ts";
@@ -29,7 +44,7 @@ export type {
   SourceCursors,
   ThreadCursor,
 } from "./context.ts";
-export { checkEvidence, profilePrompt, ticketPath } from "./executor.ts";
+export { checkEvidence, inputText, profilePrompt, ticketPath, type ExecutorInput, type ExecutorImage, type ExecutorText } from "./executor.ts";
 export type {
   AssignmentProgress,
   Claim,

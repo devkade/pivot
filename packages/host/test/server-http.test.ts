@@ -10,9 +10,9 @@ import { entryId, threadKey, verifyHmac, type WebhookAPI, type WebhookTrigger } 
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { startPivotHost } from "../src/assemble.ts";
 import { startHostServer, type HostServer, type HostServerOptions } from "../src/server/index.ts";
-import { EntryChangeError } from "../src/entries-panel.ts";
-import { ModelChangeError } from "../src/models-panel.ts";
-import { updateOff, type UpdateState } from "../src/update-check.ts";
+import { EntryChangeError } from "../src/panels/entries-panel.ts";
+import { ModelChangeError } from "../src/panels/models-panel.ts";
+import { updateOff, type UpdateState } from "../src/panels/update-check.ts";
 import { fauxModels, loopback, say, scripted, send } from "./kit.ts";
 
 const SECRET = "webhook-secret-for-the-test";
@@ -22,6 +22,11 @@ const ENTRY = entryId("forge");
 const jobCalls: string[] = [];
 // The Inbox writes the routes handed the core.
 const inboxCalls: unknown[] = [];
+// What the core answers a write with, as it does: the whole Inbox plus the one mark that write changed, if any.
+let inboxAnswer: { marks: Record<string, unknown>; asOf: number; changed?: unknown } = {
+  marks: { T1: { seen: { seq: 1, receivedAt: 10 }, handled: null, aside: [] } },
+  asOf: 1_001,
+};
 
 // Only what the routes under test call; anything else fails loudly rather than silently answering.
 function fakeCore(): ConsoleCore {
@@ -58,7 +63,7 @@ function fakeCore(): ConsoleCore {
     },
     inbox: async (action: unknown) => {
       inboxCalls.push(action);
-      return { marks: { T1: { seen: { seq: 1, receivedAt: 10 }, handled: null, aside: [] } }, asOf: 1_001 };
+      return inboxAnswer;
     },
     // The core's own answer for a Ticket it does not know; any other id stops.
     stop: async (input: { ticketId: string }) => {
@@ -147,6 +152,27 @@ test("the Inbox routes read the marks and take one action at a time, as a person
     assert.equal((await write("/api/inbox/T1/seen", { report: { receivedAt: 0 } })).status, 400, "a Report with no accept time");
     assert.equal((await send(server.port, "/api/inbox/T1/seen", { headers: loopback(server) })).status, 404, "a GET is no Inbox write");
   });
+});
+
+test("a write that changed nothing still answers the mark the Ticket has to a page that asked for one", async () => {
+  // A Report opened twice: the second write is a no-op, so the core answers `changed: null` and the Ticket keeps its mark.
+  const stored = { seen: { seq: 2, receivedAt: 10 }, handled: { seq: 2, receivedAt: 10, state: "ready", text: "done", at: 7, how: "read" }, aside: [] };
+  inboxAnswer = { marks: { T1: stored }, asOf: 1_002, changed: null };
+  try {
+    await withServer({}, async (server) => {
+      const answer = await send(server.port, "/api/inbox/T1/seen?mark=1", {
+        method: "POST",
+        headers: loopback(server, { "content-type": "application/json", origin: `http://127.0.0.1:${server.port}` }),
+        body: JSON.stringify({ report: { seq: 2, receivedAt: 10 } }),
+      });
+      assert.equal(answer.status, 200);
+      // A null here would erase the mark the page already drew: a no-op answers the mark the Ticket has (#493).
+      assert.deepEqual(answer.json(), { mark: stored, asOf: 1_002 });
+    });
+  } finally {
+    // The fake core is shared with the other Inbox routes, so a failed assertion here must not answer them differently.
+    inboxAnswer = { marks: { T1: { seen: { seq: 1, receivedAt: 10 }, handled: null, aside: [] } }, asOf: 1_001 };
+  }
 });
 
 test("the job routes read the jobs, kill one and stop Main, and a failed Receipt is dismissed, each as a person's write", async () => {

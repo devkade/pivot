@@ -26,7 +26,7 @@ import { pivotExtension as codingTools } from "@pivot/coding-tools";
 import { createPivotCore, type IdentityResolution } from "../src/index.ts";
 import { ticketIdFrom } from "../src/slug.ts";
 import { canonicalTestId, observeTicket, shownTestId } from "./ticket-alias-kit.ts";
-import type { BuiltinExecutorOptions, PivotCoreOptions, PivotEvent, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
+import type { BuiltinExecutorOptions, DoneChecks, PivotCoreOptions, PivotEvent, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
 
 export const ctx = BACKGROUND_CONTEXT;
 // The entry id the kit gives the single `executor` extension of a StartConfig.
@@ -298,6 +298,8 @@ export interface StartConfig {
   readonly executors?: Readonly<Record<string, ExecutorExtension>>;
   readonly defaultExecutor?: string;
   readonly builtin?: BuiltinExecutorOptions;
+  // The Ticket done-when runner (core done-check.ts). Absent: no Ticket carries a check and no gate runs.
+  readonly doneChecks?: DoneChecks;
   // Main's working directory, as the host passes the agent home. Absent: Main has no environment for its path tools.
   readonly mainWorkDir?: string;
   // The image processor the host hands every entry (HostServices.images): what `read` prepares a large image with.
@@ -350,6 +352,8 @@ export interface StartConfig {
   readonly mainCodemodeInlineBudget?: number;
   // The zone the read tools render times in; absent: UTC, the text every test asserted before the setting existed.
   readonly timeZone?: string;
+  // `config.json` `reportLanguage`; absent: each Ticket reads its language off the message that opened it.
+  readonly reportLanguage?: string;
   // Prompt layers, appended after the core text; absent: unchanged, byte for byte.
   readonly mainPromptSuffix?: string;
   readonly executorPromptSuffix?: string;
@@ -453,6 +457,7 @@ export async function startPivot(config: StartConfig) {
     ...(config.telemetry ? { telemetry: config.telemetry } : {}),
     ...(config.restartLimit === undefined ? {} : { restartLimit: config.restartLimit }),
     ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }),
+    ...(config.reportLanguage === undefined ? {} : { reportLanguage: config.reportLanguage }),
     ...(config.watchdogs ? { watchdogs: config.watchdogs } : {}),
     ...(config.onWatchdogError ? { onWatchdogError: config.onWatchdogError } : {}),
     ...(config.compaction === undefined ? {} : { compaction: config.compaction }),
@@ -472,6 +477,7 @@ export async function startPivot(config: StartConfig) {
     ...(config.mainPromptSuffix === undefined ? {} : { mainPromptSuffix: config.mainPromptSuffix }),
     ...(config.executorPromptSuffix === undefined ? {} : { executorPromptSuffix: config.executorPromptSuffix }),
     ...(config.workspaces === undefined ? {} : { workspaces: config.workspaces }),
+    ...(config.doneChecks === undefined ? {} : { doneChecks: config.doneChecks }),
     ...(config.migrateIdentity === undefined ? {} : { migrateIdentity: config.migrateIdentity }),
     testHooks: { ...config.testHooks, onOpen(probe) { probes.push(probe); config.testHooks?.onOpen?.(probe); } },
   });
@@ -523,6 +529,19 @@ export async function startPivot(config: StartConfig) {
 }
 
 export type Started = Awaited<ReturnType<typeof startPivot>>;
+
+// Plain idle Reports commit without a Main run, so no Main span ends to wake a telemetry waiter.
+export async function waitIdleReport(core: Started["core"], ticketId: string): Promise<void> {
+  const idle = deferred();
+  const watch = await core.watchEntries({ conversation: "main" }, (entries) => {
+    if (entries.some(({ report }) => report?.ticketId === ticketId && report.state === "idle")) idle.resolve();
+  });
+  try {
+    if ((await core.read({ kind: "ticket", ticketId }))?.status !== "idle") await within(idle.promise, `idle Report for ${ticketId}`);
+  } finally {
+    await watch.stop();
+  }
+}
 
 export async function withPivot<T>(config: StartConfig, body: (pivot: Started) => Promise<T>): Promise<T> {
   const pivot = await startPivot(config);

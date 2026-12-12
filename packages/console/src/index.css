@@ -55,6 +55,15 @@
   --error-bg: oklch(0.48 0.18 25 / 0.09);
   --ok: oklch(0.45 0.13 155);
   --warn: oklch(0.45 0.11 70);
+  /* Main's own voice in a transcript; the person's is the brand, because that is where a person acts. */
+  --speaker-main: oklch(0.46 0.09 255);
+  /* A Ticket's identity accent, five of them, chosen per Ticket from its id. They sit below --ok's lightness and away
+     from its, --error's and --warn's hues, so an accent never reads as a state. */
+  --ticket-1: oklch(0.46 0.13 245);
+  --ticket-2: oklch(0.46 0.13 305);
+  --ticket-3: oklch(0.44 0.09 200);
+  --ticket-4: oklch(0.46 0.12 350);
+  --ticket-5: oklch(0.46 0.11 40);
   /* Chart series colours, distinct at 12 px and in both appearances. */
   --chart-1: oklch(0.55 0.16 250);
   --chart-2: oklch(0.58 0.16 30);
@@ -87,6 +96,12 @@
   --error-bg: oklch(0.74 0.17 25 / 0.14);
   --ok: oklch(0.8 0.14 155);
   --warn: oklch(0.84 0.13 80);
+  --speaker-main: oklch(0.78 0.1 255);
+  --ticket-1: oklch(0.78 0.12 245);
+  --ticket-2: oklch(0.78 0.12 305);
+  --ticket-3: oklch(0.78 0.1 200);
+  --ticket-4: oklch(0.78 0.12 350);
+  --ticket-5: oklch(0.8 0.12 45);
   --chart-1: oklch(0.75 0.14 250);
   --chart-2: oklch(0.78 0.15 35);
   --chart-3: oklch(0.8 0.14 155);
@@ -276,8 +291,11 @@
 .report-picture { position: relative; margin: 12px 0; padding: 8px 12px; border: 1px solid var(--hair); border-radius: var(--radius-sm); background: var(--paper); }
 .report-picture:last-child { margin-bottom: 0; }
 .picture-tools { display: flex; justify-content: flex-end; }
-.picture-toggle { margin-bottom: 4px; padding: 0 8px; border: 1px solid var(--soft); border-radius: var(--radius-sm); background: var(--paper); color: var(--mute); font: var(--fs-1) var(--mono); cursor: pointer; }
+/* The diagram's source toggle is an icon button, the same target height as the card's own zoom control beside it. */
+.picture-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: var(--target); min-height: var(--target); margin: 0 0 4px; padding: 0 6px; border: 1px solid var(--soft); border-radius: var(--radius-sm); background: var(--paper); color: var(--mute); font: var(--fs-2) var(--mono); line-height: 1; cursor: pointer; }
 .picture-toggle:hover { color: var(--ink); }
+.picture-toggle[aria-pressed="true"] { border-color: var(--line); color: var(--ink); }
+.picture-toggle:focus-visible { outline: 2px solid var(--line); outline-offset: 2px; }
 .picture-lines { margin: 0; overflow-x: auto; font: var(--fs-1)/1.6 var(--mono); }
 .picture-line { display: block; white-space: pre; }
 .picture-line.add { color: var(--ok); }
@@ -296,11 +314,18 @@
 .prose .code-block[data-diagram="mermaid"] .diagramwrap,
 .report-picture:not(:has(.picture-tools)) .diagramwrap { padding-top: calc(var(--target) + 8px); }
 .prose .code-block[data-diagram="mermaid"] .copy { top: 4px; right: calc(var(--target) + 8px); }
-.diagramwrap svg { display: block; height: auto; max-width: 100%; }
-/* A picture that already has a tools row puts the icon in it, one row and no extra height. */
+.diagramwrap svg { display: block; height: auto; max-width: 100%; margin-inline: auto; }
+.pele { --pele-bg: var(--paper); --pele-fg: var(--ink); --pele-muted: var(--mute); --pele-line: var(--ink); --pele-surface: var(--page); --pele-surface-alt: var(--hair); --pele-border: var(--soft); --pele-accent: var(--line); --pele-font: var(--sans); }
+/* A picture that already has a tools row puts the icon in it: the source toggle and the card's zoom control are one row
+   of two buttons with the same shape, both always visible (a hover-only neighbour reads as a missing control). */
 .report-picture:has(.picture-tools) .diagramwrap { position: static; padding-top: 0; }
-.report-picture:has(.picture-tools) .picture-tools { padding-right: calc(var(--target) + 4px); }
-.report-picture:has(.picture-tools) .diagram-open { top: 8px; right: 12px; }
+.report-picture:has(.diagram-open) .picture-tools { padding-right: calc(var(--target) + 4px); }
+.report-picture:has(.diagram-open) .picture-toggle,
+.report-picture:has(.picture-tools) .diagram-open { box-sizing: border-box; width: var(--target); min-width: var(--target); height: var(--target); min-height: var(--target); margin: 0; padding: 0; border: 1px solid var(--soft); border-radius: var(--radius-sm); background: var(--paper); color: var(--mute); }
+.report-picture:has(.picture-tools) .diagram-open { position: absolute; top: 8px; right: 12px; opacity: 1; }
+.report-picture:has(.picture-tools) .diagram-open .icon { width: 14px; height: 14px; }
+.report-picture:has(.diagram-open) .picture-toggle:hover,
+.report-picture:has(.picture-tools) .diagramwrap:hover .diagram-open { color: var(--ink); background: var(--paper); }
 .diagram-open { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: var(--target); height: var(--target); border-radius: var(--radius-sm); color: var(--faint); opacity: 0; transition: opacity 120ms ease-out, color 120ms ease-out, background-color 120ms ease-out; }
 .diagram-open .icon { width: 14px; height: 14px; }
 .diagramwrap:hover .diagram-open,
@@ -363,7 +388,7 @@
 .file-open .icon { width: 14px; height: 14px; }
 .imagewrap { position: relative; display: block; width: 100%; max-width: 100%; margin: 0; padding: calc(var(--target) + 8px) 0 0; border: 0; background: none; cursor: zoom-in; }
 .imagewrap img { display: block; }
-.file-image { max-width: 100%; height: auto; border: 1px solid var(--hair); border-radius: var(--radius-sm); }
+.file-image, .file-video { max-width: 100%; height: auto; border: 1px solid var(--hair); border-radius: var(--radius-sm); }
 .file-note { margin: 0; font-size: var(--fs-2); color: var(--mute); }
 /* sugar-high writes color:var(--sh-<type>) inline and a sh__token-- class; without these the declarations are invalid
    and every token inherits the body colour. */
@@ -408,11 +433,17 @@
    into a filled band; keyboard focus also keeps the console's own 2 px ring around the grab area and thickens the line. */
 .left-split-gutter:hover, .left-split-gutter:focus-visible { background-image: linear-gradient(var(--brand), var(--brand)); }
 .left-split-gutter:focus-visible { background-size: 100% 2px; }
+/* A rail under the line starts its 28 px buttons 4 px into the strip, inside the 11.5 px the band reaches down, so the
+   band would take their presses and start a resize. The rail's own controls outrank the band instead: a press on a
+   button's top edge is the button's, and the bare strip beside and between them still grabs the divider. */
+.left-tab-row button, .left-tab-row summary { position: relative; z-index: 3; }
 .left-split-drop { position: absolute; inset: 50% 6px 6px; z-index: 10; display: grid; place-items: center; padding: 12px; text-align: center; color: var(--ink); background: var(--chrome); border: 2px dashed var(--brand); border-radius: 4px; }
 .left-drop-active { outline: 2px solid var(--brand); outline-offset: -2px; background: var(--selection); }
 
 /* The Report card an Inbox row opened: marked once, long enough to find, then quiet again. */
-.row.report[data-report-focus] {
+.row.report[data-report-focus],
+.report-group[data-report-focus],
+.report-item[data-report-focus] {
   animation: report-focus 2s ease-out;
 }
 @keyframes report-focus {
@@ -420,5 +451,75 @@
   100% { box-shadow: 0 0 0 2px transparent; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .row.report[data-report-focus] { animation: none; outline: 2px solid var(--focus); }
+  .row.report[data-report-focus],
+  .report-group[data-report-focus],
+  .report-item[data-report-focus] { animation: none; outline: 2px solid var(--focus); }
 }
+
+/* Who spoke. A person's message and Main's answer are told apart by the head of the turn: a mark with their first
+   character, their name, and the colour that belongs to them. No bubble side, no second alignment to learn. */
+.speaker-you { --speaker-accent: var(--brand); }
+.speaker-main { --speaker-accent: var(--speaker-main); }
+.speaker-executor { --speaker-accent: var(--mute); }
+.turn-who.speaker { color: var(--speaker-accent); }
+.speaker-mark {
+  align-self: center;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklch, var(--speaker-accent) 12%, var(--paper));
+  color: var(--speaker-accent);
+  font: var(--fs-1)/1 var(--sans);
+  font-weight: 600;
+}
+
+/* A Ticket's Reports, as one card per run of them. The card is the Ticket's colour: its rule, its dot and its name. */
+.ticket-accent-0 { --card-accent: var(--line); }
+.ticket-accent-1 { --card-accent: var(--ticket-1); }
+.ticket-accent-2 { --card-accent: var(--ticket-2); }
+.ticket-accent-3 { --card-accent: var(--ticket-3); }
+.ticket-accent-4 { --card-accent: var(--ticket-4); }
+.ticket-accent-5 { --card-accent: var(--ticket-5); }
+.report-group { margin: 16px 0; border-left: 2px solid var(--card-accent); }
+[data-shell="phone"] .report-group { margin: 8px 0; }
+.report-group-head { border-radius: var(--radius-md) var(--radius-md) 0 0; }
+.report-group-head:focus-visible { outline-offset: -2px; }
+.group-mark { align-self: center; width: 8px; height: 8px; border-radius: 2px; background: var(--card-accent); }
+.group-ticket { color: var(--card-accent); }
+.group-continued { color: var(--faint); }
+/* A question waits in amber, reads answered once it is not, and says so plainly when the page cannot check it. */
+.report-pointer { color: var(--mute); }
+.report-pointer[data-pointer="waiting"] { background: color-mix(in oklch, var(--warn) 10%, var(--page)); color: var(--warn); }
+.pointer-open { color: inherit; }
+/* One Report inside its run: its own state rule, and the violet edge a note has always had in this console. */
+.report-item { border-left: 2px solid var(--hair); }
+.report-item.report-ready { border-left-color: var(--ok); }
+.report-item.report-failed { border-left-color: var(--error); }
+.report-item.report-attention, .report-item.report-blocked { border-left-color: var(--warn); }
+/* A Report's kind, as Main names it on its card and on each Report inside. The word carries the kind; the colour only
+   groups it, so a reader who cannot tell these apart loses nothing. The groups follow what a kind asks of the person: a
+   a progress report is Main's own blue; a question, an approval and something to check are the amber of a wait,
+   a finish is green, a failure is red, and an idle run is
+   the grey of work that is only waiting while a cancelled one is the strongest neutral, an ended run that failed at
+   nothing. The colour is one custom property per kind, so the chip and any other drawing of the kind share it; every
+   value is a role the page already uses as text, which is why each pair passes the contrast the look test measures in
+   both appearances. */
+.report-kind {
+  --kind-accent: var(--mute);
+  border-color: color-mix(in oklch, var(--kind-accent) 45%, var(--hair));
+  background: color-mix(in oklch, var(--kind-accent) 14%, var(--paper));
+  color: var(--kind-accent);
+}
+.report-kind-progress { --kind-accent: var(--speaker-main); }
+.report-kind-question { --kind-accent: var(--warn); }
+.report-kind-ready { --kind-accent: var(--ok); }
+.report-kind-blocked { --kind-accent: var(--warn); }
+.report-kind-attention { --kind-accent: var(--warn); }
+.report-kind-idle { --kind-accent: var(--mute); }
+.report-kind-failed { --kind-accent: var(--error); }
+.report-kind-dropped { --kind-accent: var(--ink); }
+.report-kind-faulted { --kind-accent: var(--error); }
+.report-kind-report { --kind-accent: var(--mute); }
+.report-item-more > summary { font: var(--fs-1) var(--mono); }

@@ -9,3 +9,4 @@ Use state "idle" only when there is truly nothing left to do.
 Answers arrive as messages that name a question id; continue with them. Call `report` with `withdraw` listing the id of a question you no longer need answered.
 If you cannot do the work, call `report` with state "failed" and say why. Never end a run without calling `report`.
 If the person asks you to drop the work, or it should not be done, call `report` with state "dropped" and say why.
+In place of the lines above about commands run and their results: tests, lint, typecheck and CI are one `checks:` line in `text`, `evidence` holds verification from the real surface, and when none was used `text` says so.

@@ -36,8 +36,8 @@ test("the Models panel asks /api/agents with the conversation its route requires
   const box = draw(createElement(models.ModelsView, { ...read, note: "", error: "", busy: false, send: async () => undefined }));
   assert.equal(tagged(box, "ext-error").length, 0, "no refusal is drawn");
   const selects = tagged(box, "model-select");
-  assert.equal(selects.length, 3, "a model per role and Main's level; the Executor's level is its own entry's");
-  assert.deepEqual(selects.map((select) => select.getAttribute("aria-label")), ["Main 모델", "Main 사고 수준", "Executor (새 Ticket) 모델"]);
+  assert.equal(selects.length, 4, "a model and a thinking level per role");
+  assert.deepEqual(selects.map((select) => select.getAttribute("aria-label")), ["Main 모델", "Main 사고 수준", "Executor (새 Ticket) 모델", "Executor (새 Ticket) 사고 수준"]);
   // The catalogue comes from the agents answer's `catalogue.items`, one <optgroup> per provider: read from the wrong
   // field, the list held only the "(not offered now)" row and no thinking level at all.
   const offered = walk(box).filter((node) => node.tagName === "optgroup").map((group) => group.getAttribute("label"));
@@ -46,8 +46,41 @@ test("the Models panel asks /api/agents with the conversation its route requires
   assert.equal(options.some((option) => option.textContent.includes("현재 제공되지 않음")), false, "the file's models are in the catalogue");
   assert.deepEqual(
     options.map((option) => option.getAttribute("value")),
-    ["anthropic/claude-opus-5-5", "opencodex/combo/deepseek-v4.1-flash", "", "off", "low", "medium", "high", "anthropic/claude-opus-5-5", "opencodex/combo/deepseek-v4.1-flash"],
+    ["anthropic/claude-opus-5-5", "opencodex/combo/deepseek-v4.1-flash", "", "off", "low", "medium", "high", "anthropic/claude-opus-5-5", "opencodex/combo/deepseek-v4.1-flash", "", "off", "high"],
   );
+});
+
+test("Executor shows inheritance and sends only its level, including clearing it", () => {
+  const sent: unknown[] = [];
+  const box = draw(createElement(models.ModelsView, {
+    roles: [{ ...ROLES[1]!, inheritedThinkingLevel: "medium", thinkingLevel: "high", builtinThinkingLevel: "low" }],
+    catalogue: CATALOGUE.map((item) => ({ ...item, cost: { input: 0, output: 0 } })), note: "", error: "", busy: false,
+    send: async (role: string, change: unknown) => { sent.push({ role, change }); },
+  }));
+  const level = walk(box).find((node) => node.getAttribute("aria-label") === "Executor (새 Ticket) 사고 수준");
+  assert.ok(level);
+  assert.equal(level.props.value, "high");
+  assert.match(level.textContent, /상속.*중간/);
+  assert.match(box.textContent, /executors.builtin.thinking.*낮음/);
+  const change = level.props.onChange as (event: { currentTarget: { value: string } }) => void;
+  change({ currentTarget: { value: "off" } });
+  change({ currentTarget: { value: "" } });
+  assert.deepEqual(sent, [{ role: "executor", change: { thinkingLevel: "off" } }, { role: "executor", change: { thinkingLevel: null } }]);
+});
+
+test("an unsupported explicit Executor level is shown honestly but cannot be selected", () => {
+  const box = draw(createElement(models.ModelsView, {
+    roles: [{ ...ROLES[1]!, thinkingLevel: "max", inheritedThinkingLevel: "medium" }],
+    catalogue: CATALOGUE.map((item) => ({ ...item, cost: { input: 0, output: 0 } })),
+    note: "", error: "", busy: false, send: async () => undefined,
+  }));
+  const level = walk(box).find((node) => node.getAttribute("aria-label") === "Executor (새 Ticket) 사고 수준");
+  assert.ok(level);
+  assert.equal(level.props.value, "max");
+  const stale = walk(level).find((node) => node.tagName === "option" && node.getAttribute("value") === "max");
+  assert.ok(stale);
+  assert.equal(stale.props.disabled, true);
+  assert.match(stale.textContent, /현재 지원되지 않음/);
 });
 
 test("a refused read throws the host's reason", async () => {
@@ -94,4 +127,28 @@ test("97e305f5: both roles offer the models returned by the main agents route", 
       assert.deepEqual(offered.sort(), catalogue.map(({ provider, model }) => `${provider}/${model}`).sort());
     }
   }), { seed: 97, examples: [[[[0, 0]], undefined, 0]] });
+});
+
+test("a level-only change from a stale row sends the level alone, so the saved model stands (506)", async () => {
+  // Main's row as a tab that has not refreshed draws it: model A, while the file already holds B, saved elsewhere.
+  const sent: { role: string; change: unknown }[] = [];
+  const box = draw(createElement(models.ModelsView, {
+    roles: ROLES,
+    catalogue: CATALOGUE.map((item) => ({ ...item, cost: { input: 0, output: 0 } })),
+    note: "",
+    error: "",
+    busy: false,
+    send: async (role: string, change: unknown) => {
+      sent.push({ role, change });
+    },
+  }));
+  const level = walk(box).find((node) => node.tagName === "select" && node.getAttribute("aria-label") === "Main 사고 수준");
+  assert.ok(level !== undefined, "Main's level picker is drawn");
+  const change = level.props.onChange as (event: { currentTarget: { value: string } }) => void;
+  change({ currentTarget: { value: "high" } });
+  change({ currentTarget: { value: "" } });
+  assert.deepEqual(sent, [
+    { role: "main", change: { thinkingLevel: "high" } },
+    { role: "main", change: { thinkingLevel: null } },
+  ], "no model travels with a level change: the host keeps the model the file holds");
 });

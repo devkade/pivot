@@ -6,12 +6,16 @@ import { defaultLevel, toggleFold } from "../model.ts";
 import { buildRows } from "../rows.ts";
 import { conversationParam, MAIN, viewKey } from "../store.ts";
 import { stateLabel } from "../tools.ts";
+import type { Attachment } from "../attachments.ts";
+import { withPastes } from "../pastes.ts";
 import type { Caret, Entry, InboxReportRef, Page, ScrollPosition, View } from "../types.ts";
 import { addEntries } from "./follow.ts";
 import { announce } from "./connection.ts";
 import { message, setError, type Context } from "./context.ts";
 import { refreshTickets } from "./lists.ts";
 import { replyHandled } from "./inbox.ts";
+import { clearAttachments, attachmentsOf } from "./attachments.ts";
+import { clearPastes, pastesOf } from "./pastes.ts";
 import { draftKey } from "./saved.ts";
 import { conversationIn, destinationOf, entriesOfView, reportRefOf, targetOf } from "./selectors.ts";
 
@@ -33,11 +37,17 @@ type Destination = { readonly executor: true } | { readonly executor: false; rea
  * message to Main from a Ticket or one of its Reports names that Ticket, and one from a Report's document names that
  * Report too, so Main reads which of the Ticket's Reports it follows up.
  */
-async function post(ctx: Context, view: View, body: string, clientMessageId: string, to: Destination): Promise<boolean> {
+async function post(ctx: Context, view: View, body: string, clientMessageId: string, to: Destination, images: readonly Attachment[]): Promise<boolean> {
   if (!to.executor) {
     const about = view.kind === "ticket" ? view.id : view.kind === "report" ? view.ticketId : undefined;
     const report = about === undefined ? undefined : to.report;
-    await ctx.client.post("/api/say", { text: body, clientMessageId, ...(about === undefined ? {} : { ticketId: about }), ...(report === undefined ? {} : { report }) });
+    await ctx.client.post("/api/say", {
+      text: body,
+      clientMessageId,
+      ...(images.length === 0 ? {} : { images: images.map((image) => ({ data: image.data, mimeType: image.mimeType })) }),
+      ...(about === undefined ? {} : { ticketId: about }),
+      ...(report === undefined ? {} : { report }),
+    });
     return false;
   }
   const delivered = await ctx.client.post<{ delivery?: string } | undefined>("/api/deliver", { ticketId: view.kind === "ticket" ? view.id : undefined, text: body, clientMessageId });
@@ -59,7 +69,8 @@ function command(ctx: Context, view: View, text: string, parsed: Exclude<ReturnT
     return false;
   }
   setError(ctx, view, undefined);
-  const after = buildRows(entriesOfView(ctx.state, view)).rows.at(-1)?.key;
+  // The rows the same view draws, folded the same way: what a slash command placed after a row is found by that row's key.
+  const after = buildRows(entriesOfView(ctx.state, view), { groups: view.kind === "main" }).rows.at(-1)?.key;
   if (ctx.storage.getItem(draftKey(view)) === text) ctx.storage.removeItem(draftKey(view));
   ctx.store.emit("sent", viewKey(view));
   echoCount += 1;
@@ -79,7 +90,11 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
   const { state, store, storage } = ctx;
   const key = viewKey(view);
   const body = text.trim();
-  if (body === "" || state.sending.has(key)) return false;
+  // A long paste is part of the message, though it never sat in the field: what was written, then what was pasted.
+  const pastes = pastesOf(state, key);
+  const sent = pastes.length === 0 ? body : withPastes(body, pastes);
+  // A message that is only a paste is still a message; a command still needs text of its own to be read as one.
+  if (sent.trim() === "" || state.sending.has(key)) return false;
   const parsed = parseCommand(text);
   if (parsed.kind !== "message") return command(ctx, view, text, parsed);
   const reportRef = view.kind === "report" ? reportRefOf(state, view) : undefined;
@@ -87,11 +102,18 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
     setError(ctx, view, "Report를 불러온 뒤 보내 주세요");
     return false;
   }
+  // A Ticket's Executor takes no pictures yet (`/api/deliver` has no field for them), so a message carrying one is refused
+  // rather than sent without it: what the label in the text names must arrive with it. Refused before the send is recorded
+  // as started, or the composer would stay read-only with no request out.
+  const attached = attachmentsOf(state, key);
+  const toExecutor = destinationOf(state, view).to === "ticket";
+  if (toExecutor && attached.length > 0) {
+    setError(ctx, view, "이미지는 Main에게 보내는 메시지에만 붙일 수 있습니다");
+    return false;
+  }
   state.sending.add(key);
   state.errors.delete(key);
   store.emit("composer", key);
-  // Where it goes is read once, when it is sent: the chip may be flipped while the request is out.
-  const toExecutor = destinationOf(state, view).to === "ticket";
   const destination = toExecutor ? view : MAIN;
   const conversation = conversationIn(state, destination);
   const sending = { kind: "sending", since: ctx.now() } as const;
@@ -104,15 +126,20 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
   const reply = toExecutor ? undefined : view.kind === "report" ? (reportRef === undefined ? undefined : { ticketId: view.ticketId, report: reportRef }) : state.replyTarget;
   const retryKey = `pivot.deliver.retry.${key}`;
   try {
+    // The retry record names the message as it was sent, pastes and all: the host's idempotency key must not stand for a
+    // message that has since changed.
     const previous = toExecutor ? storage.getItem(retryKey) : null;
     const separator = previous?.indexOf("\n") ?? -1;
-    const clientMessageId = previous !== null && separator > 0 && previous.slice(separator + 1) === body
+    const clientMessageId = previous !== null && separator > 0 && previous.slice(separator + 1) === sent
       ? previous.slice(0, separator)
       : ctx.randomId();
-    if (toExecutor) storage.setItem(retryKey, `${clientMessageId}\n${body}`);
-    const resumed = await post(ctx, view, body, clientMessageId, toExecutor ? { executor: true } : { executor: false, report: reportRef });
+    if (toExecutor) storage.setItem(retryKey, `${clientMessageId}\n${sent}`);
+    const resumed = await post(ctx, view, sent, clientMessageId, toExecutor ? { executor: true } : { executor: false, report: reportRef }, attached);
+    // The pictures and pastes that went with the message leave the composer; one pasted while the request was out stays.
+    clearAttachments(ctx, key, attached);
+    clearPastes(ctx, key, pastes);
     if (conversation.working === sending) conversation.working = { kind: "waiting", since: sending.since };
-    if (toExecutor && storage.getItem(retryKey) === `${clientMessageId}\n${body}`) storage.removeItem(retryKey);
+    if (toExecutor && storage.getItem(retryKey) === `${clientMessageId}\n${sent}`) storage.removeItem(retryKey);
     if (storage.getItem(draftKey(view)) === text) storage.removeItem(draftKey(view));
     // A message to Main from a Report the person opened is the reply the Report was waiting for.
     if (reply !== undefined) replyHandled(ctx, reply);
@@ -143,10 +170,16 @@ async function loadOlder(ctx: Context, view: View): Promise<void> {
   if (view.kind === "all" || view.kind === "report" || view.kind === "jobs" || view.kind === "new") return;
   const conversation = conversationIn(ctx.state, view);
   if (conversation.exhausted) return;
-  const before = conversation.oldest ? `&before=${encodeURIComponent(conversation.oldest)}` : "";
-  const page = await ctx.client.request<Page<Entry>>(`/api/history?conversation=${encodeURIComponent(conversationParam(view))}${before}`);
-  conversation.oldest = page.next;
-  if (page.next === undefined) conversation.exhausted = true;
+  const before = conversation.oldest;
+  const page = await ctx.client.request<Page<Entry>>(`/api/history?conversation=${encodeURIComponent(conversationParam(view))}${before === undefined ? "" : `&before=${encodeURIComponent(before)}`}`);
+  // Only the answer that still owns the range it left from moves the cursor. A reconnect that backs off more entries than
+  // it walks puts the cursor of that gap here meanwhile (follow.ts), and this page then lies below the gap: its cursor
+  // would skip the entries no read reached, and at the beginning it would call a gapped conversation whole and hide Load
+  // older for good. What the page did bring is history the page did not hold, so it is merged either way.
+  if (conversation.oldest === before && !conversation.exhausted) {
+    conversation.oldest = page.next;
+    if (page.next === undefined) conversation.exhausted = true;
+  }
   addEntries(ctx, view, page.items);
 }
 
@@ -205,6 +238,9 @@ export function conversationActions(ctx: Context) {
       store.emit("composer", viewKey(view));
     },
     draftOf: (view: View): string => storage.getItem(draftKey(view)) ?? "",
+    /** What a part found wrong with what it was handed, said under the composer: a paste it cannot take, a message it cannot
+     * send. The next send clears it. */
+    setComposerError: (view: View, text: string | undefined) => setError(ctx, view, text),
     setDraft(view: View, text: string) {
       if (text === "") storage.removeItem(draftKey(view));
       else storage.setItem(draftKey(view), text);
@@ -217,9 +253,17 @@ export function memoryActions({ state, store }: Context) {
     /** One row's own line opens it or shuts it. Landing on the default drops the override, so the policy governs it again. */
     toggleRow(view: View, rowKey: string, role: string | undefined, kind: string) {
       const key = `${viewKey(view)}:${rowKey}`;
-      const base = defaultLevel(kind === "thought" ? "thought" : "steps", role);
+      const level = kind === "report-group" || kind === "thought" ? kind : "steps";
+      const base = defaultLevel(level, role);
       const next = toggleFold(state.rowOverrides.get(key) ?? base);
       remember(state.rowOverrides, key, next === base ? undefined : next);
+      store.emit("rows", viewKey(view));
+    },
+    /** Opens one row and says nothing when it is open: two transcripts of the same view may both ask for one Report. */
+    openRow(view: View, rowKey: string) {
+      const key = `${viewKey(view)}:${rowKey}`;
+      if (state.rowOverrides.get(key) === "lines") return;
+      remember(state.rowOverrides, key, "lines");
       store.emit("rows", viewKey(view));
     },
     rememberCard: (view: View, itemId: string, open: boolean) => remember(state.cardOpen, `${viewKey(view)}:${itemId}`, open),

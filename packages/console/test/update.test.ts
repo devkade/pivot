@@ -2,9 +2,15 @@
 // checkout can be in against its origin.
 
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { after, test } from "node:test";
+import { createElement } from "react";
+import type * as HeaderModule from "../src/parts/header.tsx";
 import type { UpdateInfo } from "../src/state/types.ts";
 import { updateChip } from "../src/state/update.ts";
+import { closeLoader, draw, load, only, tagged, walk } from "./tree.ts";
+
+const header = await load<typeof HeaderModule>("parts/header.tsx");
+after(closeLoader);
 
 const NOW = 1_700_000_000_000;
 const MINUTE = 60_000;
@@ -22,6 +28,32 @@ const info = (over: Partial<UpdateInfo> = {}): UpdateInfo => ({
   fetchedAt: NOW - 20 * MINUTE,
   checkedAt: NOW - 2 * MINUTE,
   ...over,
+});
+
+test("the notes list is headed for what it holds, not for when a bullet landed", () => {
+  // The host reads the added bullets of the whole incoming `CHANGELOG.md` diff, so a note may already sit under a
+  // released version (#564). One heading is true of a released bullet and an unreleased one alike, and the popover
+  // never claims a bullet is unreleased.
+  for (const notes of [["0.4.1에 릴리스된 변경"], ["아직 릴리스되지 않은 변경"], ["둘 다: 릴리스된 것", "아직 아닌 것"]]) {
+    const chip = updateChip(info({ behind: 2, notes }), NOW);
+    const root = draw(createElement(header.UpdatePopover, { chip }));
+    const section = only(root, "update-notes");
+    assert.equal(section.children[0]?.tagName, "span");
+    assert.equal(section.children[0]?.textContent, "변경 사항", `${JSON.stringify(notes)}: the heading says what the list holds`);
+    assert.deepEqual(
+      walk(section)
+        .filter((node) => node.tagName === "li")
+        .map((node) => node.textContent),
+      notes,
+      "every bullet is listed, in the changelog's own words",
+    );
+    assert.doesNotMatch(root.textContent, /Unreleased/, "no bullet is claimed to be unreleased");
+  }
+});
+
+test("a checkout with no notes draws no notes list at all", () => {
+  const root = draw(createElement(header.UpdatePopover, { chip: updateChip(info({ behind: 1 }), NOW) }));
+  assert.deepEqual(tagged(root, "update-notes"), [], "an empty section is not drawn");
 });
 
 test("a checkout that matches its origin says it is current, in the quiet colour", () => {

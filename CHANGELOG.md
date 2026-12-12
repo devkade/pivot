@@ -5,6 +5,212 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Changed
+
+- A progress report is one meaningful report, not a change of step: the findings, decisions, scope changes or
+  milestones collected since the last one, sent only when they are worth telling and never as a timer-driven heartbeat.
+  Main relays it concisely; `read_tickets` still exposes in-flight model/tool activity, and the Watchdog reads that
+  activity instead of treating report silence during a running call as a stall. The `progress` tool and Executor API now
+  take one `text` instead of step/detail/blocker/note fields. The console keeps its `진행` badge for stored progress and
+  note Reports alike, with the same grouping and folding; questions and outcome reports keep their behaviour
+  (`progress.test.ts`, `progress-report.test.ts`, `progress-kind.test.ts`, Watchdog `pure.test.ts`,
+  `main-report-groups.e2e.test.ts`).
+- A progress or idle Report that changes no question and has no messaging channel to answer in stays in the history and
+  usage without waking Main: the console already shows it, so no Main turn is spent relaying it. A Report that asks or
+  escalates a question, an interview, and every Report on a Ticket with a channel still reach the Main Session as before,
+  and `read_tickets` and the Watchdog read the same activity either way (`report.test.ts`, `inbox.test.ts`,
+  `attention-tools.test.ts`).
+- Console: a ready Report's header names where its evidence came from (`작업자 제공 · 아래 보고에서 확인`, or `제공되지
+  않음`) and says `독립 검증 확인되지 않음`, so a worker's own claim is never read as a check nobody made; Main's relay
+  carries the same line (`report.test.ts`, `next-actions.e2e.test.ts`).
+- Console: the centre and the right column are now two equal tab areas. Any tab — Main, a Ticket, All, a Report, a
+  document, the job list, a new tab — opens, pins, closes and moves between them, an unlimited number of them per side,
+  and each area shows the one it has selected. The right area folds itself away when its last tab leaves, and a person who
+  opens it by hand gets an empty state with the two ways on from there instead of a Main tab nobody asked for or a piece
+  of Main's own sidebar. A new layout is kept under one key, `pivot.tab-layout`; an older visit's tabs, Main's sidebar
+  state and its width are migrated once and never written back, and a workspace whose tabs were all closed stays empty on
+  reload instead of seeding Main again. Alt+M no longer folds Main: it focuses Main where it is — the centre, the right
+  area, or that area opened again — and opens Main in the centre only when it is open nowhere, so repeating it never moves
+  a tab. The tab's own menu (and the palette) carries the keyboard path between the areas: 고정, 앞으로/뒤로, 가운데로
+  이동/오른쪽으로 이동, 닫기. The phone's right drawer is that same right area, its tabs and all, rather than Main alone
+  (`state.test.ts`, `tab-areas.test.ts`, `tab-layout.test.ts`, `tab-bar.test.ts`, `widths.test.ts`, `desktop.e2e.test.ts`,
+  `phone.e2e.test.ts`, `tab-pin.e2e.test.ts`, `resize.e2e.test.ts`, `inbox-handling.e2e.test.ts`).
+### Fixed
+
+- Console: one Report is named with one word wherever it is read. The Inbox's row for a Report used to say its state twice — once
+  as 완료/중간 보고 and once as the state's own English name (`Ready`) — while Main's card and the Report's document said 완료.
+  All three now take the word from the same place (`완료 보고` on the surfaces that name a Report, `완료` on its chip), and the
+  chip carries `data-report-kind` on each of them (`render.test.ts`, `report-kind.e2e.test.ts`).
+
+### Added
+
+- Report diagrams use `type: "pele"` with Mermaid-syntax source, rendered on demand by Pele with the console's theme,
+  a `</>` source toggle and expanded viewer. Stored `structure` graphs and `mermaid` pictures remain readable; new Reports
+  no longer offer either kind. Markdown Mermaid fences share the renderer, replacing the Mermaid runtime dependency
+  (`report-pele.test.ts`, `structure-source.test.ts`, `report-pele.e2e.test.ts`, `report-picture.e2e.test.ts`). Source-checkout
+  upgrades must restart the supervisor before publishing the new four-file console; an old publisher's staged build
+  stops with restart instructions rather than losing the diagram bundle (`console-assets.test.ts`).
+- Console: a paste too long for the composer's field — a log, a stack trace, a whole file — waits beside it as a chip
+  (`붙여넣은 텍스트 · 1,800자`) instead of filling the field, and is sent after what the person wrote, so Main still reads the
+  whole thing. `텍스트로 붙여넣기` puts it back into the field to be edited there, and next to it a control drops it; a short
+  paste is the field's own, as it always was (`pastes.test.ts`, `composer-pastes.e2e.test.ts`).
+
+- Console: a picture pasted into a composer becomes a label in the message where the person was writing (`[Image #1]`), with
+  the picture waiting beside the field as a tile and a control to take it back out. The message carries the pictures as
+  bytes — up to four in one message, numbered on rather than renumbered when one is removed — and the labels travel in the
+  text, so what Main reads is what the person wrote. A composer that writes to a Ticket's Executor says pictures go to Main,
+  whose route takes them; nothing is dropped in silence (`attachments.test.ts`, `composer-images.e2e.test.ts`).
+
+- Console: a folded run's line says what the turn did, not only how many steps it took. It carries the files the run edited
+  (`파일 2개 편집`, each file once however many edits went into it, and never an edit that failed), the shell commands it ran
+  (`명령 3개`) and, once the run has finished, what it took from its first step to its last (`소요 3분 12초`). A narrow screen
+  shrinks the line and the whole of it is on the button. The answer stays its own row outside the fold, which a test now
+  states (`fold.test.ts`, `render.test.ts`, `time.test.ts`).
+
+- Console: a phone's drawer and the shortcuts sheet take a place in the page's history, so Back closes them and leaves the
+  view behind them where it was instead of leaving that view. Both also close on a downward pull at a grip: past 30% of
+  the surface's height, or a flick faster than a scroll. Neither costs a Back of its own: the entry goes away when the
+  page closes the surface itself, a view opened from the drawer takes that entry over, and a reload steps out of the one
+  it landed on. The sheet is a bottom sheet on a phone now, and it focuses itself rather than the search field, which
+  would bring the keyboard up over it; on a desktop it keeps the centred dialog and no grip, and Back closes it there too
+  (`overlay-history.test.ts`, `dismiss.test.ts`, `overlay-dismiss.e2e.test.ts`).
+
+- A Ticket can carry one check command (`create_ticket`'s `doneWhen`, such as `pnpm run check:static`). Pivot runs it in
+the Ticket's own directory before it records a `ready` Report: a passing run attaches its measured result to that
+Report's evidence, and a failing one refuses the Report and hands the end of the command's output back to the session,
+at most five times, after which the next ready Report is accepted with the failure attached. The gate never keeps a
+Ticket open and never blocks a person, and a Ticket without `doneWhen` behaves exactly as before
+(`done-check.test.ts` in `packages/core` and `packages/host`, #542).
+- The host's `/api/say` accepts up to four images, including image-only messages. Uploads are sniffed from bytes,
+  decoded and prepared once before Main receives them, with a 1568 px maximum edge, 200 px minimum short edge and
+  1 MB base64 target. SVG, damaged or oversized uploads and image input when processing is disabled are refused
+  before anything is stored (`prepare-image.test.ts`, `server-images.test.ts`).
+- Console: the new tab shows the next decision and result with enough to act on them before opening anything — the
+  question's own words clamped to three lines, the Ticket, and where the row goes, then the newest result's summary the
+  same way — instead of three buttons that name neither. At 320 px the clamped question still leaves the row below
+  reachable, and opening it shows the whole text (`next-actions.e2e.test.ts`, `desktop.e2e.test.ts`).
+- A Report's `file` picture accepts `kind: "video"`: play and seek an `.mp4` or `.webm` of up to 4 MiB from the Ticket's
+  working folder, with controls and no autoplay. The host refuses mismatched containers and unsupported video formats;
+  a clip the browser cannot play shows an error in its own card. Like image pictures, clips last only as long as the
+  working folder, not permanently with the Report (`report-picture.test.ts`, `server-file.test.ts`,
+  `report-video.e2e.test.ts`).
+
+### Fixed
+
+- A Report's diagram is now checked where the Report is written: a `pele` source, or a closed `mermaid` fence in its
+  prose, that the console's renderer cannot parse (an unquoted `(` in an edge label, or text that names no diagram
+  type) is refused with the line and the fix, in a picture, an option preview and the prose alike, instead of being
+  accepted and reaching a person as its own text under `다이어그램을 그릴 수 없어 원문을 보여줍니다.` Reports already stored with
+  such a source keep it, and the console still draws every diagram it can (`report-pele.test.ts`, `report.test.ts`).
+
+- Retrying an image message the host already accepted with the same id answers `duplicate`, as a text message retry
+  does, instead of `invalid_input`: the images were prepared again before the core's duplicate check, so a limit or
+  image setting tightened in between refused a message that was already stored (`server-images.test.ts`, #530).
+- Console: a reconnect that finds more history than it reads back keeps Load older for the missing middle, even when an
+  older page asked for before the drop lands afterwards. The late page no longer moves that cursor below the gap, nor
+  calls the conversation whole, so the entries no read reached stay reachable (`connection.test.ts`, #523).
+- Console: on a phone, reopening a Report that lives in the right area shows it instead of leaving it shut behind the
+  centre: that drawer opens on the Report a person asked for, and it keeps the one tab it already had
+  (`phone.e2e.test.ts`, #562).
+
+- Console: the close shortcut follows keyboard focus between the desktop's two tab areas: Tab to the right area's
+  selected tab and `Ctrl+W` closes that area's tab, where it used to close the tab of the area the mouse last entered. A
+  close that starts outside both areas still uses the last area entered, and focus that only comes back — the window
+  regaining focus, a palette handing focus back to the control that opened it — changes nothing. As on a click, the area
+  a person is in also tells the URL, the title and the palette's "current area", so moving focus across the boundary adds
+  a browser history entry (`desktop.e2e.test.ts`).
+- Console: a Report a person asks to see in Main (`Main 대화로`, an Inbox row from before the count) comes into view again,
+  and its folded group opens to show it. A transcript shorter than its column has nothing to scroll, and the place pass
+  waited for room to scroll in before looking for the card, so the focus was dropped for good on exactly the short
+  conversations where a person most needs to see what arrived (`inbox-reports.e2e.test.ts`).
+
+- Console: opening a waiting question from a new tab now takes you to the same answer form as the Inbox, even for plain questions, and the Inbox and the new tab route a question through one function (`report-answer.e2e.test.ts`, `next-actions.e2e.test.ts`).
+
+- Console: Models settings now offer an Executor thinking-level selector, showing the inherited shared default and any
+  built-in override. Level-only saves preserve newer model choices and refuse concurrent file edits
+  (`models-panel.test.ts`, `server-request.test.ts`, `models.e2e.test.ts`, #521).
+- The sidebar's split divider no longer takes a press meant for the rail under it. The 24 px grab band still lies over
+  the panes' facing edges, but the rail's own controls outrank it, so pressing the top edge of a lower pane's tab button
+  or its layout menu acts on that control instead of starting a resize, and the line still drags from everywhere else on
+  the band (`left-layout.e2e.test.ts`, #486).
+- Console: a Report's file document carries the policy that confines it at the front of the document, right after its
+  doctype, so a document that opens with a `<header>` or a comment that spells `<head>` no longer pushes the policy into a
+  place the browser ignores and can load what it likes; the frame keeps its empty sandbox, so the document still runs no
+  script (`picture.test.ts`, `report-picture.e2e.test.ts`, #421).
+- Console: a reconnect after a disconnect longer than one history page fills the entries it missed instead of leaving a
+  permanent gap between the cached rows and the newest ones; when more than 25 pages are missing, `Load older` walks into
+  the gap rather than past it (`state.test.ts`, #511).
+- Console: a choice staged on an Interview that a newer Report republished is no longer sent with the old label. The
+  staged choice carries the Report it was made on, the card draws it as unchosen when another version asks the question,
+  and the composer waits for a choice from the version on screen, so what the Executor receives is what the person read
+  (`state.test.ts`, #509).
+- Console: a Models or Extensions panel save made from a read an external editor overtook is refused with
+  `changed before saving` instead of publishing its snapshot over the editor's setting; the panel re-reads, so retrying the
+  save keeps both changes (`models-panel.test.ts`, `entries-panel.test.ts`, #505).
+- A compaction summary or `/clear` header that cannot fit its budget gives up whole Ticket blocks, oldest first, instead
+  of being cut at a character offset: it ends on a complete line, keeps the note that sends Main to `read_tickets`, and the
+  `open-overflow` line counts the Tickets it left out, so Main never starts from a silent half-snapshot
+  (`compaction-summary.test.ts`, #507).
+- `pivot usage` no longer counts a refused `create_ticket` as Main's answer: the message stays unanswered until a Ticket
+  is actually made (or a reply reaches the person), and the credited time is when that happened, so a retried call cannot
+  flatter the first-answer latency (`usage.test.ts`, #512).
+- Console: the Models panel's Main thinking-level picker sends only the level, so a tab still drawing an older model can no
+  longer write that model back over one saved from another tab (`models-panel.test.ts`, #506).
+- A retry that names another Executor while a retry on the first one is still running is refused instead of answering
+  `retried` with that Assignment's number, so a caller can no longer believe it switched Executors when nothing moved;
+  repeating the same call stays idempotent (`executor-per-ticket.test.ts`, #510).
+- `pivot status` says the tailnet is off when the same settings file disables the HTTP server, instead of `tailnet: on`
+  beside `server: off` and a pointer to a supervisor log for a publisher that never started; the line still separates
+  what the file asks for (`server.tailscale.enabled is true`) from what runs (`server.enabled is false`, so nothing is
+  published) (`status.test.ts`, #508).
+- An Inbox mark survives its own no-op. A write that changed nothing answers the mark the Ticket already had instead of
+  an empty one, so opening an already-read Report again no longer makes it unread and its handled and aside flags stay;
+  and each Ticket's answer is now ordered by that Ticket's own stamp, so two Tickets marked one after the other both
+  show however their answers arrive, and a 확인함 that fails no longer puts its captured mark back over a newer answer
+  (`server-http.test.ts`, `state.test.ts`, #493).
+- A Ticket's Reports, questions and progress notes are written in the language the person wrote the request in, read off
+  their own message rather than the brief Main writes: a Korean request answered in English now comes back in Korean. Code,
+  identifiers, commands, paths and quoted output stay as they are (`report-language.test.ts`).
+- Console: a Report's structure graph sits centred in its card instead of at the card's left edge with an empty band
+  beside it, so a wide screen no longer reads as a left-aligned drawing, and the loop an edge draws back to its own node
+  meets that node a pixel higher, on its vertical middle like every other arrow. A box's label and the arrows meeting it
+  already shared one point; the card and the loop were what was off. The drawing keeps its own width, so a phone card
+  draws it exactly as before (`picture.test.ts`, `report-picture.e2e.test.ts`).
+- E no longer waits for the Inbox write to answer before it looks done. The Report leaves the list, its tab closes and
+  Main comes forward on the key press, and the write follows; a write that fails puts the mark back and says why in the
+  status line. The write also asks for the one mark it left instead of the whole Inbox (462–475 KB with today's marks),
+  which an older host ignores and answers as before. Measured on the console harness at 1440 px with the same fixture,
+  median keypress to visible result falls from 205.6 ms (p95 468 ms, 19 samples, every one waiting for the write) to
+  16 ms (p95 187 ms, 5 samples that held clean on a loaded machine, none of them waiting for the write)
+  (`state.test.ts`, `inbox.test.ts`, `inbox-handling.e2e.test.ts`).
+- On the phone, E and `]` work with the Inbox drawer open. The drawer is a view of the workspace rather than a dialog
+  over it, so what a person does to what it lists is admitted there while a field in the drawer keeps its own keys;
+  Escape still closes it (`shortcuts.test.ts`, `inbox-handling.e2e.test.ts`).
+- Console: the conversation's working line is the only thing that says a session is busy. A tab, a Ticket row and the sidebar's Main row keep their title and its state dot, and no longer carry a spinning marker beside them, and the tab strip stops subscribing to each open session's activity (`working.e2e.test.ts`).
+- Console: the composer's Send button keeps its arrow still while the message is out, for Main and for a Ticket's Executor alike. It dims through `disabled` and says it is busy with `aria-busy`, the field stays read-only, and a second Enter sends nothing; only the conversation's own working line turns now (`working.e2e.test.ts`).
+### Added
+
+- Images on a Ticket's opening Trigger now accompany its first Executor Assignment automatically, and image follow-ups
+  reach both running and resumed Tickets; retry recovers an image Resume that never reached the Executor. Ticket state
+  keeps refs, not image bytes; missing attachments leave an explicit
+  text-only note, and narrower Executor image limits re-fit the handoff without replacing the stored original
+  (`image-handoff.test.ts`, `builtin-deliver.test.ts`).
+- `reportLanguage` in the settings file names the language every Report, question and progress note is written in, as a tag
+  such as `ko`; without it each Ticket reads the language off the message that opened it (`config.test.ts`,
+  `report-language.test.ts`).
+- Main can read back one entry of its own conversation by id. A reply can name the entry it points at, and the trigger
+  card then carries that id on its `in reply to:` line; the new `read_entry` tool returns that entry as the console draws
+  it: what kind it is, when, and the whole text, with an optional `around` for the entries beside it. Compaction and
+  `/clear` never rewrite the transcript, so the message a person points at reads whole after both, and an id from a
+  Ticket's Executor conversation, or one nothing wrote, is refused. The reply target gains an optional `entryId` beside
+  `messageId`; nothing sends one yet, and the console's own reply UI is the first that will
+  (`read-entry.test.ts`, `reply-target.test.ts`, `prompt-files.test.ts`).
+- Main draws one Ticket's consecutive Reports as one card instead of a line per Report: a single monospace head naming the Ticket in its own accent, its title, the state its run last reached, and how many Reports it holds, shut by default and opened to the Reports themselves in order, each with the body its document draws and a link to it. Only consecutive Reports of the same Ticket meet (`A A A` is one card, `A B A` is three, the later `A` marked `계속`); any other entry, and a ready, failed or dropped Report, ends the run, and no time window is used. A question the run asked is drawn under the head whether or not the card is open, in amber while the Ticket still lists it open and as `답함` after, including a question a Report asked before Interviews existed (that one comes from the Ticket's own record of it). A Report's state is named in the console's language there and in its own document: `진행`, `완료`, `승인 대기`, `확인 필요`, `대기`, `실패`, `중단`, `오류`. A person's turns and Main's now open with a speaker mark and name in their own colour. An older Report, one naming no Ticket, and a Ticket's own session or the All view keep the rows they had, and a stored `note` is now served so a news Report is not mistaken for ordinary progress (`report-entry.test.ts`, `fold.test.ts`, `render.test.ts`, `inbox-reports.e2e.test.ts`, `report-answer.e2e.test.ts`, `main-report-groups.e2e.test.ts`).
+- A final Report tells verification apart from checks. Tests, lint and the CI result are one `checks:` line in the summary, with the CI link when one exists, and the verification section holds evidence from the real surface instead: before/after screenshots at 1440 px and 390 px wide, in both appearances when the colours changed, from the running product rather than fixtures, a GIF or a video's path for anything interactive, the bug on the real surface before a fix and its absence after, a real end-to-end run for prompt, tool or routing behaviour, the actual attack input shown blocked, before/after numbers with their method, or a command with its real output. A Report that used no real surface says so rather than presenting tests as verification, and verification targets a non-production environment unless the brief authorizes the target. A Report that lists pull requests says what each one contains, with its number and title as a link and one or two lines on the user-visible effect or the fix, before any CI or merge state, because a list of numbers, SHAs and check counts leaves a person unable to tell what they are approving. The rule is Pivot's own, in the `report-templates` skill and the `report` and self-check wording, so it holds whatever a user's own `AGENTS.md` says (`report-templates.test.ts`, `prompt-files.test.ts`, `builtin-executor.test.ts`).
+- Main names every Report it draws by its kind, so a run of reports is read without opening one: the card's head line leads with the kind, before the Ticket's alias and then its short title, and each Report inside the card carries the same badge. The kinds are `진행`, `소식` (a note), `질문` (a Report whose question the Ticket still lists open), `완료`, `승인 대기`, `확인 필요`, `대기`, `실패`, `중단` and `오류`, and a note or a question stands in the place the state word had, because it is what that state could not say. Each kind has its colour: a run in flight in Main's own blue, a note in the console's violet, a question, an approval and something to check in the amber of a wait, a finish green, a failure red, an idle run grey and a cancelled one in the strongest neutral. The word carries the kind and the colour only repeats it, so a person who cannot tell the colours apart loses nothing, and the contrast of every badge is measured in both appearances by the look test (`render.test.ts`, `main-report-groups.e2e.test.ts`).
+- A change that touches only documents now runs a check. `docs.yml` runs on exactly the set `check.yml` ignores (`docs/**`, `**/*.md`, `.github/ISSUE_TEMPLATE/**`), with no install, and runs the checks that read prose: the new `pnpm run check:docs` (`scripts/check-doc-guards.ts`, also part of `check:static`), `check:stale-paths` and `check:internal-config`. The new guard refuses a tracked plan, archive or capture path, and a markdown file under `docs/` whose path `DOC_ALLOW` does not name, and holds `AGENTS.md`, `REVIEW.md` and `CODING_STANDARD.md` to the budget in `scripts/instructions.baseline.json`: growth fails until the same pull request raises the number, and so does a file that shrank without its budget following it down. `AGENTS.md` went 4,194 B to 8,693 B with nothing to stop it, its "Rules no check enforces" list from 6 bullets to 8 (`check-doc-guards.test.ts`).
+- Where a rule for Pivot belongs is now checked, not only remembered. A deployment's `bot/AGENTS.md` and `agent/AGENTS.md` are the person's own customization of their instance, so Pivot's behaviour — the report contract, the routing rules, safety, the rules each tool follows — stays in `packages/core/prompts/**`, the tool descriptions built from it and the bundled skills, where every deployment reads it. `packages/core/test/product-rules.test.ts` fails when one of those rules moves into an instance file, and the doc guard refuses an instance prompt template that carries a Pivot rule instead of its canary, which a fixture-only change now runs (`docs/environments.md` says where the line is).
+
 ## 0.4.1 — 2026-12-11
 
 ### Fixed

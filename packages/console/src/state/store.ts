@@ -2,36 +2,17 @@
 // `store.state` and listens for the topic that names what changed; only the actions (`actions.ts`) write it. Swapping
 // the shell keeps this object, so what is open, the drafts and the scroll positions outlive the swap.
 
+import type { Attachment } from "./attachments.ts";
+import type { LeftLayout } from "./left-layout.ts";
+import type { Paste } from "./pastes.ts";
+import { areaView, firstLayout, layoutView, rightShown, type TabArea, type TabLayout } from "./tab-areas.ts";
+import { MAIN } from "./views.ts";
 import type { Access, Agent, Caret, ConversationState, Echo, HealthRow, InboxMarks, InboxReportRef, OpenPicker, ScrollPosition, Tab, Theme, Ticket, TicketRead, UpdateInfo, View } from "./types.ts";
 import { clampWidth, PANE_DEFAULT } from "./widths.ts";
 
-/** The views a person can open, and the one key each is stored under. */
-export const MAIN: View = Object.freeze({ kind: "main" });
-export const ALL: View = Object.freeze({ kind: "all" });
-export const JOBS: View = Object.freeze({ kind: "jobs" });
-export const NEW: View = Object.freeze({ kind: "new" });
-export const viewKey = (view: View): string =>
-  view.kind === "document" ? `document:${encodeURIComponent(view.ticketId)}:${encodeURIComponent(view.path)}` : view.kind === "ticket" ? `ticket:${view.id}` : view.kind === "report" ? `report:${view.ticketId}:${view.seq}` : view.kind;
-/** The view a key names (the inverse of `viewKey`), or `undefined` for anything else. */
-export function viewOfKey(key: string | undefined): View | undefined {
-  if (key === "main") return MAIN;
-  if (key === "all") return ALL;
-  if (key === "jobs") return JOBS;
-  if (key === "new") return NEW;
-  if (typeof key !== "string") return undefined;
-  if (key.startsWith("ticket:") && key.length > "ticket:".length) return { kind: "ticket", id: key.slice("ticket:".length) };
-  const document = /^document:([^:]+):([^:]+)$/.exec(key);
-  if (document !== null) {
-    try {
-      return { kind: "document", ticketId: decodeURIComponent(document[1] ?? ""), path: decodeURIComponent(document[2] ?? "") };
-    } catch {
-      return undefined;
-    }
-  }
-  const report = /^report:(.+):(\d+)$/.exec(key);
-  return report === null ? undefined : { kind: "report", ticketId: report[1] ?? "", seq: Number(report[2]) };
-}
-export const sameView = (a: View | undefined, b: View | undefined): boolean => a !== undefined && b !== undefined && viewKey(a) === viewKey(b);
+// A view's identity belongs to every part of the page, so it is re-exported where it always was read from.
+export { ALL, JOBS, MAIN, NEW, sameView, viewKey, viewOfKey } from "./views.ts";
+
 /**
  * The `conversation` query parameter the API takes for a view: a Ticket's id, or `main`. A job list has no
  * conversation; a Report's document reads Main's, where the core admitted it.
@@ -45,27 +26,27 @@ export const openTickets = (tickets: readonly Ticket[]): Ticket[] => tickets.fil
 /** What the left sidebar lists (v29p): the Inbox's bands, or every Ticket. */
 export type LeftView = "inbox" | "tickets";
 
-/** What the right sidebar shows (v29p): Main's conversation, or the job list. */
-export type RightView = "main" | "jobs";
-
 /** The phone's drawer over the open view: the left sidebar, Main's, or none. */
 export type Drawer = "left" | "right" | undefined;
 
 /** What the person chose on an earlier visit, read from storage by the caller. */
 export interface SavedChoices {
-  readonly tabs?: readonly Tab[];
+  /** The two tab areas as they were left, or a first visit's when nothing usable was stored. */
+  readonly layout?: TabLayout;
+  /** Whether that layout may be written over: a newer version's is read but never replaced. */
+  readonly layoutWritable?: boolean;
+  /** The damaged stored values to back up before the first write, and what was wrong with them. */
+  readonly layoutRecovery?: Readonly<Record<string, string>>;
+  readonly layoutWarnings?: readonly string[];
   readonly theme?: Theme;
   readonly finishedOpen?: boolean;
   /** Whether the Inbox's 처리됨 band shows what it holds. */
   readonly handledOpen?: boolean;
   readonly inboxGroupsCollapsed?: boolean;
-  readonly mainHidden?: boolean;
-  readonly leftLayout?: import("./left-layout.ts").LeftLayout;
+  readonly leftLayout?: LeftLayout;
   readonly leftView?: LeftView;
-  readonly rightView?: RightView;
   readonly sidebarHidden?: boolean;
   readonly sidebarWidth?: number;
-  readonly mainWidth?: number;
 }
 
 /** The accepted Report an Inbox row asked Main to show: its place in the Ticket's count, and the time its mark names. */
@@ -77,14 +58,17 @@ export interface ReportRef {
 }
 
 export interface State {
-  // What is open: a Ticket, All, or Main. The URL names it; each shell places it its own way.
+  // The centre and the right area: each an ordered list of tabs with the one it shows, plus the width and fold the
+  // person chose. Kept between visits under one key (state/tab-layout.ts); the migration reads the older keys.
+  layout: TabLayout;
+  // What is open: the focused area's shown tab, else the other area's. A projection of `layout`, written only by
+  // `applyLayout` (state/actions/frame.ts), so nothing can name a view the areas do not hold. The URL names it.
   view: View;
-  // The views open as body tabs on the desktop, in their order. Main is one only when a person opens it in the centre
-  // (v29p's linked Main tab); it lives in its own sidebar either way. Kept between visits, pinned tabs first.
-  tabs: readonly Tab[];
-  // The view the job tab covered when it was opened, so closing it returns there rather than to a neighbour. Not kept:
-  // a fresh open has no job tab.
-  jobsReturnTo: View | undefined;
+  // Whether a stored layout may be replaced, the damaged values to back up before the first write, and what was wrong
+  // with them. Read once at boot (state/actions/saved.ts).
+  layoutWritable: boolean;
+  layoutRecovery: Readonly<Record<string, string>>;
+  layoutWarnings: readonly string[];
   tickets: readonly Ticket[];
   // Whether the latest read of the list failed, and when the list shown was read: a failed read keeps the list.
   ticketsRead: { failed: boolean; readAt: number | undefined };
@@ -103,7 +87,9 @@ export interface State {
   // the last error, and the { settings, catalogue } GET /api/agents returned.
   targets: Map<string, "ticket" | "main">;
   answerTargets: Map<string, string | null>;
-  answerChoices: Map<string, { readonly key: string; readonly label: string }>;
+  // A staged Interview choice, with the Report seq of the Interview it was made on: a newer one that republished the
+  // question shows another label for the same key, and only a choice from the version on screen may be sent.
+  answerChoices: Map<string, { readonly key: string; readonly label: string; readonly seq?: number }>;
   sending: Set<string>;
   errors: Map<string, string>;
   agents: Map<string, Agent>;
@@ -116,6 +102,12 @@ export interface State {
   scroll: Map<string, ScrollPosition>;
   // The composer's caret when its part last went away, keyed by viewKey.
   caret: Map<string, Caret>;
+  // Pictures waiting in one composer's message, keyed by viewKey (`attachments.ts`). They live only until the message is
+  // sent: a draft is text, and a picture kept in storage would outlive the message it belongs to.
+  attachments: Map<string, readonly Attachment[]>;
+  // Long pastes waiting in one composer's message, keyed by viewKey (`pastes.ts`): the field stays readable and what was
+  // pasted is sent after what the person wrote. Not kept either, for the same reason.
+  pastes: Map<string, readonly Paste[]>;
   // GET /api/health: the entries of the last read that worked (`undefined` before one has), whether the latest read
   // failed, and when the entries were read.
   health: { entries: readonly HealthRow[] | undefined; failed: boolean; readAt: number | undefined };
@@ -138,15 +130,10 @@ export interface State {
   finishedPages: number;
   // The page's appearance: follow the system, or hold light or dark. Kept between visits.
   theme: Theme;
-  // The desktop frame (v29p): Main's sidebar hidden, Main's sidebar widened (넓게), the left sidebar collapsed, and what
-  // the left sidebar lists. The phone shows both sidebars as drawers and ignores the first three.
-  mainHidden: boolean;
-  mainWide: boolean;
+  // The left sidebar collapsed, and what it lists. The phone shows both sidebars as drawers and ignores the fold.
   // What the left sidebar lists: the Inbox's bands or every Ticket. Kept between visits.
-  leftLayout: import("./left-layout.ts").LeftLayout;
+  leftLayout: LeftLayout;
   leftView: LeftView;
-  // What the right sidebar shows: Main's conversation or the job list, the two tabs its first row switches. Kept.
-  rightView: RightView;
   // What the Inbox remembers, read from the core (GET /api/inbox): what a person opened, handled and set aside. It is
   // durable there, not here, so the phone and the desktop read one list.
   inbox: InboxMarks;
@@ -171,11 +158,10 @@ export interface State {
   // Reported by the shell, read by the palette's list label.
   inboxListShown: boolean;
   sidebarHidden: boolean;
-  // How wide each adjustable desktop column is, in px: the left sidebar and Main. Kept between visits; the shell fits
-  // them to the window (widths.ts), so a saved width never squeezes the body away. Main's is `undefined` until a person
-  // drags its boundary: then it is the body's own width (widths.ts, `bodyWidthMain`).
+  // How wide the left sidebar is, in px. Kept between visits; the shell fits it to the window (widths.ts), so a saved
+  // width never squeezes the body away. The right area's width is `layout.rightWidth`, `undefined` until a person drags
+  // its boundary: then it is the body's own width (widths.ts, `bodyWidthRight`).
   sidebarWidth: number;
-  mainWidth: number | undefined;
   // What the title bar's search entry holds: the Ticket list shows only the Tickets whose title has it.
   query: string;
   // The command palette (Cmd/Ctrl+K), over whichever shell is mounted.
@@ -206,17 +192,37 @@ export interface State {
 }
 
 /**
- * Whether Main is in sight on the page: the shell reported its own Main (the desktop's column, the phone's right drawer),
- * or the centre shows Main's own tab. What is in sight needs no count: its answers appear in it as they come.
+ * Whether Main is in sight on the page: the shell reported it (the desktop's right area on Main, the phone's right drawer
+ * on Main), or the centre shows Main's own tab. Only the shell knows what it draws: the phone's right area is in sight
+ * when its drawer is open, not whenever the area holds Main. What is in sight needs no count.
  */
-export const mainInSight = (state: State): boolean => state.mainShown || (state.view.kind === "main" && state.tabs.some((tab) => tab.kind === "main"));
+export const mainInSight = (state: State): boolean => state.mainShown || areaView(state.layout, "center")?.kind === "main";
+
+/** The tabs one area holds, in their order. */
+export const tabsOf = (state: State, area: "center" | "right"): readonly Tab[] => state.layout.areas[area].tabs;
+
+/** The tab one area shows, as the plain view; `undefined` when it shows none. */
+export const shownIn = (state: State, area: "center" | "right"): View | undefined => areaView(state.layout, area);
+
+/** Whether the right area is on screen: it holds tabs, or a person opened it empty by hand. */
+export const rightAreaShown = (state: State): boolean => rightShown(state.layout);
+
+/** The area Main's tab is in, or `undefined` while Main is open nowhere. */
+export const areaOfMain = (state: State): "center" | "right" | undefined =>
+  (["center", "right"] as const).find((area) => state.layout.areas[area].tabs.some((tab) => tab.kind === "main"));
+
+/** One area's state, as the tab model keeps it. */
+export const areaIn = (state: State, area: "center" | "right"): TabArea => state.layout.areas[area];
 
 /** A fresh state. `saved` holds what the person chose on an earlier visit. */
 export function initialState(saved: SavedChoices = {}): State {
+  const layout = saved.layout ?? firstLayout();
   return {
-    view: MAIN,
-    tabs: saved.tabs ?? [],
-    jobsReturnTo: undefined,
+    layout,
+    view: layoutView(layout) ?? MAIN,
+    layoutWritable: saved.layoutWritable !== false,
+    layoutRecovery: saved.layoutRecovery ?? {},
+    layoutWarnings: saved.layoutWarnings ?? [],
     tickets: [],
     ticketsRead: { failed: false, readAt: undefined },
     conversations: new Map(),
@@ -236,6 +242,8 @@ export function initialState(saved: SavedChoices = {}): State {
     openPicker: undefined,
     scroll: new Map(),
     caret: new Map(),
+    attachments: new Map(),
+    pastes: new Map(),
     health: { entries: undefined, failed: false, readAt: undefined },
     access: undefined,
     update: undefined,
@@ -248,11 +256,8 @@ export function initialState(saved: SavedChoices = {}): State {
     finished: { total: 0, more: false },
     finishedPages: 1,
     theme: saved.theme === "light" || saved.theme === "dark" ? saved.theme : "system",
-    mainHidden: saved.mainHidden === true,
-    mainWide: false,
     leftLayout: saved.leftLayout ?? { mode: "tabs", top: "inbox", ratio: 0.5 },
     leftView: saved.leftView === "tickets" ? "tickets" : "inbox",
-    rightView: saved.rightView === "jobs" ? "jobs" : "main",
     inbox: { marks: {}, asOf: 0 },
     inboxRead: { failed: false, readAt: undefined },
     replyTarget: undefined,
@@ -263,7 +268,6 @@ export function initialState(saved: SavedChoices = {}): State {
     inboxListShown: true,
     sidebarHidden: saved.sidebarHidden === true,
     sidebarWidth: clampWidth("sidebar", saved.sidebarWidth ?? PANE_DEFAULT.sidebar),
-    mainWidth: saved.mainWidth === undefined ? undefined : clampWidth("main", saved.mainWidth),
     query: "",
     paletteOpen: false,
     workspaceOpen: false,

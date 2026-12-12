@@ -1,31 +1,33 @@
 // The desktop frame (v29p, the Obsidian-style frame): three columns that each start with their own 36 px first row, and
-// nothing spanning the window above them. The left sidebar holds the Inbox and the Ticket list, the centre holds the tabs,
-// the location bar and the open document, and the right sidebar is Main. Either sidebar folds; a folded one leaves its
-// toggle at that end of the centre's tab bar. Below all three runs the frame's status bar, the owner's footer kept from
-// before v29p: the one connection, Health board and tailnet address, as wide as the window.
+// nothing spanning the window above them. The left sidebar holds the Inbox and the Ticket list, the centre and the right
+// column are two equal tab areas (each its own tab bar, location bar and body), and either sidebar folds; a folded one
+// leaves its toggle at that end of the centre's tab bar. The right area folds away when it holds no tabs. Below all of
+// them runs the frame's status bar, the owner's footer kept from before v29p: the one connection, Health board and tailnet
+// address, as wide as the window.
 
-import { type CSSProperties, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type FocusEvent, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { useMedia, useStore, useStoreEvent } from "../lib/hooks.ts";
-import { Center } from "../parts/center.tsx";
+import { ViewBody } from "../parts/center.tsx";
 import { Connection, Health, Tailnet } from "../parts/header.tsx";
 import { Icon } from "../parts/icons.tsx";
 import { LeftSide, RAIL_BUTTON } from "../parts/left-side.tsx";
 import { LocationBar } from "../parts/location-bar.tsx";
 import { PaneGutter } from "../parts/pane-gutter.tsx";
 import { RightSide } from "../parts/right-side.tsx";
-import { MAIN, viewKey } from "../state/store.ts";
-import { BODY_MIN, bodyWidthMain, fitWidths, MAIN_WIDE, maxWidthFor, PANE_DEFAULT, PANE_MIN, type ResizablePane } from "../state/widths.ts";
-import { BODY_PANEL_ID, shownTab, TabBar, tabId } from "./desktop-tabs.tsx";
+import { areaView } from "../state/tab-areas.ts";
+import { rightAreaShown, shownIn, viewKey } from "../state/store.ts";
+import { clampWidth, BODY_MIN, bodyWidthRight, fitWidths, maxWidthFor, PANE_DEFAULT, PANE_MIN, type ResizablePane } from "../state/widths.ts";
+import { BODY_PANEL_ID, TabBar, tabId } from "../parts/tab-bar.tsx";
 
-// At 900 px the default 248 px sidebar and 320 px Main still leave the centre its 330 px. Narrower than that the left
-// sidebar lies over the centre, on request. Both sidebars' boundaries can be dragged, moved with the arrow keys, or put
-// back to their default with a double-click (parts/pane-gutter.tsx); widths.ts keeps the range and the centre's room.
+// At 900 px the default 248 px sidebar and a 320 px right area still leave the centre its 330 px. Narrower than that the
+// left sidebar lies over the centre, on request. Both boundaries can be dragged, moved with the arrow keys, or put back to
+// their default with a double-click (parts/pane-gutter.tsx); widths.ts keeps the range and the centre's room.
 const NARROW_QUERY = "(max-width: 899px)";
 
-type FocusRegion = "main" | "sidebar" | "body";
+type FocusRegion = "right" | "sidebar" | "body";
 
-/** A folded sidebar's way back, at its end of the centre's tab bar. */
+/** A folded area's way back, at its end of the centre's tab bar. */
 function SideToggle({ side, onClick }: { readonly side: "left" | "right"; readonly onClick: () => void }) {
   const left = side === "left";
   return (
@@ -33,8 +35,8 @@ function SideToggle({ side, onClick }: { readonly side: "left" | "right"; readon
       type="button"
       className={cx(RAIL_BUTTON, "side-toggle self-center", left ? "toggle-sidebar" : "toggle-main")}
       aria-expanded="false"
-      aria-label={left ? "왼쪽 사이드바 펴기" : "오른쪽 사이드바 펴기"}
-      title={left ? "왼쪽 사이드바" : "오른쪽 사이드바 (Alt+M)"}
+      aria-label={left ? "왼쪽 사이드바 펴기" : "오른쪽 영역 펴기"}
+      title={left ? "왼쪽 사이드바" : "오른쪽 영역 (Alt+M은 Main으로)"}
       onClick={onClick}
     >
       <span className={left ? "inline-flex" : "inline-flex -scale-x-100"}><Icon name="fold" /></span>
@@ -48,16 +50,15 @@ export function Desktop() {
   // A narrow window lays the left sidebar over the centre; peeking doesn't change the saved wide-window preference.
   const [peek, setPeek] = useState(false);
   const sideShown = narrow ? peek : !state.sidebarHidden;
-  const hidden = state.mainHidden;
-  const wide = state.mainWide && !hidden;
-  // The shell tells the store whether Main is in sight: an answer that arrives while its column is folded — or while the
-  // column shows the job list instead — counts on Main's rows until the column (or Main's tab) is looked at.
-  const mainShown = !hidden && state.rightView === "main";
+  const rightShown = rightAreaShown(state);
+  // The shell tells the store whether Main is in sight: an answer that arrives while the right area is folded — or while
+  // it shows another tab — counts on Main's rows until Main (the right area, or the centre's own Main tab) is looked at.
+  const mainShown = rightShown && areaView(state.layout, "right")?.kind === "main";
   useLayoutEffect(() => {
     actions.setMainShown(mainShown);
   }, [mainShown, actions]);
-  const view = shownTab(state.tabs, state.view);
-  // The frame's measured width: what the sidebars may take without squeezing the centre below its reading width. The
+  const centre = shownIn(state, "center");
+  // The frame's measured width: what the columns may take without squeezing the centre below its reading width. The
   // first paint has no measurement yet and shows the saved widths; the layout effect fills it in before the next paint.
   const [frameWidth, setFrameWidth] = useState<number | undefined>(undefined);
   const frame = useRef<HTMLDivElement>(null);
@@ -70,30 +71,45 @@ export function Desktop() {
     return () => observer.disconnect();
   }, []);
 
-  // A column the person dragged keeps the width they chose; Main's, until they do, is the body's own (widths.ts), so it
-  // takes no part in the fit below and the sidebar keeps the room instead.
-  const chosen = state.mainWidth;
-  const widths = { sidebar: state.sidebarWidth, main: chosen ?? PANE_MIN.main } as const;
-  const shown = { sidebar: sideShown && !narrow, main: !hidden };
+  // A column the person dragged keeps the width they chose; the right area's, until they do, is the body's own
+  // (widths.ts), so it takes no part in the fit below and the sidebar keeps the room instead.
+  const chosen = state.layout.rightWidth;
+  const widths = { sidebar: state.sidebarWidth, right: chosen ?? PANE_MIN.right } as const;
+  const shown = { sidebar: sideShown && !narrow, right: rightShown };
   const room = (frameWidth ?? Number.POSITIVE_INFINITY) - BODY_MIN;
-  const fitted = frameWidth === undefined ? widths : fitWidths(widths, { sidebar: shown.sidebar, main: shown.main && chosen !== undefined }, room);
-  // Main's width: 넓게's 620 px or 46% of the window, the width a drag chose, or else the body's own, so Main's chat and
-  // the document beside it read at one width. It is not a resizable width while it is the body's.
-  const mainPixels = chosen !== undefined ? fitted.main : frameWidth === undefined ? PANE_DEFAULT.main : bodyWidthMain(frameWidth, shown.sidebar ? fitted.sidebar : 0);
-  const mainWidth = wide ? `min(${MAIN_WIDE}px, 46vw)` : `${mainPixels}px`;
+  const fitted = frameWidth === undefined ? widths : fitWidths(widths, { sidebar: shown.sidebar, right: shown.right && chosen !== undefined }, room);
+  // The right area's width: the width a drag chose, or else the body's own, so its chat and the document beside it read
+  // at one width. It is not a resizable width while it is the body's.
+  const rightPixels = chosen !== undefined ? fitted.right : frameWidth === undefined ? PANE_DEFAULT.right : bodyWidthRight(frameWidth, shown.sidebar ? fitted.sidebar : 0);
   const columns: CSSProperties & Record<"--side-w" | "--main-w", string> = {
     "--side-w": `${fitted.sidebar}px`,
-    "--main-w": hidden ? "0px" : mainWidth,
+    "--main-w": rightShown ? `${rightPixels}px` : "0px",
   };
-  const maxOf = (pane: ResizablePane) => maxWidthFor(pane, { sidebar: fitted.sidebar, main: mainPixels }, shown, room);
+  const maxOf = (pane: ResizablePane) => maxWidthFor(pane, { sidebar: fitted.sidebar, right: rightPixels }, shown, room);
   const resizeTo = (pane: ResizablePane) => (width: number) => actions.setPaneWidth(pane, width);
   const reset = (pane: ResizablePane) => () => actions.resetPaneWidth(pane);
+  // Which area a person is in, for the shortcuts and the palette that act on "the current area": a click says it, and so
+  // does keyboard focus crossing into the area (#565). Each area's selected tab is in the tab order, so Tab carries focus
+  // from one area to the other, and leaving the shortcut to read the area the mouse last entered closed a tab in the area
+  // the person had left.
+  // Only a crossing counts. A browser re-firing focus on the element it kept while the window was away, or a palette
+  // handing focus back to the control that opened it, is not a person moving into an area: an overlay may have opened a
+  // view in the other area meanwhile, and that area is still the one the last act left.
+  const crossing = useCallback((event: FocusEvent<HTMLElement>) => event.relatedTarget instanceof Node && frame.current?.contains(event.relatedTarget) === true, []);
+  const enterCenter = useCallback(() => actions.focusArea("center"), [actions]);
+  const enterRight = useCallback(() => actions.focusArea("right"), [actions]);
+  const focusedInto = useCallback(
+    (event: FocusEvent<HTMLElement>, enter: () => void) => {
+      if (crossing(event)) enter();
+    },
+    [crossing],
+  );
 
   const pendingFocus = useRef<FocusRegion | undefined>(undefined);
   const rememberFocus = useCallback(() => {
     const focused = document.activeElement;
     if (!frame.current?.contains(focused)) return;
-    if (focused?.closest(".mainbar")) pendingFocus.current = "main";
+    if (focused?.closest(".rside")) pendingFocus.current = "right";
     else if (focused?.closest(".sidebar")) pendingFocus.current = "sidebar";
     else if (focused?.closest(".body")) pendingFocus.current = "body";
     else pendingFocus.current = undefined;
@@ -106,15 +122,18 @@ export function Desktop() {
   }
 
   useStoreEvent("frame", rememberFocus);
-  // Main's reading line survives a width change. A wider Main re-wraps every row, and the browser's own scroll
-  // anchoring cannot follow it: the scroller's height changes with the column, which switches anchoring off (#334).
-  // The row at the top and its offset are taken before the frame changes and put back after it; a person reading the
-  // newest line stays at the end instead, where a wider column would otherwise leave them behind.
+  // A tab change can fold the right area away (its last tab closed, or the palette's fold command); the region focus was
+  // in is what the layout effect below hands to a toggle.
+  useStoreEvent("tabs", rememberFocus);
+  // Main's reading line survives a width change. A wider area re-wraps every row, and the browser's own scroll anchoring
+  // cannot follow it: the scroller's height changes with the column, which switches anchoring off (#334). The row at the
+  // top and its offset are taken before the frame changes and put back after it; a person reading the newest line stays at
+  // the end instead, where a wider column would otherwise leave them behind.
   const reading = useRef<{ readonly key: string; readonly offset: number } | "end" | undefined>(undefined);
   const mainScroller = useCallback(() => {
-    const scroller = frame.current?.querySelector<HTMLElement>(`.mainbar .conv[data-view="${viewKey(MAIN)}"] .conv-scroller`);
-    // A hidden Main has no column: its rows are laid out at no width, so nothing there is worth remembering.
-    return scroller !== null && scroller !== undefined && scroller.getBoundingClientRect().width >= 1 ? scroller : undefined;
+    const scrollers = [...(frame.current?.querySelectorAll<HTMLElement>(`.conv[data-view="${viewKey({ kind: "main" })}"] .conv-scroller`) ?? [])];
+    // A folded area has no column: its rows are laid out at no width, so nothing there is worth remembering.
+    return scrollers.find((scroller) => scroller.getBoundingClientRect().width >= 1);
   }, []);
   const rememberReading = useCallback(() => {
     const scroller = mainScroller();
@@ -179,14 +198,12 @@ export function Desktop() {
     rememberFocus();
     const region = pendingFocus.current;
     pendingFocus.current = undefined;
-    if (hidden && region === "main") frame.current?.querySelector<HTMLElement>(".toggle-main")?.focus();
+    if (!rightShown && region === "right") frame.current?.querySelector<HTMLElement>(".toggle-main")?.focus();
     if (!sideShown && region === "sidebar") frame.current?.querySelector<HTMLElement>(".toggle-sidebar")?.focus();
   });
 
-  // The new tab's `Main` opens Main's own tab: `openMainTab` on the store, the same as the left sidebar's Main row.
-
   return (
-    <div ref={frame} className="frame desk relative flex h-full min-w-0 flex-col overflow-hidden bg-chrome" data-narrow={narrow} data-main-wide={wide} style={columns}>
+    <div ref={frame} className="frame desk relative flex h-full min-w-0 flex-col overflow-hidden bg-chrome" data-narrow={narrow} style={columns}>
       {/* The three columns side by side, above the frame's status bar: the bar runs the window's bottom under all of
           them, as it did before v29p (the owner's footer). A narrow window's sidebar lies over the centre inside this
           row, so it never reaches the bar. */}
@@ -210,19 +227,18 @@ export function Desktop() {
         >
           <LeftSide onFold={() => setSidebarShown(false)} statusInFoot={false} />
         </aside>
-        <main aria-label="본문" tabIndex={-1} className="body center flex min-h-0 min-w-0 flex-1 flex-col bg-paper">
-          <TabBar
-            start={sideShown && !narrow ? undefined : <SideToggle side="left" onClick={() => setSidebarShown(true)} />}
-            end={hidden ? <SideToggle side="right" onClick={() => actions.setMainHidden(false)} /> : undefined}
-          />
-          <LocationBar view={view} />
-          <div className="body-content flex min-h-0 min-w-0 flex-1 flex-col" role="tabpanel" id={BODY_PANEL_ID} aria-labelledby={view === undefined ? undefined : tabId(view)}>
-            <Center view={view} />
+        <main aria-label="본문" tabIndex={-1} className="body center flex min-h-0 min-w-0 flex-1 flex-col bg-paper" onFocusCapture={(event) => focusedInto(event, enterCenter)} onMouseDownCapture={enterCenter}>
+          <TabBar area="center" chip start={sideShown && !narrow ? undefined : <SideToggle side="left" onClick={() => setSidebarShown(true)} />} end={rightShown ? undefined : <SideToggle side="right" onClick={() => actions.setRightCollapsed(false)} />} />
+          <LocationBar view={centre} />
+          <div className="body-content flex min-h-0 min-w-0 flex-1 flex-col" role="tabpanel" id={BODY_PANEL_ID} aria-labelledby={centre === undefined ? undefined : tabId("center", centre)}>
+            <ViewBody view={centre} area="center" />
           </div>
         </main>
-        <aside aria-label="Main" className="mainbar rside flex min-h-0 min-w-0 flex-none flex-col border-l border-hair bg-chrome" style={{ width: "var(--main-w)" }} hidden={hidden}>
-          <RightSide onFold={() => actions.setMainHidden(true)} />
-        </aside>
+        {rightShown ? (
+          <aside aria-label="오른쪽 탭" className="mainbar rside flex min-h-0 min-w-0 flex-none flex-col border-l border-hair bg-chrome" style={{ width: "var(--main-w)" }} onFocusCapture={(event) => focusedInto(event, enterRight)} onMouseDownCapture={enterRight}>
+            <RightSide onFold={() => actions.setRightCollapsed(true)} />
+          </aside>
+        ) : null}
         {/* The sidebar|centre boundary, straddling the column's border: drag it, arrow keys, double-click default. */}
         {shown.sidebar && (
           <PaneGutter
@@ -237,18 +253,18 @@ export function Desktop() {
             onFold={() => setSidebarShown(false)}
           />
         )}
-        {/* The centre|Main boundary; a widened Main has a fixed width, so it has none. */}
-        {shown.main && !wide && (
+        {/* The centre|right boundary. */}
+        {shown.right && (
           <PaneGutter
-            pane="main"
-            label="Main"
+            pane="right"
+            label="오른쪽 영역"
             edge="left"
-            width={mainPixels}
-            max={maxOf("main")}
-            anchor={{ right: mainPixels - 12 }}
-            onWidth={resizeTo("main")}
-            onReset={reset("main")}
-            onFold={() => actions.setMainHidden(true)}
+            width={clampWidth("right", rightPixels)}
+            max={maxOf("right")}
+            anchor={{ right: rightPixels - 12 }}
+            onWidth={resizeTo("right")}
+            onReset={reset("right")}
+            onFold={() => actions.setRightCollapsed(true)}
           />
         )}
       </div>

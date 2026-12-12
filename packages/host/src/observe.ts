@@ -1,5 +1,5 @@
 // Reload files after saves and recover a failed directory watch registration.
-import { existsSync, type FSWatcher, watch } from "node:fs";
+import { existsSync, watch } from "node:fs";
 import { dirname, relative, sep } from "node:path";
 
 // One observer over a set of files: it loads them again whenever one of them changes, and it carries a generation
@@ -19,6 +19,22 @@ export const SETTLE_MS = 50;
 /** Give a failed read or watch registration time to recover before trying once more. */
 const RETRY_INVALID_MS = 200;
 
+/** What the observer needs from one registered directory watch. */
+export interface DirectoryWatch {
+  close(): void;
+  on(event: "error", listener: (error: unknown) => void): unknown;
+}
+
+/**
+ * Registers a watch over one directory and reports every entry that moves in it. Production passes `fs.watch`; a test
+ * passes its own, because the platform has no observable moment at which a new watch starts delivering events (macOS
+ * starts FSEvents seconds later, and the events before that are lost), so a test that waits for one is waiting on a
+ * race it cannot see.
+ */
+export type WatchFactory = (dir: string, listener: (event: string, file: string | null) => void) => DirectoryWatch;
+
+const platformWatch: WatchFactory = (dir, listener) => watch(dir, listener);
+
 interface ObserveInput<T> {
   // The files to follow. Read again before every load, so a settings change that moves them is picked up.
   paths(): readonly string[];
@@ -29,6 +45,8 @@ interface ObserveInput<T> {
   onError(error: unknown): void;
   // Every wait goes through this, so a test drives the settle and retry waits instead of sleeping.
   delay(ms: number): Promise<void>;
+  // The native registration; a test hands over its own so it reports the saves itself. `fs.watch` when absent.
+  watch?: WatchFactory;
   settleMs?: number;
   retryMs?: number;
 }
@@ -59,8 +77,9 @@ function watchTarget(path: string): { readonly dir: string; readonly name: strin
 
 function registerWatches(
   input: Pick<ObserveInput<unknown>, "paths" | "onError">,
-  watchers: FSWatcher[],
+  watchers: DirectoryWatch[],
   changed: () => void,
+  watch: WatchFactory,
 ): boolean {
   const seen = new Set<string>();
   let complete = true;
@@ -89,7 +108,8 @@ function registerWatches(
 export function observeFiles<T>(input: ObserveInput<T>): Observer {
   const settleMs = input.settleMs ?? SETTLE_MS;
   const retryMs = input.retryMs ?? RETRY_INVALID_MS;
-  const watchers: FSWatcher[] = [];
+  const register = input.watch ?? platformWatch;
+  const watchers: DirectoryWatch[] = [];
   let generation = 0;
   let loaded = 0;
   let closed = false;
@@ -107,7 +127,7 @@ export function observeFiles<T>(input: ObserveInput<T>): Observer {
     stopWatching();
     if (closed) return;
     const at = generation;
-    if (!registerWatches(input, watchers, bump) && at !== watchRetryGeneration) scheduleWatchRetry(at);
+    if (!registerWatches(input, watchers, bump, register) && at !== watchRetryGeneration) scheduleWatchRetry(at);
   }
 
   function scheduleWatchRetry(at: number): void {

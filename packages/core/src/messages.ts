@@ -1,5 +1,6 @@
 import type { Trigger } from "@pivot/extension-api";
 import { triggerRefOf } from "./ids.ts";
+import { languageName } from "./language.ts";
 import { readPrompt, readSections } from "./prompt-files.ts";
 
 export const MAX_CANDIDATE_CARDS = 8;
@@ -98,8 +99,8 @@ export function faultText(displayId: string, thread: string, title: string, hasC
 const SEGMENTER = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 // Cut to `max` UTF-16 units without splitting a character: an emoji is two units and a cut between them is not text anyone
-// can read, while a Korean syllable is one and is never touched.
-function cutGrapheme(text: string, max: number): string {
+// can read, while a Korean syllable is one and is never touched. Exported for a reader outside this file (`view-text.ts`).
+export function cutGrapheme(text: string, max: number): string {
   if (text.length <= max) return text;
   let cut = "";
   for (const { segment } of SEGMENTER.segment(text)) {
@@ -116,27 +117,6 @@ export function titleOf(brief: string): string {
   return line.length > 80 ? `${cutGrapheme(line, 77)}...` : line;
 }
 
-// The text of one heartbeat (S10), the words a person reads in the ticket's thread. Elapsed time is outside the content the
-// throttle compares, so repeating a step with only the clock moved is not news. The parts arrive already clipped by
-// `progress.ts`, which owns the limits.
-export function progressText(
-  input: { readonly step: string; readonly detail?: string; readonly blocker?: string },
-  elapsedMs: number,
-): string {
-  const parts = [input.step, ...(input.detail === undefined ? [] : [input.detail]), ...(input.blocker === undefined ? [] : [`waiting on: ${input.blocker}`])];
-  return `${parts.join(" — ")}${elapsedMs >= 60_000 ? ` (for ${Math.floor(elapsedMs / 60_000)}m)` : ""}`;
-}
-
-// A news report is the progress tool's `note` field, and it rides the Report relay as a `progress` Report, the state that
-// already ends nothing and asks nothing. A heartbeat is `progress` too, so the first line of the relay and the first words
-// of its text both say which one it is: Main reads the header, and a person reads the thread.
-export const NOTE_MARK = " (a note from the executor, not a heartbeat)";
-
-export function noteText(text: string): string {
-  return `Note from the Executor, not a result: ${text}`;
-}
-
-// The first line of a relayed Report keeps its shape for every state; a note adds NOTE_MARK to it (report.ts).
 // The notice Main gets when the user types straight into a Ticket's Executor (`receive`'s `deliverTo`). Not a decision card
 // like the ordinary relay: Main may only stop the ticket (create_ticket and deliver refuse it), so there is no candidate
 // block. The wording and its card were fan-out's, which said the same thing; no model-facing sentence changed.
@@ -153,22 +133,26 @@ export function handoverNoticeText(trigger: Trigger, ticketId: string, reason: s
 export const REPLY_TEXT_MAX = 300;
 
 // What a person replied to, quoted on one line: Main and the Executor read which message the reply points at without
-// fetching it. Undefined for a plain message, so a card without a reply is byte for byte what it was.
-export function replyOf(trigger: Trigger): string | undefined {
+// fetching it. Undefined for a plain message, so a card without a reply is byte for byte what it was. `nameEntry` adds the
+// conversation entry id a `ReplyTarget.entryId` carries, which is the id `read_entry` reads: an Executor has no such tool,
+// so only Main's card asks for it.
+export function replyOf(trigger: Trigger, nameEntry = false): string | undefined {
   const reply = trigger.replyTo;
   if (reply === undefined) return undefined;
   const who = reply.author === undefined ? undefined : (reply.author.name ?? reply.author.id);
   const from = who === undefined ? (reply.fromPivot === true ? " from Pivot" : "") : ` from ${who}${reply.fromPivot === true ? " (Pivot's own message)" : ""}`;
-  const head = `message ${triggerRefOf(trigger.source, reply.messageId)}${from}`;
+  const entry = nameEntry && reply.entryId !== undefined ? ` (conversation entry ${reply.entryId}, read it with read_entry)` : "";
+  const head = `message ${triggerRefOf(trigger.source, reply.messageId)}${from}${entry}`;
   if (reply.text === undefined) return `${head} (its text could not be read)`;
   const flat = reply.text.replace(/\s+/g, " ").trim();
   if (flat === "") return `${head} (no text)`;
   return `${head}: "${flat.length > REPLY_TEXT_MAX ? `${cutGrapheme(flat, REPLY_TEXT_MAX - 3)}...` : flat}"`;
 }
 
-// The trigger card's line for a reply.
+// The trigger card's line for a reply. Only Main reads this line, so it names the conversation entry id the reply carries:
+// that is the id Main can read whole with `read_entry`, and an Executor's delivery of the same reply leaves it out.
 export function replyLine(trigger: Trigger): string | undefined {
-  const reply = replyOf(trigger);
+  const reply = replyOf(trigger, true);
   return reply === undefined ? undefined : `in reply to: ${reply}`;
 }
 
@@ -205,11 +189,20 @@ function contextLines(extra: DeliveryContext | undefined): string[] {
   ];
 }
 
+export function imageTrace(refs: readonly string[]): string {
+  return `(${refs.length} image${refs.length === 1 ? "" : "s"} attached, ref ${refs.join(", ")})`;
+}
+
+export function withImageTrace(text: string, images: readonly { readonly ref: string }[] | undefined): string {
+  return images?.length ? `${text}\n${imageTrace(images.map((image) => image.ref))}` : text;
+}
+
 export function deliveryText(trigger: Trigger, extra?: DeliveryContext): string {
   const author = trigger.author.name ?? trigger.author.id;
   const reply = replyOf(trigger);
   const message = `message ${triggerRefOf(trigger.source, trigger.triggerId)}${reply === undefined ? "" : `, in reply to ${reply}`}`;
-  return [`The person (${author}) wrote in thread ${trigger.threadKeys[0]} (${message}): ${trigger.text}`, ...contextLines(extra)].join("\n");
+  const refs = trigger.images?.flatMap((image) => image.ref === undefined ? [] : [image.ref]) ?? [];
+  return [`The person (${author}) wrote in thread ${trigger.threadKeys[0]} (${message}): ${trigger.text}`, ...(refs.length === 0 ? [] : [imageTrace(refs)]), ...contextLines(extra)].join("\n");
 }
 
 // The text of an answer: every answered question with its id and text, then the person's words.
@@ -236,6 +229,20 @@ export function retryText(report: { readonly text: string } | null | undefined):
 // what this Assignment adds (builtin-executor.ts).
 export function briefAgainText(firstBrief: string, brief: string): string {
   return [card("brief-again-head"), "", firstBrief, "", card("brief-again-tail"), brief].join("\n");
+}
+
+// The language the Executor writes a person's Reports, questions and notes in, stated as a fact of the Ticket (language.ts).
+// It is a line of its own because the brief beside it is Main's writing: a brief in English about a request written in
+// Korean left the Executor answering in English, since "the language the person wrote in" was the brief it could see.
+// The wording matches the Executor's prompt (prompts/executor.md), and nothing under it is translated.
+export function reportLanguageText(language: string): string {
+  const name = languageName(language);
+  // A code no table knows is named as the tag it is, and the sentence then points back at it: "write in cs" reads as if `cs`
+  // were a language's name, and the model has to guess what it means.
+  const tagged = name === language;
+  const label = tagged ? `${language} (a BCP 47 language tag)` : `${name} (${language})`;
+  const into = tagged ? "in that language" : `in ${name}`;
+  return `Report language: ${label}. Write what the person reads from you (a Report's text, its evidence, its questions and its progress notes) ${into}, and keep code, identifiers, commands, paths, quoted text and raw command output as they are.`;
 }
 
 // The Ticket's own worktree of the repository Main named (ticket-task.ts `startOf`), and the line that replaces it when

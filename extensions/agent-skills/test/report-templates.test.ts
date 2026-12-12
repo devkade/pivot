@@ -11,12 +11,12 @@ import { describeSkills, loadSkills, pivotExtension } from "../src/index.ts";
 
 // Read on demand before a final ready Report. A pin moves with the wording it pins, in the same commit as the change.
 const PINS = {
-  "SKILL.md": "507d198137aa69078f35c1bd99b77c84210b859970719861b5836dbfb510e9b7",
-  "code.md": "9d5a76d7d3a86fd5b1b9a149c1c3e2d84e8fbc68ea8dd23b868b69cb0ea3363d",
-  "research.md": "08c20241e96b82b287bde6efbd3a407f5c82c8c7aaeae65874537e232c1966f0",
-  "prototype.md": "faada0f89603d2bf2b9aaef068628bca0c2d1a81420e4d1f9f32195900b67d84",
-  "plan.md": "2a16472258359024beb1342237c61be5673871df64cca29c4d57f7a6482b32ee",
-  "ops.md": "08f0213c042416a68afc581039ac911b39e149697a21fb17fd4663b7f37a01e0",
+  "SKILL.md": "2114f739b8f216afa5a0579e73103f51a20251d601763a287090701e3ded8267",
+  "code.md": "ca4eca2cbe061175482307df934ab869ae2939fa8a969ec1c6898580875f0d5c",
+  "research.md": "ac3bbdd76c2d8e64c0ac88cee1a285e69995065117c9fa9a817c03078857e595",
+  "prototype.md": "883e42b2dd43207de0263d052bd5510f1764549054db0196faa9c60c67a0f65f",
+  "plan.md": "d17ebe19871092fe42279341566b2c8af3da1b94c9ef11b89ebb16e0d7280d34",
+  "ops.md": "f1996f4a3eebefb1d10cbd0173f2ebf8b67c34eea48016d1323f5e1a05cb87d7",
 };
 
 test("bundled Report skill and templates are pinned, complete assets", async () => {
@@ -53,7 +53,7 @@ test("an Executor in a Ticket folder discovers the bundled skill and can read it
     assert.doesNotMatch(result.prompt, /## Ordinary tables|1\. Conclusion/);
     assert.match(result.body, /Read only the matching file/);
     assert.match(result.template, /## Code Report/);
-    assert.match(result.template, /ordinary check matrix in Markdown/);
+    assert.match(result.template, /ordinary matrix of real-surface results in Markdown/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

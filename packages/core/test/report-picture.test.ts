@@ -20,8 +20,8 @@ test("every kind a Report may draw round-trips", () => {
   const sequence = { type: "sequence", actors: ["a", "b"], messages: [{ from: "a", to: "b", label: "ask" }, { from: "b", to: "b", label: "think" }] } as const;
   assert.deepEqual(accepts(sequence), sequence);
   const graph = { type: "structure", nodes: [{ id: "web", label: "web" }, { id: "api", label: "api", group: "server" }], edges: [{ from: "web", to: "api", label: "calls" }] } as const;
-  assert.deepEqual(accepts(graph), graph);
-  assert.deepEqual(accepts({ type: "mermaid", source: "flowchart LR\nA-->B" }), { type: "mermaid", source: "flowchart LR\nA-->B" });
+  assert.deepEqual(readReportPicture(graph), graph);
+  assert.deepEqual(accepts({ type: "pele", source: "flowchart LR\nA-->B" }), { type: "pele", source: "flowchart LR\nA-->B" });
   assert.deepEqual(accepts({ type: "tree", lines: ["+ a.ts"] }), { type: "tree", lines: ["+ a.ts"] });
   assert.deepEqual(accepts({ type: "code", lines: ["$ pnpm test", "", "pass 821"] }), { type: "code", lines: ["$ pnpm test", "", "pass 821"] }, "a blank output line is kept");
   assert.deepEqual(accepts({ type: "file", path: "out/report.html", kind: "html" }), { type: "file", path: "out/report.html", kind: "html" });
@@ -35,19 +35,26 @@ test("every kind a Report may draw round-trips", () => {
   );
 });
 
-test("a structure is a graph: its edges name nodes it lists, exactly once each", () => {
-  const nodes = [{ id: "a", label: "A" }, { id: "b", label: "B" }];
-  assert.match(refuses({ type: "structure", nodes, edges: [{ from: "a", to: "c" }] }), /names a node the graph does not list/);
-  assert.match(refuses({ type: "structure", nodes: [{ id: "a", label: "A" }, { id: "a", label: "B" }], edges: [{ from: "a", to: "a" }] }), /distinct/);
-  assert.match(refuses({ type: "structure", nodes, edges: [] }), /at least 1/);
-  assert.match(refuses({ type: "structure", nodes: Array.from({ length: 33 }, (_, index) => ({ id: `n${index}`, label: "n" })), edges: [{ from: "n0", to: "n1" }] }), /at most 32/);
-  assert.deepEqual(accepts({ type: "structure", nodes, edges: [{ from: "a", to: "a", label: "retries" }] }), { type: "structure", nodes, edges: [{ from: "a", to: "a", label: "retries" }] }, "a self edge is a loop, not a mistake");
+test("video evidence is a relative file reference, including when a stored Report reopens", () => {
+  for (const path of [".scratch/clip.mp4", "evidence/clip.webm"]) {
+    const picture = { type: "file", path, kind: "video" };
+    assert.deepEqual(accepts(picture), picture);
+    assert.deepEqual(readReportPicture(picture), picture);
+  }
+  assert.match(refuses({ type: "file", path: "../clip.mp4", kind: "video" }), /inside/);
+  assert.match(refuses({ type: "file", path: "/clip.mp4", kind: "video" }), /relative/);
 });
 
-test("the old columns-only structure is refused with the graph it should send instead", () => {
-  const error = refuses({ type: "structure", columns: [["api"], ["db", "cache"]] });
-  assert.match(error, /nodes and edges/);
-  assert.match(error, /not supported in new Reports/);
+test("stored graph bounds and references are validated independently of authoring", () => {
+  const nodes = [{ id: "a", label: "A" }, { id: "b", label: "B" }];
+  assert.equal(readReportPicture({ type: "structure", nodes, edges: [{ from: "a", to: "c" }] }), undefined);
+  assert.equal(readReportPicture({ type: "structure", nodes: [nodes[0], nodes[0]], edges: [{ from: "a", to: "a" }] }), undefined);
+  assert.equal(readReportPicture({ type: "structure", nodes, edges: [] }), undefined);
+  assert.equal(readReportPicture({ type: "structure", nodes: Array.from({ length: 33 }, (_, index) => ({ id: `n${index}`, label: "n" })), edges: [{ from: "n0", to: "n1" }] }), undefined);
+  const loop = { type: "structure", nodes, edges: [{ from: "a", to: "a", label: "retries" }] };
+  assert.deepEqual(readReportPicture(loop), loop);
+  assert.match(refuses(loop), /pele/);
+  assert.match(refuses({ type: "structure", columns: [["api"]] }), /pele/);
 });
 
 test("a stored columns structure keeps rendering, and stays out of a new Report", () => {
@@ -81,8 +88,8 @@ test("a file path stays inside the Ticket's folder", () => {
 test("an unknown kind, an empty picture and an oversized value are refused at report time", () => {
   assert.match(refuses({ type: "gantt", lines: ["x"] }), /expected one of/);
   assert.match(refuses({ type: "tree", lines: [] }), /at least/);
-  assert.match(refuses({ type: "mermaid", source: "" }), /at least 1/);
-  assert.match(refuses({ type: "mermaid", source: "x".repeat(20_001) }), /at most 20000/);
+  assert.match(refuses({ type: "pele", source: "" }), /at least 1/);
+  assert.match(refuses({ type: "pele", source: "x".repeat(20_001) }), /at most 20000/);
   assert.match(refuses(null), /object/);
   assert.equal(readReportPicture({ type: "gantt", lines: ["x"] }), undefined, "a stored picture this core cannot read is dropped, not thrown");
   assert.deepEqual(readReportPicture({ type: "mermaid", source: "A-->B" }), { type: "mermaid", source: "A-->B" });

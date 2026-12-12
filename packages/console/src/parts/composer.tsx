@@ -6,11 +6,14 @@ import { cx } from "../lib/cx.ts";
 import { useStore, useStoreEvent } from "../lib/hooks.ts";
 import { type Actions, currentCatalogueModel, destinationOf, reportRefOf, ticketOf } from "../state/actions/index.ts";
 import { formatPrice, thinkingLabel } from "../state/model.ts";
+import { dropLabel, imageLabel, IMAGES_MAX, insertLabels } from "../state/attachments.ts";
+import { pasteHint, pasteLabel } from "../state/pastes.ts";
 import { type State, viewKey } from "../state/store.ts";
+import { readImages } from "../lib/images.ts";
 import type { Agent, CatalogueItem, OpenPicker, View } from "../state/types.ts";
 import { useCommandMenu } from "./command-menu.tsx";
 import { Icon } from "./icons.tsx";
-import { answerChoiceKey, answeringQuestion } from "../state/actions/answer.ts";
+import { answeringQuestion, stagedChoice } from "../state/actions/answer.ts";
 
 const INPUT_MAX_PX = 320;
 const mono = "font-mono text-xs leading-auto";
@@ -213,10 +216,74 @@ function Destination({ view, inputId, input, actions, state }: {
   const chips = view.kind === "report";
   const ticket = ticketOf(state, view);
   const question = answeringQuestion(state, view);
-  const choice = ticket && question?.id ? state.answerChoices.get(answerChoiceKey(ticket.ticketId, question.id)) : undefined;
+  // A choice staged on an Interview a newer Report replaced is no choice here: the arrow waits until one is picked again.
+  const choice = ticket && question !== undefined ? stagedChoice(state, ticket.ticketId, question, question.reportSeq) : undefined;
   const hasQuestions = (ticket?.questions?.length ?? 0) > 0;
   const recipient = question ? "ticket" : to.to;
   const recipientMode = recipient === "ticket" && !question && hasQuestions ? "ticket-message" : recipient;
+  const attached = state.attachments.get(key) ?? [];
+  const pastes = state.pastes.get(key) ?? [];
+  // A paste too long for the field waits beside it; a short one is the browser's own paste, as it always was. An answer to
+  // a question goes to the Executor without the composer's own message, so a paste held here would never be sent.
+  const keepPaste = (field: HTMLTextAreaElement, text: string) => {
+    if (question !== undefined) {
+      actions.setComposerError(view, "질문에 답할 때는 입력란에 그대로 붙여넣습니다");
+      return false;
+    }
+    if (!actions.addPaste(view, text)) return false;
+    // What the paste covered is gone with it, as it would be if it had been typed over.
+    if (field.selectionStart !== field.selectionEnd) field.setRangeText("", field.selectionStart, field.selectionEnd, "preserve");
+    actions.setDraft(view, field.value);
+    return true;
+  };
+  /** Puts a held paste back into the field where the person is writing, for the times they would rather edit it there. */
+  const takePaste = (field: HTMLTextAreaElement, id: string) => {
+    const text = actions.takePaste(view, id);
+    if (text === undefined) return;
+    const at = { start: field.selectionStart, end: field.selectionEnd };
+    const value = `${field.value.slice(0, at.start)}${text}${field.value.slice(at.end)}`;
+    field.value = value;
+    actions.setDraft(view, value);
+    autosize(field);
+    slash.onText(value);
+    // The chip that held the control is gone, so the field takes the focus and the caret lands after what was put in.
+    field.focus();
+    field.setSelectionRange(at.start + text.length, at.start + text.length);
+  };
+  // A pasted picture becomes a label where the person was writing, and the picture itself waits beside the field until the
+  // message goes. A message to a Ticket's Executor cannot carry one yet, so it says so instead of dropping it.
+  const attach = async (field: HTMLTextAreaElement, files: readonly File[]) => {
+    // Which recipient will take this message, not which one the field was drawn with: an answer goes to the Executor
+    // whatever the chip says, and a picture it cannot carry must not be pasted into one.
+    if (recipient !== "main") {
+      actions.setComposerError(view, "이미지는 Main에게 보내는 메시지에만 붙일 수 있습니다");
+      return;
+    }
+    const read = await readImages(files);
+    const room = IMAGES_MAX - attached.length;
+    const images = read.images.slice(0, Math.max(0, room));
+    if (images.length === 0) {
+      actions.setComposerError(view, read.refused > 0 ? "이미지를 읽지 못했습니다 (한 장 8MB까지)" : `이미지는 한 메시지에 ${IMAGES_MAX}개까지 붙일 수 있습니다`);
+      return;
+    }
+    const at = { start: field.selectionStart, end: field.selectionEnd };
+    const labels = actions.addAttachments(view, images);
+    if (labels.length === 0) {
+      actions.setComposerError(view, `이미지는 한 메시지에 ${IMAGES_MAX}개까지 붙일 수 있습니다`);
+      return;
+    }
+    if (read.images.length > images.length || read.refused > 0) {
+      actions.setComposerError(view, `이미지는 한 메시지에 ${IMAGES_MAX}개까지, 한 장 8MB까지 붙일 수 있습니다`);
+    }
+    actions.setComposerError(view, undefined);
+    const tail = field.value.length - at.end;
+    const value = insertLabels(field.value, at, labels.map(imageLabel));
+    field.value = value;
+    actions.setDraft(view, value);
+    autosize(field);
+    field.setSelectionRange(value.length - tail, value.length - tail);
+    slash.onText(value);
+  };
   // The recipient pill shares the model toolbar on both shells, leaving the writing row clear. A transparent native select
   // retains the platform's picker and keyboard behavior while the visible face matches the other compact controls.
   return (
@@ -254,17 +321,109 @@ function Destination({ view, inputId, input, actions, state }: {
             slash.onText(currentTarget.value);
           }}
           onKeyDown={({ nativeEvent }) => slash.onKey(nativeEvent)}
+          onPaste={(event) => {
+            const files = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith("image/"));
+            if (files.length > 0) {
+              event.preventDefault();
+              void attach(event.currentTarget, files);
+              return;
+            }
+            // Text short enough to read in the field is the browser's own paste; a log or a file is held beside it.
+            const text = event.clipboardData.getData("text/plain");
+            if (keepPaste(event.currentTarget, text)) event.preventDefault();
+          }}
         />
+        {/* The press holds the arrow still: the field goes read-only, `disabled` dims the button, and the
+            conversation's own line says what runs. A turning button would be a second working indicator. */}
         <button
           type="submit"
-          className={cx("composer-send grid size-7 flex-none place-items-center rounded-sm bg-brand text-on-brand disabled:opacity-60 phone:size-(--target)", sending && "sending animate-spin-fast")}
+          className="composer-send grid size-7 flex-none place-items-center rounded-sm bg-brand text-on-brand disabled:opacity-60 phone:size-(--target)"
           title="보내기"
           aria-label="보내기"
+          aria-busy={sending}
           disabled={sending || (view.kind === "report" && reportRefOf(state, view) === undefined) || (question !== undefined && choice === undefined && actions.draftOf(view).trim() === "")}
         >
           <Icon name="arrow-up" size={16} />
         </button>
       </div>
+      {pastes.length === 0 ? null : (
+        <div className="composer-pastes flex flex-wrap items-center gap-1">
+          {pastes.map((paste) => (
+            <span
+              className="composer-paste flex min-w-0 items-center gap-1 rounded-md border border-soft px-2"
+              key={paste.id}
+              // The chip's own words say how much, not what: its title names the paste and says where it goes.
+              title={`${pasteHint(paste)}\n보내면 메시지 끝에 함께 갑니다`}
+            >
+              <span className={cx("truncate text-mute", mono)}>{pasteLabel(paste)}</span>
+              <button
+                type="button"
+                className="paste-take flex-none rounded-sm px-1 text-mute underline decoration-dotted underline-offset-2 disabled:opacity-60 [&:hover]:text-ink phone:min-h-(--target)"
+                aria-label={`${pasteLabel(paste)} 입력란으로 옮기기`}
+                title="이 붙여넣기를 입력란으로 옮깁니다"
+                disabled={sending}
+                onClick={(event) => {
+                  const field = event.currentTarget.closest<HTMLElement>(".composer")?.querySelector<HTMLTextAreaElement>(".composer-input");
+                  if (field !== null && field !== undefined) takePaste(field, paste.id);
+                }}
+              >
+                텍스트로 붙여넣기
+              </button>
+              <button
+                type="button"
+                className="paste-remove flex-none rounded-sm px-1 text-mute disabled:opacity-60 [&:hover]:text-ink phone:min-h-(--target)"
+                aria-label={`${pasteLabel(paste)} 빼기`}
+                title="빼기"
+                disabled={sending}
+                onClick={(event) => {
+                  actions.removePaste(view, paste.id);
+                  // The control goes with the chip: the field takes the focus rather than the page's body.
+                  event.currentTarget.closest<HTMLElement>(".composer")?.querySelector<HTMLTextAreaElement>(".composer-input")?.focus();
+                }}
+              >
+                <Icon name="close" size={14} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      {attached.length === 0 ? null : (
+        <div className="composer-attachments flex flex-wrap items-start gap-1">
+          {attached.map((image) => (
+            <div className="composer-attachment relative size-12 shrink-0 overflow-hidden rounded-md border border-soft phone:size-16" key={image.id}>
+              <img className="size-full object-cover" src={`data:${image.mimeType};base64,${image.data}`} alt={imageLabel(image.label)} title={image.name} />
+              <span aria-hidden="true" className={cx("absolute bottom-0 left-0 bg-page px-1 text-ink", mono)}>{`#${image.label}`}</span>
+              {/* The control is a phone target in the corner; what it draws is a small mark, so the picture it takes
+                  away stays visible under it. */}
+              <button
+                type="button"
+                className="attachment-remove absolute top-0 right-0 grid size-6 place-items-center phone:size-(--target)"
+                aria-label={`${imageLabel(image.label)} 빼기`}
+                title="이미지 빼기"
+                onClick={(event) => {
+                  // The picture's own label leaves the message with it, and the labels above it come down one, so the
+                  // words name the pictures that are sent, in the order they are sent.
+                  const field = event.currentTarget.closest<HTMLElement>(".composer")?.querySelector<HTMLTextAreaElement>(".composer-input");
+                  if (field !== null && field !== undefined) {
+                    const next = dropLabel(field.value, image.label);
+                    if (next !== field.value) {
+                      field.value = next;
+                      actions.setDraft(view, next);
+                      autosize(field);
+                      slash.onText(next);
+                    }
+                  }
+                  actions.removeAttachment(view, image.id);
+                }}
+              >
+                <span className="grid size-5 place-items-center rounded-sm bg-page text-ink">
+                  <Icon name="close" size={14} />
+                </span>
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       <div className={cx("composer-foot flex min-w-0 items-center gap-2 phone:gap-1", view.kind === "ticket" && "phone:flex-wrap phone:[&>.agent-bar]:flex-1 phone:[&>.agent-bar]:justify-end phone:[&_.model-toggle]:font-sans phone:[&_.thinking-toggle]:font-sans")}>
         {view.kind === "ticket" || (view.kind === "report" && hasQuestions) ? (
           <label className="composer-recipient relative flex h-(--target) flex-none items-center gap-1 rounded-md bg-[color-mix(in_oklch,var(--brand)_8%,transparent)] px-3 text-xs text-brand [box-shadow:inset_0_0_0_1px_color-mix(in_oklch,var(--brand)_15%,transparent)] focus-within:outline-2 focus-within:outline-offset-[-2px] focus-within:outline-focus">

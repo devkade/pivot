@@ -1,7 +1,7 @@
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { ModelRef } from "@earendil-works/pi-durable";
 import type { EntryId } from "@pivot/extension-api";
-import type { EndingState } from "./docs.ts";
+import type { EndingState, ImageState } from "./docs.ts";
 import type { TicketWorkspace } from "./options.ts";
 
 // How a period ended. `failed` and `faulted` leave the Ticket retryable: the Executor reported it could not do the work, or
@@ -24,6 +24,17 @@ export type TicketInput = {
   openingTask?: number;
   // The facts of the start, copied unchanged into every period's input.
   brief: string;
+  // One shell command that must pass before a `ready` Report is recorded (done-check.ts): the Ticket's own check, such as
+  // `pnpm run check:static`. A failing check hands its output end back to the session; after MAX_DONE_CHECK_REFUSALS
+  // refusals the next ready Report is accepted with the failure attached as evidence. Copied across periods, so a resumed
+  // period measures the same command. Absent: the Ticket has no gate.
+  doneWhen?: string;
+  // The opening Trigger's images. Bytes live only in attachment documents and conversation entries.
+  images?: ImageState[];
+  // The language the person writes in, as a code such as `ko` (language.ts): the instance's `reportLanguage` when it names
+  // one, else the language of the message that opened the Ticket. Absent in older records and for a message too short to
+  // tell, when the Executor's own prompt decides. Copied across periods, so a resumed period reports in the same language.
+  reportLanguage?: string;
   // The readable half of the Ticket's display id (`<slug>-<ticketId>`), fixed here once so a later title edit cannot
   // rename the Ticket. "" when the title had no ASCII letters: the Ticket is then shown by its id alone. Absent on
   // records written before slugs existed; readers derive one from `brief` (`slugOfTicket` in slug.ts).
@@ -50,6 +61,7 @@ export type TicketInput = {
     threadKey: string;
     // resumeText(trigger, after, extra): the Assignment's brief.
     text: string;
+    images?: ImageState[];
     after: Exclude<Ended, "stopped">;
     // What Main added to the resuming delivery (its reading; the triggerRef it quoted). Absent when it added nothing.
     context?: string;
@@ -58,7 +70,8 @@ export type TicketInput = {
   // A period started by `retry` after the previous period faulted (S6). Absent in older records, read as null.
   // `compact`: the previous period's newest run ended because the provider refused the request for its size (#341), so the
   // start phase compacts the reused conversation before it hands over the new Assignment.
-  retry?: null | { text: string; after: "faulted" | "failed"; compact?: true };
+  // Keep the latest image Resume across retries: handoff replays it only if the lane no longer reads its text.
+  retry?: null | { text: string; after: "faulted" | "failed"; compact?: true; resume?: NonNullable<TicketInput["resume"]> };
 };
 
 // `settle`: the period is decided; it sleeps on its settle signal, however long that takes, and then seals its outcome.

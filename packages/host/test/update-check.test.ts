@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
-import { addedBullets, createUpdateWatch, classifyPaths, FETCH_EVERY_MS, parseCommits, parseCounts, readUpdateState, unreleasedBullets, type Git } from "../src/update-check.ts";
+import { addedBullets, createUpdateWatch, classifyPaths, FETCH_EVERY_MS, parseCommits, parseCounts, readUpdateState, type Git } from "../src/panels/update-check.ts";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "pivot-update-")));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -101,6 +101,24 @@ test("a remote that moved: the count, the newest subjects, the Unreleased bullet
   );
   assert.deepEqual(state.notes, ["새 항목"], "the Unreleased bullet the range gained, and not the one already there");
   assert.deepEqual(state.needs, ["deps", "console", "restart"], "the install, then the page's build, then the swap");
+});
+
+test("a main checkout gets newly released bullets with an empty Unreleased section", async () => {
+  const { seed, clone } = world();
+  const previous = "# Changelog\n\n## Unreleased\n\n## 0.1.0 — 2026-12-01\n\n- Previous release\n";
+  commit(seed, "previous release", { "CHANGELOG.md": previous });
+  git(seed, "push", "-q", "origin", "dev");
+  git(clone, "pull", "-q", "--ff-only");
+  git(seed, "branch", "-m", "main");
+  git(seed, "push", "-q", "-u", "origin", "main");
+  git(clone, "fetch", "-q", "origin");
+  git(clone, "checkout", "-q", "-b", "main", "origin/main");
+  commit(seed, "Release v0.2.0", {
+    "CHANGELOG.md": previous.replace("## 0.1.0", "## 0.2.0 — 2026-12-12\n\n- Newly released behaviour\n\n## 0.1.0"),
+  });
+  git(seed, "push", "-q", "origin", "main");
+  const state = await readUpdateState({ root: clone, now: () => Date.now() + FETCH_EVERY_MS + 1_000 });
+  assert.deepEqual(state.notes, ["Newly released behaviour"]);
 });
 
 test("commits only here are ahead: an update would not be a fast-forward", async () => {
@@ -278,35 +296,24 @@ test("the hour's clock is the checkout's own FETCH_HEAD, which git keeps per wor
   assert.equal(again.fetchedAt, first.fetchedAt, "the same fetch's time, not a new one every recount");
 });
 
-test("the Unreleased bullets a range adds are whole sentences, and only from that section", () => {
-  const remote = [
-    "# Changelog",
-    "",
-    "## Unreleased",
-    "",
-    "### Changed",
-    "",
-    "- The console's palette returns focus to a visible control after its action hides the one it would have used -",
-    "  hiding Main from the palette lands on the Main toggle",
-    "- A second new line",
-    "",
-    "## 0.3.1 — 2026-12-03",
-    "",
-    "### Added",
-    "",
-    "- A released line the range did not add",
+test("notes include added bullets from any section, join wrapped additions and respect the limit", () => {
+  const diff = [
+    "--- a/CHANGELOG.md",
+    "+++ b/CHANGELOG.md",
+    "@@ -4,0 +5,5 @@",
+    "+## 0.4.0 — 2026-12-12",
+    "+",
+    "+- Newly released behaviour",
+    "+  with its continuation",
+    "+- Another addition",
+    "@@ -20,1 +25,1 @@",
+    "-- A removed bullet",
+    "+- A corrected historical bullet",
+    " - Unchanged context",
   ].join("\n");
-  const local = ["# Changelog", "", "## Unreleased", "", "### Changed", "", "- The console's palette returns focus", "", "## 0.3.1 — 2026-12-03"].join("\n");
-  assert.deepEqual(unreleasedBullets(remote), [
-    "The console's palette returns focus to a visible control after its action hides the one it would have used - hiding Main from the palette lands on the Main toggle",
-    "A second new line",
-  ]);
-  assert.deepEqual(addedBullets(local, remote), [
-    "The console's palette returns focus to a visible control after its action hides the one it would have used - hiding Main from the palette lands on the Main toggle",
-    "A second new line",
-  ], "a bullet the checkout already has is not news, and a released section's line is not either");
-  assert.deepEqual(addedBullets(remote, remote), [], "the same file on both sides adds nothing");
-  assert.deepEqual(unreleasedBullets("# Changelog\n\n## 0.3.1\n\n- one\n"), [], "no Unreleased section, nothing to read");
+  assert.deepEqual(addedBullets(diff), ["Newly released behaviour with its continuation", "Another addition", "A corrected historical bullet"]);
+  assert.deepEqual(addedBullets(diff, 1), ["Newly released behaviour with its continuation"]);
+  assert.deepEqual(addedBullets(""), []);
 });
 
 test("an update's layers come from the merge base, so a local commit is not something the update brings", async () => {

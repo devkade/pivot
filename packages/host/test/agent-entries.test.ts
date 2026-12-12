@@ -26,7 +26,10 @@ const BEFORE = {
   // Since then it gained the line sending file work to read, write and edit, and the line saying what a plan Ticket
   // reports (one table, no code), and the line saying the person reads the Executor's Report in their own language.
   // The Executor's substantive-note guidance is appended to the core prompt, independent of agent entries.
-  promptSha256: "30020b4249bd1ad26d9f8204d01432856d83f5016f22eb4a507cb824b35a4b67",
+  // Then the self-check's last line moved a passing test, lint, typecheck or CI run into the Report's one `checks:`
+  // line, so it is a precondition rather than verification.
+  // The approved progress-report wording measures 2,722 characters; agent entries do not alter it.
+  promptSha256: "aadbcc2cdb780d4f6ab350b191dfac029b963338e7cc60a1d417182877c9fec1",
 };
 
 const DEFAULT_EXECUTOR_TOOLS = BEFORE.tools;

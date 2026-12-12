@@ -3,10 +3,11 @@
 // script. The core is the console fake that serves the entries; the page, host routes and files are real.
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import type { Browser, Page } from "playwright-core";
+import type { Browser, Frame, Page } from "playwright-core";
 import type { PartialAnswer } from "@pivot/core";
 import { DESKTOP, launchBrowser, openConsole, PHONE, startConsole, type Viewport } from "./page.ts";
 import { DESKTOP_RULES, measureLook, PHONE_RULES } from "./look.ts";
@@ -21,6 +22,20 @@ before(async () => {
 after(async () => {
   await browser?.close();
 });
+
+/** What a document's image reports in its frame: an image the policy blocked is complete with no natural width. */
+const drawnIn = (frame: Frame): Promise<{ readonly complete: boolean; readonly natural: number } | null> =>
+  frame.evaluate(async () => {
+    const element = document.querySelector("img");
+    if (element === null) return null;
+    if (!element.complete) {
+      await new Promise((done) => {
+        element.addEventListener("load", done, { once: true });
+        element.addEventListener("error", done, { once: true });
+      });
+    }
+    return { complete: element.complete, natural: element.naturalWidth };
+  });
 
 const columns = ["step", "owner", "state", "started", "ended", "duration", "exit", "notes"].map((name) => `${name}`);
 const table = { type: "table", columns, rows: [columns.map((_, index) => index === 0 ? '[PR](https://example.org/pr/1) https://example.org/bare `file.ts` **fixed** <img src=x onerror="window.__injected=1"> [unsafe](javascript:alert%281%29)' : `cell ${index + 1}`)] };
@@ -44,6 +59,26 @@ const scatter = {
   xLabel: "seconds",
   yLabel: "errors",
   series: [{ name: "run", points: [{ x: 1.234, y: 0.004 }, { x: 2.5, y: 3.75 }] }],
+};
+// A graph is drawn at a fixed width, so its card is often wider than the drawing: the drawing is centred in it, and a
+// box's label and the arrows that meet it are centred on the box.
+const structure = {
+  type: "structure",
+  nodes: [
+    { id: "person", label: "person" },
+    { id: "main", label: "Main", group: "instance" },
+    { id: "core", label: "core", group: "instance" },
+    { id: "db", label: "sqlite" },
+    { id: "executor", label: "Executor" },
+  ],
+  edges: [
+    { from: "person", to: "main", label: "asks" },
+    { from: "main", to: "core", label: "spawns" },
+    { from: "core", to: "db", label: "writes" },
+    { from: "db", to: "core", label: "reads" },
+    { from: "core", to: "core", label: "retries" },
+    { from: "core", to: "executor", label: "hands off" },
+  ],
 };
 // A diagram wider than any card, like the one the owner saw cropped (#392).
 const mermaid = [
@@ -380,6 +415,65 @@ test("a file picture opens an HTML report in a frame with no scripts, and refuse
   }
 });
 
+// A graph is drawn at a fixed width, and a card is often wider than it: the drawing is centred in the card rather than
+// pinned to its left, and every box's label and the arrows meeting a box sit on the middle of it. A graph pinned to the
+// left edge reads as a left-aligned drawing beside a wide empty band.
+for (const { viewport, name } of viewports) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`${viewport.width} wide, ${colorScheme}: a stored structure graph renders with Pele, fits its card and expands with its theme`, async () => {
+      const server = await startConsole({
+        tickets: [{ ticketId: "T1", title: "Draw the graph", status: "working", updatedAt: AT }],
+        entries: { T1: [{ id: "start", at: AT - 1, kind: "user", text: "draw the graph" }] },
+      });
+      try {
+        const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport, { colorScheme });
+        try {
+          server.push("T1", [{ id: "g1", at: AT, kind: "report", text: "Report: graph.", report: { state: "ready", text: "The shape:", ticketId: "T1", picture: structure } }]);
+          const card = `${TICKET} .report-picture[data-picture="structure"]`;
+          await page.waitForSelector(`${card} svg.pele`);
+          const placed = await page.evaluate((selector) => {
+            const wrap = document.querySelector(`${selector} .diagramwrap`);
+            const svg = wrap?.querySelector("svg");
+            if (!wrap || !svg) return undefined;
+            const box = wrap.getBoundingClientRect();
+            const drawn = svg.getBoundingClientRect();
+            return { left: drawn.x - box.x, right: box.right - drawn.right, width: drawn.width, available: box.width,
+              nodes: svg.querySelectorAll(".pele-node").length, text: svg.textContent,
+              background: getComputedStyle(svg).getPropertyValue("--pele-bg").trim() };
+          }, card);
+          assert.ok(placed);
+          assert.ok(placed.width <= placed.available + 1, "the graph fits even a phone card");
+          assert.ok(Math.abs(placed.left - placed.right) <= 1, "the graph is centred");
+          assert.equal(placed.nodes, 5);
+          for (const label of ["person", "Main", "core", "sqlite", "Executor", "asks", "spawns", "writes", "reads", "retries", "hands off"]) assert.ok(placed.text?.includes(label), label);
+          assert.notEqual(placed.background, "", "the SVG inherits the console theme");
+          await page.locator(card).scrollIntoViewIfNeeded();
+          await shot(page, `structure-${name}-${colorScheme}`);
+          // The viewer's copy is placed by its own size and the fit: the card's centring must not travel with it.
+          await page.locator(`${card} .diagramwrap`).click();
+          await page.locator(".diagram-zoom").waitFor();
+          await page.click(".diagram-zoom-actual");
+          await page.waitForFunction(() => document.querySelector(".diagram-zoom-scale")?.textContent === "100%");
+          const copy = await page.evaluate(() => {
+            const stage = document.querySelector(".diagram-zoom-stage")?.getBoundingClientRect();
+            const art = document.querySelector(".diagram-zoom-art svg")?.getBoundingClientRect();
+            return stage === undefined || art === undefined ? undefined : { stage: stage.width, off: art.x + art.width / 2 - (stage.x + stage.width / 2) };
+          });
+          assert.ok(copy !== undefined, "the viewer drew the graph's copy");
+          assert.ok(Math.abs(copy.off) <= 1, `the copy is centred in the viewer, not shifted by the card's own centring (${copy.off} px)`);
+          await shot(page, `structure-viewer-${name}-${colorScheme}`);
+          await page.keyboard.press("Escape");
+          await page.locator(".diagram-zoom").waitFor({ state: "detached" });
+        } finally {
+          await context.close();
+        }
+      } finally {
+        await server.close();
+      }
+    });
+  }
+}
+
 // A screenshot is unreadable at the card's width: the image is a button that opens the same viewer as a diagram, at its
 // own size, fitted and back to 100%, and Escape gives the card focus back. A file picture's HTML document opens full
 // window from its label row, in the frame that runs no script.
@@ -475,6 +569,16 @@ for (const { viewport, name } of viewports) {
           const full = await page.locator(".diagram-zoom-frame").boundingBox();
           assert.ok(full !== null && full.width >= viewport.width - 1 && full.height >= viewport.height - 1, `the document fills the window (${full?.width}x${full?.height})`);
           await shot(page, `file-frame-${name}-${colorScheme}`);
+          // The close button is the way out while the reader is inside the document, and it gives the card its focus back.
+          // Whether Escape also closes from there is what #421's option B does not promise: the frame is a browsing context
+          // of its own, and this harness let that key reach the page in some runs (3 of 24), so nothing pins the negative.
+          await page.click(".diagram-zoom-close");
+          await viewer.waitFor({ state: "detached" });
+          await page.waitForFunction(() => document.activeElement?.classList.contains("file-open") ?? false);
+          // Escape closes the viewer while the reader's focus is on the page, which its empty sandbox keeps free of script.
+          await page.locator(`${documentCard} .file-open`).click();
+          await viewer.waitFor();
+          await page.waitForSelector(".diagram-zoom-frame");
           await page.keyboard.press("Escape");
           await viewer.waitFor({ state: "detached" });
           await page.waitForFunction(() => document.activeElement?.classList.contains("file-open") ?? false);
@@ -488,6 +592,77 @@ for (const { viewport, name } of viewports) {
     });
   }
 }
+
+test("a document that opens with something that looks like its head still makes no request", async () => {
+  // The policy is what keeps a document from loading anything of its own, and a `<meta>` policy covers only the bytes
+  // that follow it. A `<header>`, or a comment that spells `<head>`, used to push the policy into a place a browser
+  // ignores, which left the document free to load what it liked (#421).
+  let hits = 0;
+  const pixel = '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#334155"/></svg>';
+  const probe = createServer((_request, response) => {
+    hits += 1;
+    response.writeHead(200, { "content-type": "image/svg+xml" });
+    response.end(pixel);
+  });
+  await new Promise<void>((listening) => probe.listen(0, "127.0.0.1", listening));
+  const address = probe.address();
+  const port = typeof address === "object" && address !== null ? address.port : 0;
+  const image = `http://127.0.0.1:${port}/pixel.svg`;
+  const root = await mkdtemp(join(tmpdir(), "pivot-report-confine-"));
+  const workingDir = join(root, "ticket");
+  await mkdir(workingDir);
+  await writeFile(join(workingDir, "report.html"), `<!doctype html><!-- <head> --><html><body><header><h1>report body</h1></header><img src="${image}" alt=""><script>window.__ran = 1</script></body></html>`);
+  // A comment a browser ends early: it closes at `<!-->`, so this document's image and doctype follow the comment, read
+  // as one comment only by an insertion that reads it longer than the parser does.
+  await writeFile(join(workingDir, "abrupt.html"), `<!--><img src="${image}" alt="">--><!doctype html><html><body><h1>abrupt</h1><script>window.__ran = 1</script></body></html>`);
+  const server = await startConsole({
+    tickets: [{ ticketId: "T1", title: "Confine the document", status: "working", updatedAt: AT, workingDir }],
+    entries: { T1: [{ id: "start", at: AT - 1, kind: "user", text: "confine the document" }] },
+  });
+  try {
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, DESKTOP);
+    try {
+      // The probe answers a browser's request, so a count that does not move means the frame asked for nothing.
+      const loaded = await page.evaluate(
+        (src) => new Promise<number>((done) => {
+          const drawn = new Image();
+          drawn.onload = () => done(drawn.naturalWidth);
+          drawn.onerror = () => done(-1);
+          drawn.src = src;
+        }),
+        image,
+      );
+      assert.equal(loaded, 8, "the probe answers an image the page asks for");
+      assert.equal(hits, 1, "and counted that request");
+      server.push("T1", [{ id: "c1", at: AT, kind: "report", text: "Report: document.", report: { state: "ready", text: "The document:", ticketId: "T1", picture: { type: "file", path: "report.html", kind: "html" } } }]);
+      const frameElement = await page.waitForSelector(`${TICKET} .row.report[data-row-key="c1"] iframe`);
+      const frame = await frameElement.contentFrame();
+      assert.ok(frame !== null, "the document is in a frame");
+      await frame.waitForSelector("h1");
+      assert.equal(await frame.evaluate(() => document.querySelector("h1")?.textContent), "report body", "the document is drawn");
+      const drawn = await drawnIn(frame);
+      assert.deepEqual(drawn, { complete: true, natural: 0 }, "the policy blocked the document's image");
+      assert.equal(await frame.evaluate(() => (window as { __ran?: number }).__ran), undefined, "and its script never ran");
+      assert.equal(hits, 1, "so the document made no request of its own");
+      server.push("T1", [{ id: "c2", at: AT + 1, kind: "report", text: "Report: abrupt.", report: { state: "ready", text: "The abrupt document:", ticketId: "T1", picture: { type: "file", path: "abrupt.html", kind: "html" } } }]);
+      const abruptElement = await page.waitForSelector(`${TICKET} .row.report[data-row-key="c2"] iframe`);
+      const abrupt = await abruptElement.contentFrame();
+      assert.ok(abrupt !== null, "the second document is in a frame");
+      // The image is real content the parser opened before the doctype, which is what makes the comment's early close a
+      // hole the policy has to lead rather than follow (#421, review).
+      await abrupt.waitForSelector("img", { state: "attached" });
+      assert.deepEqual(await drawnIn(abrupt), { complete: true, natural: 0 }, "the policy blocked the image the comment tried to open early");
+      assert.equal(hits, 1, "and that document made no request either");
+    } finally {
+      await context.close();
+    }
+  } finally {
+    await server.close();
+    await rm(root, { recursive: true, force: true });
+    probe.closeAllConnections();
+    await new Promise<void>((closed) => probe.close(() => closed()));
+  }
+});
 
 test("a wide table that is still being written says it scrolls", async () => {
   const columns = ["step", "owner", "state", "started", "ended", "duration", "exit", "notes"];

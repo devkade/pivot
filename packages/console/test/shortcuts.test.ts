@@ -34,7 +34,7 @@ test("Ctrl+W closes a tab only as an unmodified, non-composing Control chord, ne
   assert.equal(isCloseTabKey({ metaKey: true, code: "KeyW" }), false);
   assert.equal(isCloseTabKey({ key: "w" }), false);
   assert.equal(isCloseTabKey({ ctrlKey: true, code: "KeyQ", key: "w" }), true, "non-QWERTY letter fallback");
-  assert.equal(tagged(list("현재 탭 닫기", true), "shortcut-keys")[0]!.textContent, "CtrlW", "Mac also says Ctrl, not Cmd");
+  assert.equal(tagged(list("현재 영역의 탭 닫기", true), "shortcut-keys")[0]!.textContent, "CtrlW", "Mac also says Ctrl, not Cmd");
 });
 
 test("Enter sends; Shift+Enter and the Enter that ends an input method's composition do not", () => {
@@ -59,9 +59,9 @@ test("exact modifiers and platform conventions protect Mac editing", () => {
   assert.equal(matchesShortcut("palette", { code: "KeyK", metaKey: true }, true), true);
   assert.equal(matchesShortcut("palette", { code: "KeyK", ctrlKey: true }, true), false);
   assert.equal(matchesShortcut("palette", { code: "KeyK", ctrlKey: true }, false), true);
-  assert.equal(matchesShortcut("fold-main", { code: "KeyM", key: "µ", altKey: true }), true);
+  assert.equal(matchesShortcut("focus-main", { code: "KeyM", key: "µ", altKey: true }), true);
   for (const extra of [{ shiftKey: true }, { ctrlKey: true }, { metaKey: true }]) {
-    assert.equal(matchesShortcut("fold-main", { code: "KeyM", altKey: true, ...extra }), false);
+    assert.equal(matchesShortcut("focus-main", { code: "KeyM", altKey: true, ...extra }), false);
   }
   for (const extra of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }, { shiftKey: true }]) {
     assert.equal(isSendKey({ key: "Enter", ...extra }), false);
@@ -90,12 +90,26 @@ test("E handles only a targeted result Report, outside editing and composition",
     for (const guard of [{ isComposing: true }, { keyCode: 229 }, { ctrlKey: true }, { metaKey: true }, { altKey: true }, { repeat: true }]) {
       assert.equal(pageShortcut({ ...event, ...guard }, result), undefined);
     }
-    for (const overlay of ["picture", "settings", "workspace", "palette", "sheet", "picker", "drawer"] as const) {
+    for (const overlay of ["picture", "settings", "workspace", "palette", "sheet", "picker"] as const) {
       assert.equal(pageShortcut(event, { ...result, overlay }), undefined);
     }
+    // The phone's Inbox drawer is a view of the workspace, not an exclusive dialog: the row in it is the target.
+    assert.equal(pageShortcut(event, { ...result, overlay: "drawer" }), "handle-report");
+    assert.equal(pageShortcut(event, { ...result, overlay: "drawer", editable: true }), undefined, "typing in the drawer stays typing");
   }
   assert.equal(pageShortcut({ key: "x", code: "KeyE" }, result), "handle-report", "physical position works independently of the produced character");
   assert.equal(tagged(list("보고 확인", true), "shortcut-keys")[0]?.textContent, "E", "help includes the registered shortcut");
+});
+
+test("the phone's drawer admits the non-editable keys that act on what it lists, and Escape still closes it", () => {
+  const drawer = { ...outside, overlay: "drawer" as const };
+  assert.equal(pageShortcut({ key: "]" }, drawer), "fold-inbox", "the Inbox list folds from inside the drawer");
+  assert.equal(pageShortcut({ key: "e" }, { ...drawer, hasReport: true }), "handle-report", "an Inbox row is handled from inside it");
+  assert.equal(pageShortcut({ key: "e" }, drawer), undefined, "no targeted Report has no action, as outside the drawer");
+  assert.equal(pageShortcut({ key: "]" }, { ...drawer, editable: true }), undefined, "a field in the drawer keeps its text");
+  assert.equal(pageShortcut({ key: "Escape" }, drawer), "escape", "the drawer still closes on Escape");
+  assert.equal(pageShortcut({ code: "KeyK", metaKey: true }, drawer), "palette", "globals keep their entry points");
+  assert.equal(pageShortcut({ key: "e", ctrlKey: true }, { ...drawer, hasReport: true }), undefined, "a modified E is not a handle");
 });
 
 test("IME, Safari 229 and already-consumed events precede every scope", () => {
@@ -144,6 +158,6 @@ test("a search keeps the matching rows, a group name keeps the whole group, and 
 test("the modifiers are drawn as the platform labels them", () => {
   assert.equal(tagged(list("설정", true), "shortcut-keys")[0]!.textContent, "\u2318,");
   assert.equal(tagged(list("설정", false), "shortcut-keys")[0]!.textContent, "Ctrl,");
-  assert.equal(tagged(list("MAIN 표시 또는 숨기기", true), "shortcut-keys")[0]!.textContent, "\u2325M");
-  assert.equal(tagged(list("MAIN 표시 또는 숨기기", false), "shortcut-keys")[0]!.textContent, "AltM");
+  assert.equal(tagged(list("Main으로 (있는 영역으로 포커스)", true), "shortcut-keys")[0]!.textContent, "\u2325M");
+  assert.equal(tagged(list("Main으로 (있는 영역으로 포커스)", false), "shortcut-keys")[0]!.textContent, "AltM");
 });

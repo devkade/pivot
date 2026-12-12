@@ -3,8 +3,8 @@ import { test } from "node:test";
 import type { Message } from "@earendil-works/pi-ai";
 import { threadKey } from "@pivot/extension-api";
 import type { TicketSummary } from "../src/api.ts";
-import { digestOf, DIGEST_MAX, DIGEST_TEXT_MAX, renderSummary, SUMMARY_ENDED_MAX, SUMMARY_MAX_CHARS, SUMMARY_OPEN_MAX } from "../src/compaction.ts";
-import { faultText, NOTE_MARK, noteText } from "../src/messages.ts";
+import { CLEARED_NOTE, digestOf, DIGEST_MAX, DIGEST_TEXT_MAX, renderClearHeader, renderSummary, SUMMARY_ENDED_MAX, SUMMARY_MAX_CHARS, SUMMARY_OPEN_MAX } from "../src/compaction.ts";
+import { faultText } from "../src/messages.ts";
 import { clip } from "../src/view-text.ts";
 import { BLOCKING_QUESTION, resultFor } from "./attention-kit.ts";
 import { COMPACTING, fillerText, parseSummary, SUMMARY_TEXT, withCompaction, type CompactionWorld } from "./compaction-kit.ts";
@@ -161,7 +161,43 @@ test("CP4: renderSummary keeps the bounds, the counts and the drop order", TEST_
   assert.ok(huge.length <= SUMMARY_MAX_CHARS, "even a text that cannot be trimmed stays bounded");
 });
 
+test("CP4b: too long for its budget, a snapshot gives up whole Ticket blocks and counts what it left out", TEST_OPTIONS, () => {
+  // 40 open Tickets whose fixed headers and question lines alone pass 8,000 characters (#507).
+  const open = Array.from({ length: 40 }, (_, index) =>
+    item(index, {
+      title: `Ticket ${index} with a title of about fifty characters`,
+      questions: [{ id: "q1", text: `Is it done yet? ${"w".repeat(100)}`, blocking: true, askedAt: ITEM_TIME }],
+    }),
+  );
+  const note = "note: a snapshot taken at compaction; read_tickets and read_health show the current truth.";
+  const paths = [
+    ["the summary", renderSummary({ asOf: ITEM_TIME, open, openTotal: 40, ended: [], endedTotal: 0, digest: [] }), note],
+    ["the /clear header", renderClearHeader({ asOf: ITEM_TIME, open, openTotal: 40, ended: [], endedTotal: 0 }), CLEARED_NOTE],
+  ] as const;
+  for (const [label, text, footer] of paths) {
+    assert.ok(text.length <= SUMMARY_MAX_CHARS, `${label} stays in budget`);
+    assert.ok(text.endsWith(`\n${footer}`), `${label} ends on a complete footer that sends Main to read_tickets`);
+    const parsed = parseSummary(text);
+    assert.ok(parsed.open.length > 0 && parsed.open.length < 40, `${label} keeps the blocks that fit`);
+    assert.equal(parsed.open.length + (parsed.overflow ?? 0), 40, `${label} counts what it left out`);
+    assert.match(text, /^open-overflow: \d+ more open tickets; call read_tickets$/m, `${label} says which tool reads the rest`);
+    for (const entry of parsed.open) assert.ok(text.includes(headerOf(entry.ticketId)), `${label} writes each kept Ticket whole`);
+  }
+});
+
 const userMessage = (text: string): Message => ({ role: "user", content: text, timestamp: 0 });
+
+test("stored note and heartbeat relay headers still compact as the same progress state", () => {
+  const header = "[report ticket T-1] state: progress";
+  const tail = "; answer in plain text in this conversation\n";
+  assert.deepEqual(digestOf([
+    userMessage(`${header} (a note from the executor, not a heartbeat)${tail}Note from the Executor, not a result: retained reader`),
+    userMessage(`${header}${tail}reading the old file`),
+  ]), [
+    "· report T-1 progress: Note from the Executor, not a result: retained reader",
+    "· report T-1 progress: reading the old file",
+  ]);
+});
 
 test("CP5: digestOf turns the real relay formats into exact lines and ignores everything else", TEST_OPTIONS, async () => {
   await withCompaction(COMPACTING, async (world) => {
@@ -171,8 +207,7 @@ test("CP5: digestOf turns the real relay formats into exact lines and ignores ev
     const relays = world.main.calls.map((last) => last.text).filter((text) => text.startsWith("[trigger ") || text.startsWith("[report ticket "));
     const triggerRelay = relays.find((text) => text.includes(fillerText(1)));
     const reportRelay = relays.find((text) => relayNames(text, a.ticketId));
-    // A news report is a `progress` Report whose header carries NOTE_MARK between the state and the `;`.
-    const newsRelay = relays.find((text) => relayNames(text, n.ticketId) && text.includes(NOTE_MARK));
+    const newsRelay = relays.find((text) => relayNames(text, n.ticketId) && text.includes("] state: progress;"));
     assert.ok(triggerRelay && reportRelay && newsRelay);
     // The digest carries exactly what the relay showed: the id a person reads, `<slug>-<ticketId>`.
     const shown = /^\[report ticket (\S+)\]/.exec(reportRelay)![1]!;
@@ -198,7 +233,7 @@ test("CP5: digestOf turns the real relay formats into exact lines and ignores ev
       "· report old-1 ready: earlier",
       `· trigger ${trigger.ref} ${author} @${trigger.thread}: ${clip(fillerText(1), DIGEST_TEXT_MAX)}`,
       `· report ${shown} blocked: ${clip(reportBody, DIGEST_TEXT_MAX)}`,
-      `· report ${shownNews} progress: ${clip(noteText(NEWS_NOTE), DIGEST_TEXT_MAX)}`,
+      `· report ${shownNews} progress: ${clip(NEWS_NOTE, DIGEST_TEXT_MAX)}`,
       `· fault ${shown}`,
       `· trigger fake-messenger:big Someone @fake:thread:x: ${"z".repeat(DIGEST_TEXT_MAX - 3)}...`,
     ]);

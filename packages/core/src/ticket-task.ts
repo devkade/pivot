@@ -116,8 +116,6 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
             const main = await tx.doc(AgentDoc, runtime.root.id);
             await configure(tx, conversation.id, agentChangeFor(runtime, rt.registry, profile, executor.model, input, place?.start ?? { cwd: profile.workDir }, main));
           }
-          // The heartbeat clock (S10): how long this Assignment has run when it speaks.
-          state.assignmentStartedAt = rt.now();
           // The period is decided from here: it sleeps on the settle signal a Report (or Recovery) delivers. Durable owns
           // the wait, so nothing has to abort a child to wake it, and there is no deadline: a period may wait for a
           // person for as long as it takes, and only a person's stop ends it from the outside.

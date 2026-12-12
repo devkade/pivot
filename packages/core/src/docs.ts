@@ -18,7 +18,10 @@ export type DispositionState =
   // A person's `/clear`: Main's context started over instead of the Trigger reaching it (clear.ts).
   | { kind: "cleared" };
 
-export type ReplyState = { messageId: string; author: { id: string; name: string | null } | null; text: string | null; fromPivot: boolean };
+// What one Trigger said about the message it replied to, as `ReplyTarget` carried it. `entryId` is the id of a stored entry
+// of Main's conversation (the integer before any `.` of a `ConversationEntry.id`), not a `SourceInstance` entry key: absent
+// when the reply named none, and on rows written before the field existed (no migration: absent reads as no entry named).
+export type ReplyState = { messageId: string; entryId?: number; author: { id: string; name: string | null } | null; text: string | null; fromPivot: boolean };
 
 export type TriggerState = {
   received: boolean;
@@ -36,6 +39,10 @@ export type TriggerState = {
   // The message the Trigger replied to (`Trigger.replyTo`). Absent on a plain message and on every record written before
   // the field existed, which read as a plain message: no migration is needed.
   replyTo?: ReplyState;
+  // The images the message carried, by ref: the bytes are in the attachment family, and a routing document never holds
+  // them. Absent on a message without images, on a Trigger filed as filtered (nothing reads it, so nothing was stored),
+  // and on every record written before the field existed.
+  images?: ImageState[];
   // Tickets this Trigger was delivered to. Records written before S4 lack the field, so readers default it to [].
   // `answers` (S5): the question ids that delivery closed; present only when the delivery named some.
   // `context`/`pointsAt`: what Main told the Executor beside the person's words (its reading, and the triggerRef of the
@@ -73,6 +80,45 @@ export const TriggerDoc = defineDocFamily<TriggerState, null>({
 });
 
 type Subscription = { ticketId: string; kind: "start" | "attached"; at: number };
+
+/**
+ * The ref metadata a document keeps of one image, as `ImageRef` carries it. A plain object type rather than the
+ * interface: a document value must satisfy Durable's `JsonValue`, and an interface has no implicit index signature.
+ */
+export type ImageState = { ref: string; mimeType: string; base64Length: number; width: number; height: number };
+
+/**
+ * One image a person sent, kept under the hash of its prepared bytes. This is the only place the bytes live: a Trigger's
+ * record, Main's entry data and a Ticket's ledger carry the ref instead, because every routing read (`receive`,
+ * `deliver`, `create_ticket`) would otherwise load megabytes. One image sent twice is one document, and a document is
+ * immutable once written, so a later reader (an Executor's handoff, the console's thumbnail) gets the same bytes the
+ * model was given. Nothing sweeps it yet: a conversation's Entries are the truth and are never deleted, so the refs a
+ * person's history holds stay valid (the retention decision, `docs/architecture/overview.md`).
+ */
+export type AttachmentState = {
+  // "" on a document nobody wrote: a family read of an unknown id creates the seed, so this is how absence reads.
+  ref: string;
+  mimeType: string;
+  // Standard base64 of the prepared bytes.
+  data: string;
+  // Its length, so a reader can size a placeholder without touching the bytes.
+  base64Length: number;
+  // Pixels, read from the image's own header when it was stored.
+  width: number;
+  height: number;
+  createdAt: number;
+};
+
+export const ATTACHMENT_DOC_KIND = "pivot.attachment";
+
+export const AttachmentDoc = defineDocFamily<AttachmentState, null>({
+  kind: ATTACHMENT_DOC_KIND,
+  version: 1,
+  scope: "session",
+  family: true,
+  initial: () => ({ ref: "", mimeType: "", data: "", base64Length: 0, width: 0, height: 0, createdAt: 0 }),
+  checkpointWhen,
+});
 
 export type ThreadState = {
   threadKey: string;
@@ -234,12 +280,9 @@ export type StoredReport = {
   body?: JsonObject;
   // The interview as the Executor sent it, kept for the same repeat check as `parts`.
   interview?: JsonObject;
-  // True when the Report is a heartbeat from the progress tool (S10): the session is still working, so it must not count as
-  // the run having answered (executor-context.ts). Absent on every other Report, and on records written before S10.
+  // Legacy heartbeat mark, retained for stored history. New progress Reports set neither kind flag.
   heartbeat?: boolean;
-  // True when the Report is a news report from the progress tool's `note` field (S11): `progress` like a heartbeat, but it
-  // carries something the person should hear, so the relay line says so. It does not count as the run having answered
-  // either. Exactly one of `heartbeat` and `note` is set on a Report the progress tool sends.
+  // Legacy news mark. Readers normalize it to the same kind as an unmarked progress Report.
   note?: boolean;
 };
 
@@ -264,6 +307,24 @@ type ClosedQuestion = { id: string; text: string; at: number; by: "answer" | "wi
 
 export type AttentionState = { open: QuestionState[]; closed: ClosedQuestion[] };
 
+/** The last measured run of the Ticket's done-when check: the output already cut to what a reader gets, and how long it took. */
+export type StoredDoneCheck = {
+  command: string;
+  exitCode: number;
+  timedOut: boolean;
+  output: string;
+  durationMs: number;
+};
+
+/** This period's done-when check: how many ready Reports it refused, whether it passed, and the last measurement. */
+export type DoneCheckState = {
+  refusals: number;
+  // The check passed in this period: a replay after a crash between the measuring commit and the Report's commit does not
+  // measure a second time.
+  passed: boolean;
+  last: StoredDoneCheck;
+};
+
 export type TicketStateValue = {
   latestReport: StoredReport | null;
   // How this period ended: its own ending Report (`ready`, `dropped` or `failed`). `seq` is its place in the Ticket's
@@ -275,21 +336,14 @@ export type TicketStateValue = {
   idle: boolean;
   // Follow-ups handed to this period's Executor, append-only (the delivery ledger). Absent before S4.
   // `context`/`pointsAt` are Main's additions, kept beside the rendered `text` so a reader can tell them apart.
-  deliveries: { key: string; threadKey: string; text: string; at: number; answers?: string[]; context?: string; pointsAt?: string }[];
+  deliveries: { key: string; threadKey: string; text: string; images?: ImageState[]; at: number; answers?: string[]; context?: string; pointsAt?: string }[];
   // reportSeq at the first submission of each submissionKey: "did this run report?" is reportSeq > submissions[key].
   submissions: Record<string, number>;
   // Set by the intent commit of a stop (S6) and never cleared: nothing new reaches the Executor or Main for this period.
   // Absent before S6, read as false.
   stopping?: boolean;
-  // When this period's newest Assignment started (S10), so a heartbeat can say how long it has run. Written by the start
-  // phase. Absent on records written before the progress tool; readers fall back to the heartbeat's own time.
-  assignmentStartedAt?: number;
-  // The newest heartbeat the progress tool relayed: `content` is the step/detail/blocker the throttle compares (the
-  // relayed text carries elapsed time, so it cannot be compared) and `at` is when it was relayed (S10). Task scope, so a
-  // new period starts with no throttle memory. Absent until the first relayed heartbeat.
-  latestProgress?: { content: string; at: number };
-  // How many news reports this period relayed (S11). News is not throttled by the heartbeat's window, so the cap is what
-  // keeps a chatty session from turning the ticket's thread into a log. Absent until the first news report.
+  // How many progress reports this period relayed. The old storage name keeps the allowance across an upgrade; the cap
+  // keeps a chatty session from turning the Ticket's thread into a log. Absent until the first batch.
   notes?: number;
   // P7's progress signal: when an accepted progress Report last arrived, monotonic, so a repeat changes nothing. Distinct
   // from the newest Report's time, because a stall is a silent Executor, not a Ticket that stopped answering. Absent
@@ -300,6 +354,9 @@ export type TicketStateValue = {
   // crash; a successful start changes it to true. False after a refusal or a failed start without an earlier session.
   // An unchecked period (undefined) counts so concurrent starts cannot both take the last slot.
   holdsSession?: boolean | "reserved";
+  // The done-when gate's memory for this period (`done-check.ts`, create_ticket's `doneWhen`). Absent until a ready Report
+  // is measured, and on every Ticket that carries no check command.
+  doneCheck?: DoneCheckState;
 };
 
 export const TicketStateDoc = defineDoc<TicketStateValue>({

@@ -66,9 +66,9 @@ test("the TLA+ models and the lint config select no unit test; the root manifest
   assert.equal(explain(["pnpm-lock.yaml"], all)[0]!.packages, ALL);
 });
 
-test("the overview runs the core's tests, which pin its core API list", () => {
+test("the overview selects no unit tests", () => {
   const [overview] = explain(["docs/architecture/overview.md"], all);
-  assert.deepEqual([...(overview!.packages as ReadonlySet<string>)], ["packages/core"]);
+  assert.deepEqual([...(overview!.packages as ReadonlySet<string>)], []);
 });
 
 test("every package a change can break has a test area, or the selector would silently run nothing for it", () => {
@@ -103,8 +103,8 @@ test("the crash and Recovery layer runs only when the Ticket period can have cha
 });
 
 test("the launcher test runs only when a file it runs or copies changed, host files included", () => {
-  const other = unitFilesFor(["scripts/check-tests.ts"]);
-  assert.ok(other.includes("scripts/check-tests.test.ts"), "the scripts area still runs");
+  const other = unitFilesFor(["scripts/checks/check-tests.ts"]);
+  assert.ok(other.includes("scripts/checks/check-tests.test.ts"), "the scripts area still runs");
   assert.ok(!other.includes(LAUNCHER_TEST), "an unrelated script skips the launcher test");
   for (const path of ["scripts/pivot.mjs", "scripts/deploy.sh", "packages/host/src/launchd.ts", "packages/host/launchd/template.plist.in"]) {
     assert.ok(unitFilesFor([path]).includes(LAUNCHER_TEST), `${path} must run the launcher test`);
@@ -118,7 +118,7 @@ test("the default file-level selection keeps the launcher test for a file its te
   for (const path of ["scripts/pivot.mjs", "scripts/deploy.sh", "packages/host/src/launchd.ts", "packages/host/launchd/template.plist.in"]) {
     assert.ok(graphSelection([path]).files.includes(LAUNCHER_TEST), `${path} must run the launcher test through the default selection`);
   }
-  assert.ok(!graphSelection(["scripts/check-tests.ts"]).files.includes(LAUNCHER_TEST), "an unrelated script still skips it");
+  assert.ok(!graphSelection(["scripts/checks/check-tests.ts"]).files.includes(LAUNCHER_TEST), "an unrelated script still skips it");
 });
 
 test("run from a commit hook in a linked worktree, the tests cannot reach the shared repository's config or HEAD", (t) => {

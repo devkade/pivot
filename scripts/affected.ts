@@ -75,8 +75,6 @@ export function reach(paths: readonly string[], all = workspaces()): ReadonlySet
 // One line per changed path: the packages it reaches, or why it reaches all of them.
 export function explain(paths: readonly string[], all = workspaces()): readonly { path: string; packages: ReadonlySet<string> | typeof ALL }[] {
   return paths.map((path) => {
-    // The overview's core API list is pinned by a core test (packages/core/test/api-overview.test.ts).
-    if (path === "docs/architecture/overview.md") return { path, packages: new Set(["packages/core"]) };
     // A package's prompt files are read at runtime and pinned by that package's tests (core's prompt-files.test.ts),
     // so they must not fall into the `.md` rule below.
     if (/^packages\/[^/]+\/prompts\//.test(path)) return { path, packages: reach([path], all) };
@@ -123,7 +121,7 @@ export const LAUNCHER_FILES: readonly string[] = [
   "scripts/pivot.mjs",
   "scripts/build-release.mjs",
   "scripts/deploy.sh",
-  "packages/host/src/launchd-cli.ts",
+  "packages/host/src/cli/launchd-cli.ts",
   "packages/host/src/launchd.ts",
   "packages/host/src/paths.ts",
   "packages/host/launchd/",

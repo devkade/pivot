@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { makeAssignment, waitForValue } from "@pivot/extension-api/testing";
-import { profilePrompt, type ExecutorConversation, type Report, type RunOutcome } from "@pivot/extension-api";
+import { inputText, profilePrompt, type ExecutorConversation, type Report, type RunOutcome } from "@pivot/extension-api";
 import fc from "fast-check";
 import { BUILTIN_EXTENSION_NAME, createBuiltinExecutor } from "../src/builtin-executor.ts";
 import { CONTINUE_TEXT, MAX_CONTINUES, NUDGE_TEXT, RESUME_AFTER_MINUTES } from "../src/builtin-self-check.ts";
@@ -346,7 +346,7 @@ test("98d98d1e: unanswered cutoffs continue within their own budget unless the r
     const conversation: ExecutorConversation = {
       async submit(input) {
         const outcome = outcomes[inputs.length] ?? { status: "aborted", reported: false };
-        inputs.push(input);
+        inputs.push(inputText(input));
         return { outcome: Promise.resolve(outcome) };
       },
       async reads() {

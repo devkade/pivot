@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { cx } from "../lib/cx.ts";
 import { trapTab } from "../lib/focus.ts";
 import { useStore } from "../lib/hooks.ts";
-import { sameView } from "../state/store.ts";
+import { areaTab, areaView } from "../state/tab-areas.ts";
 import { matchesShortcut, shortcutById, shortcutKeys } from "../state/shortcuts.ts";
 
 type PaletteItem = {
@@ -33,24 +33,28 @@ export function CommandPalette({ fallbackFocus, shell }: { fallbackFocus: () => 
   const item = (id: string, run: () => void, label = shortcutById(id).description): PaletteItem => ({
     id, run, label, group: shortcutById(id).group, keys: shortcutKeys(id).join("") || undefined,
   });
-  const currentTab = state.tabs.find((tab) => sameView(tab, state.view));
+  // The tab the tab commands act on: the one the focused area shows. A phone's right drawer is a drawer, so its fold
+  // command is the desktop's alone.
+  const current = areaTab(state.layout, state.layout.focusedArea);
+  const right = areaView(state.layout, "right");
   const items: PaletteItem[] = [
     item("inbox", () => actions.openInbox()),
-    item("main", () => actions.openMainTab()),
+    item("main", () => actions.openMain()),
     item("new-workspace", () => actions.setWorkspaceOpen(true)),
-    ...(currentTab ? [
-      item("pin-tab", () => actions.toggleTabPin(state.view), currentTab.pinned ? "현재 탭 고정 해제" : "현재 탭 고정"),
-      ...(!currentTab.pinned ? [item("close-tab", () => actions.closeTab(state.view))] : []),
+    ...(current ? [
+      item("pin-tab", () => actions.toggleTabPin(current), current.pinned ? "현재 탭 고정 해제" : "현재 탭 고정"),
+      item("move-tab", () => actions.moveTabToOtherArea(current), state.layout.focusedArea === "center" ? "탭을 오른쪽으로 이동" : "탭을 가운데로 이동"),
+      ...(!current.pinned ? [item("close-tab", () => actions.closeTab(current))] : []),
     ] : []),
     item("fold-inbox", () => actions.toggleInboxList(), state.inboxListShown ? "Inbox 목록 접기" : "Inbox 목록 펴기"),
-    // A phone has no Main sidebar to hide.
-    ...(shell === "desktop" ? [item("fold-main", () => actions.setMainHidden(!state.mainHidden), state.mainHidden ? "Main 표시" : "Main 숨기기")] : []),
+    ...(shell === "desktop" ? [item("fold-right", () => actions.setRightCollapsed(!state.layout.rightCollapsed), state.layout.rightCollapsed ? "오른쪽 영역 펴기" : "오른쪽 영역 접기")] : []),
+    ...(shell === "phone" && right !== undefined ? [item("focus-main", () => actions.setDrawer("right"), "오른쪽 탭 열기")] : []),
     item("jobs", () => actions.openJobs()),
     item("settings", () => actions.setSettingsOpen(true)),
   ];
   const needle = query.trim().toLowerCase();
   const shown = needle === "" ? items : items.filter((item) => `${item.group} ${item.label}`.toLowerCase().includes(needle));
-  const current = Math.min(active, Math.max(shown.length - 1, 0));
+  const cursor = Math.min(active, Math.max(shown.length - 1, 0));
 
   useLayoutEffect(() => {
     if (open === wasOpen.current) return;
@@ -73,7 +77,7 @@ export function CommandPalette({ fallbackFocus, shell }: { fallbackFocus: () => 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the palette's open state must reach the list it scrolls.
   useLayoutEffect(() => {
     list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
-  }, [current, open]);
+  }, [cursor, open]);
 
   function choose(item: PaletteItem | undefined) {
     if (item === undefined) return;
@@ -93,7 +97,7 @@ export function CommandPalette({ fallbackFocus, shell }: { fallbackFocus: () => 
       setActive((now) => (now + (event.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length);
     } else if (matchesShortcut("palette-choose", event.nativeEvent)) {
       event.preventDefault();
-      choose(shown[current]);
+      choose(shown[cursor]);
     }
   }
 
@@ -136,9 +140,9 @@ export function CommandPalette({ fallbackFocus, shell }: { fallbackFocus: () => 
                 {(index === 0 || shown[index - 1]?.group !== item.group) && <div className="palette-group px-2 pt-2 pb-1 text-xs font-semibold text-mute">{item.group}</div>}
                 <button
                   type="button"
-                  className={cx("palette-row flex w-full items-center gap-3 rounded-sm px-2 py-1 text-left phone:min-h-(--target)", index === current ? "bg-block text-ink" : "text-mute hover:bg-block hover:text-ink")}
+                  className={cx("palette-row flex w-full items-center gap-3 rounded-sm px-2 py-1 text-left phone:min-h-(--target)", index === cursor ? "bg-block text-ink" : "text-mute hover:bg-block hover:text-ink")}
                   role="option"
-                  aria-selected={index === current}
+                  aria-selected={index === cursor}
                   onMouseEnter={() => setActive(index)}
                   onClick={() => choose(item)}
                 >

@@ -120,8 +120,12 @@ for (const { viewport, name } of viewports) {
       const { context, page } = await openConsole(browser, `${server.url}#/main`, viewport);
       const handles = handlesOf(page);
       try {
+        // A Question Report is one card in Main, and its question is drawn outside the card's fold.
+        const group = page.locator('.conv[data-view="main"] .report-group');
+        await group.locator('.report-pointer[data-pointer="waiting"]').waitFor();
+        assert.equal(await group.locator(".report-item").count(), 0, "a shut group builds no body at all");
+        await group.locator(".report-group-head").click();
         await page.waitForSelector('.conv[data-view="main"] [data-interview-question="q1"]', { state: "attached" });
-        assert.equal(await page.locator('.conv[data-view="main"] .report-open').count(), 0, "an interim question stays inline, not a Report arrival");
         if (viewport.width === PHONE.width) await page.click('.drawer-left-toggle');
         await page.waitForSelector('.inbox-question-row[data-inbox-question="question:T1:q1"]');
         assert.equal(await page.locator('.inbox-report[data-inbox-report="T1"]').count(), 0);
@@ -161,8 +165,12 @@ test("a legacy interim question without an Interview keeps its question text and
       questions: [{ id: "q1", text: "Which date range?", blocking: true, askedAt: AT, reportSeq: 3 }] }],
     entries: { main: [{ id: "legacy", kind: "report", at: AT, report: { ...ASK, ticketId: "T1", text: "Interim summary stays in Main" } }] },
   });
-  const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
+  const { context, page } = await openConsole(browser, `${server.url}#/new`, DESKTOP);
   try {
+    await page.getByRole("button", { name: "정할 것 열기" }).click();
+    await page.waitForSelector(`${DOC} .report-gate`);
+    assert.equal(new URL(page.url()).hash, "#/report/T1/3");
+    await page.goBack();
     await page.click('.inbox-question-row .inbox-open');
     await page.waitForSelector(`${DOC} .report-gate`);
     assert.match((await page.textContent(`${DOC} .report-body`)) ?? "", /Which date range\?/);

@@ -35,4 +35,4 @@ jobs:
       - name: released sections are unchanged
         env:
           BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
-        run: node scripts/check-changelog.ts --base "$BASE"
+        run: node scripts/checks/check-changelog.ts --base "$BASE"

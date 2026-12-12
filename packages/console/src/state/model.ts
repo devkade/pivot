@@ -36,6 +36,46 @@ export function reportBody(text: unknown): string {
   return match === null ? raw : raw.slice(match[0].length);
 }
 
+/** What a Report's state is called where a person reads it: Main's card, its Reports and a Report's own document. A
+ * Ticket's status keeps its own words (`stateLabel`), which name how the work stands rather than how a Report ended. The
+ * keys are the states this page knows, so the words and the kinds below are one list rather than two that must agree. */
+const REPORT_STATE_WORDS = {
+  progress: "진행", ready: "완료", blocked: "승인 대기", attention: "확인 필요", idle: "대기", failed: "실패", dropped: "중단", faulted: "오류",
+} as const satisfies Record<string, string>;
+
+/** A Report's state in one word, in the language the rest of the console is written in; an unfamiliar state as itself. */
+export const reportStateWord = (state: string): string => (REPORT_STATE_WORDS as Readonly<Record<string, string>>)[state] ?? state;
+
+/**
+ * A question takes priority over its Report's state. Stored note Reports are progress Reports, so both share one kind.
+ * `report` is a Report whose state this page does not know, drawn as itself.
+ */
+export type ReportKind = "question" | "report" | keyof typeof REPORT_STATE_WORDS;
+
+/** Normalize stored note flags at the reading boundary; questions and outcome states keep their own kind. */
+export function reportKind(facts: { readonly state?: string | undefined; readonly note?: boolean | undefined; readonly question?: boolean | undefined }): ReportKind {
+  if (facts.question === true) return "question";
+  if (facts.note === true) return "progress";
+  const state = facts.state;
+  return state !== undefined && Object.hasOwn(REPORT_STATE_WORDS, state) ? (state as keyof typeof REPORT_STATE_WORDS) : "report";
+}
+
+/** One vocabulary wherever a Report is drawn. */
+export function reportKindWord(kind: ReportKind): string {
+  if (kind === "question") return "질문";
+  return kind === "report" ? "Report" : reportStateWord(kind);
+}
+
+/**
+ * A Report's kind as a surface names it: the chip on Main's card, the head of its own document and the Inbox's row all read
+ * this, so one Report is never two words in one page. A question is what it is; everything else is the Report its state
+ * ended as, and a stored note Report is the progress Report it has always been (`reportKind`).
+ */
+export function reportKindLabel(kind: ReportKind): string {
+  const word = reportKindWord(kind);
+  return kind === "question" ? word : `${word} 보고`;
+}
+
 // One lookup from a Ticket's status to its sidebar section, so a status is read in exactly one place instead of a
 // second boolean repeating the same split.
 export const TICKET_SECTION: Readonly<Record<string, "inFlight" | "finished">> = {

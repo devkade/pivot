@@ -3,14 +3,14 @@ import { copyFile, link, mkdir, rename, rm, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
-// The console page is three files with fixed names (server/assets.ts) that the host reads from `packages/console/dist/`
+// The console page is four files with fixed names (server/assets.ts) that the host reads from `packages/console/dist/`
 // on every request. The gate builds a change into a directory of its own, checks it whole, and only after every other
-// check has passed puts the three files into `dist/`, each by a write beside it and a rename onto it: the host reads
+// check has passed puts the four files into `dist/`, each by a write beside it and a rename onto it: the host reads
 // either the old file or the new one, never half of one, and a change that fails the gate never touches `dist/`.
 // (A reader can still pair a new `index.html` with the old `app.js` for the instant between two renames; the host sends
 // `no-cache`, so the tab's next load revalidates and settles on one build. A failure between the renames is undone.)
 
-export const PAGE_FILES = ["app.js", "app.css", "index.html"] as const;
+export const PAGE_FILES = ["app.js", "app.css", "diagram.js", "index.html"] as const;
 
 interface StagedPage {
   readonly ok: boolean;
@@ -42,13 +42,14 @@ function vite(repo: string, args: readonly string[]): Promise<{ ok: boolean; out
       resolve({ ok: false, output: `vite is not installed for packages/console: ${error instanceof Error ? error.message : String(error)}\n` });
       return;
     }
-    execFile(process.execPath, [bin, "build", join(repo, "packages/console"), ...args], { cwd: repo, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) =>
+    // The staged build checks this publisher's advertised files before an older supervisor can drop a new chunk.
+    execFile(process.execPath, [bin, "build", join(repo, "packages/console"), ...args], { cwd: repo, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, PIVOT_CONSOLE_PUBLISH_FILES: PAGE_FILES.join(",") } }, (error, stdout, stderr) =>
       resolve({ ok: error === null, output: `${stdout}${stderr}` }),
     );
   });
 }
 
-/** The first of the three page files that is missing or empty in the directory; undefined when it holds all three. */
+/** The first page file missing or empty; undefined when the complete page and its lazy renderer are present. */
 export async function firstMissing(dir: string): Promise<string | undefined> {
   for (const name of PAGE_FILES) {
     const size = await stat(join(dir, name)).then((s) => (s.isFile() ? s.size : 0), () => 0);

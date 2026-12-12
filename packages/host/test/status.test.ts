@@ -14,7 +14,7 @@ const OPTIONS = { timeout: 60_000 };
 const dir = await mkdtemp(join(tmpdir(), "pivot-status-test-"));
 const dbPath = join(dir, "pivot.sqlite");
 const holdScript = fileURLToPath(new URL("./hold-db.ts", import.meta.url));
-const cliScript = fileURLToPath(new URL("../src/status-cli.ts", import.meta.url));
+const cliScript = fileURLToPath(new URL("../src/cli/status-cli.ts", import.meta.url));
 let fixture: Populated;
 
 before(async () => {
@@ -72,6 +72,19 @@ test("status: a configured zone prints every time on that wall clock, the same i
     Date.parse(/at (\S+)$/m.exec(utc)![1]!),
     "both reports describe one instant",
   );
+});
+
+test("status: a tailnet with no HTTP server says it publishes nothing, not that the supervisor does", OPTIONS, async () => {
+  const status = await readStatusOf(dbPath);
+  const tailscale = { enabled: true, allow: ["owner@example.test"] };
+  const published = formatStatus(status, dbPath, "UTC", { enabled: true, port: 7411, tailscale }).join("\n");
+  assert.match(published, /^tailnet: on for owner@example\.test on port 7411; the supervisor publishes it, so its state is in the supervisor's log$/m);
+  // The supervisor starts the publisher only once something holds the public port (supervisor-cli.ts), so with the
+  // server off the flag says what the file asks for and nothing about what runs.
+  const off = formatStatus(status, dbPath, "UTC", { enabled: false, tailscale }).join("\n");
+  assert.match(off, /^server: off /m);
+  assert.match(off, /^tailnet: off \(server\.tailscale\.enabled is true, but server\.enabled is false: .*nothing is published\)$/m);
+  assert.ok(!/the supervisor publishes it/.test(off), "no line sends the operator to a publisher that never started");
 });
 
 test("status: never writes the database file", OPTIONS, async () => {

@@ -107,9 +107,9 @@ function seedRuntime(f: Sandbox) {
   const host = join(f.repo, "packages/host");
   const entries = join(host, "src");
   const launchd = join(host, "launchd");
-  for (const dir of [entries, launchd, join(host, "test"), join(f.repo, "extensions/sample"), join(f.repo, "scripts")]) mkdirSync(dir, { recursive: true });
+  for (const dir of [entries, join(entries, "cli"), launchd, join(host, "test"), join(f.repo, "extensions/sample"), join(f.repo, "scripts")]) mkdirSync(dir, { recursive: true });
   copyFileSync(source("./deploy.sh"), join(f.repo, "scripts/deploy.sh"));
-  for (const path of ["src/launchd-cli.ts", "src/launchd.ts", "src/paths.ts", "launchd/ai.pivot.bot.plist.in"]) {
+  for (const path of ["src/cli/launchd-cli.ts", "src/launchd.ts", "src/paths.ts", "launchd/ai.pivot.bot.plist.in"]) {
     copyFileSync(source(`../packages/host/${path}`), join(host, path));
   }
   writeFileSync(join(f.repo, "package.json"), '{"name":"fixture","private":true,"type":"module"}');
@@ -122,20 +122,24 @@ function seedRuntime(f: Sandbox) {
   writeFileSync(join(f.repo, "internal.txt"), "not for distribution\n");
   const dependencies = f.run("pnpm", ["install", "--lockfile-only", "--ignore-scripts", "--offline"]);
   assert.equal(dependencies.status, 0, dependencies.stderr);
-  writeFileSync(join(entries, "migrate-cli.ts"), `import { readFileSync, writeFileSync } from 'node:fs';
+  writeFileSync(join(entries, "cli", "migrate-cli.ts"), `import { readFileSync, writeFileSync } from 'node:fs';
 if (process.argv[2] !== '--settings-only') process.exit(2);
 const config = process.env.CONFIG!;
 writeFileSync(config, readFileSync(config, 'utf8').replace('plugins', 'extensions'));
 `);
-  writeFileSync(join(entries, "check-config-cli.ts"), `import { readFileSync } from 'node:fs';
-if (process.env.BAD_CONFIG || readFileSync(new URL('./behavior', import.meta.url), 'utf8') === 'bad-config' ||
+  writeFileSync(join(entries, "cli", "check-config-cli.ts"), `import { readFileSync } from 'node:fs';
+if (process.env.BAD_CONFIG || readFileSync(new URL('../behavior', import.meta.url), 'utf8') === 'bad-config' ||
     !('extensions' in JSON.parse(readFileSync(process.env.CONFIG!, 'utf8')))) process.exit(78);
 `);
-  for (const name of ["status", "prompts", "setup", "supervisor"]) {
-    writeFileSync(join(entries, `${name}-cli.ts`), `console.log('${name}', JSON.stringify(process.argv.slice(2)), process.cwd(), process.env.PIVOT_HOME ?? 'default');
+  // `supervisor-cli.ts` stays beside `src/`: the launchd plist names that path, and this fixture mirrors the tree.
+  for (const name of ["status", "prompts", "setup"]) {
+    writeFileSync(join(entries, "cli", `${name}-cli.ts`), `console.log('${name}', JSON.stringify(process.argv.slice(2)), process.cwd(), process.env.PIVOT_HOME ?? 'default');
 process.exitCode = Number(process.env.FIXTURE_EXIT ?? 0);
 `);
   }
+  writeFileSync(join(entries, "supervisor-cli.ts"), `console.log('supervisor', JSON.stringify(process.argv.slice(2)), process.cwd(), process.env.PIVOT_HOME ?? 'default');
+process.exitCode = Number(process.env.FIXTURE_EXIT ?? 0);
+`);
 }
 
 function simulateServices(f: Sandbox) {
@@ -261,21 +265,30 @@ function releaseWithConsole(t: TestContext, build: string) {
   return f;
 }
 
-test("a release archive carries the three page files built from its tag, beside the tree's own entries", (t) => {
+test("a release archive carries the four page files built from its tag, beside the tree's own entries", (t) => {
+  const f = releaseWithConsole(t, `node -e "const fs = process.getBuiltinModule('fs'); fs.mkdirSync('dist', { recursive: true }); for (const name of ['index.html', 'app.js', 'app.css', 'diagram.js']) fs.writeFileSync('dist/' + name, name)"`);
+  const built = f.run(process.execPath, [builder, "v1.0.0", join(f.published, "v1.0.0")]);
+  assert.equal(built.status, 0, built.stderr);
+  const listed = f.run("tar", ["-tzf", join(f.published, "v1.0.0", archive)]).stdout.split("\n");
+  for (const name of ["index.html", "app.js", "app.css", "diagram.js"]) assert.ok(listed.includes(`packages/console/dist/${name}`), name);
+  assert.ok(listed.includes("packages/console/package.json"));
+  assert.equal(readdirSync(dirname(f.home)).filter((name) => name.startsWith("pivot-release-page-")).length, 0, "the scratch copy is gone");
+});
+
+test("a release archive carries an older tag whose renderer is bundled in app.js", (t) => {
   const f = releaseWithConsole(t, `node -e "const fs = process.getBuiltinModule('fs'); fs.mkdirSync('dist', { recursive: true }); for (const name of ['index.html', 'app.js', 'app.css']) fs.writeFileSync('dist/' + name, name)"`);
   const built = f.run(process.execPath, [builder, "v1.0.0", join(f.published, "v1.0.0")]);
   assert.equal(built.status, 0, built.stderr);
   const listed = f.run("tar", ["-tzf", join(f.published, "v1.0.0", archive)]).stdout.split("\n");
   for (const name of ["index.html", "app.js", "app.css"]) assert.ok(listed.includes(`packages/console/dist/${name}`), name);
-  assert.ok(listed.includes("packages/console/package.json"));
-  assert.equal(readdirSync(dirname(f.home)).filter((name) => name.startsWith("pivot-release-page-")).length, 0, "the scratch copy is gone");
+  assert.ok(!listed.includes("packages/console/dist/diagram.js"));
 });
 
 // The page's build tools are devDependencies; a production or omit-dev environment (a shell with NODE_ENV=production,
 // or npm's own omit setting) must not drop them from the release build's install, which pnpm does not read them for.
 test("a release build installs the console's dev dependencies even when the environment omits them", (t) => {
   // The dev dependency is linked beside the package that declares it, which is where pnpm puts it.
-  const f = releaseWithConsole(t, `node -e "const fs = process.getBuiltinModule('fs'); if (!fs.existsSync('node_modules/fixture-tool/package.json')) process.exit(1); fs.mkdirSync('dist', { recursive: true }); for (const name of ['index.html', 'app.js', 'app.css']) fs.writeFileSync('dist/' + name, name)"`);
+  const f = releaseWithConsole(t, `node -e "const fs = process.getBuiltinModule('fs'); if (!fs.existsSync('node_modules/fixture-tool/package.json')) process.exit(1); fs.mkdirSync('dist', { recursive: true }); for (const name of ['index.html', 'app.js', 'app.css', 'diagram.js']) fs.writeFileSync('dist/' + name, name)"`);
   const tool = join(f.repo, "vendor/fixture-tool");
   mkdirSync(tool, { recursive: true });
   writeFileSync(join(tool, "package.json"), '{"name":"fixture-tool","version":"1.0.0"}');

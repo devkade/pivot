@@ -13,15 +13,15 @@ const commands = {
   check: [" [--tag vX.Y.Z]", "Check for a newer release without changing the installation (0: current, 3: newer, 1: error)"],
   rollback: [" [--expect vX.Y.Z]", "Activate the previous release with the same checks and recovery as update"],
   uninstall: [" --yes [--stop]", "Remove the release installation and launcher; keep config and state"],
-  status: [" [--install]", "Show offline status, or verify the installed release and its links", "status-cli.ts"],
+  status: [" [--install]", "Show offline status, or verify the installed release and its links", "cli/status-cli.ts"],
   version: ["", "Show the installed release and runtime minimums"],
   "--version": ["", "Alias for version"],
   start: ["", "Run the supervisor in the foreground", "supervisor-cli.ts"],
-  setup: [" <entryId> [--package <name>] [--instance <name>] [--<option> <value>...]", "Configure an extension", "setup-cli.ts"],
-  "check-config": ["", "Validate settings and models offline", "check-config-cli.ts"],
-  launchd: [" [print|status|uninstall --yes]", "Manage the macOS LaunchAgent", "launchd-cli.ts"],
-  migrate: [" [--settings-only]", "Migrate the instance layout or only its settings", "migrate-cli.ts"],
-  prompts: ["", "Show the composed prompts", "prompts-cli.ts"],
+  setup: [" <entryId> [--package <name>] [--instance <name>] [--<option> <value>...]", "Configure an extension", "cli/setup-cli.ts"],
+  "check-config": ["", "Validate settings and models offline", "cli/check-config-cli.ts"],
+  launchd: [" [print|status|uninstall --yes]", "Manage the macOS LaunchAgent", "cli/launchd-cli.ts"],
+  migrate: [" [--settings-only]", "Migrate the instance layout or only its settings", "cli/migrate-cli.ts"],
+  prompts: ["", "Show the composed prompts", "cli/prompts-cli.ts"],
 };
 const stableTag = /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
 const gitOid = /^[0-9a-f]{40}$/;
@@ -260,7 +260,7 @@ function unpackRelease(scratch, verified) {
   // say so here, where the command is missing or too old, instead of failing at the next start.
   const pnpmVersion = execute("pnpm", ["--version"], { capture: true });
   if (pnpmVersion.code !== 0) {
-    throw new CliError(`pnpm is required to install a release: install pnpm ${minimumPnpm} and run this again (see docs/environments.md)`);
+    throw new CliError(`pnpm is required to install a release: install pnpm ${minimumPnpm} and run this again`);
   }
   const pnpmMajor = Number.parseInt(pnpmVersion.output.split(".")[0] ?? "", 10);
   if (!(pnpmMajor >= Number.parseInt(minimumPnpm, 10))) {

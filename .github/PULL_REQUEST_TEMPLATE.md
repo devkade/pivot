@@ -1,4 +1,5 @@
 <!-- Closes #N for the issue this lands, or Part of #N. When the base is not the default branch (`dev`), GitHub does not close the issue on merge: say so, and "Stacked on #N" when it builds on another change. -->
+<!-- Reviewed against `REVIEW.md`; issues follow `docs/agents/issue-tracker.md`. -->
 Closes #
 
 ## Why
@@ -19,7 +20,7 @@ Closes #
 
 ## Test plan
 
-<!-- The commands a reviewer runs as written, and the result each one should give. Name the test behind each claim and whether it fails on the base: a test that passes on the base proves nothing. Paste the result of `pnpm run check:changed --base origin/dev`. -->
+<!-- The commands a reviewer runs as written, and the result each one should give. Name the test behind each claim and whether it fails on the base: a test that passes on the base proves nothing. -->
 
 ## Screenshots
 
@@ -31,8 +32,4 @@ Closes #
 
 ## Checklist
 
-- [ ] GitHub CI is green on this head: `unit` (the reached unit tests, two shards), `e2e` (the reached suites, four shards) and `changelog`. A head that touches only `docs/**`, `**/*.md` or `.github/ISSUE_TEMPLATE/**` runs no CI; say which local run stands behind it.
-- [ ] A change a person can see has a `CHANGELOG.md` line under Unreleased.
-- [ ] Wording a model reads (`prompts/*.md`) is edited together with its hash pin, and the PR says what was measured.
-- [ ] No machine-specific paths, hosts, accounts or bot and channel IDs in the diff, the commits or this text (`pnpm run check:internal-config`).
 - [ ] Docs are in English and use the terms of `GLOSSARY.md`.

@@ -1,8 +1,9 @@
 // The plain text the Main Session's read tools return (S8 contract, section 1.3). Pure functions: the same input always gives
 // the same text, lists are bounded (a Ticket's own texts are not), and the line prefixes are machine-consumed by tests (`test/read-format.ts`).
 import { DEFAULT_TIME_ZONE, formatTime } from "@pivot/extension-api";
-import type { HealthBoardEntry, TicketActivity, TicketPage, TicketSummary, TicketView } from "./api.ts";
-import { CARD_TEXT_MAX } from "./messages.ts";
+import type { ConversationEntry, HealthBoardEntry, TicketActivity, TicketPage, TicketSummary, TicketView } from "./api.ts";
+import type { EntryWindow, WindowEntry } from "./entries.ts";
+import { CARD_TEXT_MAX, cutGrapheme } from "./messages.ts";
 
 export const TOOL_OUTPUT_MAX = 6000;
 const TOOL_THREADS_MAX = 6;
@@ -81,6 +82,7 @@ const ACTIVITY_UNAVAILABLE = "activity unavailable";
  */
 export function activityText(activity: TicketActivity | undefined, now: number): string {
   if (activity === undefined) return "no run yet";
+  if (activity.jobRunning && activity.run === undefined) return "background job running";
   if (activity.unavailable) return ACTIVITY_UNAVAILABLE;
   if (activity.run !== undefined) return `${turnsText(activity.run)}; in flight: ${stepText(activity.run, now)}`;
   return `no run in flight; ${activity.lastRun === undefined ? "no run recorded" : lastRunText(activity.lastRun)}`;
@@ -89,6 +91,7 @@ export function activityText(activity: TicketActivity | undefined, now: number):
 /** The list's shorter fragment: the step in flight and its age first, or `idle` and how the last run ended. */
 function activityFragment(activity: TicketActivity | undefined, now: number): string {
   if (activity === undefined) return "no run yet";
+  if (activity.jobRunning && activity.run === undefined) return "background job running";
   if (activity.unavailable) return ACTIVITY_UNAVAILABLE;
   if (activity.run !== undefined) return `${stepText(activity.run, now)}; ${turnsText(activity.run)}`;
   return `idle; ${activity.lastRun === undefined ? "no run recorded" : lastRunText(activity.lastRun)}`;
@@ -174,6 +177,80 @@ export function formatTicket(view: TicketView, now: number, timeZone: string = D
     .map((question) => `question: ${question.id} (${question.blocking ? "blocking" : "non-blocking"}) asked ${isoOf(question.askedAt, timeZone)}: ${flat(question.text)}`);
   const left = view.questions.length - questions.length;
   return [...head, ...questions, ...(left > 0 ? [`+${left} more questions`] : [])].join("\n");
+}
+
+// One drawn part of an entry. A thought, a call and its result carry a label, so a turn that thinks, answers and calls a tool
+// is not read as three unrelated sentences; the words the entry itself says stay unlabelled.
+function partText(line: ConversationEntry, whole: boolean): string {
+  const withText = (text: string): string => (whole ? text : clip(text, CARD_TEXT_MAX));
+  if (line.kind === "thinking") return `thinking: ${withText(line.text)}`;
+  if (line.kind === "tool_call") return `tool_call ${line.tool ?? "tool"} ${whole ? (line.args ?? "") : clip(line.args ?? "", CARD_TEXT_MAX)}`;
+  if (line.kind === "tool_result") return `tool_result ${line.tool ?? "tool"}${line.isError === true ? " (failed)" : ""}: ${withText(line.text)}`;
+  // A Report's own words, not the relay lines Main already read when it arrived.
+  if (line.report !== undefined) {
+    const evidence = line.report.evidence;
+    return [whole ? line.report.text : clip(line.report.text, CARD_TEXT_MAX), ...(evidence === undefined ? [] : [`evidence: ${withText(evidence)}`])].join("\n");
+  }
+  return withText(line.text);
+}
+
+// The kinds that name a whole entry, so a turn that opened with a thought still reads as what it is: `assistant`, not
+// `thinking`, on the header line.
+const WHOLE_ENTRY_KINDS = new Set<string>(["trigger", "assistant", "report", "system", "reset"]);
+
+function entryBlock(entry: WindowEntry, whole: boolean, timeZone: string): string {
+  const drawn = entry.lines;
+  const named = drawn.find((line) => WHOLE_ENTRY_KINDS.has(line.kind));
+  // A turn that only thought or only called a tool is still one `assistant` entry: its parts are what it drew, not what it
+  // is. Any other entry draws its own kind on the header.
+  const kind = named?.kind ?? (drawn.some((line) => line.kind === "thinking" || line.kind === "tool_call") ? "assistant" : (drawn[0]?.kind ?? "empty"));
+  const at = named === undefined || named.at === 0 ? (drawn[0] === undefined || drawn[0].at === 0 ? "no time" : isoOf(drawn[0].at, timeZone)) : isoOf(named.at, timeZone);
+  const head = `entry ${entry.id} ${kind} ${at}`;
+  const parts = drawn.map((line) => partText(line, whole)).filter((part) => part.trim() !== "");
+  // A reset draws a divider and no text: its header line alone is the whole entry.
+  return parts.length === 0 ? head : [head, ...parts].join("\n");
+}
+
+/**
+ * The text of `read_entry`: the entry asked for whole, as the console draws it, and any neighbours it was asked for with a
+ * short first line each. The answer stays inside TOOL_OUTPUT_MAX characters, and the entry the call was for is what the
+ * budget is spent on first: a window of long turns can never crowd it out or hide behind its own cut.
+ */
+export function formatEntryWindow(window: EntryWindow, entryId: number, timeZone: string = DEFAULT_TIME_ZONE): string {
+  const target = String(entryId);
+  const blocks = window.entries.map((entry) => ({ isTarget: entry.id === target, text: entryBlock(entry, entry.id === target, timeZone) }));
+  const at = blocks.findIndex((block) => block.isTarget);
+  // The tool refuses an id it did not find before it gets here; a window without it is drawn as it stands.
+  if (at < 0) return blocks.map((block) => block.text).join("\n\n");
+  const asked = blocks[at]!.text;
+  const room = TOOL_OUTPUT_MAX - TAIL_RESERVE;
+  const body = asked.length <= room ? asked : `${cutGrapheme(asked, room - 60)}\n... (first ${room - 60} of ${asked.length} characters)`;
+  // The neighbours are context, and the nearest are the ones that explain the entry: add them outward while they fit.
+  let left = room - body.length;
+  const older: string[] = [];
+  const newer: string[] = [];
+  let roomForOlder = true;
+  let roomForNewer = true;
+  for (let step = 0; step < Math.max(at, blocks.length - at - 1); step += 1) {
+    const before = blocks[at - 1 - step];
+    if (roomForOlder && before !== undefined) {
+      if (before.text.length + 2 > left) roomForOlder = false;
+      else {
+        older.unshift(before.text);
+        left -= before.text.length + 2;
+      }
+    }
+    const after = blocks[at + 1 + step];
+    if (roomForNewer && after !== undefined) {
+      if (after.text.length + 2 > left) roomForNewer = false;
+      else {
+        newer.push(after.text);
+        left -= after.text.length + 2;
+      }
+    }
+    if (!roomForOlder && !roomForNewer) break;
+  }
+  return [...older, body, ...newer].join("\n\n");
 }
 
 const HEALTH_RANK = { down: 0, degraded: 1, ok: 2 } as const;

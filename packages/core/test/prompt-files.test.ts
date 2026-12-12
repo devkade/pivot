@@ -37,7 +37,14 @@ const PINNED = {
   // The language rule now also covers every word the person reads from Main, relays included (a report's result, a
   // note, a progress line, a question), and says code, identifiers, commands, paths and quoted text stay as they are.
   // MAIN_PROMPT measures 10767 characters with the interim-Report routing and this language rule together.
-  main: "2d0eaa41db41eb0c4891c3cb4a42ec78051321a8e5ed2c5e734b210a752b6f7a",
+  // read_entry: one entry of Main's own conversation by id, the id a trigger card's `in reply to:` line names when a
+  // person replies to one of Main's own messages or a relayed report; those have no triggerId in any Thread. The bullet is
+  // conditional, because no source sends an entry id yet, and it allows the neighbours the tool offers. Appended after the
+  // last bullet, so every earlier line of main.md is left byte for byte (11395 characters).
+  // One bullet after the last one carries the person's decisions into the brief and attributes a ready Report's
+  // verification to the worker that claimed it, on top of the merged progress Report: Main measures 11,282 characters
+  // (10,983 before it, +299). Every earlier line of main.md is left byte for byte.
+  main: "56ef375c31b86a8136038c434ae6733a826169b066d2074ec031cffe3ecb6c01",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   // Keep Main-only substantive-note guidance without encouraging routine updates, retaining the original core text and the existing note limits.
@@ -45,8 +52,14 @@ const PINNED = {
   // from the Executor (a Report's text, its questions and its progress notes) is written in the person's language, and
   // code, identifiers, commands, paths and quoted text stay as they are. Every earlier line is left byte for byte;
   // executor.md grows from 1398 to 1596 characters (+198).
-  executor: "30020b4249bd1ad26d9f8204d01432856d83f5016f22eb4a507cb824b35a4b67",
-  selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
+  // One appended line in self-check.md keeps a passing test, lint or CI run in the one `checks:` line, says it stands
+  // in place of the earlier "commands run and their results", and puts "none was used" in `text` rather than `evidence`.
+  // self-check.md grows from 1125 to 1347 characters (+222) and the composed prompt reaches 2,944 characters;
+  // every earlier line of both files is left byte for byte.
+  // Replace start/step heartbeats and separate notes with one meaningful progress report, then drop the executor guidance
+  // the tool description already carries: composed prompt is 2,722 characters.
+  executor: "aadbcc2cdb780d4f6ab350b191dfac029b963338e7cc60a1d417182877c9fec1",
+  selfCheck: "08cb41e2ab9a956543be23fe3eb01d60341ae51f66d880ff6f195a0229dd1e25",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
   // The continue a run the Host cut off (turn_limit, model_error) gets; written with the turn-cap fix (ticket 4d1a98966bb7e16e).
   continue: "87f154cb7005c1efaad2e7d9e61e694dead9fbe6edd389adb32bed0c64b778a5",
@@ -66,7 +79,12 @@ const TOOL_PINS: Record<string, string> = {
   // never carries the last one over.
   // 15: the deliverable ceiling (one mergeable change, one pull request), the stack exception, several independent
   // pieces as several calls in one turn, and the rule that a dependent piece waits for a merge, not for a ready report.
-  create_ticket: "9d0ea8852a80fe80bec67896f41d6c61a71d6e4ca98f9bf1f44c84607e3970ed",
+  // 26: one appended line says when to set `doneWhen` (only when the person's own words name a check, never an invented
+  // command) and that it must pass before a ready report counts; the rest of its behaviour is in the parameter's own
+  // description, so Main's prompt grows by one line. Every earlier line is byte for byte; the description measures
+  // 2,455 → 2,625 bytes and 430 → 458 words. A first draft of this paragraph was 577 bytes longer and moved
+  // `compaction-long-run.test.ts` LR2's first compaction one filler earlier, which is why its kept window is smaller now.
+  create_ticket: "52dc49c2e5252b89788e0f00e2952f5fb05446038355f8d59a8ebac1eb9b6b19",
   // The optional context and pointsAt: when a message points back at something, Main adds its reading beside it.
   deliver: "52d1f304aa6cf7dde1d00ca02ce6833bf3a52552098cc385972892a4062fad48",
   reply: "e862933c37e354909f0ca01033769c44fa89c7e5bed80a3cf0ea745f4c6dde73",
@@ -74,6 +92,9 @@ const TOOL_PINS: Record<string, string> = {
   // find_tickets' wording with read_ticket's folded in (a ticketId reads one ticket) and the activity it now shows.
   read_tickets: "562b19b2dd6756b27d6b0b2f6631b184cf42bbb43e2f53dc9668599a02495256",
   read_health: "067ea58c111b651ebf38dfedce63951da03681a823084bf75abcc93eb9e03950",
+  // One entry of Main's own conversation, read by the id a reply line names, with the neighbours on request; the wording
+  // says what the neighbours are (one short line each) and the answer's own bound.
+  read_entry: "913526a796c604ba8745a846c2358a030643abb275b7bce9b47e6e7a2833cf2c",
   // 16: a Report may carry a picture beside the summary (diagram, chart, table, mermaid, file), as data.
   // 17: a Report may carry `parts` (how, changed, picture, commands, next, differences); `next` is display-only.
   // 18: a Report may carry `interview` (title, one to eight choice/text questions) instead of `question`.
@@ -92,11 +113,24 @@ const TOOL_PINS: Record<string, string> = {
   // 23: a new Report gives its body as ordered blocks, so the fixed order and one-picture rules are the older `parts`
   // form; a structure picture is a graph of nodes and edges. Description: 4,087 → 4,921 UTF-8 bytes (+156 words); the
   // earlier prefixes are untouched and the guidance is appended.
-  report: "52175695cc0dc1507023eeeef8a2e94d28a8cc6b5db88a0012a999b0454b5776",
+  // 24: a passing test, lint, typecheck or CI run is one `checks:` line, not verification; verification is evidence
+  // from the real surface, listed per deliverable in the `report-templates` skill, and the line names the earlier
+  // sentences here it supersedes, so `commands` and `evidence` get their new jobs. Description: 4,921 → 5,585 UTF-8
+  // bytes (+105 words), appended after 23's text, so both earlier prefixes still hold.
+  // 25: append video file evidence limits and playback/retention guidance; the prior prompt stays an exact prefix.
+  // readPrompt's description measures 5,584 → 6,037 UTF-8 bytes and 885 → 958 whitespace-separated words.
+  // 26: replace the on-demand tool's obsolete structure/Mermaid authoring guidance with Pele source pictures.
+  // Description: 6,037 → 6,332 UTF-8 bytes, 958 → 998 words. The core prompt texts above remain unchanged.
+  // 27: append one line: a ticket's done-when check is run before a ready report is recorded, and a refusal returns the
+  // command's output end so the same run fixes the cause. Appended after 26, so both earlier prefixes still hold; the
+  // description measures 6,332 → 6,550 UTF-8 bytes and 998 → 1,039 words.
+  report: "cf72d5953145fb6ae452480f5f47e7704c36930328edee8183927683dfdba983",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.
-  progress: "21e28e72d92c8af64bb5dd801d842844f3bde7b2b3eb2a6efffb7fb51d32e59f",
+  // One progress description replaces the heartbeat/news split and folds stage completions into one report; never
+  // scheduled. It measures 1,311 characters.
+  progress: "62218f9c3955ede98465d2ee0331810dddc71add93102c5f776c9d23fda6d5c0",
 };
 
 test("the core's prompt texts are exactly the pinned wording", () => {
@@ -137,6 +171,11 @@ test("every model-facing tool description is exactly the pinned wording and come
   const all = [...(extensions.main as unknown as { tools: Listed[] }).tools, ...(extensions.executor as unknown as { tools: Listed[] }).tools];
   // A tool only other tools may call (`shell_job_open`) is never read by a model, so it has no pinned wording.
   const tools = all.filter((tool) => tool.callers === undefined || tool.callers.includes("model"));
+  // `read_entry` reads Main's own conversation: an Executor's conversation keeps its own entries, so the tool is Main's
+  // alone and the reply line names an entry id only to Main.
+  const hands = (role: unknown): string[] => (role as { tools: Listed[] }).tools.map((tool) => tool.name);
+  assert.ok(hands(extensions.main).includes("read_entry"));
+  assert.ok(!hands(extensions.executor).includes("read_entry"));
   assert.deepEqual(tools.map((tool) => tool.name).sort(), Object.keys(TOOL_PINS).sort());
   for (const tool of tools) assert.equal(sha(tool.description), TOOL_PINS[tool.name], `${tool.name} description`);
   const files = readdirSync(new URL("../prompts/tools/", import.meta.url)).sort();
@@ -147,10 +186,11 @@ test("every model-facing tool description is exactly the pinned wording and come
   }
 });
 
-test("final-Report guidance preserves the measured prefix without inlining templates", () => {
+test("final-Report guidance replaces obsolete diagram authoring without inlining templates", () => {
   const text = readPrompt("tools/report.md");
-  assert.equal(sha(text.slice(0, 3085)), "fa3be58cf41281b2c5a44d13b73f1c428f437fbf8f49b4fec792f5dd2d4df504", "existing report guidance is unchanged");
-  assert.equal(sha(text.slice(0, 3781)), "f5620664bd5e2fb2ac283492fde7825b228b7573c230cc5b6f6147a5ba9535f9", "on-demand guidance is unchanged before the preview correction");
+  assert.match(text, /\{type:"pele", source\}/);
+  assert.doesNotMatch(text, /sequence\/structure\/mermaid|as a `structure` graph|leave the runtime schema unchanged/);
+  assert.match(text, /new `structure` and `mermaid` pictures are refused, while stored ones remain readable/);
   assert.match(text, /read the `report-templates` skill/);
   assert.doesNotMatch(text, /## (Code|Research|Prototype|Plan|Ops) Report/);
 });
@@ -177,10 +217,6 @@ const CARD_PINS: Record<string, string> = {
   resumeDropped: "40aed24b52470db4eb8638f66922f79dcb1460fb58808575276a010f418442bb",
   resumeFaulted: "db760ac135540cd114fe370c03f61ca4e93cecc76958b8f2600018a8f8a79481",
   answerText: "83319f89a5a335d30faffda7c810b9778069b6789baf4655cf31346246578b6b",
-  progressText: "07c7df6c2f960207e12c73d883d8879ba22b2e63e7add0f0b83e92219a390a50",
-  progressTextBlocker: "6e44abdb29813d7cf54ff439ce6d0bfeb00a70951cdac5466de319284b5e7ff2",
-  // 11: a note's words, the line the Main Session passes on when a Report is marked a note rather than a heartbeat.
-  noteText: "b1bb694b78bdf8db70fec873f02dab7b9233bc10723ff2ac54878c32a11075da",
   // The sentence placed after a mid-transcript instructions update in Main's request (instructions-notice.ts).
   instructionsUpdated: "076a30805f60526b522b1d8241bdcd31fe97bb374b25952b8ac774c787cd257f",
   // The line a Ticket with a workspace adds below its directory's, and the one that replaces it when the worktree fails.
@@ -196,6 +232,10 @@ const CARD_PINS: Record<string, string> = {
   // The reply nudge (reply-nudge.ts): a run that ended in text without `reply` is told its answer was not delivered.
   replyNudge: "44a60cb135d5ecf7d619b6f2ebf6999757e0c07b0b482cf8c4eac0c369aace9e",
   replyLine: "e5a46623a4e5c88494966ad311d19e45bc95e0d54bdf6933265d238fe7b28afc",
+  // A reply that names the entry id of Pivot's own message: Main's card says which entry to read, naming it a conversation
+  // entry so it cannot be read as the source instance's key in `message <entry>:<messageId>`. The Executor's delivery of
+  // the same reply is `deliveryReply` above, byte for byte: it has no `read_entry` to use the id with.
+  replyLineEntry: "ed260800bb6ee958cd34d8e152278db7e03d611fec4e827dafca93357981b725",
   deliveryReply: "4e67795bbb509ed6c5b0b8592cf97b770db5e54234b1919bc6ad746eb89c85f4",
   // A delivery with Main's context and a quoted earlier message, live and resumed: the person's words, then Main's
   // reading marked as Main's, then the rule that the person's words win.
@@ -208,6 +248,7 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
   const questions = [{ id: "q1", text: "which  file?" }, { id: "q2", text: "ok?" }];
   const earlier = { ...(trigger as object), triggerId: "t0", text: "add a header row" } as never;
   const reply = { ...(trigger as object), replyTo: { messageId: "t0", author: { id: "bot", name: "Pivot" }, text: "Shall I?", fromPivot: true } } as never;
+  const replyEntry = { ...(trigger as object), replyTo: { messageId: "t0", entryId: 4321, author: { id: "bot", name: "Pivot" }, text: "Shall I?", fromPivot: true } } as never;
   const rendered: Record<string, string> = {
     faultMsg: messages.faultText("abc", "p:thread", "Title"),
     faultPlain: messages.faultText("abc", "p:thread", "Title", false),
@@ -224,10 +265,6 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     resumeDropped: messages.resumeText(trigger, "dropped"),
     resumeFaulted: messages.resumeText(trigger, "faulted"),
     answerText: messages.answerText(trigger, questions),
-    // S10: a heartbeat's words, with elapsed time and a blocker.
-    progressText: messages.progressText({ step: "running the checks", detail: "npm test" }, 6 * 60_000),
-    progressTextBlocker: messages.progressText({ step: "waiting for CI", detail: "gh run watch", blocker: "the runner" }, 40 * 60_000),
-    noteText: messages.noteText("the brief's premise was wrong"),
     instructionsUpdated: messages.instructionsUpdatedText(),
     workDir: messages.workDirText("/agent/tickets/abc123"),
     workspace: messages.workspaceText("/src/repo", "pivot/x-abc", "origin/dev"),
@@ -237,6 +274,7 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     replyNudge: messages.replyNudgeText(["p:thread"]),
     // The reply a person's message points at, on Main's card and in an Executor's delivery.
     replyLine: messages.replyLine(reply)!,
+    replyLineEntry: messages.replyLine(replyEntry)!,
     deliveryReply: messages.deliveryText(reply),
     deliveryContext: messages.deliveryText(trigger, { context: "They want the header row too.", pointsAt: earlier }),
     resumeContext: messages.resumeText(trigger, "completed", { context: "Both reviews, not a release." }),

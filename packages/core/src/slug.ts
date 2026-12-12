@@ -1,7 +1,7 @@
-// The readable half of a Ticket's display id (`<slug>-<ticketId>`). The id stays the key: a slug is worked out once, when
+// The readable half of a Ticket's worktree branch name (`<slug>-<ticketId>`); people see `T-<n>`. The id stays the key: a slug is worked out once, when
 // the Ticket is created, and stored on its record, so a later title edit can never rename a Ticket that a person, a
 // message or a report already names. Nothing else reads this module's output as a key: documents, tasks, Receipts,
-// Thread keys and work directories all take `ticketId` (`docs/architecture/overview.md`).
+// Thread keys and work directories all take `ticketId`.
 //
 // The title itself is the person's language and names the messenger's thread; the slug is English, so an id reads the same
 // wherever a person writes from. Only a model can put a Korean title into English, so the Main Session passes the English

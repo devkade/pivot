@@ -1,22 +1,16 @@
 import { writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { ATTACH_POINTS } from "@pivot/extension-api";
-import { modelChoice, rootSchema, type LoadedEntry } from "./config.ts";
+import { extensionEntrySchema, rootSchema, type LoadedEntry } from "./config.ts";
 
 export const CONFIG_SCHEMA_FILE = "config.schema.json";
 
 const entryShape = (packageSchema: object, settingsSchema: object): object => ({
-  type: "object",
+  ...extensionEntrySchema,
   properties: {
-    package: packageSchema,
-    settings: settingsSchema,
-    description: { type: "string", minLength: 1 },
-    model: modelChoice,
-    enabled: { type: "boolean" },
-    provides: { type: "array", items: { enum: [...ATTACH_POINTS] }, minItems: 1 },
+    ...(extensionEntrySchema.properties as Record<string, unknown>),
+    package: { description: "Extension package to load; applies by automatic swap. Required for each entry.", ...packageSchema },
+    settings: { description: "Settings validated by the extension's own settings schema; applies by automatic swap. Default: none (required).", ...settingsSchema },
   },
-  required: ["package", "settings"],
-  additionalProperties: false,
 });
 
 // The editor schema of the settings file: the loader's root shape, with each installed extension's own settings schema

@@ -26,7 +26,13 @@ interface Result {
   readonly pendingReceipts: readonly string[];
   readonly ackReceipt: string | null;
   readonly workDirExists: boolean;
-  readonly main: { readonly triggers: number; readonly triggerRefs: readonly string[]; readonly created: number; readonly reports: number };
+  readonly main: {
+    readonly triggers: number;
+    readonly triggerRefs: readonly string[];
+    readonly created: number;
+    readonly reports: number;
+    readonly historyReports: number;
+  };
   readonly external: {
     readonly tickets: readonly string[];
     readonly started: readonly number[];
@@ -63,7 +69,10 @@ function assertInvariants(dir: string, result: Result): void {
   const ref = (triggerId: string) => `${SOURCE.entry}:${triggerId}`;
   assert.deepEqual(result.main.triggerRefs, [ref(FIRST_TRIGGER), ref(SECOND_TRIGGER)], "one card per Trigger, in order, no release card");
   assert.equal(result.main.created, 1, "the Ticket's creation is one entry in the Main conversation");
-  assert.equal(result.main.reports, 1, `the external Executor's report ("${PROGRESS_TEXT}") reached Main once`);
+  // The external Executor's progress Report changes no question and the Ticket has no channel, so it wakes no Main run;
+  // it is still in the history a reload reads.
+  assert.equal(result.main.reports, 0, `the external Executor's report ("${PROGRESS_TEXT}") wakes no Main run`);
+  assert.equal(result.main.historyReports, 1, "the progress Report is in Main's history once");
 }
 
 describe("SIGKILL recovery with two Executors (built-in default, Ticket on the external one)", { concurrency: 5 }, () => {

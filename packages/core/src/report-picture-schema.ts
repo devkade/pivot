@@ -40,13 +40,20 @@ export const legacyReportTableSchema = obj({
 });
 
 // A structure written before it was a graph: boxes in columns, with no edges, so the drawing said nothing about what
-// connects to what. Stored Reports keep drawing it; a new Report is refused and told to send nodes and edges.
+// connects to what. Stored Reports keep drawing it; a new Report is refused and told to send Pele source.
 export const legacyReportColumnsSchema = obj({
   type: lit("structure"),
   columns: arr(arr(str(cell), { minItems: 1, maxItems: 32 }), { minItems: 1, maxItems: 8 }),
 });
 
-/** The Report picture as a model writes it: `tree`, `diff`, `code`, `sequence`, `structure`, `chart`, `mermaid` or `file`. */
+export const legacyReportGraphSchema = obj({
+  type: lit("structure"),
+  nodes: arr(obj({ id: str(nodeId), label: str(cell), group: opt(str(name)) }), { minItems: 1, maxItems: 32 }),
+  edges: arr(obj({ from: str(nodeId), to: str(nodeId), label: opt(str(label)) }), { minItems: 1, maxItems: 64 }),
+});
+export const legacyReportMermaidSchema = obj({ type: lit("mermaid"), source: str({ minLength: 1, maxLength: 20_000 }) });
+
+/** The picture a model writes; legacy graph and Mermaid kinds are read-only. */
 export const reportPictureSchema = union(
   [
     obj({ type: lit("tree"), lines }),
@@ -57,17 +64,12 @@ export const reportPictureSchema = union(
       actors: arr(str(name), { minItems: 1, maxItems: 16 }),
       messages: arr(obj({ from: str(name), to: str(name), label: str(label) }), { minItems: 1, maxItems: 64 }),
     }),
-    obj({
-      type: lit("structure"),
-      nodes: arr(obj({ id: str(nodeId), label: str(cell), group: opt(str(name)) }), { minItems: 1, maxItems: 32 }),
-      edges: arr(obj({ from: str(nodeId), to: str(nodeId), label: opt(str(label)) }), { minItems: 1, maxItems: 64 }),
-    }),
     chart,
-    obj({ type: lit("mermaid"), source: str({ minLength: 1, maxLength: 20_000 }) }),
-    obj({ type: lit("file"), path: str({ minLength: 1, maxLength: 512 }), kind: oneOf(["html", "image", "markdown"]) }),
+    obj({ type: lit("pele"), source: str({ minLength: 1, maxLength: 20_000 }) }),
+    obj({ type: lit("file"), path: str({ minLength: 1, maxLength: 512 }), kind: oneOf(["html", "image", "markdown", "video"]) }),
   ],
   {
     description:
-      "Evidence drawn beside the summary, as data: {type:\"sequence\", actors, messages} for messages in time order, {type:\"structure\", nodes:[{id, label, group?}], edges:[{from, to, label?}]} for what connects to what, {type:\"chart\", variant:\"bar\"|\"line\", categories, series:[{name, values}]}, {type:\"chart\", variant:\"scatter\", series:[{name, points:[{x,y}]}]}, {type:\"mermaid\", source}, {type:\"file\", path, kind:\"html\"|\"image\"|\"markdown\"}, or {type:\"tree\"|\"diff\"|\"code\", lines}. Pictures are data: never HTML or script. Write tables as Markdown in text or a body block, not as pictures.",
+      "Evidence drawn beside the summary, as data: {type:\"sequence\", actors, messages} for messages in time order, {type:\"chart\", variant:\"bar\"|\"line\", categories, series:[{name, values}]}, {type:\"chart\", variant:\"scatter\", series:[{name, points:[{x,y}]}]}, {type:\"pele\", source} for diagrams in Mermaid syntax rendered by Pele, {type:\"file\", path, kind:\"html\"|\"image\"|\"markdown\"|\"video\"}, or {type:\"tree\"|\"diff\"|\"code\", lines}. Pictures are data: never HTML or script. Write tables as Markdown in text or a body block, not as pictures.",
   },
 );

@@ -11,7 +11,7 @@ export const watchdogSettings = obj({
   notify: str({ minLength: 1, description: "Entry id of the messenger whose home thread receives the Watchdog's notices." }),
   tickMs: positive("How often the Watchdog looks at Pivot, in milliseconds.", DEFAULTS.tickMs),
   maxNoticesPerTick: positive("Notices raised in one look at most.", DEFAULTS.maxNoticesPerTick),
-  stalledAfterMs: positive("How long an open Ticket may go without a Report before it counts as stalled.", DEFAULTS.stalledAfterMs),
+  stalledAfterMs: positive("How long an open Ticket with no model/tool call or owned background job running may go without a Report before it counts as stalled.", DEFAULTS.stalledAfterMs),
   connectionDownMs: positive("How long a messenger connection may stay down before a notice.", DEFAULTS.connectionDownMs),
   silentThreadMs: positive("How long a Ticket's thread may stay without a single message before a notice.", DEFAULTS.silentThreadMs),
   watchStages: opt(arr(str(), { description: `Ticket stages the Watchdog watches. Default ${JSON.stringify(DEFAULTS.watchStages)}.` })),

@@ -24,6 +24,20 @@ export interface Workspaces {
   prepare(input: TicketWorkspace & { readonly workDir: string }, signal: AbortSignal): Promise<{ readonly cwd: string; readonly base: string; readonly context: string }>;
 }
 
+/** One command's measured result: the exit code, the output the runner kept, and whether the deadline stopped it. */
+export interface DoneCheckResult {
+  // The command's exit code; a command stopped at its time limit reports the one `timeout(1)` uses.
+  readonly exitCode: number;
+  // Combined stdout and stderr, cut by the runner to what it keeps. The core cuts it again to what a reader gets.
+  readonly output: string;
+  readonly timedOut: boolean;
+}
+
+/** The host's shell for a Ticket's done-when check: `dir` is the Ticket's own directory, null when the period recorded none. */
+export interface DoneChecks {
+  run(input: { readonly command: string; readonly ticketId: string; readonly dir: string | null }): Promise<DoneCheckResult>;
+}
+
 // What the built-in Executor needs; the host derives every value. Nothing here is a default of the core.
 export interface BuiltinExecutorOptions {
   // Each Ticket works in <workRoot>/<ticketId>.
@@ -71,6 +85,10 @@ export interface PivotCoreOptions {
   mainModel: ModelRef;
   // The model of every Executor without a model of its own: the built-in one and entries that name none.
   executorModel: ModelRef;
+  // `reportLanguage`: the language every Report, question and progress note is written in, as a code such as `ko`. Set,
+  // every new Ticket is named in it and detection is skipped (language.ts). Absent: the message that opens each Ticket
+  // decides, by its script.
+  reportLanguage?: string;
   // Main's thinking level, and the level every Executor falls back to.
   thinkingLevel?: ModelThinkingLevel;
   // The level every Executor's Tickets run at, when the settings file gives the Executor one of its own
@@ -107,6 +125,9 @@ export interface PivotCoreOptions {
   executorPromptSuffix?: string;
   // Per-Ticket git worktrees (create_ticket's `workspace`). Absent: create_ticket refuses a workspace.
   workspaces?: Workspaces;
+  // Runs a Ticket's done-when check (`create_ticket`'s `doneWhen`) before a ready Report is recorded. Absent: no Ticket
+  // carries a check, and nothing about a Report changes.
+  doneChecks?: DoneChecks;
   testHooks?: PivotTestHooks;
   // The reply nudge (reply-nudge.ts): a Main run asked to answer in a messenger thread that ends in text without `reply`
   // is asked once more. Off in the core, so a scripted Main that ends its turns with filler text sees nothing new; the

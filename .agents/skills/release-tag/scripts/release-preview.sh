@@ -56,14 +56,15 @@ else
   echo "commits since $tag:"
   gitq log --oneline --no-decorate "$tag..HEAD" | head -30 | sed 's/^/          /'
   count="$(gitq rev-list --count "$tag..HEAD")"
+  if [[ "$count" == 0 ]]; then fail "no commits since $tag: there is nothing to release"; fi
   if [[ "$count" -gt 30 ]]; then echo "          … and $((count - 30)) more"; fi
 fi
 echo
 
 echo "## Unreleased"
 unreleased="$(awk '/^## Unreleased/{f=1;next} f&&/^## /{exit} f' CHANGELOG.md)"
-if [[ -z "${unreleased// /}" ]]; then
-  fail "CHANGELOG.md has no lines under '## Unreleased': there is nothing to release"
+if [[ -z "${unreleased//[[:space:]]/}" ]]; then
+  echo "notes     draft from the commits above when preparing the release"
 else
   bullets="$(printf '%s\n' "$unreleased" | grep -c '^- ' || true)"
   headings="$(printf '%s\n' "$unreleased" | grep -E '^### ' | sed 's/^### //' | paste -sd, -)"
@@ -143,11 +144,16 @@ else
   if printf '%s\n' "$unreleased" | grep -qE '^### (Added|Changed|Removed)'; then
     echo "next      v${major}.$((minor + 1)).0  (minor)"
     echo "reason    the unreleased section has Added/Changed lines: new behaviour a person can see"
-  elif [[ -n "${unreleased// /}" ]]; then
+  elif [[ -n "${unreleased//[[:space:]]/}" ]]; then
     echo "next      v${major}.${minor}.$((patch + 1))  (patch)"
     echo "reason    the unreleased section holds only fixes, wording, docs or verification"
   else
-    echo "next      nothing to release"
+    if [[ "$count" -gt 0 ]]; then
+      echo "next      choose minor or patch from the commits above"
+      echo "reason    draft the release notes before choosing the bump"
+    else
+      echo "next      nothing to release"
+    fi
   fi
 fi
 echo

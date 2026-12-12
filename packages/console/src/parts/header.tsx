@@ -6,6 +6,13 @@ import { connectionWords, healthSummary } from "../state/status.ts";
 import { MAIN, sameView, viewKey } from "../state/store.ts";
 import { updateChip } from "../state/update.ts";
 
+/** Where the popover is drawn: under the chip, inside the window, on the page's 4 px grid. */
+interface Place {
+  readonly top: number;
+  readonly left: number;
+  readonly width: number;
+}
+
 /**
  * The update chip: how far this checkout is behind its origin, and what an update would need afterwards. Read-only, so
  * nothing here pulls, installs or restarts, and absent where the check is off or a host is too old to answer, leaving
@@ -13,8 +20,8 @@ import { updateChip } from "../state/update.ts";
  */
 export function Update() {
   const { state } = useStore("update");
-  // Where the popover is drawn: under the chip, inside the window. React holds it, so a re-render keeps it.
-  const [place, setPlace] = useState<{ readonly top: number; readonly left: number; readonly width: number } | undefined>(undefined);
+  // Where the popover is drawn: React holds it, so a re-render keeps it.
+  const [place, setPlace] = useState<Place | undefined>(undefined);
   const info = state.update;
   if (info === undefined || info.kind === "none" || info.kind === "off") return null;
   const chip = updateChip(info, Date.now());
@@ -40,62 +47,74 @@ export function Update() {
       >
         {chip.label}
       </summary>
-      <div
-        className="update-popover fixed z-20 m-0 flex min-w-64 flex-col gap-2 overflow-y-auto rounded-md border border-solid border-soft bg-paper px-3 py-2 font-sans text-xs leading-auto whitespace-normal text-ink shadow-[0_8px_24px_-8px_rgb(0_0_0/0.3)] max-h-[60vh]"
-        style={place === undefined ? undefined : { top: `${place.top}px`, left: `${place.left}px`, width: `${place.width}px` }}
-      >
-        <span className="update-heading text-ink">{chip.heading}</span>
-        {chip.warning === undefined ? null : <span className="update-warning text-warn">{chip.warning}</span>}
-        {chip.notes.length === 0 ? null : (
-          <section className="update-section update-notes flex flex-col gap-1">
-            <span className="font-semibold text-mute">Unreleased</span>
-            <ul className="m-0 list-disc pl-4">
-              {chip.notes.map((note) => (
-                <li key={note} className="py-0.5">
-                  {note}
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-        {chip.commits.length === 0 ? null : (
-          // One commit a line, the sha beside its subject: a list with no marker keeps the page's default indent off it.
-          <ul className="update-commits m-0 grid list-none gap-1 pl-0">
-            {chip.commits.map((commit) => (
-              <li key={commit.sha} className="flex min-w-0 gap-2">
-                <span className="flex-none font-mono text-mute">{commit.sha}</span>
-                <span className="min-w-0 truncate">{commit.subject}</span>
+      <UpdatePopover chip={chip} place={place} />
+    </details>
+  );
+}
+
+/**
+ * The popover a person reads, as the chip's words: the lists, each under its own heading. A function of its props with
+ * no store of its own, so a test draws it without a browser (`test/update.test.ts`).
+ */
+export function UpdatePopover({ chip, place }: { readonly chip: ReturnType<typeof updateChip>; readonly place?: Place }) {
+  return (
+    <div
+      className="update-popover fixed z-20 m-0 flex min-w-64 flex-col gap-2 overflow-y-auto rounded-md border border-solid border-soft bg-paper px-3 py-2 font-sans text-xs leading-auto whitespace-normal text-ink shadow-[0_8px_24px_-8px_rgb(0_0_0/0.3)] max-h-[60vh]"
+      style={place === undefined ? undefined : { top: `${place.top}px`, left: `${place.left}px`, width: `${place.width}px` }}
+    >
+      <span className="update-heading text-ink">{chip.heading}</span>
+      {chip.warning === undefined ? null : <span className="update-warning text-warn">{chip.warning}</span>}
+      {chip.notes.length === 0 ? null : (
+        <section className="update-section update-notes flex flex-col gap-1">
+          {/* The host reads the added bullets of the whole incoming `CHANGELOG.md` diff, so a bullet may already sit
+              under a released version: this heading says what the list holds, never when a bullet landed (#564). */}
+          <span className="font-semibold text-mute">변경 사항</span>
+          <ul className="m-0 list-disc pl-4">
+            {chip.notes.map((note) => (
+              <li key={note} className="py-0.5">
+                {note}
               </li>
             ))}
           </ul>
-        )}
-        {chip.needs.length === 0 ? null : (
-          <section className="update-section update-needs flex flex-col gap-1">
-            <span className="font-semibold text-mute">업데이트에 필요한 것</span>
-            <ul className="m-0 list-disc pl-4">
-              {chip.needs.map((need) => (
-                <li key={need} className="py-0.5">
-                  {need}
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-        {chip.owed.length === 0 ? null : (
-          <section className="update-section update-owed flex flex-col gap-1">
-            <span className="font-semibold text-mute">지금 필요한 것</span>
-            <ul className="m-0 list-disc pl-4 text-warn">
-              {chip.owed.map((need) => (
-                <li key={need} className="py-0.5">
-                  {need}
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-        <span className="update-checked text-mute">{chip.checked}</span>
-      </div>
-    </details>
+        </section>
+      )}
+      {chip.commits.length === 0 ? null : (
+        // One commit a line, the sha beside its subject: a list with no marker keeps the page's default indent off it.
+        <ul className="update-commits m-0 grid list-none gap-1 pl-0">
+          {chip.commits.map((commit) => (
+            <li key={commit.sha} className="flex min-w-0 gap-2">
+              <span className="flex-none font-mono text-mute">{commit.sha}</span>
+              <span className="min-w-0 truncate">{commit.subject}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {chip.needs.length === 0 ? null : (
+        <section className="update-section update-needs flex flex-col gap-1">
+          <span className="font-semibold text-mute">업데이트에 필요한 것</span>
+          <ul className="m-0 list-disc pl-4">
+            {chip.needs.map((need) => (
+              <li key={need} className="py-0.5">
+                {need}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {chip.owed.length === 0 ? null : (
+        <section className="update-section update-owed flex flex-col gap-1">
+          <span className="font-semibold text-mute">지금 필요한 것</span>
+          <ul className="m-0 list-disc pl-4 text-warn">
+            {chip.owed.map((need) => (
+              <li key={need} className="py-0.5">
+                {need}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <span className="update-checked text-mute">{chip.checked}</span>
+    </div>
   );
 }
 

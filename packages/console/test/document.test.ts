@@ -5,7 +5,6 @@ import { savedChoices } from "../src/state/actions/index.ts";
 import { conversationsOf, entriesOfView, partialsOfView, titleOf } from "../src/state/actions/selectors.ts";
 import { formatRoute, parseRoute } from "../src/state/route.ts";
 import { initialState, viewKey, viewOfKey } from "../src/state/store.ts";
-import { withTab } from "../src/state/tabs.ts";
 import type { View } from "../src/state/types.ts";
 
 test("a document route keeps the Ticket and encoded path separate", () => {
@@ -17,9 +16,10 @@ test("document identities and saved tabs preserve unusual Ticket and path charac
   const view: View = { kind: "document", ticketId: "T:1 /", path: "docs/rig #1:%.md" };
   assert.deepEqual(parseRoute(formatRoute(view)), view);
   assert.deepEqual(viewOfKey(viewKey(view)), view);
+  // A document that was open comes back as its own tab, read through the legacy migration of the keys that named it.
   const stored = JSON.stringify([formatRoute(view)]);
-  assert.deepEqual(savedChoices({ getItem: (key) => key === "pivot.tabs" ? stored : null }).tabs, [view]);
-  assert.equal(withTab([view], { ...view }).length, 1);
+  const layout = savedChoices({ getItem: (key) => key === "pivot.tabs" ? stored : null }).layout;
+  assert.deepEqual(layout?.areas.center.tabs, [view, { kind: "main" }], "the saved tab, and Main's tab after it");
   assert.equal(titleOf(initialState(), view), "rig #1:%.md");
 });
 

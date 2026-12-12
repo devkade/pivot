@@ -4,8 +4,6 @@
 // connection, the Health board and the address are the drawer foot's on the phone; the desktop keeps them in the frame's
 // status bar along its bottom, once, not in both (the owner's footer, kept from before v29p).
 
-import { BusyMarker } from "./working.tsx";
-import { MAIN } from "../state/store.ts";
 import { cx } from "../lib/cx.ts";
 import { useMedia, useStore } from "../lib/hooks.ts";
 import { inboxSections } from "../state/inbox.ts";
@@ -32,7 +30,7 @@ export function LeftSide({
   const dark = useMedia("(prefers-color-scheme: dark)");
   const sections = inboxSections(state.tickets, state.inbox);
   const pending = sections.stop.length + sections.decide.length + sections.report.length;
-  const mainTab = state.view.kind === "main" && state.tabs.some((tab) => tab.kind === "main");
+  const mainTab = state.view.kind === "main";
   const themeLabel = state.theme === "system" ? `테마: 시스템 (${dark ? "다크" : "라이트"}) · 누르면 라이트` : state.theme === "light" ? "테마: 라이트 · 누르면 다크" : "테마: 다크 · 누르면 시스템";
   return (
     <>
@@ -40,15 +38,14 @@ export function LeftSide({
       <button
         type="button"
         className={cx("lnav ws-item mx-2 mt-1 flex min-w-0 flex-none items-center gap-2 rounded-sm px-2 py-1 text-left text-sm text-ink", mainTab ? "bg-[var(--selection)]" : "hover:bg-block")}
-        title="Main 중앙 탭 열기"
+        title="Main으로 (있는 영역으로, Alt+M)"
         aria-current={mainTab ? "page" : undefined}
-        onClick={() => actions.openMainTab()}
+        onClick={() => actions.openMain()}
       >
         {/* The same 20 px icon column and 8 px gap every row under it puts its state dot in, so the sidebar has one
             column of marks from the Main row down to the Ticket list. */}
         <span className="flex size-5 flex-none items-center justify-center text-brand"><Icon name="message" size={16} /></span>
         <span className="min-w-0 truncate">Main</span>
-        <BusyMarker view={MAIN} />
         <span className="flex-1" />
         <MainUnread />
         <span aria-hidden="true" className="lnav-hint flex-none font-mono text-xs text-faint">↗</span>

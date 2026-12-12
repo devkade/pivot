@@ -119,21 +119,22 @@ function skillsIn(message: Message): string[] {
 }
 
 // What in this response answers the message. Text in Main's conversation answers only for a Source with no messenger
-// (that is where its writer reads), and a Ticket created for this very message (`create_ticket`'s triggerRef) answers,
-// both at the response's end. A `reply` into the message's own Thread answers only once its Receipt is sent, which its
-// tool result names: the call ids returned here wait for it. A reply into another Thread, or a Ticket for another
-// message, does not answer.
-function answersIn(message: Message, answer: OpenAnswer): { readonly now: boolean; readonly replies: string[] } {
+// (that is where its writer reads), at the response's end. A `create_ticket` for this very message (`triggerRef`) answers
+// only once its tool result says the Ticket was made, and a `reply` into the message's own Thread only once its Receipt
+// is sent, which its result names: the call ids returned here wait for those results. A reply into another Thread, a
+// Ticket for another message, or a call the core refused does not answer.
+function answersIn(message: Message, answer: OpenAnswer): { readonly now: boolean; readonly created: string[]; readonly replies: string[] } {
   let now = false;
+  const created: string[] = [];
   const replies: string[] = [];
   for (const part of contentParts(message)) {
     const args = part.arguments as Json | undefined;
     if (part.type === "text" && answer.answerBy === "text" && typeof part.text === "string" && part.text.trim() !== "") now = true;
     if (part.type !== "toolCall") continue;
-    if (part.name === "create_ticket" && args?.triggerRef === answer.ref) now = true;
+    if (part.name === "create_ticket" && args?.triggerRef === answer.ref && typeof part.id === "string") created.push(part.id);
     if (part.name === "reply" && typeof part.id === "string" && (answer.threadKey === undefined || args?.threadKey === answer.threadKey)) replies.push(part.id);
   }
-  return { now, replies };
+  return { now, created, replies };
 }
 
 // When each sent Receipt was sent (the outbox sets updatedAt as it settles the send), by its message id.
@@ -214,8 +215,9 @@ class Collector {
   private readonly since: number;
   private readonly received: ReadonlyMap<string, number>;
   private readonly sent: ReadonlyMap<string, number>;
-  // Reply calls whose tool result is still to come, with the answers each one would answer.
+  // Reply and Ticket calls whose tool result is still to come, with the answers each one would answer.
   private replies = new Map<string, OpenAnswer[]>();
+  private created = new Map<string, OpenAnswer[]>();
 
   constructor(since: number, received: ReadonlyMap<string, number>, sent: ReadonlyMap<string, number>) {
     this.since = since;
@@ -227,6 +229,7 @@ class Collector {
     this.lastEnd = undefined;
     this.open = [];
     this.replies = new Map();
+    this.created = new Map();
   }
 
   assistant(role: UsageRole, conversationId: number, ticketId: string | undefined, message: Message): void {
@@ -237,8 +240,9 @@ class Collector {
     this.open = this.open.filter((answer) => answer.answeredAt === undefined || answer.answeredAt > end);
     for (const answer of this.open) {
       answer.firstResponseAt ??= end;
-      const { now, replies } = answersIn(message, answer);
+      const { now, created, replies } = answersIn(message, answer);
       if (now) answer.answeredAt = Math.min(answer.answeredAt ?? end, end);
+      for (const callId of created) this.created.set(callId, [...(this.created.get(callId) ?? []), answer]);
       for (const callId of replies) this.replies.set(callId, [...(this.replies.get(callId) ?? []), answer]);
     }
     if (at >= this.since) this.calls.push(callOf(role, conversationId, ticketId, message, this.lastEnd));
@@ -250,16 +254,21 @@ class Collector {
   }
 
   tool(role: UsageRole, ticketId: string | undefined, message: Message): void {
-    this.replied(message);
+    this.resulted(message);
     const at = num(message.timestamp);
     if (at < this.since) return;
     this.tools.push({ role, ...(ticketId === undefined ? {} : { ticketId }), tool: message.toolName ?? "?", at, ...(typeof message.durationMs === "number" ? { durationMs: message.durationMs } : {}), isError: message.isError === true });
   }
 
-  // The reply tool's result names its Receipt (`message <id> is <status>`, tools.ts); a call that failed names none.
-  private replied(message: Message): void {
-    const waiting = message.toolCallId === undefined ? undefined : this.replies.get(message.toolCallId);
-    if (waiting === undefined || message.isError === true) return;
+  // A tool call's result tells what the call did: the Ticket it made (`create_ticket` names it, tools.ts) answers the
+  // message, and the `reply` tool's result names its Receipt (`message <id> is <status>`). A failed call names nothing,
+  // so it answers nothing — Main's attempt is not the person's answer.
+  private resulted(message: Message): void {
+    if (message.toolCallId === undefined || message.isError === true) return;
+    const at = num(message.timestamp) + num(message.durationMs);
+    for (const answer of this.created.get(message.toolCallId) ?? []) answer.answeredAt = Math.min(answer.answeredAt ?? at, at);
+    const waiting = this.replies.get(message.toolCallId);
+    if (waiting === undefined) return;
     const part = contentParts(message).find((item) => item.type === "text");
     const messageId = /^message (\S+) is /.exec(typeof part?.text === "string" ? part.text : "")?.[1];
     const sentAt = messageId === undefined ? undefined : this.sent.get(messageId);
@@ -363,7 +372,7 @@ export async function readUsage(storage: Storage, options: { readonly since?: nu
       const data = (entry.data ?? {}) as Json;
       if (entry.kind === "pi.assistant") collected.assistant(role, conversationId, ticketId, message);
       else if (entry.kind === "pi.tool-result") collected.tool(role, ticketId, message);
-      else if (entry.kind === "pivot.report" && role === "main") collected.report(data, num(message.timestamp));
+      else if ((entry.kind === "pivot.report" || entry.kind === "pivot.status") && role === "main") collected.report(data, num(message.timestamp));
       else if (entry.kind === "pivot.trigger" && role === "main") collected.trigger(data, num(message.timestamp));
     }
   }

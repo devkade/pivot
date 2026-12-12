@@ -1,6 +1,7 @@
 // The console is built into `dist/`, which the host serves as its static allowlist (packages/host/src/server/assets.ts):
-// three files with fixed names, so the allowlist stays three exact names and no hashed name has to be matched.
+// fixed names, including the on-demand diagram renderer, so no requested path is joined without an exact allowlist.
 // `pnpm --filter @pivot/console run dev` serves the source with hot reload and proxies the API to a running Pivot (PIVOT_URL).
+import { basename } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
@@ -9,7 +10,16 @@ import { devApi } from "./dev-proxy.ts";
 const HOST = process.env.PIVOT_URL ?? "http://127.0.0.1:4780";
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), devApi(HOST)],
+  plugins: [react(), tailwindcss(), devApi(HOST), {
+    name: "pivot-console-publisher",
+    configResolved(config) {
+      // An already-running supervisor retains its old publisher across child swaps. Its staging build must fail
+      // before that three-file publisher can silently discard the new lazy renderer and replace the live page.
+      if (basename(config.build.outDir).startsWith(".dist-next-") && !process.env.PIVOT_CONSOLE_PUBLISH_FILES?.split(",").includes("diagram.js")) {
+        throw new Error("Restart the Pivot supervisor from the updated checkout before staging this console: its publisher must include diagram.js.");
+      }
+    },
+  }],
   build: {
     outDir: "dist",
     // dist/ holds a tracked .gitkeep (the release archive needs the directory to exist), which an emptied outDir would delete.
@@ -20,9 +30,8 @@ export default defineConfig({
     cssCodeSplit: false,
     rollupOptions: {
       output: {
-        // Mermaid splits itself into chunks; the page is one script, so every dynamic import is inlined into it. The
-        // host's allowlist stays three fixed names and the page loads nothing else over the network (#226).
-        inlineDynamicImports: true,
+        // One on-demand chunk keeps diagrams off the startup path without widening the host to arbitrary asset paths.
+        chunkFileNames: "[name].js",
         entryFileNames: "app.js",
         assetFileNames: (asset) => (asset.names.some((name) => name.endsWith(".css")) ? "app.css" : "[name][extname]"),
       },

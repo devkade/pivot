@@ -1,4 +1,5 @@
 import type { EntryId } from "./entry.ts";
+import type { TriggerImage } from "./image.ts";
 import type { ThreadKey } from "./thread.ts";
 
 // Ticket ids derive from (entry, triggerId, index), so the entry must be stable across restarts. Identity is the
@@ -18,6 +19,11 @@ export interface Author {
 export interface ReplyTarget {
   // The platform's id of the replied-to message, in the same id space as `Trigger.triggerId`.
   readonly messageId: string;
+  // The id of the stored entry, in Main's conversation, that the replied-to message came from: the integer before any `.` of
+  // the `ConversationEntry.id` the console draws, never a `SourceInstance` entry key and never `messageId`. A message the core
+  // relayed (a Report card, Main's own answer) has no `triggerId` in any Thread, so this is the only id that names what the
+  // person pointed at, and `read_entry` reads it. Absent when the sender does not know it.
+  readonly entryId?: number;
   readonly author?: Author;
   // The whole text as the platform returned it; the core cuts it for display.
   readonly text?: string;
@@ -43,6 +49,12 @@ export interface Trigger {
   // Platform data. The core stores it with the primary threadKey and text as the Trigger's entry data (e2). Replies are
   // routed by a per-Thread reply call, never by reading entries back: under `steer`, two Threads shared one answer entry.
   readonly raw: Readonly<Record<string, unknown>>;
+  // Images the person sent with this message, already prepared by the Source at its boundary: decoded, upright and
+  // scaled with Durable's `fitImage` to `preparationLimits`, in a format a provider takes inline. The core keys each by
+  // its own hash, stores the bytes once in the `pivot.attachment` family, and puts the image itself into Main's message;
+  // no routing record holds the bytes. Absent on a text message, and on a Trigger rebuilt from its record it carries the
+  // ref metadata alone.
+  readonly images?: readonly TriggerImage[];
 }
 
 // Resolves once the core has durably taken the Trigger, so an extension may advance its cursor afterwards. Delivering the

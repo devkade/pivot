@@ -2,13 +2,26 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { entryId, type WebhookAPI } from "@pivot/extension-api";
 import fc from "fast-check";
-import { BOUNDS, parseRequest, statusOf } from "../src/server/request.ts";
+import { BOUNDS, parseRequest, statusOf, WRITES } from "../src/server/request.ts";
 import { mountWebhooks, WebhookMountError, webhookUrlOf } from "../src/server/webhooks.ts";
 import { formatStatus, type StatusServer } from "../src/status.ts";
 import type { PivotStatus } from "@pivot/core";
 
 const get = (path: string, query = ""): ReturnType<typeof parseRequest> => parseRequest({ method: "GET", path, query: new URLSearchParams(query) });
 const post = (path: string, body: unknown): ReturnType<typeof parseRequest> => parseRequest({ method: "POST", path, query: new URLSearchParams(), body });
+
+test("say accepts image-only messages and bounds image fields before preparing", () => {
+  const image = { data: "YWJj", mimeType: "image/png" };
+  assert.deepEqual(post("/api/say", { images: [image], clientMessageId: "image-only" }), {
+    ok: true,
+    request: { kind: "say", text: "", images: [image], clientMessageId: "image-only" },
+  });
+  for (const images of [[], [image, image, image, image, image], [{}], [{ data: 1 }], "image"]) {
+    assert.equal(post("/api/say", { images, clientMessageId: "bad" }).ok, false);
+  }
+  assert.equal(post("/api/say", { text: "x", images: [{}], clientMessageId: "bad" }).ok, false);
+  assert.equal(post("/api/say", { text: "", clientMessageId: "empty" }).ok, false);
+});
 
 test("parseRequest: the routes a person has, and the bounds on each", () => {
   assert.deepEqual(get("/api/health"), { ok: true, request: { kind: "health" } });
@@ -203,8 +216,58 @@ test("parseRequest: the Models view reads both roles and changes one, and a role
   assert.equal(refused({ role: "main" }), "invalid_input", "the settings file requires a model for each role");
   assert.deepEqual(post("/api/models", { role: "main", thinkingLevel: "high" }), { ok: true, request: { kind: "model", role: "main", thinkingLevel: "high" } }, "Main's level alone: the host keeps the model it holds");
   assert.deepEqual(post("/api/models", { role: "main", thinkingLevel: null }), { ok: true, request: { kind: "model", role: "main", thinkingLevel: null } }, "an explicit clear is a level too");
-  assert.equal(refused({ role: "executor", thinkingLevel: "high" }), "invalid_input", "the Executor's level is not this route's");
+  assert.deepEqual(post("/api/models", { role: "executor", thinkingLevel: "high" }), { ok: true, request: { kind: "model", role: "executor", thinkingLevel: "high" } });
+  assert.deepEqual(post("/api/models", { role: "executor", thinkingLevel: null }), { ok: true, request: { kind: "model", role: "executor", thinkingLevel: null } });
   assert.equal(refused({ role: "main", model: null }), "invalid_input");
   assert.equal(refused({ role: "main", model: { provider: "", model: "m2" } }), "invalid_input");
   assert.equal(refused({ role: "main", model: { provider: "p", model: "m2" }, thinkingLevel: "loud" }), "invalid_input");
+});
+
+// The route table, as a table: every route a person has, in one place. The parser may be split across files, but this
+// list is what a reader checks against `WRITES` — a Record over every kind, so a new kind fails here until it has a row.
+// A split that drops a route, or lets a broader pattern shadow a narrower one, fails this test.
+test("parseRequest: one row per route, and every kind in the union has one", () => {
+  const rows: readonly (readonly [string, string, unknown, string])[] = [
+    ["GET", "/app.js", undefined, "asset"],
+    ["GET", "/api/entries", undefined, "entries"],
+    ["POST", "/api/entries/tool-codemode", { enabled: false }, "entry"],
+    ["GET", "/api/access", undefined, "access"],
+    ["GET", "/api/update", undefined, "update"],
+    ["GET", "/api/health", undefined, "health"],
+    ["GET", "/api/tickets", undefined, "tickets"],
+    ["GET", "/api/inbox", undefined, "inbox"],
+    ["POST", "/api/inbox/t-1/seen", {}, "inbox-write"],
+    ["GET", "/api/tickets/t-1", undefined, "ticket"],
+    ["GET", "/api/tickets/t-1/file?path=out/report.html", undefined, "file"],
+    ["GET", "/api/main/file?path=out/report.html", undefined, "main-file"],
+    ["GET", "/api/tasks", undefined, "tasks"],
+    ["GET", "/api/history?conversation=main", undefined, "history"],
+    ["GET", "/api/follow?conversation=main", undefined, "follow"],
+    ["GET", "/api/agents?conversation=main", undefined, "agents"],
+    ["GET", "/api/agent?conversation=main", undefined, "agent"],
+    ["GET", "/api/models", undefined, "models"],
+    ["POST", "/api/models", { role: "main", model: { provider: "p", model: "m" } }, "model"],
+    ["GET", "/api/jobs", undefined, "jobs"],
+    ["POST", "/api/jobs/j1/kill", {}, "kill-job"],
+    ["POST", "/api/receipts/r1/dismiss", {}, "dismiss-receipt"],
+    ["POST", "/api/abort", { target: "main" }, "abort"],
+    ["POST", "/api/clear", { requestId: "c1" }, "clear"],
+    ["GET", "/api/compaction?conversation=main", undefined, "compaction"],
+    ["POST", "/api/compaction", { requestId: "c1" }, "compact"],
+    ["POST", "/api/compaction/abort", {}, "abort-compaction"],
+    ["POST", "/api/tickets/t-1/stop", {}, "stop-ticket"],
+    ["POST", "/api/say", { text: "hi", clientMessageId: "m1" }, "say"],
+    ["POST", "/api/deliver", { ticketId: "t-1", text: "hi", clientMessageId: "m1" }, "deliver"],
+    ["POST", "/api/answer", { ticketId: "t-1", answers: [{ questionId: "q1", text: "x" }], clientMessageId: "m1" }, "answer"],
+    ["POST", "/api/agent", { conversation: "main" }, "configure"],
+  ];
+  const reached = new Set<string>();
+  for (const [method, target, body, kind] of rows) {
+    const [path, query = ""] = target.split("?");
+    const parsed = parseRequest({ method, path: path!, query: new URLSearchParams(query), ...(body === undefined ? {} : { body }) });
+    assert.equal(parsed.ok === true ? parsed.request.kind : `refused:${parsed.error.code}`, kind, `${method} ${target}`);
+    reached.add(kind);
+  }
+  const expected = new Set(Object.keys(WRITES).filter((kind) => kind !== "webhook"));
+  assert.deepEqual([...reached].sort(), [...expected].sort(), "every kind is reached by one row, and no kind is missing one");
 });

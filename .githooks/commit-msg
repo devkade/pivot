@@ -1,0 +1,9 @@
+#!/bin/sh
+# The commit message rules live in scripts/checks/check-commit-msg.ts.
+# Git does not pass --amend to commit-msg. Read the invoking Git command; if ps
+# is unavailable, retain the ordinary index-versus-HEAD check.
+parent_command=$(ps -p "$PPID" -o args= 2>/dev/null) || parent_command=
+case " $parent_command " in
+  *" --amend "*) exec node scripts/checks/check-commit-msg.ts "$1" --amend ;;
+  *) exec node scripts/checks/check-commit-msg.ts "$1" ;;
+esac

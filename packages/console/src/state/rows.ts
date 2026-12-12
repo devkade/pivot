@@ -11,6 +11,11 @@ import type { Entry, Picture, SurfaceMessages, SurfaceUnreadable, Usage } from "
 
 const STEP_KINDS = new Set(["tool_call", "tool_result", "thinking"]);
 
+// The tools whose call is a change to a file on disk, and the tools that are a shell command. A run's folded line counts
+// them so a person reads what a turn did without opening it.
+const EDITED = new Set(["edit", "write"]);
+const COMMANDS = new Set(["bash"]);
+
 // What `/clear`'s reset reads as in the transcript: the rows above it stay as history, and this line says the session no
 // longer carries them.
 const CLEARED_DIVIDER = "세션 초기화 \u00b7 위 기록은 이 세션의 컨텍스트에 없습니다";
@@ -56,6 +61,12 @@ export interface RunSummary {
   readonly thoughtChars: number;
   readonly lastProgress: string;
   readonly error: { readonly tool: string; readonly line: string } | undefined;
+  /** Files this run wrote or edited, counted once each however many times they were touched. */
+  readonly edits: number;
+  /** Shell commands it ran (`bash`), each of which is its own call. */
+  readonly commands: number;
+  /** From its first step to its last, in ms: the run's own span, never the time since. */
+  readonly elapsed: number;
 }
 
 /** One row of the transcript. `kind` says which of the optional fields it carries. */
@@ -73,7 +84,7 @@ export interface Row {
   readonly summary?: RunSummary;
   readonly reportState?: string | undefined;
   readonly reportBody?: string;
-  /** The Report's own text, whatever draws its body: Main's arrival line names a Report by its first line. */
+  /** The Report's own text, whatever draws its body: a card's head names a Report by its first line. */
   readonly reportText?: string | undefined;
   readonly reportEvidence?: string | undefined;
   /** A Report's picture, as the core stored it; the transcript draws it beside the summary. */
@@ -94,6 +105,17 @@ export interface Row {
   readonly model?: string | undefined;
   readonly thinkingLevel?: string | undefined;
   readonly usage?: Usage | undefined;
+  /**
+   * A group of consecutive Reports from one Ticket, oldest first: `kind: "report-group"`. Each item is a whole Report
+   * row, so a group's body draws the same Report its document does. A Ticket's report followed by anything else, or by
+   * another Ticket's report, is a new group (`rows.ts` builds them; the transcript draws them).
+   */
+  readonly reports?: readonly Row[];
+  /** On a group: this Ticket already reported earlier in the transcript, so this run is a resumption ("계속"). */
+  readonly reportContinued?: boolean | undefined;
+  /** A progress Report's own mark, kept with the row the group draws it in. */
+  readonly reportHeartbeat?: boolean | undefined;
+  readonly reportNote?: boolean | undefined;
 }
 
 export interface Rows {
@@ -133,13 +155,18 @@ function firstLineOf(text: unknown): string {
 }
 
 /** What a folded run line says: counts from every item in the run (never from a preview window), the first error by
- * name and its first output line, and the newest progress step. A thought's text is not on it: it shows only when opened. */
-function summarize(items: readonly RunItem[]): RunSummary {
+ * name and its first output line, and the newest progress step. A thought's text is not on it: it shows only when opened.
+ * `elapsed` comes from the run's entries, not its items: a result's own stamp is when the work finished. */
+function summarize(items: readonly RunItem[], elapsed: number): RunSummary {
   const tools = items.filter((item): item is ToolItem => item.kind === "tool");
   const thoughts = items.filter((item): item is ThoughtItem => item.kind === "thinking");
   const errors = tools.filter((item) => item.status === "error");
   const progress = tools.filter((item) => item.tool === "progress").at(-1);
   const first = errors[0];
+  // A file counts once, whatever number of edits went into it, by the path its card names; an edit whose path the
+  // summary cannot name still counts, and an edit that failed changed nothing on disk and counts not at all.
+  const written = tools.filter((item) => EDITED.has(item.tool) && item.status !== "error");
+  const paths = new Set(written.map((item) => item.summary).filter((path) => path !== ""));
   return {
     steps: items.length,
     tools: tools.length,
@@ -148,6 +175,9 @@ function summarize(items: readonly RunItem[]): RunSummary {
     thoughtChars: thoughts.reduce((total, item) => total + item.text.length, 0),
     lastProgress: progress?.summary ?? "",
     error: first === undefined ? undefined : { tool: first.tool, line: firstLineOf(first.result?.text) },
+    edits: paths.size + written.filter((item) => item.summary === "").length,
+    commands: tools.filter((item) => COMMANDS.has(item.tool)).length,
+    elapsed,
   };
 }
 
@@ -211,7 +241,13 @@ function rowOfRun(run: readonly Entry[], pairing: Pairing, role: string): Row | 
   const items = itemsOfRun(run, pairing);
   const [first] = run;
   if (items.length === 0 || first === undefined) return undefined;
-  if (items.some((item) => item.kind === "tool")) return { kind: "steps", id: first.id, key: first.id, at: first.at, items, summary: summarize(items), tag: first.tag, role };
+  if (items.some((item) => item.kind === "tool")) {
+    // The run's span is its stamps' widest pair, not first-to-last: a page reading a core that stamps out of order would
+    // otherwise lose the middle, or show a span shorter than the work it holds.
+    const stamps = run.map((entry) => entry.at);
+    const elapsed = stamps.length === 0 ? 0 : Math.max(...stamps) - Math.min(...stamps);
+    return { kind: "steps", id: first.id, key: first.id, at: first.at, items, summary: summarize(items, elapsed), tag: first.tag, role };
+  }
   // A turn that only thought is one row carrying all of it: a fold then has one thing to count and open, instead of
   // one bare label per part.
   const text = items.map((item) => (item.kind === "thinking" ? item.text.trim() : "")).join("\n\n");
@@ -223,28 +259,73 @@ function plainRow(entry: Entry, role: string): Row {
   const base = { kind, id: entry.id, key: entry.id, at: entry.at, text: entry.text ?? "", tag: entry.tag, role };
   // `/clear`'s reset draws as a divider, like a model change does: what a person looks for where the context started over.
   if (kind === "reset") return { ...base, kind: "divider", text: CLEARED_DIVIDER };
-  if (kind !== "report") return base;
-  // An entry from a core before the Report's own fields were served: what follows Main's header line is all there is.
-  if (entry.report === undefined) return { ...base, reportState: reportState(entry.text ?? ""), reportBody: reportBody(entry.text ?? "") };
-  // Interim bodies stay in Main; a question keeps its Interview controls.
-  if (!isResult(entry.report.state) && entry.report.interview === undefined) return { ...base, kind: "progress", text: entry.report.text, reportTicketId: entry.report.ticketId };
-  const surface = entry.report.surface?.messages;
+  if (kind === "report") {
+    if (entry.report !== undefined) return reportRow(entry, role);
+    // An entry from a core before the Report's own fields were served: what follows Main's header line is all there is.
+    return { ...base, reportState: reportState(entry.text ?? ""), reportBody: reportBody(entry.text ?? "") };
+  }
+  return base;
+}
+
+/**
+ * One structured Report as its own row, drawn inside its Ticket's group. Every field a Report carries is kept here: a
+ * group's body reuses the same card a Report's document does, so folding a report into a group can never lose one.
+ */
+function reportRow(entry: Entry, role: string): Row {
+  const report = entry.report as NonNullable<Entry["report"]>;
+  const surface = report.surface?.messages;
   return {
-    ...base,
-    reportState: entry.report.state,
+    kind: "report",
+    id: entry.id,
+    key: entry.id,
+    at: entry.at,
+    text: report.text,
+    tag: entry.tag,
+    role,
+    reportState: report.state,
+    ...(report.heartbeat === true ? { reportHeartbeat: true } : {}),
+    ...(report.note === true ? { reportNote: true } : {}),
     // The surface binds the Report's own lead, evidence and picture: copying them onto the row as well would carry the
     // Report twice. The plain fields stay for a row the surface cannot draw (a legacy Report, or a stored one that no
     // longer reads); the whole-surface fallback reads the bound lead and evidence for the rest.
     ...(surface === undefined
-      ? { reportBody: entry.report.text, reportEvidence: entry.report.evidence, reportPicture: entry.report.picture, reportPictureUnreadable: entry.report.pictureUnreadable }
+      ? { reportBody: report.text, reportEvidence: report.evidence, reportPicture: report.picture, reportPictureUnreadable: report.pictureUnreadable }
       : { reportSurface: surface }),
-    reportSurfaceUnreadable: entry.report.surfaceUnreadable,
-    reportText: entry.report.text,
-    reportInterview: entry.report.interview?.messages,
-    reportTicketId: entry.report.ticketId,
-    reportSeq: entry.report.seq,
-    reportReceivedAt: entry.report.receivedAt,
+    reportSurfaceUnreadable: report.surfaceUnreadable,
+    reportText: report.text,
+    reportInterview: report.interview?.messages,
+    reportTicketId: report.ticketId,
+    reportSeq: report.seq,
+    reportReceivedAt: report.receivedAt,
   };
+}
+
+/** A group of one Ticket's consecutive Reports. Its state is its last Report's, kept as it was: a later Report never
+ * rewrites what an earlier run ended as. Its key is its first Report's, so an expansion and a scroll anchor name the run
+ * by where it started: reading older history back into Main can move that start, and the run is then a new row. */
+function groupRow(reports: readonly Row[], continued: boolean): Row {
+  const first = reports[0] as Row;
+  const last = reports.at(-1) as Row;
+  return {
+    kind: "report-group",
+    id: first.id,
+    key: first.key,
+    at: last.at,
+    role: first.role,
+    tag: first.tag,
+    reportTicketId: first.reportTicketId,
+    reportState: last.reportState,
+    reportSeq: last.reportSeq,
+    reportReceivedAt: last.reportReceivedAt,
+    reports,
+    ...(continued ? { reportContinued: true } : {}),
+  };
+}
+
+/** The row whose subtree holds the entry `id`: the group a Report was folded into, or the row itself. A Report reached
+ * from the Inbox or a link is inside a shut group, so the card it names does not exist until that group is opened. */
+export function rowHolding(rows: readonly Row[], id: string): Row | undefined {
+  return rows.find((row) => row.id === id || row.reports?.some((report) => report.id === id) === true);
 }
 
 const assistantRow = (entry: Entry, role: string): Row => ({
@@ -254,26 +335,65 @@ const assistantRow = (entry: Entry, role: string): Row => ({
 
 /** `{ rows, working, runningRowId }`: every row carries what a fold needs (`role`, and on a run its `summary`), so the
  * drawing side never recomputes a count. `working` is true only while the conversation's newest step is a tool call
- * with no result yet: a run that ended is never drawn as running. */
-export function buildRows(entries: readonly Entry[], options: { readonly role?: string } = {}): Rows {
+ * with no result yet: a run that ended is never drawn as running. `groups` says whether one Ticket's consecutive Reports
+ * are folded into a run of their own: Main asks for it, and every other caller gets one row per Report, which is what a
+ * Report's own document draws. */
+export function buildRows(entries: readonly Entry[], options: { readonly role?: string; readonly groups?: boolean } = {}): Rows {
   const roleOf = (entry: Entry): string => entry.role ?? options.role ?? "main";
+  const fold = options.groups === true;
   const rows: Row[] = [];
   const pairing: Pairing = { open: [], byCallId: new Map() };
   let run: Entry[] = [];
-  // Only assistant rows are compared, so a model or level change is marked once at the response that changed it,
-  // not re-derived from every intervening tool step.
+  // The group being collected, and every Ticket that has already reported once in this transcript (its next group is a
+  // resumption). Only consecutive Reports of one Ticket meet here: any other entry ends the group, so transcript order
+  // alone decides, with no time window to explain a boundary.
+  let reports: Row[] = [];
+  const reported = new Set<string>();
+  // Every accepted Report already drawn, by its Ticket and its place in that Ticket's count. A Report read again under a
+  // second entry is drawn once wherever the two reads fall, so no card's count names a Report the page drew in another.
+  const drawn = new Set<string>();
   let previous: Entry | undefined;
   const flush = (): void => {
     const row = run[0] === undefined ? undefined : rowOfRun(run, pairing, roleOf(run[0]));
     if (row) rows.push(row);
     run = [];
   };
+  const flushReports = (): void => {
+    const first = reports[0];
+    if (first !== undefined) {
+      const ticketId = first.reportTicketId;
+      rows.push(groupRow(reports, ticketId !== undefined && reported.has(ticketId)));
+      if (ticketId !== undefined) reported.add(ticketId);
+    }
+    reports = [];
+  };
   for (const entry of entries) {
     if (STEP_KINDS.has(entry.kind)) {
+      // Main's own tools and thoughts end a Ticket's group: they are not part of that run.
+      flushReports();
       run.push(entry);
       continue;
     }
     flush();
+    const report = entry.kind === "report" ? entry.report : undefined;
+    if (report !== undefined && report.ticketId !== undefined && fold) {
+      const item = reportRow(entry, roleOf(entry));
+      // A Report delivered twice (the same accepted Report, read again) is drawn once. Its place in its Ticket's count is
+      // the whole of its identity, and that place outlives the group. It is settled before the group is read any further:
+      // a read that is dropped is not an entry that happened, so it can neither end the run it interrupts nor split it.
+      const identity = item.reportSeq === undefined ? undefined : `${report.ticketId}#${item.reportSeq}`;
+      if (identity !== undefined) {
+        if (drawn.has(identity)) continue;
+        drawn.add(identity);
+      }
+      // A finished run closes its group: a Report after a ready, failed or dropped one is a new run of the same Ticket,
+      // never a continuation of the run that ended.
+      const ended = reports.at(-1)?.reportState;
+      if (reports.some((each) => each.reportTicketId !== report.ticketId) || (ended !== undefined && isResult(ended))) flushReports();
+      reports.push(item);
+      continue;
+    }
+    flushReports();
     if (entry.kind !== "assistant") {
       rows.push(plainRow(entry, roleOf(entry)));
       continue;
@@ -285,6 +405,7 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
     rows.push(assistantRow(entry, roleOf(entry)));
   }
   flush();
+  flushReports();
   return finish(rows);
 }
 

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
 import { DESKTOP_RULES, focusRing, measureLook, PHONE_RULES, type LookReport, type LookRules } from "./look.ts";
-import { launchBrowser, openConsole, startConsole, type ConsoleServer, type FakeEntry, type Viewport } from "./page.ts";
+import { launchBrowser, MAIN_IN_RIGHT, moveTabToArea, openConsole, startConsole, type ConsoleServer, type FakeEntry, type Viewport } from "./page.ts";
 
 const T0 = Date.now() - 3_600_000;
 const at = (minute: number) => T0 + minute * 60_000;
@@ -109,7 +109,7 @@ async function measure(page: Page, rules: LookRules, state: string, least = { te
 for (const [viewport, rules] of SIZES) {
   for (const colorScheme of ["light", "dark"] as const) {
     test(`${viewport.width} wide, ${colorScheme}: every rule holds in Ticket, Inbox, Tickets, Report, question, Main drawer and settings`, async () => {
-      const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport, { colorScheme });
+      const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport, { colorScheme, storage: MAIN_IN_RIGHT });
       try {
         await page.waitForSelector('.conv[data-view="ticket:T1"] .conv-rows >> text=1.3.0');
         const phone = viewport.width <= 720;
@@ -130,7 +130,7 @@ for (const [viewport, rules] of SIZES) {
         }
         if (phone) {
           await page.click(".drawer-right-toggle");
-          found.push(...(await measure(page, rules, "Main drawer")));
+          found.push(...(await measure(page, rules, "right drawer")));
           await page.keyboard.press("Escape");
         }
         await page.keyboard.press("Control+Comma");
@@ -220,15 +220,19 @@ for (const [viewport] of SIZES.slice(0, 3)) {
         for (const [hash, view] of [["#/main", "main"], ["#/ticket/T1", "ticket:T1"]] as const) {
           // Short enough that every transcript overflows, so the drawn scrollbar takes width.
           const size = shown === scrollbars ? { width: viewport.width, height: 400 } : viewport;
-          const { context, page } = await openConsole(shown, `${server.url}${hash}`, size, { colorScheme });
+          // Main sits in the right area, where this measurement compares it with the centre: the two columns' composers
+          // must line up on their own edges.
+          const { context, page } = await openConsole(shown, `${server.url}${hash}`, size, { colorScheme, storage: MAIN_IN_RIGHT });
           try {
+            // On a phone Main is in the right area, which the drawer has to open; on the desktop it is beside the centre.
             if (view === "main" && viewport.width <= 720) await page.click(".drawer-right-toggle");
             await page.locator(`.conv[data-view="${view}"] .conv-rows .row`).last().waitFor();
             await compare(page, view, `${state} ${view}`);
-            // Main can widen within its sidebar.
-            if (view === "main" && viewport.width > 720) {
-              await page.click(".mainbar-wide");
-              await compare(page, view, `${state} Main enlarged`);
+            // The same reading in the centre: Main moved there keeps the column's edges.
+            if (view === "main") {
+              await moveTabToArea(page, "main", "center");
+              await page.locator(`.conv[data-view="main"] .conv-rows .row`).last().waitFor();
+              await compare(page, view, `${state} Main in the centre`);
             }
           } finally {
             await context.close();
@@ -244,7 +248,7 @@ for (const [viewport] of SIZES.slice(0, 3)) {
 
 test("1280 wide: the Ticket's send ends its bottom row 20 px from the pane edge, as Main's does", async () => {
   for (const colorScheme of ["light", "dark"] as const) {
-    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, SIZES[1]![0], { colorScheme });
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, SIZES[1]![0], { colorScheme, storage: MAIN_IN_RIGHT });
     try {
       await page.waitForSelector('.conv[data-view="ticket:T1"] .conv-rows .row');
       const placed = await page.evaluate(() => {
@@ -253,7 +257,7 @@ test("1280 wide: the Ticket's send ends its bottom row 20 px from the pane edge,
           const send = one(`.composer[data-view="${view}"] .composer-send`);
           const foot = one(`.composer[data-view="${view}"] .composer-foot`);
           const frame = one(`.composer[data-view="${view}"] .composer-frame`);
-          const pane = one(view === "main" ? "aside.mainbar" : "main.body");
+          const pane = one(`.composer[data-view="${view}"]`)?.closest("main.body, aside.mainbar");
           if (!send || !foot || !frame || !pane) return undefined;
           const box = send.getBoundingClientRect();
           return {

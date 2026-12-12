@@ -7,7 +7,7 @@ import { settled } from "./deliver.ts";
 import { TicketRecordDoc, TicketStateDoc } from "./docs.ts";
 import { createNextPeriod } from "./period.ts";
 import { CoreError } from "./errors.ts";
-import { retryFaultText, retrySwitchText, retryText } from "./messages.ts";
+import { retryFaultText, retrySwitchText, retryText, withImageTrace } from "./messages.ts";
 import { isOverflow } from "./overflow.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { extensionStop } from "./stop.ts";
@@ -56,13 +56,14 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
             // first (ticket-task.ts), which is why an overflowing retry keeps its lane instead of starting a fresh one.
             const overflowed = lane === null ? false : isOverflow((await tx.doc(LiveDoc, lane as ConversationId)).runFailure?.detail);
             const result = resultOf(latest);
-            const text = switching ? retrySwitchText(previous.brief, result?.text) : ended === "failed" ? retryText(result) : retryFaultText();
+            const resume = previous.resume ?? previous.retry?.resume;
+            const text = switching ? retrySwitchText(withImageTrace(previous.brief, previous.images), result?.text) : ended === "failed" ? retryText(result) : retryFaultText();
             const { number } = await createNextPeriod(rt, tx, {
               latestTaskId: latest.id,
               previous,
               lane,
               ...(requested === undefined ? {} : { executor: requested }),
-              retry: { text, after: ended, ...(overflowed ? { compact: true as const } : {}) },
+              retry: { text, after: ended, ...(overflowed ? { compact: true as const } : {}), ...(resume?.images?.length ? { resume } : {}) },
             });
             const left = switching ? { taskId: latest.id as number, input: previous, lane: previousLane as number | null } : undefined;
             return { kind: "period", number, ...(left ? { left } : {}) };
@@ -74,8 +75,9 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
           // The failed Report is recorded and the period is on its way to the seal: a retry waits for it, as a deliver does.
           if (state.result?.state === "failed") return { kind: "wait", taskId: latest.id };
           // A retry period that has not reported yet: the same call again starts nothing. Its number is the Ticket's newest
-          // generation, which is the count the record holds.
-          if (previous.retry && state.result === null && state.latestReport === null) {
+          // generation, which is the count the record holds. A call naming another Executor is not the same call: the
+          // Assignment it would be answered with belongs to the one already running, so it is refused as an open period.
+          if (previous.retry && state.result === null && state.latestReport === null && (requested === undefined || requested === rt.executors.idOf(previous))) {
             const recordValue = await tx.doc(TicketRecordDoc, ticketId, null);
             return { kind: "repeat", number: recordValue.generations };
           }

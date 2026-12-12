@@ -26,7 +26,7 @@ function shortcut(id: string, description: string, group: string, scope: Scope, 
 const platform = (binding: ShortcutBinding) => ({ mac: [{ ...binding, meta: true }], other: [{ ...binding, ctrl: true }, { ...binding, meta: true }] });
 export const SHORTCUTS: readonly Shortcut[] = [
   shortcut("inbox", "Inbox 열기", "Workspace", "global", [], []),
-  shortcut("main", "Main 열기", "Workspace", "global", [], []),
+  shortcut("main", "Main으로 (있는 영역으로)", "Workspace", "global", [], []),
   shortcut("new-workspace", "새 Workspace…", "Workspace", "global", [], []),
   shortcut("pin-tab", "현재 탭 고정", "탭", "global", [], []),
   shortcut("jobs", "작업 목록 열기", "보기", "global", [], []),
@@ -36,9 +36,12 @@ export const SHORTCUTS: readonly Shortcut[] = [
   shortcut("stop", "Main 실행 중지 (Main 입력란에서, 실행 중일 때)", "메시지 작성", "composer", ["esc"], [key("Escape")], { risk: "stop", condition: "Main is running and no overlay or slash menu is open" }),
   shortcut("thinking", "사고 수준 순환 (전체를 제외한 대화)", "모델", "composer", ["⇧", "⇥"], [key("Tab", { shift: true })], { risk: "action", condition: "Composer textarea, not the all view", enabled: (context) => context.composer }),
   shortcut("tab-move", "다음 또는 이전 탭으로 이동 (탭 목록에서)", "탭", "tabs", ["←", "→"], [key("ArrowLeft"), key("ArrowRight")], { repeat: true }),
-  shortcut("tab-delete", "포커스된 탭 닫기", "탭", "tabs", ["del"], [key("Delete")], { risk: "action", condition: "Focused centre tab (Mac: forward Delete / fn+delete)" }),
-  shortcut("close-tab", "현재 탭 닫기 (브라우저가 허용할 때)", "탭", "outside-editor", ["Ctrl", "W"], [code("KeyW", { ctrl: true })], { risk: "action", condition: "Current centre tab exists; outside editable fields", enabled: (context) => context.hasTab }),
-  shortcut("fold-main", "Main 표시 또는 숨기기", "보기", "outside-editor", ["alt", "M"], [code("KeyM", { alt: true })], { risk: "action" }),
+  shortcut("tab-delete", "포커스된 탭 닫기", "탭", "tabs", ["del"], [key("Delete")], { risk: "action", condition: "Focused tab (Mac: forward Delete / fn+delete)" }),
+  shortcut("close-tab", "현재 영역의 탭 닫기 (브라우저가 허용할 때)", "탭", "outside-editor", ["Ctrl", "W"], [code("KeyW", { ctrl: true })], { risk: "action", condition: "The focused area shows a tab; outside editable fields", enabled: (context) => context.hasTab }),
+  shortcut("move-tab", "탭을 다른 영역으로 이동", "탭", "global", [], []),
+  // Main does not move: this focuses the area that holds it, and opens it in the centre when it is open nowhere.
+  shortcut("focus-main", "Main으로 (있는 영역으로 포커스)", "보기", "outside-editor", ["alt", "M"], [code("KeyM", { alt: true })], { risk: "action" }),
+  shortcut("fold-right", "오른쪽 영역 접기 또는 펴기", "보기", "global", [], []),
   shortcut("palette", "명령 팔레트", "보기", "global", ["mod", "K"], [], platform(code("KeyK"))),
   shortcut("handle-report", "보고 확인 (Inbox의 완료 보고)", "Inbox", "outside-editor", ["E"], [key("e"), key("e", { shift: true })], { risk: "action", condition: "Focused Inbox result or open unhandled result Report", enabled: (context) => context.hasReport === true }),
   shortcut("fold-inbox", "Inbox 목록 접기 또는 펴기", "보기", "outside-editor", ["]"], [key("]")], { risk: "action" }),
@@ -107,10 +110,16 @@ export function pageShortcut(event: KeyEvent, context: ShortcutContext, mac = is
     if (context.overlay === "picture") return undefined;
     if (context.overlay === "sheet" && matchesShortcut("sheet", event, mac)) return "sheet";
     if (matchesShortcut("escape", event, mac)) return "escape";
-    // Pickers and the phone navigation drawer are not exclusive dialogs: keep their existing
-    // palette/settings/help entry points, but never let a background action close or change a tab.
-    if (context.overlay === "picker" || context.overlay === "drawer") {
+    // A picker is not an exclusive dialog: it keeps the palette/settings/help entry points, but never a background action.
+    if (context.overlay === "picker") {
       return SHORTCUTS.find((entry) => entry.scope === "global" && entry.enabled(context) && matchesShortcut(entry.id, event, mac))?.id;
+    }
+    // The phone's navigation drawer is a view of the workspace, not a dialog over it: what a person does to what it
+    // lists (`E` on a row, `]` on the list) works inside it, while a field or editor in the drawer keeps its own keys.
+    if (context.overlay === "drawer") {
+      return SHORTCUTS.find(
+        (entry) => (entry.scope === "global" || (entry.scope === "outside-editor" && !context.editable)) && entry.enabled(context) && matchesShortcut(entry.id, event, mac),
+      )?.id;
     }
     return undefined;
   }

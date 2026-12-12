@@ -8,7 +8,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
-import { DESKTOP, launchBrowser, openConsole, startConsole } from "./page.ts";
+import { DESKTOP, launchBrowser, MAIN_IN_RIGHT, openConsole, startConsole } from "./page.ts";
 
 const AT = 1_790_000_000_000;
 
@@ -56,35 +56,49 @@ test("all interim Reports show full Main content without Inbox arrivals, unread 
   });
   const { context, page } = await openConsole(browser, `${fixture.url}#/main`, DESKTOP);
   try {
-    const progress = page.locator('.conv[data-view="main"] .row.progress');
-    await progress.nth(1).waitFor();
+    // One Ticket's five interim Reports are one card: its lines are behind the fold, and a progress body behind its own.
+    const group = page.locator('.conv[data-view="main"] .report-group');
+    const progress = group.locator(".report-item");
+    const open = async () => {
+      const head = group.locator(".report-group-head");
+      await head.waitFor();
+      if ((await head.getAttribute("aria-expanded")) === "false") await head.click();
+      await progress.first().waitFor();
+    };
+    const body = async (index: number) => {
+      const item = progress.nth(index);
+      const more = item.locator(".report-item-summary");
+      if (await more.count()) await more.click();
+      return (await item.textContent()) ?? "";
+    };
+    await open();
     assert.equal(await progress.count(), 5);
-    assert.match((await progress.nth(0).textContent()) ?? "", /Inspect then verify\.[\s\S]*Final line stays visible\./);
-    assert.match((await progress.nth(1).textContent()) ?? "", /Later heartbeat\.[\s\S]*Final line stays visible\./);
+    assert.match(await body(0), /Inspect then verify\.[\s\S]*Final line stays visible\./);
+    assert.match(await body(1), /Later heartbeat\.[\s\S]*Final line stays visible\./);
     assert.equal(await progress.nth(0).locator("p").count(), 3, "paragraphs are preserved, not a clipped status line");
     assert.equal(await page.locator('.inbox-ticket-group').count(), 0);
     assert.equal(await page.locator('.inbox-unread-count, .inbox-unread-total').count(), 0);
     assert.equal(await page.locator('.tab-label[data-view^="report:"], .report-open').count(), 0);
     fixture.update("start", { latestReport: later });
     await page.reload();
-    await progress.nth(1).waitFor();
+    await open();
     assert.equal(await page.locator('.inbox-report').count(), 0, "later heartbeats stay excluded after reload");
     fixture.update("start", { latestReport: note });
     await page.reload();
-    await progress.nth(2).waitFor();
-    assert.match((await progress.nth(2).textContent()) ?? "", /compatibility risk\.[\s\S]*Keep the old path/);
+    await open();
+    assert.match(await body(2), /compatibility risk\.[\s\S]*Keep the old path/);
     assert.equal(await progress.nth(2).locator("p").count(), 2);
     assert.equal(await page.locator('.inbox-report, .inbox-unread-count, .inbox-unread-total').count(), 0);
     assert.equal(await page.locator('.tab-label[data-view^="report:"], .report-open').count(), 0);
     fixture.update("start", { latestReport: { ...later, seq: 9 } });
     await page.reload();
-    await progress.nth(2).waitFor();
+    await open();
     assert.equal(await page.locator('.inbox-report, .inbox-unread-total').count(), 0, "notes stay excluded after later heartbeats and reload");
     assert.equal(await page.locator('.tab-label[data-view^="report:"]').count(), 0);
     for (const state of ["idle", "blocked"]) {
       fixture.update("start", { latestReport: { state, text: `${state} interim full body`, seq: 10, receivedAt: AT + 3000 } });
       await page.reload();
-      await progress.nth(4).waitFor();
+      await open();
       assert.match((await progress.allTextContents()).join("\n"), new RegExp(`${state} interim full body`));
       assert.equal(await page.locator('.inbox-report, .inbox-unread-total, .report-open, .tab-label[data-view^="report:"]').count(), 0, state);
     }
@@ -166,7 +180,7 @@ test("a Report arrives in the Inbox, opens as its own document, and is read only
       ],
     },
   });
-  const { context, page } = await openConsole(browser, `${fixture.url}#/ticket/T2`, DESKTOP);
+  const { context, page } = await openConsole(browser, `${fixture.url}#/ticket/T2`, DESKTOP, { storage: MAIN_IN_RIGHT });
   try {
     await page.waitForSelector(".inbox-rows");
     // T2's question and Report stay together in 정할 것; T1 is the one group in 새 도착.
@@ -185,8 +199,10 @@ test("a Report arrives in the Inbox, opens as its own document, and is read only
     assert.match((await doc.textContent()) ?? "", /벤치 B 62%/, "it is the Report the Inbox named");
     assert.equal(await doc.locator('.report-picture[data-picture="table"] table').count(), 1, "the document draws the Report's picture");
     assert.equal(await page.getAttribute('.tab-label[aria-selected="true"]', "data-view"), "report:T1:1", "in a body tab of its own");
-    const arrival = page.locator('.conv[data-view="main"] .row.report[data-report-ticket="T1"][data-report-arrival]');
-    assert.equal(await arrival.locator(".report-picture").count(), 0, "Main keeps an arrival line, not a second copy of the body");
+    const arrival = page.locator('.conv[data-view="main"] .report-group[data-report-ticket="T1"]');
+    await arrival.waitFor();
+    assert.match((await arrival.textContent()) ?? "", /벤치 B 실행|벤치 B/, "Main names the Ticket the Report came from");
+    assert.equal(await arrival.locator(".report-picture").count(), 0, "a shut group keeps the Report's body out of the transcript");
     await shot(page, "after-report");
 
     // Drawing reads a final Report; explicit confirmation handles it.
@@ -198,11 +214,15 @@ test("a Report arrives in the Inbox, opens as its own document, and is read only
     await page.goto(`${fixture.url}#/report/T1/1`);
     await doc.locator('.report-body').waitFor();
 
-    // 'Main 대화로' shows the arrival in Main; non-progress documents remain available.
+    // 'Main 대화로' shows the Report in Main, where the card that holds it opens. Main is the right area's tab here, so
+    // the picture is counted in that area's transcript, where the person is reading it.
     await page.click('.location-bar .report-action:has-text("Main 대화로")');
-    await page.waitForSelector('.conv[data-view="main"] .row.report[data-report-ticket="T1"][data-report-focus]');
+    const focused = page.locator('aside.mainbar .conv[data-view="main"] .report-group[data-report-ticket="T1"] [data-report-focus]');
+    await focused.waitFor();
+    const transcript = page.locator('aside.mainbar .conv[data-view="main"]');
+    assert.equal(await transcript.locator('.report-group[data-report-ticket="T1"] .report-picture').count(), 1, "the group opened itself to show the Report it was asked for");
     assert.equal(await page.locator('.tab-label[data-view="report:T1:1"]').count(), 1, "the final Report document remains available on Main navigation");
-    assert.equal(await page.getAttribute('.tab-label[aria-selected="true"]', "data-view"), "main", "Main is now the selected centre tab");
+    assert.equal(await page.locator('aside.mainbar .tab-label[aria-selected="true"]').getAttribute("data-view"), "main", "Main is now the shown tab of its own area");
 
     await page.reload();
     await page.waitForSelector(".inbox-rows");
@@ -239,7 +259,7 @@ test("an arrival's document waits for its own card when an older report is alrea
   });
   const { context, page } = await openConsole(browser, `${fixture.url}#/main`, DESKTOP);
   try {
-    await page.waitForSelector('.conv[data-view="main"] .row.report[data-report-seq="1"]');
+    await page.waitForSelector('.conv[data-view="main"] .report-group[data-report-seq="1"]');
     // A newer Report is accepted: the Ticket list sees it first, while Main is busy and has not placed its entry.
     fixture.update("T1", { latestReport: { state: "ready", text: "새 보고", receivedAt: AT + 1000, seq: 2 } });
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -293,15 +313,15 @@ test("an arrival beyond Main's loaded window is read back into its document, the
   const { context, page } = await openConsole(browser, `${fixture.url}#/main`, { width: 1440, height: 900 });
   try {
     await page.waitForSelector(".inbox-report");
-    assert.equal(await page.locator('.conv[data-view="main"] .row.report[data-report-ticket="T1"]').count(), 0, "the report starts outside Main's loaded window");
+    assert.equal(await page.locator('.conv[data-view="main"] .report-group[data-report-ticket="T1"]').count(), 0, "the report starts outside Main's loaded window");
 
     await page.click('.inbox-report[data-inbox-report="T1"]');
     const doc = page.locator('.report-page[data-report-view="report:T1:1"] .report-body');
     await doc.waitFor();
     assert.match((await doc.textContent()) ?? "", /로드 창 밖 보고/, "the document read the Report back from Main's older history");
     await page.click('.location-bar .report-action:has-text("Main 대화로")');
-    await page.waitForSelector('.conv[data-view="main"] .row.report[data-report-seq="1"][data-report-focus]');
-    const card = page.locator('.center .conv[data-view="main"] .row.report[data-report-seq="1"]');
+    await page.waitForSelector('.conv[data-view="main"] .report-group[data-report-ticket="T1"] [data-report-focus]');
+    const card = page.locator('.center .conv[data-view="main"] .report-group[data-report-ticket="T1"]');
     assert.equal(await card.isVisible(), true, "Main shows the arrival it read back");
     assert.match((await card.textContent()) ?? "", /T-1.*오래된 보고/, "it is the Report the Inbox named");
     const row = page.locator('.inbox-report[data-inbox-report="T1"]');
@@ -333,7 +353,7 @@ test("a report from before the count opens Main without focusing a card", async 
       ],
     },
   });
-  const { context, page } = await openConsole(browser, `${fixture.url}#/ticket/T9`, DESKTOP);
+  const { context, page } = await openConsole(browser, `${fixture.url}#/ticket/T9`, DESKTOP, { storage: MAIN_IN_RIGHT });
   try {
     await page.waitForSelector('.inbox-report[data-inbox-report="T9"]');
     await page.click('.inbox-report[data-inbox-report="T9"]');
@@ -344,7 +364,7 @@ test("a report from before the count opens Main without focusing a card", async 
       requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
       return promise;
     });
-    assert.equal(await page.locator('.conv[data-view="main"] .row.report[data-report-focus]').count(), 0, "a row without a place focuses no card");
+    assert.equal(await page.locator('.conv[data-view="main"] [data-report-focus]').count(), 0, "a row without a place focuses no card");
     assert.equal(await page.locator(".inbox-report[data-unread='1']").count(), 1, "and the row stays unread, since no card was shown");
   } finally {
     await context.close();
@@ -370,7 +390,7 @@ test("a new arrival with the same opening as an older identity-less card waits f
   });
   const { context, page } = await openConsole(browser, `${fixture.url}#/main`, DESKTOP);
   try {
-    await page.waitForSelector('.conv[data-view="main"] .row.report[data-report-ticket="T1"]');
+    await page.waitForSelector('.conv[data-view="main"] .report-group[data-report-ticket="T1"]');
     await page.click('.inbox-report[data-inbox-report="T1"]');
     const doc = page.locator('.report-page[data-report-view="report:T1:2"]');
     await doc.locator(".report-missing").waitFor();

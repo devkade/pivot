@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { observeFiles, type Observer } from "../src/observe.ts";
 import { waitUntil } from "@pivot/extension-api/testing";
+import { fakeWatches } from "./kit.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "pivot-observe-"));
 after(() => rm(dir, { recursive: true, force: true }));
@@ -32,18 +35,36 @@ async function withObserver(observer: Observer, body: () => Promise<void>): Prom
   }
 }
 
-// A watch that started a moment ago may miss the first save (macOS starts FSEvents late under load), so the save is
-// repeated; a watcher that sees none of them still fails.
-async function saveUntilLoaded(save: () => Promise<void>, text: string, applied: readonly string[]): Promise<void> {
-  for (let saves = 0; saves < 10; saves += 1) {
-    await save();
-    for (let tries = 0; tries < 80; tries += 1) {
-      if (applied.includes(text)) return;
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-  }
-  throw new Error(`timed out waiting for ${JSON.stringify(text)} to be loaded`);
-}
+test("with no watch given, the observer registers the platform's own watch on the file's directory", async (t) => {
+  const path = join(dir, "platform.md");
+  await writeFile(path, "one");
+  const registered: { readonly dir: string; readonly listener: (event: string, file: string | null) => void }[] = [];
+  // The platform call itself, so the default path is not left to the tests that hand in their own watch. The event is
+  // still reported by the test: a real one cannot be waited on.
+  t.mock.method(fs, "watch", ((watched: string, listener: (event: string, file: string | null) => void) => {
+    registered.push({ dir: watched, listener });
+    return { close: () => undefined, on: () => undefined } as unknown as fs.FSWatcher;
+  }) as typeof fs.watch);
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  const applied: string[] = [];
+  const observer = observeFiles({
+    paths: () => [path],
+    load: () => readFile(path, "utf8"),
+    apply: (value) => void applied.push(value),
+    onError: (error) => assert.fail(String(error)),
+    delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  });
+  await withObserver(observer, async () => {
+    assert.deepEqual(registered.map((entry) => entry.dir), [dir], "the file is watched through its directory");
+    await writeFile(path, "two");
+    registered[0]!.listener("change", "platform.md");
+    await until("the load the platform's event causes", () => applied.includes("two"));
+  });
+});
 
 test("a change that lands while a load runs is loaded again", async () => {
   const clock = heldClock();
@@ -163,40 +184,50 @@ test("a file written for the first time under a directory that does not exist ye
   const home = join(dir, "late", "bot");
   const path = join(home, "AGENTS.md");
   const applied: string[] = [];
+  const watches = fakeWatches();
   const observer = observeFiles({
     paths: () => [path],
     load: () => readFile(path, "utf8").catch(() => ""),
     apply: (value) => void applied.push(value),
     onError: (error) => assert.fail(String(error)),
     delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    watch: watches.watch,
   });
+  assert.deepEqual(watches.watching(), [dir], "a path under a directory that does not exist is watched through its nearest existing ancestor");
   await withObserver(observer, async () => {
-    // The directory is made again with each save: the watch on its parent only sees the directory being created.
-    await saveUntilLoaded(
-      async () => {
-        await rm(join(dir, "late"), { recursive: true, force: true });
-        await mkdir(home, { recursive: true });
-        await writeFile(path, "Main's rules.");
-      },
-      "Main's rules.",
-      applied,
-    );
+    // The directory appears: the entry that moves under the watched ancestor is `late` itself, not a file below it.
+    await mkdir(home, { recursive: true });
+    await writeFile(path, "Main's rules.");
+    watches.report(join(dir, "late"));
+    await until("the load of the file the save created", () => applied.includes("Main's rules.") && watches.watching()[0] === home);
+    assert.deepEqual(watches.watching(), [home], "the watch moves to the directory that now exists");
   });
 });
 
-test("an edit to a watched file reaches a load, and nothing loads after close", async () => {
+test("an edit to a watched file reaches a load, and nothing loads after close", async (t) => {
   const path = join(dir, "watched.md");
   await writeFile(path, "one");
   const applied: string[] = [];
+  const watches = fakeWatches();
   const observer = observeFiles({
     paths: () => [path],
     load: () => readFile(path, "utf8"),
     apply: (value) => void applied.push(value),
     onError: (error) => assert.fail(String(error)),
     delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    watch: watches.watch,
   });
-  await withObserver(observer, () => saveUntilLoaded(() => writeFile(path, "two"), "two", applied));
+  // The test closes the observer itself, so a wait that fails closes it too.
+  t.after(() => observer.close());
+  await writeFile(path, "two");
+  watches.report(path);
+  await until("the load the save causes", () => applied.includes("two"));
+  // The platform's own listener, kept so the observer's closed guard is what is tested rather than the fake's.
+  const platform = watches.listeners().at(-1)!;
+  await observer.close();
   await writeFile(path, "three");
-  await new Promise((resolve) => setTimeout(resolve, 200));
+  platform("change", "watched.md");
+  await observer.idle();
   assert.equal(applied.includes("three"), false, "a closed observer watches nothing");
+  assert.deepEqual(watches.watching(), [], "the closed observer holds no watch");
 });

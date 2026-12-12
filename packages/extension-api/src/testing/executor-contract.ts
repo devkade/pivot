@@ -90,7 +90,7 @@ export function executorContractCases(makeAdapter: MakeExecutorAdapter): readonl
       name: "a progress signal resolves to relayed, throttled or ignored and never throws",
       run: () =>
         inAdapter(makeAdapter, async (_adapter, context) => {
-          const outcome = await context.core.progress({ step: "checking the build" });
+          const outcome = await context.core.progress({ text: "The build identified a compatibility issue; keeping the existing reader." });
           assert.ok(["relayed", "throttled", "ignored"].includes(outcome));
         }),
     },

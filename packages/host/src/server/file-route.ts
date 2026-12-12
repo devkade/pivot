@@ -1,6 +1,6 @@
 // Reports read relative paths from core.read's recorded Ticket working folder. Main reads absolute paths from the
 // instance's injected ticket tree. Both boundaries share realpath containment, regular-file and byte-limit checks;
-// the page receives text or base64 image bytes, never a browser file: URL.
+// the page receives text or base64 image/video bytes, never a browser file: URL.
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import type { ConsoleCore } from "@pivot/core";
@@ -8,6 +8,9 @@ import { RequestError } from "./request-fields.ts";
 
 const TEXT_MAX_BYTES = 512 * 1024;
 const IMAGE_MAX_BYTES = 4 * 1024 * 1024;
+const VIDEO_MAX_BYTES = 4 * 1024 * 1024;
+const VIDEO_EXTENSIONS = new Set([".mp4", ".webm"]);
+const UNSUPPORTED_VIDEO = new Set([".mov", ".mkv", ".avi", ".m4v"]);
 
 const IMAGE_MIME: Readonly<Record<string, string>> = {
   ".png": "image/png",
@@ -19,7 +22,7 @@ const IMAGE_MIME: Readonly<Record<string, string>> = {
   ".svg": "image/svg+xml",
 };
 
-type TicketFileKind = "html" | "markdown" | "image" | "text";
+type TicketFileKind = "html" | "markdown" | "image" | "video" | "text";
 
 export interface TicketFile {
   readonly path: string;
@@ -29,12 +32,67 @@ export interface TicketFile {
   readonly data?: string;
 }
 
-// The kind is chosen from the path's extension alone; anything else is text.
+// Extensions select the reader; video bytes must also match their declared container.
 function kindOf(path: string): TicketFileKind {
   const extension = path.slice(path.lastIndexOf(".")).toLowerCase();
   if (extension === ".html" || extension === ".htm") return "html";
   if (extension === ".md" || extension === ".markdown") return "markdown";
+  if (VIDEO_EXTENSIONS.has(extension)) return "video";
+  if (UNSUPPORTED_VIDEO.has(extension)) throw new RequestError("invalid_input", `unsupported video format ${extension}; use .mp4 or .webm`);
   return Object.hasOwn(IMAGE_MIME, extension) ? "image" : "text";
+}
+
+const MP4_BRANDS = new Set(["isom", "iso2", "iso3", "iso4", "iso5", "iso6", "iso7", "iso8", "iso9", "mp41", "mp42", "avc1", "M4V ", "dash"]);
+
+function isMp4(bytes: Buffer): boolean {
+  if (bytes.length < 16 || bytes.toString("latin1", 4, 8) !== "ftyp") return false;
+  const end = bytes.readUInt32BE(0);
+  if (end < 16 || end > bytes.length || end % 4 !== 0) return false;
+  for (let offset = 8; offset < end; offset += 4) {
+    if (offset !== 12 && MP4_BRANDS.has(bytes.toString("latin1", offset, offset + 4))) return true;
+  }
+  return false;
+}
+
+// EBML sizes omit the leading marker; every element is bounded by its parent header.
+function ebmlSize(bytes: Buffer, offset: number, end: number): { value: number; next: number } | undefined {
+  const first = bytes[offset];
+  if (offset >= end || first === undefined || first === 0) return undefined;
+  let width = 1;
+  let marker = 0x80;
+  while ((first & marker) === 0) { width++; marker >>= 1; }
+  if (offset + width > end) return undefined;
+  let value = first & (marker - 1);
+  for (let index = 1; index < width; index++) value = value * 256 + bytes.readUInt8(offset + index);
+  if (!Number.isSafeInteger(value)) return undefined;
+  return { value, next: offset + width };
+}
+
+function isWebm(bytes: Buffer): boolean {
+  if (bytes.length < 5 || bytes.readUInt32BE(0) !== 0x1a45dfa3) return false;
+  const header = ebmlSize(bytes, 4, bytes.length);
+  if (header === undefined) return false;
+  const end = header.next + header.value;
+  if (end > bytes.length) return false;
+  let offset = header.next;
+  let webm = false;
+  while (offset < end) {
+    const first = bytes.readUInt8(offset);
+    if (first === 0) return false;
+    let width = 1;
+    let marker = 0x80;
+    while ((first & marker) === 0) { width++; marker >>= 1; }
+    if (width > 4 || offset + width > end) return false;
+    const docType = width === 2 && bytes.readUInt16BE(offset) === 0x4282;
+    const size = ebmlSize(bytes, offset + width, end);
+    if (size === undefined || size.next + size.value > end) return false;
+    if (docType) {
+      if (webm || size.value !== 4 || bytes.toString("latin1", size.next, size.next + size.value) !== "webm") return false;
+      webm = true;
+    }
+    offset = size.next + size.value;
+  }
+  return webm;
 }
 
 export async function readTicketFile(core: ConsoleCore, ticketId: string, path: string): Promise<TicketFile> {
@@ -81,6 +139,14 @@ function readConfinedFile(folder: string, path: string): TicketFile {
     if (stat.size > IMAGE_MAX_BYTES) throw new RequestError("invalid_input", `${path} is larger than ${IMAGE_MAX_BYTES} bytes`);
     const mime = IMAGE_MIME[target.slice(target.lastIndexOf(".")).toLowerCase()] ?? "application/octet-stream";
     return { path, kind, mime, data: readFileSync(target).toString("base64") };
+  }
+  if (kind === "video") {
+    if (stat.size > VIDEO_MAX_BYTES) throw new RequestError("invalid_input", `${path} is larger than ${VIDEO_MAX_BYTES} bytes`);
+    const bytes = readFileSync(target);
+    if (bytes.length > VIDEO_MAX_BYTES) throw new RequestError("invalid_input", `${path} is larger than ${VIDEO_MAX_BYTES} bytes`);
+    const extension = target.slice(target.lastIndexOf(".")).toLowerCase();
+    if (!(extension === ".mp4" ? isMp4(bytes) : isWebm(bytes))) throw new RequestError("invalid_input", `${path} does not match its ${extension} video container`);
+    return { path, kind, mime: extension === ".mp4" ? "video/mp4" : "video/webm", data: bytes.toString("base64") };
   }
   if (stat.size > TEXT_MAX_BYTES) throw new RequestError("invalid_input", `${path} is larger than ${TEXT_MAX_BYTES} bytes`);
   return { path, kind, mime: kind === "html" ? "text/html; charset=utf-8" : "text/plain; charset=utf-8", text: readFileSync(target, "utf8") };

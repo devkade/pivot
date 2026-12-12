@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
+import { realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import type { AssistantMessage, Message, Models } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
@@ -17,7 +17,7 @@ import { startHotReload, type HotReload } from "../src/hot-reload.ts";
 import { liveOf } from "../src/reload.ts";
 import { loadPromptsFromConfig } from "../src/prompts.ts";
 import { createSettingsFile } from "../src/settings-file.ts";
-import { call, parseTrigger, say } from "./kit.ts";
+import { call, fakeWatches, parseTrigger, say, type FakeWatches } from "./kit.ts";
 
 const OPTIONS = { timeout: 60_000 };
 const root = await mkdtemp(join(tmpdir(), "pivot-hot-reload-"));
@@ -38,13 +38,12 @@ const configFile = (over: Record<string, unknown> = {}, model = "main-1") =>
 
 const until = (what: string, ready: () => boolean | Promise<boolean>): Promise<void> => waitUntil(ready, what, { pollMs: 20 });
 
-// macOS starts delivering fs.watch events after watch() returns. Fake timers cannot start the native stream.
-const WATCH_REGISTRATION_MS = 500;
-
 interface World {
   readonly host: PivotHost;
   readonly hot: HotReload;
   readonly messenger: ReturnType<typeof createFakeMessenger>;
+  // The directory watches, reported by the test: the platform gives no sign of when a new watch starts delivering.
+  readonly watches: FakeWatches;
   readonly probe: () => PivotProbe;
   readonly mainCalls: number[];
   readonly tickets: string[];
@@ -115,6 +114,7 @@ async function world(name: string, body: (world: World) => Promise<void>, target
   });
   // Pi has no credential for a faux provider, which a reload checks for; the registry is otherwise the running one.
   const checked = { getModel: models.getModel.bind(models), getAuth: async () => ({}) } as unknown as Models;
+  const watches = fakeWatches();
   const hot = startHotReload({
     configPath,
     botDir,
@@ -128,13 +128,14 @@ async function world(name: string, body: (world: World) => Promise<void>, target
     restartNeeded: (keys) => void restarts.push([...keys]),
     log: (line) => void lines.push(line),
     applied: (what, now) => void lines.push(`applied ${what} main=${now.prompts.main.length} live=${now.live}`),
+    watch: watches.watch,
   });
-  await delay(WATCH_REGISTRATION_MS);
   try {
     await body({
       host,
       hot,
       messenger,
+      watches,
       probe: () => probe!,
       mainCalls,
       tickets,
@@ -151,12 +152,17 @@ async function world(name: string, body: (world: World) => Promise<void>, target
 }
 
 test("an edit to bot/AGENTS.md reaches Main without a restart, and Main keeps answering", OPTIONS, async () => {
-  await world("main-prompt", async ({ messenger, mainCalls, probe, mainFile, lines }) => {
+  await world("main-prompt", async ({ messenger, mainCalls, probe, mainFile, lines, watches, configPath, executorFile }) => {
+    // The wiring the fake replaces: each observer asked for the directory its file lives in.
+    for (const file of [mainFile, executorFile, configPath]) {
+      assert.ok(watches.watching().includes(dirname(file)), `${file} is watched where it lives`);
+    }
     await messenger.emit({ text: "first please" });
     await until("Main's first model call", () => mainCalls.length > 0);
     assert.match((await probe().mainPrompt()) ?? "", /MAIN BEFORE/);
 
     await writeFile(mainFile, "MAIN AFTER\n");
+    watches.report(mainFile);
     await until("the prompt reload", () => lines.some((line) => line.startsWith("pivot: prompt files changed")));
     // The Main Session's stored instructions are what Durable renders into every later request, so this is the text
     // Main's next turn carries. The faux provider's context does not expose the rendered system prompt.
@@ -173,13 +179,14 @@ test("an edit to bot/AGENTS.md reaches Main without a restart, and Main keeps an
 });
 
 test("an edit to agent/AGENTS.md reaches the next Ticket's Executor and leaves the running one as it is", OPTIONS, async () => {
-  await world("executor-prompt", async ({ messenger, tickets, probe, executorFile, lines }) => {
+  await world("executor-prompt", async ({ messenger, tickets, probe, executorFile, lines, watches }) => {
     await messenger.emit({ text: "first please" });
     await until("the first Ticket", () => tickets.length > 0);
     const first = tickets[0]!;
     await until("the first Executor conversation", async () => ((await probe().executorPrompt(first)) ?? "").includes("EXEC BEFORE"));
 
     await writeFile(executorFile, "EXEC AFTER\n");
+    watches.report(executorFile);
     await until("the prompt reload", () => lines.some((line) => line.startsWith("pivot: prompt files changed")));
 
     await messenger.emit({ text: "second please" });
@@ -193,9 +200,10 @@ test("an edit to agent/AGENTS.md reaches the next Ticket's Executor and leaves t
 });
 
 test("an edit to config.json applies the live keys the way SIGHUP does", OPTIONS, async () => {
-  await world("config-live", async ({ configPath, probe, lines }) => {
+  await world("config-live", async ({ configPath, probe, lines, watches }) => {
     assert.equal((await probe().mainSettings()).model, "faux-main/main-1");
     await writeFile(configPath, configFile({ models: { main: { provider: "faux-main", model: "main-2" }, executor: { provider: "faux-exec", model: "exec-1" }, thinkingLevel: "high" } }));
+    watches.report(configPath);
     await until("the settings reload", async () => (await probe().mainSettings()).model === "faux-main/main-2");
     assert.deepEqual(await probe().mainSettings(), { model: "faux-main/main-2", thinkingLevel: "high" });
     assert.equal(lines.filter((line) => line.startsWith("pivot: reload applied")).length, 1);
@@ -205,38 +213,49 @@ test("an edit to config.json applies the live keys the way SIGHUP does", OPTIONS
 
 test("hot reload follows saves through a config symlink and follows the link when retargeted", OPTIONS, async () => {
   const first = join(root, "hot-first.json");
-  const second = join(root, "hot-second.json");
-  await world("config-symlink", async ({ configPath, probe, hot }) => {
+  // Its own directory, so following the link is shown by the watch moving, not only by the name it filters on.
+  const second = join(root, "retargeted", "hot-second.json");
+  await mkdir(join(root, "retargeted"), { recursive: true });
+  await world("config-symlink", async ({ configPath, probe, hot, watches }) => {
     const file = createSettingsFile({ path: configPath, backupDir: join(configPath, "..", "state", "backups") });
     const save = (model: string) => file.exclusive(() => file.replace(JSON.parse(configFile({}, model)), async () => {}));
     const waitForModel = (model: string) => until(`the reload to ${model}`, async () => (await probe().mainSettings()).model === `faux-main/${model}`);
+    // The observer follows the settings file through the link, so it watches the file the link resolves to; the writer
+    // replaces that file, and that is the entry the platform reports.
+    const reportSave = (file: string) => watches.report(realpathSync(file));
     await save("main-2");
+    reportSave(first);
     await waitForModel("main-2");
     await hot.idle();
-    await delay(WATCH_REGISTRATION_MS);
+    assert.ok(watches.watching().includes(dirname(realpathSync(first))), "the file the link names is watched too");
 
+    // Retargeting the link moves the new target onto the link's own name.
     await writeFile(second, configFile());
     await symlink(second, `${configPath}.next`);
     await rename(`${configPath}.next`, configPath);
+    watches.report(configPath);
     await waitForModel("main-1");
     await hot.idle();
-    await delay(WATCH_REGISTRATION_MS);
+    assert.ok(watches.watching().includes(dirname(realpathSync(second))), "the watch moves to the directory the link now names");
     await save("main-2");
+    reportSave(second);
     await waitForModel("main-2");
   }, first);
 });
 
 test("a settings key only a new process applies asks for one, naming the keys", OPTIONS, async () => {
-  await world("config-restart", async ({ configPath, restarts }) => {
+  await world("config-restart", async ({ configPath, restarts, watches }) => {
     await writeFile(configPath, configFile({ instance: "renamed" }));
+    watches.report(configPath);
     await until("the restart request", () => restarts.length > 0);
     assert.deepEqual(restarts[0], ["instance"]);
   });
 });
 
 test("an invalid settings edit changes nothing and says so once", OPTIONS, async () => {
-  await world("config-invalid", async ({ configPath, probe, lines, restarts }) => {
+  await world("config-invalid", async ({ configPath, probe, lines, restarts, watches }) => {
     await writeFile(configPath, "{ not json");
+    watches.report(configPath);
     await until("the rejection", () => lines.some((line) => line.startsWith("pivot: reload rejected")));
     assert.equal((await probe().mainSettings()).model, "faux-main/main-1");
     assert.deepEqual(restarts, []);
@@ -245,12 +264,15 @@ test("an invalid settings edit changes nothing and says so once", OPTIONS, async
 });
 
 test("with nothing edited, the host keeps the prompts it started with and reconfigures nothing", OPTIONS, async () => {
-  await world("quiet", async ({ hot, probe, lines, mainFile }) => {
+  await world("quiet", async ({ hot, probe, lines, mainFile, watches }) => {
     const started = (await probe().mainPrompt()) ?? "";
+    const registrations = watches.registrations();
     // A save that writes the same bytes: the text is unchanged, so nothing is applied and nothing is logged.
     await writeFile(mainFile, "MAIN BEFORE\n");
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    watches.report(mainFile);
+    // `idle()` covers the settle wait the save starts, so it returns after the load that save caused.
     await hot.idle();
+    assert.ok(watches.registrations() > registrations, "the save reached a load, which re-arms the watches before it");
     assert.equal(await probe().mainPrompt(), started);
     assert.deepEqual(lines, []);
   });

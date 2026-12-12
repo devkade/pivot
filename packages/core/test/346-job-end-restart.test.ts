@@ -1,4 +1,4 @@
-// A job's end handed to an Executor is a delivery of the open period: it is recorded in the ledger, so a restart that cuts
+// #346: a job's end handed to an Executor is a delivery of the open period: it is recorded in the ledger, so a restart that cuts
 // the Executor's run short (the built-in Executor keeps its self-check and its provider-retry waits in memory) hands it over
 // again with the same key, though the job itself is terminal.
 import assert from "node:assert/strict";

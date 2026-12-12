@@ -1,15 +1,17 @@
-// What the centre column shows under its tab bar and location bar (v29p): a Report's document, Main in its linked tab
-// (one wide column), a Ticket's session or All with its composer, the job list, or a new tab's few ways in. Both
-// shells draw it; only where it sits differs.
+// What one tab area shows under its own tab bar and location bar: a Report's document, Main (its head, its conversation
+// and its composer), a Ticket's session or All with its composer, the job list, or a new tab's few ways in. Both areas of
+// the desktop and the phone's two drawers draw the same body; only where it sits differs.
 
 import { CONVERSATION_CLASS } from "../lib/classes.ts";
 import { useStore } from "../lib/hooks.ts";
 import { entriesOfView } from "../state/actions/index.ts";
-import { askingReportSeq, inboxSections } from "../state/inbox.ts";
+import { inboxSections, questionView, reportTitle } from "../state/inbox.ts";
 import { MAIN, viewKey } from "../state/store.ts";
+import type { AreaId } from "../state/tab-areas.ts";
 import type { View } from "../state/types.ts";
 import { Composer } from "./composer.tsx";
 import { Conversation } from "./conversation.tsx";
+import { StopMain } from "./header.tsx";
 import { Icon } from "./icons.tsx";
 import { JobsPane } from "./jobs.tsx";
 import { ReportPage } from "./report-page.tsx";
@@ -17,27 +19,15 @@ import { DocumentPage } from "./document-page.tsx";
 import { TicketHead } from "./ticket-head.tsx";
 import { Usage } from "./usage.tsx";
 
-const NEW_ACTION = "new-tab-action flex h-10 w-full items-center gap-3 rounded-lg px-3 text-left text-sm text-ink [box-shadow:inset_0_0_0_1px_var(--soft)] hover:bg-block disabled:text-faint disabled:hover:bg-transparent";
+const NEW_ACTION = "new-tab-action flex w-full items-start gap-3 rounded-lg p-3 text-left text-sm text-ink [box-shadow:inset_0_0_0_1px_var(--soft)] hover:bg-block disabled:text-faint disabled:hover:bg-transparent";
 
-/** `view`: the tab shown, or `undefined` when the centre has none (Main opened in its sidebar alone). */
-export function Center({ view }: { readonly view: View | undefined }) {
-  if (view === undefined || view.kind === "new") return <NewTab />;
+/** `view`: the tab this area shows, or `undefined` when it has none (a hand-opened empty right area draws its own). */
+export function ViewBody({ view, area }: { readonly view: View | undefined; readonly area: AreaId }) {
+  if (view === undefined || view.kind === "new") return <NewTab area={area} />;
   if (view.kind === "document") return <DocumentPage key={viewKey(view)} view={view} />;
   if (view.kind === "report") return <ReportPage key={viewKey(view)} view={view} />;
   if (view.kind === "jobs") return <JobsPane />;
-  if (view.kind === "main") {
-    return (
-      <div className="main-tab flex min-h-0 flex-1 flex-col">
-        <div className={CONVERSATION_CLASS}>
-          <Conversation view={MAIN} />
-        </div>
-        <div className="center-composer main-tab-composer flex-none">
-          <Composer view={MAIN} />
-          <Usage view={MAIN} />
-        </div>
-      </div>
-    );
-  }
+  if (view.kind === "main") return <MainBody />;
   return (
     <>
       <div className={CONVERSATION_CLASS}>
@@ -52,8 +42,41 @@ export function Center({ view }: { readonly view: View | undefined }) {
   );
 }
 
-/** v29p's new tab: the first question and the first result waiting in the Inbox, and Main. */
-function NewTab() {
+/**
+ * Main, in whichever area holds it: its head (how many follow-up requests went out, the stop button, and that 확인함 sends
+ * nothing here), its conversation and its composer. v29p had this head on the right sidebar alone; a Main tab needs it
+ * wherever it is.
+ */
+function MainBody() {
+  return (
+    <div className="main-tab flex min-h-0 flex-1 flex-col">
+      <div className="rhead mainbar-head flex flex-none items-center gap-2 px-3 pt-2 pb-1">
+        <h2 className="mainbar-title m-0 text-sm font-semibold whitespace-nowrap text-ink">Main</h2>
+        <FollowUps />
+        <span className="flex-1" />
+        <StopMain withMain />
+        <span className="rhead-sub truncate font-mono text-xs text-faint">확인함은 오지 않음</span>
+      </div>
+      <div className={CONVERSATION_CLASS}>
+        <Conversation view={MAIN} />
+      </div>
+      <div className="center-composer flex-none">
+        <Composer view={MAIN} />
+        <Usage view={MAIN} />
+      </div>
+    </div>
+  );
+}
+
+/** How many follow-up requests this page sent Main from a Report's document, as v29p's head counts them. */
+function FollowUps() {
+  const { state } = useStore("follow-ups");
+  if (state.followUps === 0) return null;
+  return <span className="follow-ups flex-none rounded-full bg-[color-mix(in_oklch,var(--brand)_14%,transparent)] px-2 text-xs leading-5 text-brand">{`후속 요청 ${state.followUps}`}</span>;
+}
+
+/** The next decision and result, with enough context to act before opening them. Its own rows open in the centre. */
+function NewTab({ area }: { readonly area: AreaId }) {
   const { state, actions } = useStore("tickets", "inbox-marks", ["conversation", "main"]);
   const sections = inboxSections(state.tickets, state.inbox);
   const asking = [...sections.stop, ...sections.decide];
@@ -61,36 +84,45 @@ function NewTab() {
   const first = done[0];
   const question = asking[0];
   return (
-    <div className="new-tab body-empty grid min-h-full flex-1 content-center justify-center gap-2 overflow-y-auto px-6 py-8 [grid-template-columns:min(300px,100%)]">
+    <div className="new-tab body-empty grid min-h-full flex-1 auto-rows-max content-center-safe justify-center gap-3 overflow-y-auto px-6 py-8 [grid-template-columns:min(440px,100%)]" data-area={area}>
+      <h2 className="m-0 mb-1 text-lg font-semibold text-ink">지금 확인할 것</h2>
       <button
         type="button"
-        className={NEW_ACTION}
+        className={`${NEW_ACTION} new-tab-decision`}
+        aria-label="정할 것 열기"
+        aria-describedby="new-tab-question"
+        disabled={question === undefined}
+        onClick={() => {
+          if (question !== undefined) actions.open(questionView(question, entriesOfView(state, MAIN)), "center");
+        }}
+      >
+        <Icon name="report" size={16} />
+        <span className="flex min-w-0 flex-1 flex-col gap-1 [overflow-wrap:anywhere]">
+          <span className="text-xs text-mute">정할 것 · {asking.length}건</span>
+          <strong id="new-tab-question" className="line-clamp-3 font-medium">{question?.question.text || (question === undefined ? "답변을 기다리는 질문이 없습니다" : question.ticket.title || "질문 확인")}</strong>
+          {question === undefined ? null : <><span className="line-clamp-1 text-xs text-mute">{question.ticket.displayId ?? question.ticket.ticketId} · {question.ticket.title}</span><span className="text-xs">{question.question.blocking ? "작업이 답변을 기다립니다 · " : ""}질문 열고 답변하기 →</span></>}
+        </span>
+      </button>
+      <button
+        type="button"
+        className={`${NEW_ACTION} new-tab-result`}
+        aria-label="새 도착 보고 열기"
+        aria-describedby="new-tab-result-title"
         disabled={first === undefined}
         onClick={() => first !== undefined && actions.openReport(first.ticket.ticketId, { receivedAt: first.receivedAt, ...(first.seq === undefined ? {} : { seq: first.seq }) })}
       >
         <Icon name="report" size={16} />
-        <span>새 도착 보고 열기</span>
+        <span className="flex min-w-0 flex-1 flex-col gap-1 [overflow-wrap:anywhere]">
+          <span className="text-xs text-mute">새 도착 · {done.length}건</span>
+          <strong id="new-tab-result-title" className="line-clamp-3 font-medium">{first === undefined ? "새로 도착한 결과가 없습니다" : reportTitle(first.text) || first.ticket.title || "결과 보고"}</strong>
+          {first === undefined ? null : <><span className="line-clamp-1 text-xs text-mute">{first.ticket.displayId ?? first.ticket.ticketId} · {first.ticket.title}</span><span className="text-xs">결과와 근거 확인하기 →</span></>}
+        </span>
       </button>
-      <button
-        type="button"
-        className={NEW_ACTION}
-        disabled={question === undefined}
-        onClick={() => {
-          if (question === undefined) return;
-          const seq = askingReportSeq(entriesOfView(state, MAIN), question.ticket.ticketId, question.question.id);
-          actions.open(seq === undefined ? { kind: "ticket", id: question.ticket.ticketId } : { kind: "report", ticketId: question.ticket.ticketId, seq });
-        }}
-      >
-        <Icon name="report" size={16} />
-        <span>정할 것 열기</span>
-      </button>
-      <button type="button" className={NEW_ACTION} onClick={() => actions.openMainTab()}>
+      <button type="button" className={NEW_ACTION} onClick={() => actions.openMain()}>
         <Icon name="message" size={16} />
         <span>Main</span>
       </button>
-      <p className="new-tab-note m-0 mt-2 text-center font-mono text-xs text-faint">
-        {asking.length > 0 || done.length > 0 ? `정할 것 ${asking.length}건 · 새 도착 ${done.length}건이 Inbox에 있습니다` : "Inbox를 모두 처리했습니다"}
-      </p>
+      {asking.length === 0 && done.length === 0 ? <p className="new-tab-note m-0 mt-2 text-center text-xs text-faint">Inbox를 모두 처리했습니다</p> : null}
     </div>
   );
 }

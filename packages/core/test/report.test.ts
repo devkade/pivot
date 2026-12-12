@@ -2,9 +2,55 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SURFACE_CATALOGS } from "@pivot/extension-api";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
-import { CoreError } from "../src/index.ts";
-import { observedTelemetry, parseReport, say, scripted, SOURCE, whenAssigned, withPivot, withTimeout, ctx } from "./kit.ts";
+import { CoreError, readUsage } from "../src/index.ts";
+import { CONSOLE_SOURCE, consoleTrigger, observedTelemetry, parseReport, say, scripted, SOURCE, whenAssigned, withPivot, withTimeout, ctx } from "./kit.ts";
 import { holdAt, hooksOf } from "./stop-kit.ts";
+
+test("passive status stays in history and usage without a Main turn or context, but a decision still reaches Main", async () => {
+  const main = scripted(() => say("ok"));
+  const telemetry = observedTelemetry();
+  await withPivot({ main, executor: createFakeExecutor(), messengerless: true, telemetry }, async (pivot) => {
+    const { core, probe } = pivot;
+    const trigger = consoleTrigger("status", "work");
+    await core.receive(trigger);
+    await probe.mainIdle();
+    const { ticketId } = await core.createTicket({ source: CONSOLE_SOURCE, triggerId: trigger.triggerId, brief: "work" });
+    await whenAssigned(pivot, telemetry, ticketId);
+    const before = main.calls.length;
+    await core.progress({ ticketId, text: "checking the build" });
+    await core.report({ ticketId, state: "idle", text: "waiting for build 23" });
+    await probe.mainIdle();
+    assert.equal(main.calls.length, before);
+    const entries = (await core.entries({ conversation: "main" })).items.filter((entry) => entry.report?.ticketId === ticketId);
+    assert.deepEqual(entries.map((entry) => entry.report?.seq), [2, 1]);
+    assert.equal(entries[0]?.text, "waiting for build 23");
+    assert.ok(entries[0]!.at > 0);
+    assert.deepEqual((await readUsage(pivot.storage)).tickets[0]?.reports.map((item) => item.state), ["progress", "idle"]);
+    await core.report({ ticketId, state: "idle", text: "approval needed", question: "Which environment?" });
+    await probe.mainIdle();
+    assert.equal(main.calls.length, before + 1);
+    assert.match(main.calls.at(-1)!.text, /Which environment/);
+    assert.equal(main.conversations.at(-1)!.some((line) => /checking the build|waiting for build 23/.test(line.text)), false);
+  });
+});
+
+test("ready reports distinguish absent evidence from an Executor claim, even a failed check", async () => {
+  for (const evidence of [undefined, "  ", "tests failed", "verified"]) {
+    const main = scripted(() => say("ok"));
+    const telemetry = observedTelemetry();
+    await withPivot({ main, executor: createFakeExecutor(), telemetry }, async (pivot) => {
+      const trigger = await pivot.messenger.emit({ text: "work", addressed: false });
+      const { ticketId } = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
+      await whenAssigned(pivot, telemetry, ticketId);
+      await pivot.core.report({ ticketId, state: "ready", text: "done", ...(evidence === undefined ? {} : { evidence }) });
+      await withTimeout(main.whenCalls(1), "ready relay");
+      const relay = main.calls[0]!.text;
+      assert.match(relay, /verification: no independent check/);
+      if (evidence?.trim()) assert.ok(relay.includes(`evidence: ${evidence}`));
+      else assert.match(relay, /no evidence supplied/);
+    });
+  }
+});
 
 test("question views link to their answer Report, updating when a later Interview reuses the same open question", async () => {
   const telemetry = observedTelemetry();
@@ -19,6 +65,29 @@ test("question views link to their answer Report, updating when a later Intervie
     const next = await pivot.core.read({ kind: "ticket", ticketId });
     assert.equal(next?.questions[0]?.id, first?.questions[0]?.id, "the open question keeps its canonical id");
     assert.equal(next?.questions[0]?.reportSeq, 2, "Inbox opens the updated options, not the original plain question");
+  });
+});
+
+test("a diagram the page could not draw is refused at the Report, with its line and its fix", { timeout: 30_000 }, async () => {
+  const telemetry = observedTelemetry();
+  await withPivot({ main: scripted(() => say("ok")), executor: createFakeExecutor(), telemetry }, async (pivot) => {
+    const trigger = await pivot.messenger.emit({ text: "diagram", addressed: false });
+    const { ticketId } = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "diagram" });
+    await whenAssigned(pivot, telemetry, ticketId);
+    const source = 'flowchart LR\n  hot -->|watch (new, optional)| observe["observe.ts"]';
+    await assert.rejects(
+      pivot.core.report({ ticketId, state: "progress", text: "with a diagram", picture: { type: "pele", source } }),
+      /picture does not parse \(line 2\)[\s\S]*quote an edge label/,
+    );
+    await assert.rejects(
+      pivot.core.report({ ticketId, state: "progress", text: "prose\n\n```mermaid\nflowchart LR\n  a -->|x (y)| b\n```" }),
+      /a mermaid fence does not parse \(line 2\)[\s\S]*quote an edge label/,
+    );
+    assert.deepEqual(
+      await pivot.core.report({ ticketId, state: "progress", text: "with a diagram", picture: { type: "pele", source: source.replace("|watch (new, optional)|", '|"watch (new, optional)"|') } }),
+      { result: "accepted", stage: "open" },
+      "the same drawing with the label quoted is accepted",
+    );
   });
 });
 
@@ -264,7 +333,7 @@ test("a Report may carry an ordered body with several pictures, and never parts 
     const trigger = await messenger.emit({ text: "body work", addressed: false });
     const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "body work" });
     await whenAssigned(pivot, telemetry, ticketId);
-    const graph = { type: "structure", nodes: [{ id: "person", label: "person" }, { id: "core", label: "core" }], edges: [{ from: "person", to: "core", label: "asks" }] } as const;
+    const graph = { type: "pele", source: "flowchart LR\nperson -->|asks| core" } as const;
     const body = [
       { kind: "markdown", text: "The person asks the core." },
       { kind: "picture", picture: graph },
@@ -298,7 +367,7 @@ test("a Report may carry an ordered body with several pictures, and never parts 
     }
     await assert.rejects(
       core.report({ ticketId, state: "progress", text: "old columns", body: [{ kind: "picture", picture: { type: "structure", columns: [["api"], ["db"]] } }] } as never),
-      (error: unknown) => error instanceof CoreError && error.code === "invalid_input" && /nodes and edges/.test(error.message),
+      (error: unknown) => error instanceof CoreError && error.code === "invalid_input" && /pele/.test(error.message),
       "a new Report sends a graph, and is told so when it sends the old columns",
     );
     const entry = (await core.entries({ conversation: "main", limit: 20 })).items.find((item) => item.kind === "report" && item.report?.text === "with a body");

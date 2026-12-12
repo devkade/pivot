@@ -31,8 +31,7 @@ export interface SourceContext extends ExtensionContext {
   readonly cursors: SourceCursors;
 }
 
-// `ExtensionCore.report` plus 07's progress signal: an Executor heartbeats what it is doing now, distinct from "time
-// since the last Report", so a stall judge never mistakes silence for a hung session mid-step.
+// Outcome/question Reports plus meaningful progress reports. Liveness is read from conversation activity.
 export interface ExecutorCore extends ExtensionCore {
   progress(signal: AssignmentProgress): Promise<ProgressOutcome>;
 }
@@ -47,5 +46,11 @@ export interface ExecutorContext extends ExtensionContext {
   readonly ticketId: string;
   // 07's claim file: the only durable memory an external Executor gets.
   readonly claim: ClaimStore;
+  // The language the person writes in, as a code such as `ko` (the core reads it off the message that opened the Ticket,
+  // or the instance's `reportLanguage`). The Assignment beside this is Main's writing and may be in another language, so
+  // an Executor writes what the person reads from it (a Report's text, its evidence, its questions, its progress notes)
+  // in this one and keeps code, identifiers, commands, paths, quoted text and raw command output as they are. Absent: not
+  // determined, and the Executor's own prompt decides.
+  readonly reportLanguage?: string;
   readonly conversation?: ExecutorConversation;
 }
