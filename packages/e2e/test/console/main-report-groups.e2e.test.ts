@@ -6,7 +6,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
-import { DESKTOP, type FakeEntry, launchBrowser, openConsole, PHONE, startConsole, type Viewport } from "./page.ts";
+import { DESKTOP, type FakeEntry, launchBrowser, MAIN_IN_RIGHT, openConsole, PHONE, startConsole, type Viewport } from "./page.ts";
 
 const AT = 1_790_000_000_000;
 let browser: Browser;
@@ -55,7 +55,7 @@ const LIST = [{ ticketId: "T1", title: "0.4.0 릴리스 준비", status: "blocke
 for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
   test(`${name}: a Ticket's consecutive Reports are one card that starts shut, opens to all of them, and keeps the place being read`, async () => {
     const fixture = await startConsole({ tickets: LIST, entries: { main: MAIN } });
-    const { context, page } = await openConsole(browser, `${fixture.url}#/main`, viewport);
+    const { context, page } = await openConsole(browser, `${fixture.url}#/main`, viewport, { storage: MAIN_IN_RIGHT });
     try {
       if (viewport.width === PHONE.width) await page.click(".drawer-right-toggle");
       const groups = page.locator('.conv[data-view="main"] .report-group');
@@ -160,7 +160,7 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
       // The kinds are read in both appearances: the palette is a light and a dark set of the same roles, and a badge has
       // to be a colour as well as a word in each of them.
       for (const colorScheme of ["light", "dark"] as const) {
-        const shown = await openConsole(browser, `${fixture.url}#/main`, viewport, { colorScheme });
+        const shown = await openConsole(browser, `${fixture.url}#/main`, viewport, { colorScheme, storage: MAIN_IN_RIGHT });
         try {
           const seen = shown.page;
           if (viewport.width === PHONE.width) await seen.click(".drawer-right-toggle");

@@ -227,7 +227,7 @@ test("an item picked in the phone shell is what the desktop shell opens after a 
   const { context, page } = await openConsole(browser, server.url, PHONE);
   try {
     assert.equal(new URL(page.url()).hash, "#/main");
-    assert.equal(await page.isVisible(".new-tab"), true, "a fresh console starts with the new tab");
+    assert.equal(await page.isVisible('.phone-item .conv[data-view="main"]'), true, "a fresh console starts on Main, in the centre");
     await page.click(".drawer-left-toggle");
     await page.click("#phone-left .left-tickets");
     await page.click('.nav-item:has-text("Fix the build")');

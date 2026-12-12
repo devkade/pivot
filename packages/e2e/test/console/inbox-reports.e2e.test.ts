@@ -8,7 +8,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
-import { DESKTOP, launchBrowser, openConsole, startConsole } from "./page.ts";
+import { DESKTOP, launchBrowser, MAIN_IN_RIGHT, openConsole, startConsole } from "./page.ts";
 
 const AT = 1_790_000_000_000;
 
@@ -180,7 +180,8 @@ test("a Report arrives in the Inbox, opens as its own document, and is read only
       ],
     },
   });
-  const { context, page } = await openConsole(browser, `${fixture.url}#/ticket/T2`, DESKTOP);
+  // Main sits beside the document, in the right area, as a visit that moved it there leaves it.
+  const { context, page } = await openConsole(browser, `${fixture.url}#/ticket/T2`, DESKTOP, { storage: MAIN_IN_RIGHT });
   try {
     await page.waitForSelector(".inbox-rows");
     // T2's question and Report stay together in 정할 것; T1 is the one group in 새 도착.
@@ -353,7 +354,7 @@ test("a report from before the count opens Main without focusing a card", async 
       ],
     },
   });
-  const { context, page } = await openConsole(browser, `${fixture.url}#/ticket/T9`, DESKTOP);
+  const { context, page } = await openConsole(browser, `${fixture.url}#/ticket/T9`, DESKTOP, { storage: MAIN_IN_RIGHT });
   try {
     await page.waitForSelector('.inbox-report[data-inbox-report="T9"]');
     await page.click('.inbox-report[data-inbox-report="T9"]');

@@ -2,7 +2,7 @@
 // opens a new tab in that area. The centre and the right area draw the same bar, each named for its side.
 
 import { matchesShortcut } from "../state/shortcuts.ts";
-import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { useStore } from "../lib/hooks.ts";
 import { Icon, type IconName } from "../parts/icons.tsx";
@@ -42,7 +42,7 @@ export function TabBar({ area, start, end, chip = false }: { readonly area: Area
   return (
     <header className={cx("tabbar flex h-9 min-w-0 flex-none items-stretch gap-0.5 border-b border-hair bg-chrome px-2 phone:h-[calc(44px+env(safe-area-inset-top))] phone:px-1 phone:pt-[env(safe-area-inset-top)]", area === "center" ? "body-bar relative z-6" : "right-bar relative z-5")}>
       {start}
-      <div className="body-tabs flex min-w-0 flex-1 items-end">
+      <div className={cx("flex min-w-0 flex-1 items-end", area === "center" ? "body-tabs" : "right-tabs")}>
         <TabStrip area={area} />
         <button
           type="button"
@@ -161,13 +161,37 @@ const MENU_ROW = "tab-menu-row flex min-h-7 w-full items-center gap-2 rounded-sm
 
 /**
  * A tab's own menu: pin, its place in its area, and the other area. The keyboard path to everything a drag will do
- * (moving a tab between the two areas), so a tab never needs a pointer to change side.
+ * (moving a tab between the two areas), so a tab never needs a pointer to change side. It is drawn over the page, under
+ * its own tab, because the strip clips what is longer than the bar.
  */
 function TabMenu({ area, view, title }: { readonly area: AreaId; readonly view: Tab; readonly title: string }) {
   const { actions } = useStore("tabs");
+  const [place, setPlace] = useState<{ readonly top: number; readonly left: number } | undefined>(undefined);
   const other = area === "center" ? "오른쪽으로 이동" : "가운데로 이동";
+  const item = (label: string, run: () => void, className?: string) => (
+    <button
+      type="button"
+      role="menuitem"
+      className={cx(MENU_ROW, className)}
+      onClick={(event) => {
+        (event.currentTarget.closest("details") as HTMLDetailsElement | null)?.removeAttribute("open");
+        run();
+      }}
+    >
+      {label}
+    </button>
+  );
   return (
-    <details className="tab-menu relative flex-none">
+    <details
+      className="tab-menu flex-none"
+      onToggle={({ currentTarget }) => {
+        // The strip clips its overflow, so the tray is drawn over the page, under the summary that opened it.
+        const summary = currentTarget.querySelector("summary");
+        if (!currentTarget.open || summary === null) return;
+        const box = summary.getBoundingClientRect();
+        setPlace({ top: Math.round(box.bottom + 4), left: Math.max(8, Math.round(box.right) - 176) });
+      }}
+    >
       <summary
         className={cx("tab-more grid size-6 cursor-pointer list-none place-items-center rounded-sm text-faint hover:bg-block hover:text-ink [&::-webkit-details-marker]:hidden", view.pinned && "text-brand")}
         aria-label={`${title} 탭 메뉴`}
@@ -176,22 +200,17 @@ function TabMenu({ area, view, title }: { readonly area: AreaId; readonly view: 
       >
         <Icon name="list" size={14} />
       </summary>
-      <div className="tab-menu-list absolute top-7 right-0 z-10 flex w-44 flex-col gap-px rounded-md border border-soft bg-paper p-1 shadow-[0_12px_32px_-8px_rgb(0_0_0/0.35)]" role="menu" aria-label={`${title} 탭 메뉴`}>
-        <button type="button" role="menuitem" className={MENU_ROW} onClick={() => actions.toggleTabPin(view)}>
-          {view.pinned ? "고정 해제" : "고정"}
-        </button>
-        <button type="button" role="menuitem" className={MENU_ROW} onClick={() => actions.reorderTab(view, -1)}>
-          앞으로 이동
-        </button>
-        <button type="button" role="menuitem" className={MENU_ROW} onClick={() => actions.reorderTab(view, 1)}>
-          뒤로 이동
-        </button>
-        <button type="button" role="menuitem" className={cx(MENU_ROW, "tab-move-area")} onClick={() => actions.moveTabToOtherArea(view)}>
-          {other}
-        </button>
-        <button type="button" role="menuitem" className={MENU_ROW} onClick={() => actions.closeTabFromButton(view)}>
-          닫기
-        </button>
+      <div
+        className="tab-menu-list fixed z-30 flex w-44 flex-col gap-px rounded-md border border-soft bg-paper p-1 shadow-[0_12px_32px_-8px_rgb(0_0_0/0.35)]"
+        style={place === undefined ? undefined : { top: `${place.top}px`, left: `${place.left}px` }}
+        role="menu"
+        aria-label={`${title} 탭 메뉴`}
+      >
+        {item(view.pinned ? "고정 해제" : "고정", () => actions.toggleTabPin(view))}
+        {item("앞으로 이동", () => actions.reorderTab(view, -1))}
+        {item("뒤로 이동", () => actions.reorderTab(view, 1))}
+        {item(other, () => actions.moveTabToOtherArea(view), "tab-move-area")}
+        {item("닫기", () => actions.closeTabFromButton(view))}
       </div>
     </details>
   );

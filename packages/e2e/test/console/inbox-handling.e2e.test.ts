@@ -163,7 +163,7 @@ test("the Inbox groups final Reports and questions by Ticket, and 확인함 hand
   }
 });
 
-test("Korean-layout E confirms a Report and Alt+M folds Main while editing and composition stay guarded", async () => {
+test("Korean-layout E confirms a Report and Alt+M focuses Main while editing and composition stay guarded", async () => {
   const fixtureServer = await startConsole(fixture);
   const { context, page } = await openConsole(browser, `${fixtureServer.url}#/main`, DESKTOP);
   const handles: unknown[] = [];
@@ -172,13 +172,12 @@ test("Korean-layout E confirms a Report and Alt+M folds Main while editing and c
   });
   try {
     await page.waitForSelector(".inbox-rows");
-    await page.locator('.frame .toggle-main').focus();
+    await page.locator('.frame .inbox-rows').focus();
     await page.keyboard.press("e");
     assert.equal(handles.length, 0, "Main has no Report target");
-    const expanded = await page.getAttribute(".frame .toggle-main", "aria-expanded");
+    // Alt+M, typed by a Korean keyboard's KeyM, takes the person to Main's composer where Main already is.
     await page.evaluate(() => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "ㅡ", code: "KeyM", altKey: true, bubbles: true })));
-    await page.waitForFunction((previous) => document.querySelector(".frame .toggle-main")?.getAttribute("aria-expanded") !== previous, expanded);
-    await page.click(".frame .toggle-main");
+    await page.waitForFunction(() => document.activeElement?.closest('.composer[data-view="main"]') !== null);
     await page.click('.inbox-report[data-inbox-report="T2"] .inbox-open');
     await page.waitForSelector('.report-page[data-report-view="report:T2:4"] .report-body');
     await page.evaluate(async () => {
@@ -418,6 +417,7 @@ test("on the phone, 확인함 works from the open Inbox drawer: E handles the fo
     await page.waitForSelector('.inbox-rows [data-inbox-report="T2"]', { state: "detached" });
     assert.equal(await page.locator('.command-palette:not([hidden])').count(), 0, "E did not fall through to another action");
     assert.equal(await page.locator(".main-tab").count(), 1, "Main comes forward, as it does on the desktop");
+    assert.equal(await page.locator('.phone-item .conv[data-view="main"]').count(), 1, "and it is the centre's own tab");
   } finally {
     await context.close();
     await fixtureServer.close();

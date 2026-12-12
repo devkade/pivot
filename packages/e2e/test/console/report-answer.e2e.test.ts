@@ -122,7 +122,6 @@ for (const { viewport, name } of viewports) {
       try {
         // A Question Report is one card in Main, and its question is drawn outside the card's fold.
         const group = page.locator('.conv[data-view="main"] .report-group');
-        if (viewport.width === PHONE.width) await page.click(".drawer-right-toggle");
         await group.locator('.report-pointer[data-pointer="waiting"]').waitFor();
         assert.equal(await group.locator(".report-item").count(), 0, "a shut group builds no body at all");
         await group.locator(".report-group-head").click();

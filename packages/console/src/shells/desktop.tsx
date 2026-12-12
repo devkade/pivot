@@ -106,6 +106,9 @@ export function Desktop() {
   }
 
   useStoreEvent("frame", rememberFocus);
+  // A tab change can fold the right area away (its last tab closed, or the palette's fold command); the region focus was
+  // in is what the layout effect below hands to a toggle.
+  useStoreEvent("tabs", rememberFocus);
   // Main's reading line survives a width change. A wider area re-wraps every row, and the browser's own scroll anchoring
   // cannot follow it: the scroller's height changes with the column, which switches anchoring off (#334). The row at the
   // top and its offset are taken before the frame changes and put back after it; a person reading the newest line stays at

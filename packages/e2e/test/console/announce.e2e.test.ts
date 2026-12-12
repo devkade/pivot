@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
-import { DESKTOP, launchBrowser, openConsole, PHONE, startConsole, type ConsoleServer } from "./page.ts";
+import { DESKTOP, launchBrowser, MAIN_IN_RIGHT, openConsole, PHONE, startConsole, type ConsoleServer } from "./page.ts";
 
 const NOW = Date.now();
 
@@ -32,7 +32,7 @@ const unnamed = (page: Page) =>
 
 for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
   test(`${name}: every button that shows only a glyph has a name`, async () => {
-    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport, name === "phone" ? { storage: MAIN_IN_RIGHT } : {});
     try {
       await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=run it');
       assert.deepEqual(await unnamed(page), [], "a Ticket open");
@@ -73,9 +73,9 @@ test("a local confirmation still fades as a toast: it is the page's own news, no
   try {
     await page.waitForSelector(".statusbar .conn[data-state=live]");
     // A copy of the last answer is the page's own confirmation, with nowhere else to say it.
-    await page.waitForSelector(".mainbar .composer-input");
-    await page.fill(".mainbar .composer-input", "/copy");
-    await page.press(".mainbar .composer-input", "Enter");
+    await page.waitForSelector('.composer[data-view="main"] .composer-input');
+    await page.fill('.composer[data-view="main"] .composer-input', "/copy");
+    await page.press('.composer[data-view="main"] .composer-input', "Enter");
     await page.waitForFunction(() => document.querySelector(".status-line .toast-text")?.textContent === "마지막 답을 복사했습니다");
   } finally {
     await context.close();
@@ -84,13 +84,14 @@ test("a local confirmation still fades as a toast: it is the page's own news, no
 
 for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
   test(`${name}: an answer that arrives while Main is out of sight counts on Main's own rows, and opening Main clears it`, async () => {
-    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport, name === "phone" ? { storage: MAIN_IN_RIGHT } : {});
     try {
       await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=run it');
-      // The desktop folds Main's column; the phone has its drawer shut. Either way Main is out of sight.
+      // Both shells start with Main in the centre, so Main is looked at. The desktop folds the area away and closes
+      // Main's own tab to put it out of sight; the phone keeps its drawer shut.
       if (name === "desktop") {
-        await page.keyboard.press("Alt+KeyM");
-        await page.waitForSelector('aside[aria-label="Main"]', { state: "hidden" });
+        await page.click('[aria-label="Main 닫기"]');
+        await page.waitForFunction(() => document.querySelector('.conv[data-view="main"]') === null || !document.querySelector('.conv[data-view="main"]')!.checkVisibility());
       }
       const count = name === "phone" ? ".drawer-right-toggle .lnav-count" : ".lnav-count";
       const open = name === "phone" ? ".drawer-right-toggle" : ".lnav";
