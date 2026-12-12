@@ -2,7 +2,7 @@
 // body in the order its template asks for: prose, the picture that carries the claim, and the verification.
 export const reportTemplateExamples = {
   code: {
-    text: "Example: added export validation so empty archives fail early. The real run refuses an empty archive. checks: pass, CI green. [PR #42](https://example.org/pull/42) is open; merge approval remains.",
+    text: "Example: added export validation so empty archives fail early. The real run refuses an empty archive. checks: pass ([CI](https://example.org/ci/42)); PR #42 is open and merge approval remains.",
     body: [
       { kind: "markdown", text: "Scope: archive exports only. Validate at the boundary; the writer receives plain values." },
       {
@@ -61,10 +61,10 @@ export const reportTemplateExamples = {
       },
       { kind: "markdown", text: "One step forward, one step back: the review screen is where a person changes the selection before anything is written." },
       { kind: "changed", lines: ["+ Add selection and confirmation screens"], files: ["prototype/export.tsx"] },
-      { kind: "commands", items: [{ command: "pnpm playwright test --headed export", output: ["Example result: select, review, confirm, archive downloaded"] }] },
+      { kind: "commands", items: [{ command: "pnpm playwright screenshot --viewport-size 390,844 http://localhost:5173/export review-390.png", output: ["Example result: review screen captured at 390 px"] }] },
       { kind: "markdown", text: "Synthetic records; download service not built. No browser interaction claim is made by this fixture." },
     ],
-    evidence: "Synthetic interaction result for layout review. Entry link is illustrative, not a deployed prototype.",
+    evidence: "Synthetic screenshot for layout review; the download step is not built. The entry link is illustrative, not a deployed prototype.",
   },
   plan: {
     text: "Example: recommend two PRs: define validation first, then connect export. This is a proposal only; implementation and approval remain.",

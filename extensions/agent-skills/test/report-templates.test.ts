@@ -11,11 +11,11 @@ import { describeSkills, loadSkills, pivotExtension } from "../src/index.ts";
 
 // Read on demand before a final ready Report. A pin moves with the wording it pins, in the same commit as the change.
 const PINS = {
-  "SKILL.md": "40df690158379c26e36bc35930e911b4dee6e4e486270a16364f22195a026982",
+  "SKILL.md": "7408e71ee88bfe9f55c55ad0165d52b5f09124d2281c3352e6a2dde11468777e",
   "code.md": "831704927c545873fe5632dfbad51fb03c4c1d530b1451e28b2ecbf3151c4208",
-  "research.md": "08c20241e96b82b287bde6efbd3a407f5c82c8c7aaeae65874537e232c1966f0",
+  "research.md": "19f08028c5606907db54083351d91653ec62b2708d60368b797126ffde9fce38",
   "prototype.md": "e43b021135065c853c6904d4420f0fba906af6f9a091a029d282c4f4da4a0250",
-  "plan.md": "2a16472258359024beb1342237c61be5673871df64cca29c4d57f7a6482b32ee",
+  "plan.md": "fcd93f4044ba3274561101be65adebee320410f7aaecfb645d6464a69ea40f12",
   "ops.md": "b50eb2b555e13d8a7dfe049c6a6e121da3d308faa7c76237138c38f2bb183069",
 };
 

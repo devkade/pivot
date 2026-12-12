@@ -11,19 +11,19 @@ Each template is a six-section content checklist: conclusion → request/scope �
 
 ## Verification
 
-Tests, lint, typecheck and CI are a precondition, not verification. They get one line in `text`, `checks: pass` with the CI link.
+Tests, lint, typecheck and CI are a precondition, not verification. They get one line in `text`: `checks:` with the result (pass, fail or not run) and the CI link when one exists. The label stays in English; nothing else about the line does.
 
-Verification is evidence from the real surface, by deliverable:
+Verification is evidence from the real surface the change affects, not from fixtures. A `picture` of type `file` carries a screenshot or GIF; a video goes by path or link in `evidence`.
 
-- UI: before/after screenshots at 1440 and 390, light and dark when colours change, from the running dev console (127.0.0.1:4781) or a real-stack harness, not only fixtures. Interaction (click, drag, paste, keyboard, animation) also gets a short video or GIF.
+- UI: before/after screenshots at 1440 px and 390 px wide, and in both appearances when the colours changed and the UI has both, taken from the running product — Pivot's own dev console at 127.0.0.1:4781, or the app's real stack. Interaction (click, drag, paste, keyboard, animation) also gets a short recording.
 - Bug fix: the bug on the real surface before the fix, and its absence after.
-- Main or Executor behaviour: a real dev-instance run, the message sent and the conversation or Report text that came back.
+- Prompt, tool or routing behaviour: a real end-to-end run, what was sent and what came back.
 - Security: the actual attack input shown blocked.
 - Performance: before/after numbers under the same conditions, with the method.
 - CLI or ops: the command with its real output, or a terminal recording.
 - Research or plan: sources and the facts checked.
 
-Attach the screenshots and videos to the Report, and post them on the pull request. When a real surface was not used, say so in `text`: `not verified on the real surface: <reason>`. Verification runs on dev, never prod.
+Attach the pictures to the Report, and post them on the pull request when the work has one and the brief allows writing to it. When no real surface was used, say so in `text` in the person's language rather than presenting a check as verification. Verify against a non-production environment unless the brief authorizes the target.
 
 ## Pull requests
 

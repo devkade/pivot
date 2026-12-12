@@ -4,5 +4,5 @@
 2. Request/scope — a `markdown` block: question, coverage and exclusions.
 3. Approach/design — a `markdown` block: method and sources as clickable links, distinguishing observation from inference.
 4. Findings — a `markdown` block with a short comparison table for qualitative differences, explanations and source links outside cells. Do not use a table picture. Put a `picture` block where the finding needs it: a structured chart when comparing numbers, or a `structure` graph when what connects to what is the finding. Never hide a diagram in a Markdown/Mermaid block or a Markdown file picture. Link long research documents for opening separately. Use a `changed` block only if files were produced, with their paths and reasons.
-5. Verification — a `commands` block for checks actually run; `evidence` for source corroboration, dates, sampling limits and uncertainty. Do not present synthetic examples as research findings.
+5. Verification — a `commands` block for commands actually run; `evidence` for source corroboration, dates, sampling limits and uncertainty. Do not present synthetic examples as research findings.
 6. Remaining — a `markdown` block for the recommendation and its main limitation, and for unanswered scope; a `next` block for real follow-up options with predicted outcomes when useful. Decisions needing an answer use `interview` before ready.
