@@ -6,7 +6,7 @@
 //
 //   G1 by path. A tracked path that is a plan, an archive or a capture, or a markdown file under docs/ that DOC_ALLOW
 //      does not name, fails. It reads `git ls-files`, so a staged file fails at commit time and CI checks the same set.
-//   G2 the instruction budget. AGENTS.md, REVIEW.md and CODING_STANDARD.md carry a committed budget of {lines, bytes,
+//   G2 the instruction budget. AGENTS.md and REVIEW.md carry a committed budget of {lines, bytes,
 //      bullets, rules} in scripts/instructions.baseline.json. Growth fails unless the number is raised in the same pull
 //      request, and so does a file that shrank without its budget following, so the room cannot be spent later
 //      (scripts/ratchet.ts). AGENTS.md went 4,194 B to 8,693 B in a month with nothing to stop it; this is that stop.
@@ -19,7 +19,7 @@
 //   node scripts/check-doc-guards.ts            check the tree
 //   node scripts/check-doc-guards.ts --update   lower the instruction budget to the tree (never raises a number)
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Counts, runRatchet } from "./ratchet.ts";
@@ -45,18 +45,16 @@ interface PathRule {
 // that this file is one a reader of the repository wants. Deleting a document needs nothing: the list allows, it does
 // not require.
 export const DOC_ALLOW: ReadonlySet<string> = new Set([
-  "docs/agents/domain.md",
   "docs/agents/issue-tracker.md",
   "docs/agents/triage-labels.md",
   "docs/architecture/console-ui-names.md",
-  "docs/architecture/main-rich-content.md",
   "docs/architecture/overview.md",
   "docs/ci.md",
   "docs/environments.md",
 ]);
 
 /** The markdown at the repository root. Like DOC_ALLOW, it allows and does not require. */
-export const ROOT_DOCS: ReadonlySet<string> = new Set(["AGENTS.md", "CHANGELOG.md", "CODING_STANDARD.md", "GLOSSARY.md", "REVIEW.md"]);
+export const ROOT_DOCS: ReadonlySet<string> = new Set(["AGENTS.md", "CHANGELOG.md", "GLOSSARY.md", "REVIEW.md"]);
 
 // The rules run narrowest first, so a path gets the reason that says most about it.
 export const PATH_RULES: readonly PathRule[] = [
@@ -113,7 +111,7 @@ export function pathOffenders(tracked: readonly string[]): Offender[] {
 }
 
 /** The root instruction files whose budget the ratchet holds. */
-export const INSTRUCTION_FILES: readonly string[] = ["AGENTS.md", "REVIEW.md", "CODING_STANDARD.md"];
+export const INSTRUCTION_FILES: readonly string[] = ["AGENTS.md", "REVIEW.md"];
 
 /** The heading whose bullets are the rules this repository keeps without a check. */
 export const RULES_HEADING = "## Rules no check enforces";
@@ -190,7 +188,8 @@ export function trackedFiles(root = ROOT): string[] {
 /** The instruction files as they are on disk, keyed by their path from the repository root. */
 export function instructionContents(root = ROOT): Record<string, string> {
   const contents: Record<string, string> = {};
-  for (const file of INSTRUCTION_FILES) contents[file] = readFileSync(join(root, file), "utf8");
+  // A deleted instruction file has no budget to hold; its baseline entry then reads as slack until lowered.
+  for (const file of INSTRUCTION_FILES) if (existsSync(join(root, file))) contents[file] = readFileSync(join(root, file), "utf8");
   return contents;
 }
 
@@ -227,23 +226,28 @@ export function brokenReferences(docs: Readonly<Record<string, string>>, exists:
   return out;
 }
 
-/** The documents an agent is routed to: the root markdown and every allowed docs/ file. */
+/** The documents a reader is routed to: the root markdown and every allowed docs/ file. */
 export function routedDocs(tracked: readonly string[]): string[] {
   return tracked.filter((path) => (/^[A-Z_]+\.md$/.test(path) && path !== "AGENTS.md") || DOC_ALLOW.has(path)).sort();
 }
 
+/** Where a reader starts: an agent at AGENTS.md, a person at the pull request template or an issue form. */
+export function entryPoints(tracked: readonly string[]): string[] {
+  return tracked.filter((path) => path === "AGENTS.md" || path === ".github/PULL_REQUEST_TEMPLATE.md" || /^\.github\/ISSUE_TEMPLATE\/[^/]+\.ya?ml$/.test(path));
+}
+
 /**
- * G4: every routed document is reachable from AGENTS.md through documents that name it (by repository path, by its path
- * from the naming document's folder, or by bare name for a root file). A document nothing reaches is never read.
+ * G4: every routed document is reachable from an entry point through documents that name it (by repository path, by
+ * its path from the naming document's folder, or by bare name for a root file). A document nothing reaches is never read.
  */
-export function unroutedDocs(docs: Readonly<Record<string, string>>, routed: readonly string[]): string[] {
+export function unroutedDocs(docs: Readonly<Record<string, string>>, routed: readonly string[], entries: readonly string[] = ["AGENTS.md"]): string[] {
   const names = (from: string, target: string): boolean => {
     const text = docs[from] ?? "";
     const fromDir = dirname(from) === "." ? "" : `${dirname(from)}/`;
     return text.includes(target) || (fromDir !== "" && target.startsWith(fromDir) && text.includes(target.slice(fromDir.length))) || (!target.includes("/") && text.includes(target));
   };
-  const reached = new Set(["AGENTS.md"]);
-  const queue = ["AGENTS.md"];
+  const reached = new Set(entries);
+  const queue = [...entries];
   while (queue.length > 0) {
     const from = queue.shift()!;
     for (const target of routed) {
@@ -283,8 +287,10 @@ function main(argv: readonly string[]): number {
   const dirs = new Set(tracked.flatMap((path) => path.split("/").slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join("/"))));
   const broken = brokenReferences(markdown, (path) => all.has(path) || dirs.has(path));
   for (const ref of broken) console.error(`${ref.doc}:${ref.line}: G3 names \`${ref.path}\`, which does not exist; point at the file that owns the fact now, or delete the sentence`);
-  const unrouted = unroutedDocs(markdown, routedDocs(tracked));
-  for (const path of unrouted) console.error(`${path}: G4 no document reachable from AGENTS.md names it, so no agent is routed to it; link it where it is needed, or delete it`);
+  const entries = entryPoints(tracked);
+  const readable = { ...markdown, ...Object.fromEntries(entries.map((path) => [path, readFileSync(join(ROOT, path), "utf8")])) };
+  const unrouted = unroutedDocs(readable, routedDocs(tracked), entries);
+  for (const path of unrouted) console.error(`${path}: G4 no document reachable from AGENTS.md, the pull request template or an issue form names it, so no reader is routed to it; link it where it is needed, or delete it`);
   const consoleSource = tracked.filter((path) => path.startsWith("packages/console/src/")).map((path) => readFileSync(join(ROOT, path), "utf8")).join("\n");
   const selectors = all.has(CONSOLE_NAMES) ? missingSelectors(markdown[CONSOLE_NAMES]!, consoleSource) : [];
   for (const name of selectors) console.error(`${CONSOLE_NAMES}: G5 names the selector \`.${name}\`, which packages/console/src does not use`);

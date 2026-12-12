@@ -23,7 +23,7 @@ Take the first outcome that can hold the mistake, in this order. Write the choic
 |---|---|---|
 | A check | Source or doc text can show the mistake: a forbidden import or name, a stale path, an assertion that cannot fail, a copied type. | A check with a fixture. |
 | A test | Only running the code shows it: an order, a race, a recovery, a reply that must or must not be posted. | A regression test in the package whose behaviour broke. |
-| A rule line | Neither a check nor a test can see it: a judgment, a process step, wording a model reads. | One line under "Rules no check enforces" in `AGENTS.md`. Keep that list short: a new line needs a reason no check can hold it. |
+| A rule line | Neither a check nor a test can see it: a judgment, a process step, wording a model reads. | One `R-nn` rule in `REVIEW.md`, which the reviewer applies to every pull request. `AGENTS.md` takes none: a blind run showed agents follow checks, not instruction lines. |
 | No outcome | A one-off that no structure made likely (a typo caught by the existing checks, an outage outside the repo). | The `wontfix` label and a close as not planned, with that reason. |
 
 Before choosing a rule line, try once more for a check: most "remember to" lines are a missing check. Before choosing a check, make sure it would have failed on the commit in the evidence; a check that would have passed it holds nothing.
@@ -42,6 +42,6 @@ Run it before a merge, at the end of a long session, and whenever a person asks 
 2. For each event with a cause in this repo's structure, write or extend a record (step 1). Skip luck and one-offs.
 3. List what is open: `gh issue list --label area:mistakes` (and `pnpm run issues --frontier` for what can start).
 4. For each open record: decide (step 2) and apply (step 3), or move it to `needs-info` with the missing evidence named, or close it as `wontfix` with the reason.
-5. Read "Rules no check enforces" in `AGENTS.md` once: a line a check could now hold becomes that check, and the line goes.
+5. Read the `REVIEW.md` rules once: a rule a check could now hold becomes that check, and the rule's ID is left empty.
 
 The retrospective is done when no record is left in `needs-triage`, and each record it closed points at its check, test, line or reason.

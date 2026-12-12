@@ -6,7 +6,7 @@
 #   scripts/release-bump.sh 0.3.0 --root-only # the root package.json alone
 #
 # A Pivot release is one tag for the whole tree, so every package it holds carries that version. The `@pivot/*`
-# dependencies say `workspace:*` (`CODING_STANDARD.md`), which pnpm links to this tree's package at any version, so a
+# dependencies say `workspace:*`, which pnpm links to this tree's package at any version, so a
 # version raised here can never leave a pin behind and there is no pin to rewrite. That leaves two places the number
 # lands: the `version` of the root `package.json` and of every workspace, and nothing else. `pnpm-lock.yaml` records no
 # version, so the lock is not rewritten either; it is proven instead, in a scratch copy of the bumped manifests, before

@@ -113,7 +113,7 @@ describe("the instruction budget", () => {
   it("holds the tree that is committed: every tracked path and every instruction file within its budget", () => {
     assert.deepEqual(pathOffenders(trackedFiles()), []);
     const run = runInstructionBudget(BASELINE, instructionContents(), false);
-    assert.deepEqual([...run.grown, ...run.slack], [], "scripts/instructions.baseline.json matches AGENTS.md, REVIEW.md and CODING_STANDARD.md as committed");
+    assert.deepEqual([...run.grown, ...run.slack], [], "scripts/instructions.baseline.json matches AGENTS.md and REVIEW.md as committed");
   });
 });
 
