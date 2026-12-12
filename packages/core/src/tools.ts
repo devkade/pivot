@@ -26,6 +26,7 @@ import { formatEntryWindow, formatHealth, formatPage, formatTicket } from "./vie
 import { readPrompt } from "./prompt-files.ts";
 import { ENTRY_WINDOW_MAX, readEntryWindow } from "./entries.ts";
 import { checkInterviewInput, interviewInputSchema } from "./interview-surface.ts";
+import { DONE_WHEN_MAX_CHARS, doneCheckRefusalText } from "./done-check.ts";
 import { checkReportPicture, refuseOldPicturePreviews, refuseOldPictureShape } from "./report-picture.ts";
 import { isRecord } from "./type-guards.ts";
 import { reportPictureSchema } from "./report-picture-schema.ts";
@@ -136,6 +137,13 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         model: str({ description: "Model id in that provider" }),
       }, { description: "Set only when the person explicitly asked for a model for this work; never choose one on your own judgement. Omit to use the configured Executor model" })),
       thinkingLevel: opt(oneOf(THINKING_LEVELS, { description: "Set only when the person explicitly asked for a thinking level for this work; never choose one on your own judgement. Omit to use the Executor's configured level" })),
+      doneWhen: opt(
+        str({
+          maxLength: DONE_WHEN_MAX_CHARS,
+          description:
+            "One shell command that must pass before the ticket's ready report counts, such as `pnpm run check:static`. Set it only when the person's own words name a check or name passing tests as the end of the work; never invent one. One line; chain with && or ;.",
+        }),
+      ),
       workspace: opt(
         obj({
           path: str({ description: "Absolute path of the git repository the work is in, from evidence in the request" }),
@@ -160,6 +168,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.executor === undefined ? {} : { executor: args.executor }),
           ...(args.model === undefined ? {} : { model: args.model }),
           ...(args.thinkingLevel === undefined ? {} : { thinkingLevel: args.thinkingLevel }),
+          ...(args.doneWhen === undefined ? {} : { doneWhen: args.doneWhen }),
           ...(args.workspace === undefined ? {} : { workspace: args.workspace }),
         });
         return text(await ticketOpeningResult(runtime, result, shortTitle(args.title, args.brief)));
@@ -391,6 +400,9 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.blocking === undefined ? {} : { blocking: args.blocking }),
           ...(args.withdraw === undefined ? {} : { withdraw: args.withdraw }),
         });
+        // The ticket's done-when check measured this report and refused it: nothing was recorded, and the command's own
+        // output is the whole of what the session needs to fix it in this same run.
+        if (result.result === "refused") return text(doneCheckRefusalText(result.check), true);
         const view = await runtime.api.read({ kind: "ticket", ticketId });
         const tail =
           view === undefined

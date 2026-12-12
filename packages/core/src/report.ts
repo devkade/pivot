@@ -7,6 +7,7 @@ import { TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, type EndingState, ty
 import { CoreError } from "./errors.ts";
 import { diagramFenceProblem } from "./diagram-source.ts";
 import { answerHow } from "./messages.ts";
+import { runDoneCheck } from "./done-check.ts";
 import { checkInterviewInput, lowerInterviewSurface } from "./interview-surface.ts";
 import { checkReportPicture } from "./report-picture.ts";
 import { checkReportBody, checkReportParts, surfaceJson, tryLowerReportSurface } from "./report-surface.ts";
@@ -56,7 +57,13 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     throw new CoreError("invalid_input", "report: ticketId, a known state and text are required");
   }
   checkReportFields(input);
-  const evidence = input.evidence ?? null;
+  // The Ticket's done-when check, before anything is recorded: a ready Report is measured first, and one the check refused
+  // ends here with nothing written, so the session can fix the cause in the same run. A Ticket with no `doneWhen` never
+  // reaches the runner and its evidence is exactly what it sent.
+  const doneCheck = input.state === "ready" ? await runDoneCheck(rt, input.ticketId) : ({ kind: "none" } as const);
+  if (doneCheck.kind === "refused") return { result: "refused", stage: "open", check: doneCheck.check };
+  const gateLine = doneCheck.kind === "accepted" ? doneCheck.line : undefined;
+  const evidence = gateLine === undefined ? (input.evidence ?? null) : input.evidence === undefined || input.evidence === "" ? gateLine : `${input.evidence}\n\n${gateLine}`;
   const normalized = input.picture === undefined ? undefined : checkReportPicture(input.picture);
   const parts = input.parts === undefined ? undefined : checkReportParts(input.parts, normalized);
   // A Report says its body once: the ordered blocks of a new Report, or the older fixed-order parts that carry one

@@ -158,6 +158,9 @@ const prepared = await preparePivotHost({
   ...(prompts.main ? { mainPromptSuffix: prompts.main } : {}),
   ...(prompts.executor ? { executorPromptSuffix: prompts.executor } : {}),
   workspaces: gitWorkspaces({ agentDir: AGENT_DIR }),
+  // A Ticket's done-when check runs with the same pnpm store the Executor's shells are told about (pnpm-store.ts), so a check
+  // in a worktree never rebuilds node_modules into a second store.
+  ...(pnpmStoreDir === undefined ? {} : { pnpmStoreDir }),
   // `server.enabled: false`: no server object, so nothing binds a port at all (structure 01, answer 4b).
   ...(config.server.enabled
     ? {

@@ -109,6 +109,17 @@ export interface CreateTicketInput {
   readonly index?: number;
   /** What the Executor Session is asked to do. Non-empty. */
   readonly brief: string;
+  /**
+   * One shell command that must pass before a `ready` Report is recorded: the Ticket's own check, such as
+   * `pnpm run check:static`. Set only when the person's own words name such a check (a command, or "tests pass" as the end
+   * of the work); never invented. It is validated as a one-line command and stored on the Ticket (its periods copy it).
+   *
+   * The core runs it in the Ticket's directory before it records a ready Report. A passing run attaches the measured
+   * result to that Report's evidence; a failing one refuses the Report and returns the end of its output to the session, at
+   * most `MAX_DONE_CHECK_REFUSALS` times, after which the next ready Report is accepted with the failure attached. The gate
+   * never keeps a Ticket open and never blocks a person, and a Ticket without `doneWhen` behaves exactly as before.
+   */
+  readonly doneWhen?: string;
   /** Concise work title in the person's language: 3–5 words (2 for compact noun phrases), at most 64 characters. Missing or invalid: a generic work-report title, never the brief. */
   readonly title?: string;
   /**
@@ -222,6 +233,19 @@ export interface ReplyResult {
   readonly receipt: Receipt;
 }
 
+/** What a refused ready Report measured: the command, its result, and where this refusal sits among the allowed rounds. */
+export interface ReportRefusal {
+  readonly command: string;
+  readonly exitCode: number;
+  readonly timedOut: boolean;
+  /** The end of the command's combined output, as the session and the person read it. */
+  readonly output: string;
+  /** Which refusal this is, from 1. */
+  readonly round: number;
+  /** The refusal after which a ready Report is accepted with the failure attached. */
+  readonly maxRounds: number;
+}
+
 /** @slice S1a */
 export type ReportResult =
   /**
@@ -235,7 +259,13 @@ export type ReportResult =
    * The period already has a result, ended, or the Report is a repeat. A Report that arrives after a stop was decided is
    * also ignored, with `stage: "stopped"` (S6).
    */
-  | { readonly result: "ignored"; readonly stage: TicketStage };
+  | { readonly result: "ignored"; readonly stage: TicketStage }
+  /**
+   * A `ready` Report the Ticket's `doneWhen` check refused (done-check.ts): nothing was recorded, and the session can fix
+   * the cause and report ready again in the same run. `check.output` is the end of the command's output; `round` counts
+   * this period's refusals. After `maxRounds` the next ready Report is accepted with the failure attached as evidence.
+   */
+  | { readonly result: "refused"; readonly stage: TicketStage; readonly check: ReportRefusal };
 
 /** A meaningful report of findings, decisions, scope changes or milestones since the last one. @slice S10 */
 export interface ProgressInput {
@@ -823,6 +853,12 @@ export interface Core {
    * Idempotent: once a terminal result is recorded or the period has ended, further Reports return `ignored`.
    * A Report with `question`, `withdraw`, or state `blocked` or `idle` changes `TicketView.status` and `questions`
    * in the same commit as its relay (S5).
+   *
+   * A `ready` Report for a Ticket created with `doneWhen` runs that command first, in the Ticket's directory: a passing run
+   * attaches its measured result to the Report's evidence, and a failing one returns `refused` with the end of the output,
+   * recording nothing, until the last round (`MAX_DONE_CHECK_REFUSALS`) after which the ready Report is accepted with the
+   * failure attached. The gate never blocks a person: a stop decided while the command runs wins, and the Report is
+   * `ignored`.
    * Rejects `invalid_input` (unknown state, a malformed or over-limit question, `question` with `ready`/`dropped`),
    * `unknown_ticket`, `unavailable`.
    *
