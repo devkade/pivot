@@ -193,6 +193,13 @@ async function mainTexts() {
   };
 }
 
+// A progress Report that changes no question and has no channel to answer in wakes no Main run, so it is read where it
+// stays: the entries a reload of Main's conversation reads.
+async function historyReports(id: string): Promise<number> {
+  const entries = await core().entries({ conversation: "main" });
+  return entries.items.filter((entry) => entry.report?.ticketId === id).length;
+}
+
 // Every step is repeatable, so the recover phase runs the same script over whatever the kill left behind.
 async function drive(): Promise<void> {
   await core().receive(trigger(FIRST_TRIGGER, "please do the work on ext"));
@@ -213,7 +220,7 @@ async function done(): Promise<boolean> {
   if (id === undefined) return false;
   if ((await core().read({ kind: "ticket", ticketId: id }))?.stage !== "stopped") return false;
   await theProbe().mainIdle();
-  return (await mainTexts()).reports >= 1;
+  return (await historyReports(id)) >= 1;
 }
 
 async function collect() {
@@ -228,7 +235,7 @@ async function collect() {
     // The core's held opening line (`open:<ticketId>`) is written only when a Channel could send it.
     ackReceipt: (await core().read({ kind: "receipt", messageId: `open:${id}` }))?.status ?? null,
     workDirExists: existsSync(join(workRoot, id)),
-    main: await mainTexts(),
+    main: { ...(await mainTexts()), historyReports: await historyReports(id) },
     external: {
       tickets: [...new Set(events.map((e) => e.ticketId))],
       started: [...new Set(ofTicket<Extract<External, { t: "start" }>>("start").map((e) => e.number))],
