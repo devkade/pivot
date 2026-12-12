@@ -12,6 +12,9 @@ export interface FakeHostServicesOptions {
   readonly pnpmStoreDir?: string;
   // Entry id -> messenger. An unlisted id throws, as the host does for an entry that is not a messenger.
   readonly messengers?: Readonly<Record<string, MessengerRef>>;
+  // Stands in for any messenger an entry names, so a package whose `create` asks for its own `notify` entry (the watchdog,
+  // the schedule) can be built without naming each id. A listed id still wins.
+  readonly anyMessenger?: MessengerRef;
   readonly clock?: HostServices["clock"];
   readonly images?: HostServices["images"];
 }
@@ -29,7 +32,7 @@ export function createFakeHostServices(options: FakeHostServicesOptions = {}): H
     clock: options.clock ?? systemClock,
     ...(options.images === undefined ? {} : { images: options.images }),
     messenger(entryId) {
-      const messenger = messengers[entryId];
+      const messenger = messengers[entryId] ?? options.anyMessenger;
       if (messenger === undefined) throw new Error(`extension entry "${entryId}" is not a messenger`);
       return messenger;
     },

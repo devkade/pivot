@@ -15,6 +15,8 @@ export interface ScheduleOptions {
   // The Thread a fire's Trigger carries, from `notify`'s home Thread: the one place a person can answer it.
   readonly notifyThread?: ThreadKey;
   readonly onEvent?: (event: ScheduleEvent) => void;
+  // What the entry's other surface needs: the store this Source is given, so the tools write what the look reads.
+  readonly onStart?: (store: SourceContext["store"]) => void;
 }
 
 /** The schedule Source: a `trigger` entry with one look at a time and the health that look leaves. */
@@ -79,6 +81,7 @@ export function createSchedule(options: ScheduleOptions): Schedule {
       }
       receive = target;
       context = given;
+      options.onStart?.(given.store);
       timer = clock.every(config.tickMs, () => {
         if (receive !== undefined && context !== undefined) void look(receive, context);
       });

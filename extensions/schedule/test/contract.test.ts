@@ -1,6 +1,7 @@
 import { describe } from "node:test";
-import { entryId, type SourceContext } from "@pivot/extension-api";
-import { runSourceContract, type SourceHarness } from "@pivot/extension-api/testing";
+import { entryId, type AgentAPI, type SourceContext } from "@pivot/extension-api";
+import { createFakeHostServices, runAgentContract, runSourceContract, type SourceHarness } from "@pivot/extension-api/testing";
+import { pivotExtension } from "../src/definition.ts";
 import { createSchedule } from "../src/schedule.ts";
 import { commitScheduleState, emptyScheduleState, type ScheduleItem } from "../src/store.ts";
 import { createManualClock, NOTIFY_THREAD, sourceRecorder } from "../src/testing.ts";
@@ -48,4 +49,14 @@ describe("source contract", () => {
       received: recorder.received,
     };
   }, "schedule source");
+});
+
+// The agent surface's contract: one scope, names contributed once, the Durable extension installs.
+describe("agent contract", () => {
+  runAgentContract(() => ({
+    extension: pivotExtension.create(
+      { notify: "notify" },
+      createFakeHostServices({ entryId: "schedule", messengers: { notify: { homeThread: () => NOTIFY_THREAD } } }),
+    ).agent as AgentAPI,
+  }));
 });

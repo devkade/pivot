@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ATTACH_POINTS } from "@pivot/extension-api";
+import { ATTACH_POINTS, threadKey } from "@pivot/extension-api";
 import { createFakeHostServices } from "@pivot/extension-api/testing";
 
 const ROOT = new URL("..", import.meta.url).pathname;
@@ -57,7 +57,10 @@ async function providedByWorkspace(): Promise<readonly Provided[]> {
     let apis: Record<string, unknown>;
     try {
       // A package that serves several tools takes the tool from its entry; this one entry is enough to see what it provides.
-      apis = definition.create({ tool: "read", ...(settings as object) }, createFakeHostServices({ entryId: `tool-read` }));
+      apis = definition.create(
+        { tool: "read", ...(settings as object) },
+        createFakeHostServices({ entryId: "tool-read", anyMessenger: { homeThread: () => threadKey("fake:home") } }),
+      );
     } catch (error) {
       // A package whose create needs a messenger by name (the watchdog, until structure 14) is not one this rule can
       // build with fake services; say so instead of failing on it.
