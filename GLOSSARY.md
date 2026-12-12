@@ -162,8 +162,12 @@ The Report an Executor Session sends through `progress({ text })` when it has so
 _Avoid_: 중간 보고, status update, heartbeat, memo (when it means a file the Ticket writes)
 
 **Ready**:
-The completion report an Executor Session sends after checking the work itself. See `packages/extension-api/src/report.ts`.
+The completion report an Executor Session sends after checking the work itself. See `packages/extension-api/src/report.ts`. A Ticket with a done-when check is measured before that report is recorded, and what Pivot measured rides in its evidence.
 _Avoid_: verified, 검증 통과, 완료 주장 (when it implies a judgment follows)
+
+**Done-when check**:
+One shell command a Ticket may carry (`create_ticket`'s `doneWhen`), run in the Ticket's own directory before a Ready report is recorded: it measures, is attached as evidence, and never keeps a Ticket open. See `packages/core/src/done-check.ts`.
+_Avoid_: acceptance criteria, 완료 조건 (when it means a person's or Main's reading rather than one command)
 
 **Idle**:
 A Report state with no open question and nothing blocking, where there is simply nothing to do until the next message or a background result arrives.
