@@ -13,14 +13,14 @@ import {
 import type { ChannelAPI } from "@pivot/extension-api";
 import { isThinkingLevel, THINKING_LEVELS } from "./agent-settings.ts";
 import { CoreError } from "./errors.ts";
+import { DONE_WHEN_MAX_CHARS } from "./done-check.ts";
 import { openingMessageId, sourceKeyOf, threadDocKeyOf, ticketIdOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { languageOf } from "./language.ts";
 import { openingText } from "./messages.ts";
 import { numberIn, shortTitle, shownIn } from "./ticket-names.ts";
 import { openingBoundary, threadSendLock } from "./outbox.ts";
 import { createFirstPeriod } from "./period.ts";
-import { displayIdOf, slugFor } from "./slug.ts";
-import type { Runtime } from "./runtime-context.ts";
+import { displayIdOf, slugFor } from "./slug.ts";import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn, inputOf } from "./ticket-lookup.ts";
 import type { TicketInput } from "./ticket-types.ts";
 import { triggerFromState } from "./trigger-state.ts";
@@ -36,6 +36,20 @@ async function resolveWorkspace(rt: Runtime, asked: NonNullable<CreateTicketInpu
   }
 }
 
+
+// A done-when check is one command on one line: a newline would make the second line a command nobody wrote on purpose in
+// the Ticket's own directory, and an empty one would refuse every ready Report with nothing to run.
+function checkedDoneWhen(doneWhen: CreateTicketInput["doneWhen"]): string | undefined {
+  if (doneWhen === undefined) return undefined;
+  if (typeof doneWhen !== "string") throw new CoreError("invalid_input", "createTicket: doneWhen must be a shell command");
+  const command = doneWhen.trim();
+  if (command === "") throw new CoreError("invalid_input", "createTicket: doneWhen must not be empty; omit it for a ticket with no check");
+  if (command.includes("\n") || command.includes("\r")) {
+    throw new CoreError("invalid_input", "createTicket: doneWhen must be one line: chain the commands with && or ; in one shell command");
+  }
+  if (command.length > DONE_WHEN_MAX_CHARS) throw new CoreError("invalid_input", `createTicket: doneWhen must be at most ${DONE_WHEN_MAX_CHARS} characters`);
+  return command;
+}
 
 type Created = { readonly startThread: string; readonly opening?: "pending" | "failed" } &
   ({ readonly created: true; readonly number: number } | { readonly created: false; readonly number?: never });
@@ -144,6 +158,9 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     throw new CoreError("invalid_input", "createTicket: source, triggerId, a non-empty brief and a non-negative index are required");
   }
   const ticketId = ticketIdOf(input.source, input.triggerId, index);
+  // The Ticket's done-when check: one shell command, on one line. It is stored verbatim, so the core refuses what it cannot
+  // run as written rather than discovering it at the first ready Report.
+  const doneWhen = checkedDoneWhen(input.doneWhen);
   const sourceChannel = rt.channel(input.source.entry);
   // The source itself cannot answer: fall back to the home channel (issue 05), so a Ticket opened from a trigger-only
   // entry (a GitHub webhook) is still answered somewhere, through whichever entry `composed.homeChannel` names.
@@ -231,6 +248,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
           index,
           startThread,
           brief: input.brief,
+          ...(doneWhen === undefined ? {} : { doneWhen }),
           ...(stored.images?.length ? { images: stored.images.map((image) => ({ ...image })) } : {}),
           title,
           slug,

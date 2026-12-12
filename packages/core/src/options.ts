@@ -24,6 +24,22 @@ export interface Workspaces {
   prepare(input: TicketWorkspace & { readonly workDir: string }, signal: AbortSignal): Promise<{ readonly cwd: string; readonly base: string; readonly context: string }>;
 }
 
+// One command's measured result: what the Ticket's done-when gate records, and never more than it needs.
+export interface DoneCheckResult {
+  // The command's exit code; a command stopped at its time limit reports the one `timeout(1)` uses.
+  readonly exitCode: number;
+  // Combined stdout and stderr, cut by the runner to what it keeps. The core cuts it again to what a reader gets.
+  readonly output: string;
+  readonly timedOut: boolean;
+}
+
+// The host's shell for a Ticket's done-when check (host done-check.ts): the one capability the gate needs and the core must
+// not own, because running a command needs the deployment's environment, its shell and its clock. `dir` is the Ticket's
+// own directory, null when the period recorded none.
+export interface DoneChecks {
+  run(input: { readonly command: string; readonly ticketId: string; readonly dir: string | null }): Promise<DoneCheckResult>;
+}
+
 // What the built-in Executor needs; the host derives every value. Nothing here is a default of the core.
 export interface BuiltinExecutorOptions {
   // Each Ticket works in <workRoot>/<ticketId>.
@@ -111,6 +127,9 @@ export interface PivotCoreOptions {
   executorPromptSuffix?: string;
   // Per-Ticket git worktrees (create_ticket's `workspace`). Absent: create_ticket refuses a workspace.
   workspaces?: Workspaces;
+  // Runs a Ticket's done-when check (`create_ticket`'s `doneWhen`) before a ready Report is recorded. Absent: no Ticket
+  // carries a check, and nothing about a Report changes.
+  doneChecks?: DoneChecks;
   testHooks?: PivotTestHooks;
   // The reply nudge (reply-nudge.ts): a Main run asked to answer in a messenger thread that ends in text without `reply`
   // is asked once more. Off in the core, so a scripted Main that ends its turns with filler text sees nothing new; the

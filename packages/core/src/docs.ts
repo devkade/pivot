@@ -307,6 +307,27 @@ type ClosedQuestion = { id: string; text: string; at: number; by: "answer" | "wi
 
 export type AttentionState = { open: QuestionState[]; closed: ClosedQuestion[] };
 
+// The last measured run of the Ticket's done-when check (`done-check.ts`). The output is already cut to what a reader
+// gets; the runner kept more.
+export type StoredDoneCheck = {
+  command: string;
+  exitCode: number;
+  timedOut: boolean;
+  output: string;
+  at: number;
+  durationMs: number;
+};
+
+// This period's done-when check. Absent until a ready Report is measured, and absent for every Ticket without one.
+// `refusals` counts the ready Reports the check refused; the report after the last one is accepted with `last` attached.
+export type DoneCheckState = {
+  refusals: number;
+  // The check passed in this period: a replay after a crash between the measuring commit and the Report's commit does not
+  // measure a second time.
+  passed: boolean;
+  last: StoredDoneCheck;
+};
+
 export type TicketStateValue = {
   latestReport: StoredReport | null;
   // How this period ended: its own ending Report (`ready`, `dropped` or `failed`). `seq` is its place in the Ticket's
@@ -336,6 +357,9 @@ export type TicketStateValue = {
   // crash; a successful start changes it to true. False after a refusal or a failed start without an earlier session.
   // An unchecked period (undefined) counts so concurrent starts cannot both take the last slot.
   holdsSession?: boolean | "reserved";
+  // The done-when gate's memory for this period (`done-check.ts`, create_ticket's `doneWhen`). Absent until a ready Report
+  // is measured, and on every Ticket that carries no check command.
+  doneCheck?: DoneCheckState;
 };
 
 export const TicketStateDoc = defineDoc<TicketStateValue>({

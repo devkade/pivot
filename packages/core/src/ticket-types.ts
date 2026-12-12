@@ -24,6 +24,11 @@ export type TicketInput = {
   openingTask?: number;
   // The facts of the start, copied unchanged into every period's input.
   brief: string;
+  // One shell command that must pass before a `ready` Report is recorded (done-check.ts): the Ticket's own check, such as
+  // `pnpm run check:static`. A failing check hands its output end back to the session; after MAX_DONE_CHECK_REFUSALS
+  // refusals the next ready Report is accepted with the failure attached as evidence. Copied across periods, so a resumed
+  // period measures the same command. Absent: the Ticket has no gate.
+  doneWhen?: string;
   // The opening Trigger's images. Bytes live only in attachment documents and conversation entries.
   images?: ImageState[];
   // The language the person writes in, as a code such as `ko` (language.ts): the instance's `reportLanguage` when it names

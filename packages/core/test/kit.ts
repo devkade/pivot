@@ -26,7 +26,7 @@ import { pivotExtension as codingTools } from "@pivot/coding-tools";
 import { createPivotCore, type IdentityResolution } from "../src/index.ts";
 import { ticketIdFrom } from "../src/slug.ts";
 import { canonicalTestId, observeTicket, shownTestId } from "./ticket-alias-kit.ts";
-import type { BuiltinExecutorOptions, PivotCoreOptions, PivotEvent, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
+import type { BuiltinExecutorOptions, DoneChecks, PivotCoreOptions, PivotEvent, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
 
 export const ctx = BACKGROUND_CONTEXT;
 // The entry id the kit gives the single `executor` extension of a StartConfig.
@@ -298,6 +298,8 @@ export interface StartConfig {
   readonly executors?: Readonly<Record<string, ExecutorExtension>>;
   readonly defaultExecutor?: string;
   readonly builtin?: BuiltinExecutorOptions;
+  // The Ticket done-when runner (core done-check.ts). Absent: no Ticket carries a check and no gate runs.
+  readonly doneChecks?: DoneChecks;
   // Main's working directory, as the host passes the agent home. Absent: Main has no environment for its path tools.
   readonly mainWorkDir?: string;
   // The image processor the host hands every entry (HostServices.images): what `read` prepares a large image with.
@@ -475,6 +477,7 @@ export async function startPivot(config: StartConfig) {
     ...(config.mainPromptSuffix === undefined ? {} : { mainPromptSuffix: config.mainPromptSuffix }),
     ...(config.executorPromptSuffix === undefined ? {} : { executorPromptSuffix: config.executorPromptSuffix }),
     ...(config.workspaces === undefined ? {} : { workspaces: config.workspaces }),
+    ...(config.doneChecks === undefined ? {} : { doneChecks: config.doneChecks }),
     ...(config.migrateIdentity === undefined ? {} : { migrateIdentity: config.migrateIdentity }),
     testHooks: { ...config.testHooks, onOpen(probe) { probes.push(probe); config.testHooks?.onOpen?.(probe); } },
   });

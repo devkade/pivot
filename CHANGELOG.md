@@ -75,6 +75,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
   would bring the keyboard up over it; on a desktop it keeps the centred dialog and no grip, and Back closes it there too
   (`overlay-history.test.ts`, `dismiss.test.ts`, `overlay-dismiss.e2e.test.ts`).
 
+- A Ticket can carry one check command (`create_ticket`'s `doneWhen`, such as `pnpm run check:static`). Pivot runs it in
+the Ticket's own directory before it records a `ready` Report: a passing run attaches its measured result to that
+Report's evidence, and a failing one refuses the Report and hands the end of the command's output back to the session,
+at most five times, after which the next ready Report is accepted with the failure attached. The gate never keeps a
+Ticket open and never blocks a person, and a Ticket without `doneWhen` behaves exactly as before
+(`done-check.test.ts` in `packages/core` and `packages/host`, #542).
 - The host's `/api/say` accepts up to four images, including image-only messages. Uploads are sniffed from bytes,
   decoded and prepared once before Main receives them, with a 1568 px maximum edge, 200 px minimum short edge and
   1 MB base64 target. SVG, damaged or oversized uploads and image input when processing is disabled are refused

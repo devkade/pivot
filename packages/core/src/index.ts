@@ -88,4 +88,4 @@ export { reportOf } from "./report-entry.ts";
 export { watchdogReaderOf } from "./watchdogs.ts";
 export type { FailedReceipt, PendingReceipt, PivotStatus, StatusOptions, ThreadLastTrigger } from "./status.ts";
 export type { BuiltinExecutorOptions, ExecutorEntryOptions, LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./runtime.ts";
-export type { TicketWorkspace, Workspaces } from "./options.ts";
+export type { TicketWorkspace, Workspaces, DoneChecks, DoneCheckResult } from "./options.ts";
