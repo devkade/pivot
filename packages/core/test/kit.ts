@@ -527,6 +527,19 @@ export async function startPivot(config: StartConfig) {
 
 export type Started = Awaited<ReturnType<typeof startPivot>>;
 
+// Plain idle Reports commit without a Main run, so no Main span ends to wake a telemetry waiter.
+export async function waitIdleReport(core: Started["core"], ticketId: string): Promise<void> {
+  const idle = deferred();
+  const watch = await core.watchEntries({ conversation: "main" }, (entries) => {
+    if (entries.some(({ report }) => report?.ticketId === ticketId && report.state === "idle")) idle.resolve();
+  });
+  try {
+    if ((await core.read({ kind: "ticket", ticketId }))?.status !== "idle") await within(idle.promise, `idle Report for ${ticketId}`);
+  } finally {
+    await watch.stop();
+  }
+}
+
 export async function withPivot<T>(config: StartConfig, body: (pivot: Started) => Promise<T>): Promise<T> {
   const pivot = await startPivot(config);
   try {

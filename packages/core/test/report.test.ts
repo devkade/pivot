@@ -2,9 +2,55 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SURFACE_CATALOGS } from "@pivot/extension-api";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
-import { CoreError } from "../src/index.ts";
-import { observedTelemetry, parseReport, say, scripted, SOURCE, whenAssigned, withPivot, withTimeout, ctx } from "./kit.ts";
+import { CoreError, readUsage } from "../src/index.ts";
+import { CONSOLE_SOURCE, consoleTrigger, observedTelemetry, parseReport, say, scripted, SOURCE, whenAssigned, withPivot, withTimeout, ctx } from "./kit.ts";
 import { holdAt, hooksOf } from "./stop-kit.ts";
+
+test("passive status stays in history and usage without a Main turn or context, but a decision still reaches Main", async () => {
+  const main = scripted(() => say("ok"));
+  const telemetry = observedTelemetry();
+  await withPivot({ main, executor: createFakeExecutor(), messengerless: true, telemetry }, async (pivot) => {
+    const { core, probe } = pivot;
+    const trigger = consoleTrigger("status", "work");
+    await core.receive(trigger);
+    await probe.mainIdle();
+    const { ticketId } = await core.createTicket({ source: CONSOLE_SOURCE, triggerId: trigger.triggerId, brief: "work" });
+    await whenAssigned(pivot, telemetry, ticketId);
+    const before = main.calls.length;
+    await core.progress({ ticketId, text: "checking the build" });
+    await core.report({ ticketId, state: "idle", text: "waiting for build 23" });
+    await probe.mainIdle();
+    assert.equal(main.calls.length, before);
+    const entries = (await core.entries({ conversation: "main" })).items.filter((entry) => entry.report?.ticketId === ticketId);
+    assert.deepEqual(entries.map((entry) => entry.report?.seq), [2, 1]);
+    assert.equal(entries[0]?.text, "waiting for build 23");
+    assert.ok(entries[0]!.at > 0);
+    assert.deepEqual((await readUsage(pivot.storage)).tickets[0]?.reports.map((item) => item.state), ["progress", "idle"]);
+    await core.report({ ticketId, state: "idle", text: "approval needed", question: "Which environment?" });
+    await probe.mainIdle();
+    assert.equal(main.calls.length, before + 1);
+    assert.match(main.calls.at(-1)!.text, /Which environment/);
+    assert.equal(main.conversations.at(-1)!.some((line) => /checking the build|waiting for build 23/.test(line.text)), false);
+  });
+});
+
+test("ready reports distinguish absent evidence from an Executor claim, even a failed check", async () => {
+  for (const evidence of [undefined, "  ", "tests failed", "verified"]) {
+    const main = scripted(() => say("ok"));
+    const telemetry = observedTelemetry();
+    await withPivot({ main, executor: createFakeExecutor(), telemetry }, async (pivot) => {
+      const trigger = await pivot.messenger.emit({ text: "work", addressed: false });
+      const { ticketId } = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
+      await whenAssigned(pivot, telemetry, ticketId);
+      await pivot.core.report({ ticketId, state: "ready", text: "done", ...(evidence === undefined ? {} : { evidence }) });
+      await withTimeout(main.whenCalls(1), "ready relay");
+      const relay = main.calls[0]!.text;
+      assert.match(relay, /verification: no independent check/);
+      if (evidence?.trim()) assert.ok(relay.includes(`evidence: ${evidence}`));
+      else assert.match(relay, /no evidence supplied/);
+    });
+  }
+});
 
 test("question views link to their answer Report, updating when a later Interview reuses the same open question", async () => {
   const telemetry = observedTelemetry();

@@ -154,7 +154,10 @@ test("QS5: idle, working, attention and idle again", OPTIONS, async () => {
     const view = await world.view();
     assert.equal(view.status, "idle", "the flag is set and nothing is open");
     assert.deepEqual(view.questions, []);
-    await world.relays(4);
+    const [progress, asking, withdrawn] = await world.relays(3);
+    assert.equal(progress!.status, "working");
+    assert.equal(asking!.questions[0]?.id, "q3");
+    assert.equal(withdrawn!.withdrawn[0]?.id, "q3");
   });
 });
 

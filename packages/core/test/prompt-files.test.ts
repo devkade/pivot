@@ -41,9 +41,10 @@ const PINNED = {
   // person replies to one of Main's own messages or a relayed report; those have no triggerId in any Thread. The bullet is
   // conditional, because no source sends an entry id yet, and it allows the neighbours the tool offers. Appended after the
   // last bullet, so every earlier line of main.md is left byte for byte (11395 characters).
-  // Replace heartbeat/news relay instructions in place, then name the merged kind progress again: Main measures 10,983
-  // characters.
-  main: "f36321dfaefb6edb30eda29b1b55d69aa34de0b11eb5c272e4d3f0a45dc61639",
+  // One bullet after the last one carries the person's decisions into the brief and attributes a ready Report's
+  // verification to the worker that claimed it, on top of the merged progress Report: Main measures 11,282 characters
+  // (10,983 before it, +299). Every earlier line of main.md is left byte for byte.
+  main: "56ef375c31b86a8136038c434ae6733a826169b066d2074ec031cffe3ecb6c01",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   // Keep Main-only substantive-note guidance without encouraging routine updates, retaining the original core text and the existing note limits.

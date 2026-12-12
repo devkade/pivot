@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { CoreError, type ConversationEntry, type FailpointName } from "../src/index.ts";
 import { triggerKeyOf } from "../src/ids.ts";
+import { ANSWER_TEXT, execForQuestions, QUESTION, questionIds, rep, waitStatus, withAttention } from "./attention-kit.ts";
 import { execForFollowUps, mainForFollowUps, newTicket, periodsSettled } from "./follow-kit.ts";
 import { CONSOLE_SOURCE, consoleTrigger, deferred, observedTelemetry, startPivot, withTimeout, type Started } from "./kit.ts";
 import { crashAt, fell, profileExecutor, shield, TEST_OPTIONS } from "./recovery-kit.ts";
@@ -55,6 +56,49 @@ test("deliverTo hands a Trigger to the Ticket's Executor: one delivery, one note
     assert.equal(exec.calls.filter((call) => call.text.includes(TEXT)).length, 1, "the Executor's own request carried it once");
   } finally {
     await pivot.stop();
+  }
+});
+
+test("an explicit question answer skips Main; an ambiguous follow-up remains Main's decision", TEST_OPTIONS, async () => {
+  const hold = deferred();
+  const exec = execForQuestions(async ({ first, last }) => {
+    if (first) return rep({ state: "progress", text: "did the easy part", question: QUESTION });
+    if (last.role === "user") await hold.promise;
+    return undefined;
+  });
+  try {
+    await withAttention({ exec }, async ({ pivot, main, executor, telemetry, ticket, say }) => {
+      const { ticketId, startThread } = await ticket();
+      await waitStatus(pivot, telemetry, ticketId, "attention");
+      await withTimeout(pivot.probe.mainIdle(), "Main to finish relaying the question");
+      const beforeAmbiguous = main.calls.length;
+      const ambiguous = await say(startThread, "what about the other range?");
+      await withTimeout(main.whenCalls(beforeAmbiguous + 1), "Main to consider the ambiguous follow-up");
+      await withTimeout(pivot.probe.mainIdle(), "Main to finish considering the follow-up");
+      assert.deepEqual(await questionIds(pivot, ticketId), ["q1"], "a candidate and a question do not infer an answer");
+      assert.equal(executor.deliveries.length, 0);
+      assert.deepEqual(await pivot.core.read({ kind: "disposition", source: ambiguous.source, triggerId: ambiguous.triggerId }), {
+        kind: "main-session", candidates: [ticketId], started: [], delivered: [],
+      });
+
+      const mainCalls = main.calls.length;
+      const trigger = consoleTrigger("explicit-answer", ANSWER_TEXT);
+      const options = { deliverTo: ticketId, answers: ["q1"] };
+      const answer = await pivot.core.receive(trigger, options);
+      assert.equal(answer.delivery, "delivered");
+      assert.deepEqual(answer.disposition, { kind: "ticket", ticketId });
+      await withTimeout(executor.whenDelivered(1), "the explicit answer to reach the Executor");
+      assert.deepEqual(await questionIds(pivot, ticketId), []);
+      assert.ok(executor.deliveries[0]!.input.includes(QUESTION));
+      assert.ok(executor.deliveries[0]!.input.includes(ANSWER_TEXT));
+      assert.equal((await pivot.core.receive(trigger, options)).result, "duplicate");
+      assert.equal(executor.deliveries.length, 1, "a retry of the now-closed answer is not delivered twice");
+      assert.equal((await notesAbout(pivot, ticketId)).length, 1, "Main retains one passive hand-over notice");
+      assert.equal(main.calls.length, mainCalls, "closing a named question needs no Main judgment");
+      hold.resolve();
+    });
+  } finally {
+    hold.resolve();
   }
 });
 

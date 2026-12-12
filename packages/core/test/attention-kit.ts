@@ -20,6 +20,7 @@ import {
   scripted,
   SOURCE,
   startPivot,
+  waitIdleReport,
   withTimeout,
   type Last,
   type ObservedTelemetry,
@@ -218,6 +219,7 @@ export async function statusOf(pivot: Started, ticketId: string): Promise<Ticket
 export const questionIds = async (pivot: Started, ticketId: string): Promise<string[]> => (await viewOf(pivot, ticketId)).questions.map((question) => question.id);
 
 export function waitStatus(pivot: Started, telemetry: ObservedTelemetry, ticketId: string, status: TicketStatus): Promise<void> {
+  if (status === "idle") return waitIdleReport(pivot.core, ticketId);
   return telemetry.waitFor(async () => (await statusOf(pivot, ticketId)) === status, `Ticket ${ticketId} to read ${status}`);
 }
 

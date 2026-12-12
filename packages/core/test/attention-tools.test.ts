@@ -109,8 +109,9 @@ test("MX3: idle then progress in one round: working", TEST_OPTIONS, async () => 
   const exec = execForQuestions(({ first }) => (first ? round({ state: "idle", text: "waiting for the build" }, { state: "progress", text: "the build finished" }) : undefined));
   await withAttention({ exec }, async ({ pivot, main, ticket }) => {
     const { ticketId } = await ticket();
-    await withTimeout(main.whenRelays(2), "two relayed Reports");
+    await withTimeout(main.whenRelays(1), "the progress Report");
     await withTimeout(exec.whenCalls(2), "the request after the round");
+    assert.deepEqual(main.relays().map((relay) => relay.body), ["the build finished"]);
     assert.equal(await statusOf(pivot, ticketId), "working");
   });
 });

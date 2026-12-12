@@ -59,6 +59,10 @@ function renderEntry(entry: EntryRecord): ConversationEntry[] {
   // The user's message went straight to a Ticket's Executor, not to Main: Main's own conversation holds only the notice, so it
   // reads as a note rather than as something a person said in a thread (pivot.trigger, above).
   if (entry.kind === "pivot.user-input") return [{ id, at, kind: "system", text: textOf(message) }];
+  if (entry.kind === "pivot.status") {
+    const { report } = reportOf(entry.data);
+    return report ? [{ id, at: report.receivedAt ?? at, kind: "report", text: report.text, report }] : [];
+  }
   if (entry.kind === "pivot.report") return [{ id, at, kind: "report", text: textOf(message), ...reportOf(entry.data) }];
   if (entry.kind === "pivot.ticket-created" || entry.kind === "pivot.fault") return [{ id, at, kind: "system", text: textOf(message) }];
   if (UserEntry.is(entry)) {

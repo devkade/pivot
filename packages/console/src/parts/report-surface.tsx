@@ -9,7 +9,7 @@ import { REPORT_TEXT_CLASS, SUMMARY_CLASS } from "../lib/classes.ts";
 import { Markdown } from "./markdown.tsx";
 import { type ReadFile, ReportPicture } from "./picture.tsx";
 import { asStrings, asText, isRecord, resolve, SurfaceFrame, valueAt, type ComponentProps, type Surface, type SurfaceRegistry } from "./surface.tsx";
-import type { Picture, SurfaceComponent, SurfaceMessages, SurfaceUnreadable } from "../state/types.ts";
+import type { Entry, Picture, SurfaceComponent, SurfaceMessages, SurfaceUnreadable } from "../state/types.ts";
 
 const REPORT_CATALOG = "https://example.org/pivot/catalogs/report/v1";
 
@@ -229,6 +229,11 @@ function boundPlain(messages: SurfaceMessages | undefined): { readonly text: str
     text: isRecord(content) ? asText(content.lead) : "",
     ...(typeof evidence === "string" && evidence !== "" ? { evidence } : {}),
   };
+}
+
+/** Evidence is worker-supplied content, never a verification verdict. */
+export function reportEvidence(report: NonNullable<Entry["report"]>): string | undefined {
+  return report.evidence ?? boundPlain(report.surface?.messages).evidence;
 }
 
 /** A Report's structured parts, or the whole Report as text when the surface is outside this page's catalog. */

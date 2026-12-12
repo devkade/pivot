@@ -143,10 +143,24 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     };
     if (ending !== undefined) state.result = { state: ending, text: input.text, evidence, at: now, seq };
 
-    const startThread = inputOf(record).startThread;
+    const ticket = inputOf(record);
+    const { startThread } = ticket;
+    const hasChannel = rt.channel(ticket.source.entry) !== undefined;
+    const requestId = `report:${input.ticketId}:${seq}`;
+    const fields = { evidence, picture, surface, interviewSurface, seq, startThread, at: now };
+    // A data-only write is visible immediately without giving a concurrent Main run a new reply destination. A progress
+    // Report that changes no question stays in history when its Ticket has no channel to answer in: the person reads it
+    // in the console, and no Main turn is spent relaying it. An idle Report is passive wherever it comes from.
+    if (!effect.changed && interview === undefined && (input.state === "idle" || (input.state === "progress" && !hasChannel))) {
+      await rt.root.admit(tx, {
+        type: "write", requestId,
+        entry: { kind: "pivot.status", data: reportEntryData(input, { ...fields, replyThreads: [] }, effect, state) },
+      });
+      return { kind: "accepted", stage: "open" };
+    }
     const threads = (await tx.doc(TicketThreadsDoc, input.ticketId, null)).threads;
     const attached = threads.filter((thread) => thread.kind === "attached").map((thread) => thread.threadKey);
-    const latestMessage = latestMessageOf(input.state, state.deliveries?.at(-1)?.threadKey ?? inputOf(record).resume?.threadKey);
+    const latestMessage = latestMessageOf(input.state, state.deliveries?.at(-1)?.threadKey ?? ticket.resume?.threadKey);
     const replyThreads = [startThread, ...attached, ...(latestMessage === undefined ? [] : [latestMessage])];
     const threadsLine = [
       `threads: start ${startThread}`,
@@ -172,19 +186,20 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     await rt.root.admit(tx, {
       type: "input",
       content: [
-        `[report ticket ${await shownIn(tx, input.ticketId)}] state: ${input.state}; ${answerHow(startThread, rt.channel(inputOf(record).source.entry) !== undefined)}`,
+        `[report ticket ${await shownIn(tx, input.ticketId)}] state: ${input.state}; ${answerHow(startThread, hasChannel)}`,
         input.text,
         ...(evidence === null ? [] : [`evidence: ${evidence}`]),
+        ...(input.state === "ready" ? [`verification: no independent check; ${evidence?.trim() ? "Executor evidence only" : "no evidence supplied"}`] : []),
         ...questionLines,
         `status: ${statusOf(undefined, state)}`,
-        `title: ${shortTitle(inputOf(record).title, inputOf(record).brief)}`,
+        `title: ${shortTitle(ticket.title, ticket.brief)}`,
         threadsLine,
       ].join("\n"),
-      requestId: `report:${input.ticketId}:${seq}`,
+      requestId,
       whenBusy: "followUp", onAbort: "keep",
       entry: {
         kind: "pivot.report",
-        data: reportEntryData(input, { evidence, picture, surface, interviewSurface, seq, startThread, replyThreads, at: now }, effect, state),
+        data: reportEntryData(input, { ...fields, replyThreads }, effect, state),
       },
     });
     return {

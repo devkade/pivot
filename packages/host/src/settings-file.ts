@@ -65,9 +65,8 @@ export function createSettingsFile(options: SettingsFileOptions): SettingsFile {
     path: options.path,
     read: async () => JSON.parse(await readFile(writeTarget ?? options.path, "utf8")) as SettingsRoot,
     readSnapshot: async () => {
-      const target = await realpath(writeTarget ?? options.path);
-      const text = await readFile(target, "utf8");
-      return { root: JSON.parse(text) as SettingsRoot, snapshot: { target, text } };
+      const snapshot = await readSettingsSnapshot(writeTarget ?? options.path);
+      return { root: JSON.parse(snapshot.text) as SettingsRoot, snapshot };
     },
     exclusive(edit) {
       const run = queue.then(async () => {
