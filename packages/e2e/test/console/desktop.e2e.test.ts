@@ -660,6 +660,34 @@ test("a close whose focus starts outside both areas keeps the last active one", 
   }
 });
 
+test("a palette row's view stays the current area after the palette hands focus back", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, WIDE);
+  try {
+    await page.waitForSelector('.tab-label[data-view="ticket:T1"]');
+    await moveTabToArea(page, "main", "right");
+    await page.waitForSelector(RIGHT_TAB);
+    // The person is in the right area: a click there stores it, and its own tab takes the focus — the click alone lands
+    // in Main's composer, which the page focuses when Main comes forward.
+    await page.click(RIGHT_TAB);
+    await page.focus(RIGHT_TAB);
+    assert.equal(await focusedIs(page, RIGHT_TAB), true, "the right area's tab holds the focus");
+    // The palette opens the job list in the centre, then hands focus back to the tab that opened it, in the right area.
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.locator(".palette-query").fill("작업 목록");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('.tab-label[data-view="jobs"]');
+    await page.waitForSelector(".command-palette", { state: "hidden" });
+    assert.equal(await focusedIs(page, RIGHT_TAB), true, "the palette hands focus back where it came from");
+    // Focus coming back is not a person entering the right area: the job list the palette opened is still the current tab.
+    await page.keyboard.press("Control+w");
+    await page.waitForFunction(() => document.querySelectorAll('.tab-label[data-view="jobs"], .tab-label[data-view="main"]').length === 1);
+    assert.equal(await page.locator('.tab-label[data-view="jobs"]').count(), 0, "the job list the palette opened is the tab that closed");
+    assert.equal(await page.locator('.tab-label[data-view="main"]').count(), 1, "Main, in the area focus went back to, stays open");
+  } finally {
+    await context.close();
+  }
+});
+
 test("opening the selected Ticket from the narrow overlay closes it and focuses the Ticket", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, { width: 800, height: 800 });
   const focused = () =>
