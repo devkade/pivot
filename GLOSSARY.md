@@ -73,6 +73,10 @@ _Avoid_: package extension, function extension, tool extension (Tool and agent f
 **Watchdog**:
 A Sidecar agent session, beside Pivot's process and started by its supervisor, that watches whether Pivot is running properly and whether work has silently stalled, judges with a model, files issues, recovers infrastructure and tells the person. It survives Pivot's death; the supervisor restarts mechanically and never judges.
 
+**Schedule**:
+A time the person set, kept by the schedule extension, that wakes one existing Ticket (or Main) when the time comes. It fires, it never creates work: a fire is "look at that again", not a new Ticket and not an approval. Its own words are the grammar a person speaks, its own store is where it lives, and the core knows nothing about times.
+_Avoid_: cron, timer, routine, job (a Schedule is none of these: no cron syntax, no fixed interval as a concept, and a job is something else in Pivot)
+
 **Health board**:
 The observation surface built by each part of Pivot writing its status into its own entry only.
 _Avoid_: 관측면, health surface

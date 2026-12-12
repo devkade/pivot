@@ -5,6 +5,20 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Added
+
+- A schedule the person sets keeps a time and wakes one Ticket, or Main, when it comes: the new `@pivot/extension-schedule`
+  entry stores its schedules through the core's new extension store, fires at most once per due slot (a repeated look at
+  one slot repeats its id, so the core dedupes it), and folds every slot missed while Pivot was down into one fire that
+  says how late it was and how many it stood for. A fire carries `[event schedule …]`, when it was due, where it goes next
+  and the person's brief, and a Ticket that was stopped ends its schedule with one line to Main. Times are rendered in the
+  deployment's zone; the entry has no Console surface yet, so the sentence and the listing are where a person reads it
+  (`extensions/schedule/test/sweep.test.ts`, `extensions/schedule/test/contract.test.ts`,
+  `packages/core/test/extension-state.test.ts`, `packages/core/test/extension-delivery.test.ts`).
+
+
+## 0.4.2 — 2026-12-13
+
 ### Changed
 
 - A progress report is one meaningful report, not a change of step: the findings, decisions, scope changes or
