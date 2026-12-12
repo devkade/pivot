@@ -8,16 +8,8 @@ export const reportTemplateExamples = {
       {
         kind: "picture",
         picture: {
-          type: "structure",
-          nodes: [
-            { id: "caller", label: "Caller" },
-            { id: "validator", label: "Validator" },
-            { id: "writer", label: "Writer" },
-          ],
-          edges: [
-            { from: "caller", to: "validator", label: "export request" },
-            { from: "validator", to: "writer", label: "validated entries" },
-          ],
+          type: "pele",
+          source: "flowchart LR\nCaller -->|export request| Validator\nValidator -->|validated entries| Writer",
         },
       },
       { kind: "markdown", text: "The request is checked before anything reaches the writer, so an empty archive stops at the boundary." },
@@ -45,18 +37,8 @@ export const reportTemplateExamples = {
       {
         kind: "picture",
         picture: {
-          type: "structure",
-          nodes: [
-            { id: "select", label: "Select entries" },
-            { id: "review", label: "Review selection" },
-            { id: "confirm", label: "Confirm export" },
-            { id: "archive", label: "Download archive" },
-          ],
-          edges: [
-            { from: "select", to: "review", label: "next" },
-            { from: "review", to: "confirm", label: "submit" },
-            { from: "confirm", to: "archive", label: "generate" },
-          ],
+          type: "pele",
+          source: "flowchart LR\nselect[Select entries] -->|next| review[Review selection]\nreview -->|submit| confirm[Confirm export]\nconfirm -->|generate| archive[Download archive]",
         },
       },
       { kind: "markdown", text: "One step forward, one step back: the review screen is where a person changes the selection before anything is written." },

@@ -270,7 +270,7 @@ pick the message to point at, and until then the line names the platform message
 ## The host's own HTTP server
 
 The host serves everything over one HTTP surface itself (`packages/host/src/server/`): the page (`server.staticDir`,
-the three files `pnpm run build:console` writes to `packages/console/dist/`, sent with `Cache-Control: no-cache` and an ETag), the person's API (`/api/...`)
+the four files `pnpm run build:console` writes to `packages/console/dist/`, including the lazy `diagram.js` renderer, sent with `Cache-Control: no-cache` and an ETag), the person's API (`/api/...`)
 and the push slot, where every extension entry that binds the `webhook` attach point gets its routes mounted at
 `/webhooks/<entryId><path>`. A request is admitted by one table (`server/admit.ts`): loopback or an allowed tailnet
 login for a person's route, an Origin on top for a write, and Tailscale Funnel for push routes alone, which the
@@ -339,7 +339,7 @@ git tag -a "$tag" "$verified_commit" -m "$tag" &&
 
 `notes` is the output file for the new version's changelog entries. Tags without both published assets are not installable. Check the tag workflow's result before activating the release.
 
-The builder also builds the page from the tagged tree, in a scratch copy with its own install, and adds `packages/console/dist/{index.html,app.js,app.css}` to the archive beside the tree's own entries, so an installed release needs no toolchain.
+The builder also builds the page from the tagged tree, in a scratch copy with its own install, and adds `packages/console/dist/{index.html,app.js,app.css,diagram.js}` to the archive beside the tree's own entries, so an installed release needs no toolchain.
 
 `pivot check` compares the installed tag with the latest stable release that has both assets, or with `--tag vX.Y.Z`. It changes nothing: exit `0` means no newer target, `3` means a newer release is available, and `1` means the check failed (`2` for invalid arguments). `pivot update --dry-run` prints the pinned target without staging or restarting anything.
 

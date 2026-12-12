@@ -6,7 +6,7 @@ import { createContext, useContext, Fragment, memo, useEffect, useMemo, useRef, 
 import { Marked, type Token, type Tokens } from "marked";
 import cjkFriendly from "marked-cjk-friendly";
 import { highlight as sugarHighlight, type LanguageName } from "sugar-high";
-import { MermaidDiagram } from "./mermaid.tsx";
+import { PeleDiagram } from "./pele.tsx";
 import type { TicketFile } from "../state/types.ts";
 
 /** Local paths are resolved by the host, never by the browser or a file: URL. */
@@ -294,7 +294,7 @@ function CodeBlock({ token }: { readonly token: Tokens.Code }) {
       <div className="code-block" data-lang="mermaid" data-diagram="mermaid">
         <span className="code-lang">mermaid</span>
         <CopyButton text={token.text} />
-        <MermaidDiagram source={token.text} fallback={<pre><code>{token.text}</code></pre>} />
+        <PeleDiagram source={token.text} fallback={<pre><code>{token.text}</code></pre>} />
       </div>
     );
   }

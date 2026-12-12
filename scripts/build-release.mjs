@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -22,11 +22,11 @@ const archive = join(dir, "pivot-runtime.tar.gz");
 // The console page is built from the tagged tree, in a scratch copy of it with its own install, so the release carries
 // what that tag builds to and not what a working tree happens to hold. The install keeps the page's build tools, which
 // are devDependencies: pnpm installs them unless `--prod` is passed and ignores npm's omit settings in the environment,
-// so no flag has to hold against a shell that exports NODE_ENV=production. The three files go into the archive beside
+// so no flag has to hold against a shell that exports NODE_ENV=production. The page files go into the archive beside
 // the tree's own entries (`git archive --add-file`), which keeps the commit id the archive records. A tag from before
 // the page had a build has no console package and adds nothing. The scratch copy is removed whether or not any step of
 // extracting it, installing in it, building the page or writing the archive failed.
-const FIXED_PAGE_FILES = ["index.html", "app.js", "app.css"];
+const FIXED_PAGE_FILES = ["index.html", "app.js", "app.css", "diagram.js"];
 function hasPage() {
   try {
     execFileSync("git", ["cat-file", "-e", `${commit}:packages/console/package.json`], { cwd: root, stdio: "ignore" });
@@ -50,7 +50,9 @@ try {
   const dist = scratch === undefined ? undefined : buildPage(scratch);
   // Keep all workspace manifests, the workspace list and the lock for the release's own install, but not tests, history,
   // or contributor tooling.
-  const added = dist === undefined ? [] : ["--prefix=packages/console/dist/", ...FIXED_PAGE_FILES.map((name) => `--add-file=${join(dist, name)}`), "--prefix="];
+  // Older tags inline their renderer; rebuilding those tags must not require the new lazy chunk.
+  const files = dist === undefined ? [] : FIXED_PAGE_FILES.filter((name) => name !== "diagram.js" || existsSync(join(dist, name)));
+  const added = dist === undefined ? [] : ["--prefix=packages/console/dist/", ...files.map((name) => `--add-file=${join(dist, name)}`), "--prefix="];
   execFileSync("git", ["archive", "--format=tar.gz", `--output=${archive}`, ...added, commit, "--",
     "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "packages", "extensions", "scripts/deploy.sh",
     ":(exclude,glob)**/test/**"], { cwd: root, stdio: "inherit" });

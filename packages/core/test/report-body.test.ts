@@ -7,7 +7,7 @@ import { checkReportBody, checkReportParts, lowerReportSurface } from "../src/re
 import { CoreError } from "../src/errors.ts";
 import { checkSurface } from "../src/surface-schema.ts";
 
-const flow = { type: "structure", nodes: [{ id: "person", label: "person" }, { id: "core", label: "core" }], edges: [{ from: "person", to: "core", label: "asks" }] } as const;
+const flow = { type: "pele", source: "flowchart LR\nperson -->|asks| core" } as const;
 const chart = { type: "chart", variant: "bar", categories: ["before", "after"], series: [{ name: "pass", values: [1, 2] }] } as const;
 
 const body = [
@@ -118,6 +118,6 @@ test("a body is capped at 64 KiB, like the parts it replaces", () => {
 
 test("a body's pictures are checked like any other picture", () => {
   assert.throws(() => checkReportBody([{ kind: "picture", picture: { type: "structure", nodes: [{ id: "a", label: "A" }], edges: [{ from: "a", to: "b" }] } }]), invalid);
-  assert.throws(() => checkReportBody([{ kind: "picture", picture: { type: "structure", columns: [["api"]] } }]), /nodes and edges/);
+  assert.throws(() => checkReportBody([{ kind: "picture", picture: { type: "structure", columns: [["api"]] } }]), /pele/);
   assert.throws(() => checkReportBody([{ kind: "picture", picture: { type: "table", columns: ["a"], rows: [["1"]] } }]), /Markdown/);
 });

@@ -489,7 +489,7 @@ function pairOf(points: readonly { readonly x: number; readonly y: number }[]): 
 
 /**
  * Renames every id in the copy and the attributes and styles that point at them, so the viewer's copy keeps its own
- * markers and Mermaid's id-scoped rules instead of borrowing the card's while both are in the page.
+ * markers and the renderer's id-scoped rules instead of borrowing the card's while both are in the page.
  */
 function isolate(copy: SVGSVGElement): void {
   const renamed = new Map<string, string>();

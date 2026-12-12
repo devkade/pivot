@@ -45,7 +45,7 @@ test("the gate builds the console package into a whole page", async () => {
   if (dir === undefined) return assert.fail(staged.output);
   try {
     assert.ok(staged.ok, staged.output);
-    assert.equal(await firstMissing(dir), undefined, "the build wrote all three page files");
+    assert.equal(await firstMissing(dir), undefined, "the build wrote all four page files");
   } finally {
     await discardPage(dir);
   }

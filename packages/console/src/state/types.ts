@@ -44,7 +44,7 @@ export type Picture =
   | { readonly type: "table"; readonly columns: readonly string[]; readonly rows: readonly (readonly string[])[] }
   | (ChartLabels & { readonly type: "chart"; readonly variant: "bar" | "line"; readonly categories: readonly string[]; readonly series: readonly { readonly name: string; readonly values: readonly number[] }[] })
   | (ChartLabels & { readonly type: "chart"; readonly variant: "scatter"; readonly series: readonly { readonly name: string; readonly points: readonly { readonly x: number; readonly y: number }[] }[] })
-  | { readonly type: "mermaid"; readonly source: string }
+  | { readonly type: "pele" | "mermaid"; readonly source: string }
   | { readonly type: "file"; readonly path: string; readonly kind: "html" | "image" | "markdown" | "video" };
 
 /** One node of a structure graph: the id its edges name, and the label a person reads. */

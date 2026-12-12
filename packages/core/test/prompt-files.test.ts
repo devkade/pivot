@@ -113,7 +113,9 @@ const TOOL_PINS: Record<string, string> = {
   // bytes (+105 words), appended after 23's text, so both earlier prefixes still hold.
   // 25: append video file evidence limits and playback/retention guidance; the prior prompt stays an exact prefix.
   // readPrompt's description measures 5,584 → 6,037 UTF-8 bytes and 885 → 958 whitespace-separated words.
-  report: "1acc096beb7c7f9d91d4aaf97f27439df94950891351fc48632772fd0cbacaa8",
+  // 26: replace the on-demand tool's obsolete structure/Mermaid authoring guidance with Pele source pictures.
+  // Description: 6,037 → 6,332 UTF-8 bytes, 958 → 998 words. The core prompt texts above remain unchanged.
+  report: "c57279640794056142400f2c42b864b47a111cd75a8e3bd8369274cfaaf697bb",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.
@@ -175,10 +177,11 @@ test("every model-facing tool description is exactly the pinned wording and come
   }
 });
 
-test("final-Report guidance preserves the measured prefix without inlining templates", () => {
+test("final-Report guidance replaces obsolete diagram authoring without inlining templates", () => {
   const text = readPrompt("tools/report.md");
-  assert.equal(sha(text.slice(0, 3085)), "fa3be58cf41281b2c5a44d13b73f1c428f437fbf8f49b4fec792f5dd2d4df504", "existing report guidance is unchanged");
-  assert.equal(sha(text.slice(0, 3781)), "f5620664bd5e2fb2ac283492fde7825b228b7573c230cc5b6f6147a5ba9535f9", "on-demand guidance is unchanged before the preview correction");
+  assert.match(text, /\{type:"pele", source\}/);
+  assert.doesNotMatch(text, /sequence\/structure\/mermaid|as a `structure` graph|leave the runtime schema unchanged/);
+  assert.match(text, /new `structure` and `mermaid` pictures are refused, while stored ones remain readable/);
   assert.match(text, /read the `report-templates` skill/);
   assert.doesNotMatch(text, /## (Code|Research|Prototype|Plan|Ops) Report/);
 });

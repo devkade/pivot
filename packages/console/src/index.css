@@ -311,7 +311,8 @@
 .prose .code-block[data-diagram="mermaid"] .diagramwrap,
 .report-picture:not(:has(.picture-tools)) .diagramwrap { padding-top: calc(var(--target) + 8px); }
 .prose .code-block[data-diagram="mermaid"] .copy { top: 4px; right: calc(var(--target) + 8px); }
-.diagramwrap svg { display: block; height: auto; max-width: 100%; }
+.diagramwrap svg { display: block; height: auto; max-width: 100%; margin-inline: auto; }
+.pele { --pele-bg: var(--paper); --pele-fg: var(--ink); --pele-muted: var(--mute); --pele-line: var(--ink); --pele-surface: var(--page); --pele-surface-alt: var(--hair); --pele-border: var(--soft); --pele-accent: var(--line); --pele-font: var(--sans); }
 /* A picture that already has a tools row puts the icon in it, one row and no extra height. */
 .report-picture:has(.picture-tools) .diagramwrap { position: static; padding-top: 0; }
 .report-picture:has(.picture-tools) .picture-tools { padding-right: calc(var(--target) + 4px); }
