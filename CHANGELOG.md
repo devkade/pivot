@@ -63,6 +63,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - Retrying an image message the host already accepted with the same id answers `duplicate`, as a text message retry
   does, instead of `invalid_input`: the images were prepared again before the core's duplicate check, so a limit or
   image setting tightened in between refused a message that was already stored (`server-images.test.ts`, #530).
+- Console: a reconnect that finds more history than it reads back keeps Load older for the missing middle, even when an
+  older page asked for before the drop lands afterwards. The late page no longer moves that cursor below the gap, nor
+  calls the conversation whole, so the entries no read reached stay reachable (`connection.test.ts`, #523).
 
 - Console: a Report a person asks to see in Main (`Main 대화로`, an Inbox row from before the count) comes into view again,
   and its folded group opens to show it. A transcript shorter than its column has nothing to scroll, and the place pass
