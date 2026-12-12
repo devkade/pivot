@@ -1,6 +1,5 @@
 import type { Console } from "./lib/console.tsx";
 import { firstScreen } from "./state/frame.ts";
-import { place } from "./state/overlay-history.ts";
 import { formatRoute, hashFollower, parseRoute } from "./state/route.ts";
 
 const HEALTH_EVERY_MS = 30_000;
@@ -9,9 +8,6 @@ const UPDATE_EVERY_MS = 60_000;
 
 export async function boot({ store, actions }: Console): Promise<void> {
   const { state } = store;
-  // First of all: a reload lands on the entry an overlay left behind, and every write after this one belongs on the page's
-  // own entry — not on that one, which the next Back would land on to show nothing.
-  await place.reloaded();
   // First, before any read that can wait: the bundle this page loaded is what a rebuild is measured against.
   await actions.baselineBuild();
   // A page left open keeps its bundle until it reloads; ask on focus too, since a deploy is most likely to have
@@ -41,9 +37,7 @@ export async function boot({ store, actions }: Console): Promise<void> {
     if (!push) history.replaceState({ visit: state.visit.at }, "", hash);
     else {
       const at = state.visit.at + 1;
-      // A view opened from an overlay takes the overlay's own entry, so Back returns to the view before instead of
-      // spending a press on an entry that shows the view just left (overlay-history.ts).
-      if (!place.claim(at, hash)) history.pushState({ visit: at }, "", hash);
+      history.pushState({ visit: at }, "", hash);
       actions.setVisit(at, at);
     }
   }
@@ -54,9 +48,7 @@ export async function boot({ store, actions }: Console): Promise<void> {
     return typeof entry === "object" && entry !== null && "visit" in entry && typeof entry.visit === "number" ? entry.visit : undefined;
   }
 
-  // A reload keeps the entry's place; what lay ahead of it is not known, so forward starts off. An entry an overlay
-  // pushed does not survive the reload — the reload opens it — so it is stepped out of before the page reads its own
-  // address, and the boot's own writes land on the entry the page is on.
+  // A reload keeps the entry's place; what lay ahead of it is not known, so forward starts off.
   const reloadedAt = visitOf() ?? 0;
   history.replaceState({ visit: reloadedAt }, "");
   actions.setVisit(reloadedAt, reloadedAt);

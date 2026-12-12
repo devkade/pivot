@@ -31,14 +31,6 @@ message says why and which tests or runs stand behind it. Releases are identifie
   shrinks the line and the whole of it is on the button. The answer stays its own row outside the fold, which a test now
   states (`fold.test.ts`, `render.test.ts`, `time.test.ts`).
 
-- Console: a phone's drawer and the shortcuts sheet take a place in the page's history, so Back closes them and leaves the
-  view behind them where it was instead of leaving that view. Both also close on a downward pull at a grip: past 30% of
-  the surface's height, or a flick faster than a scroll. Neither costs a Back of its own: the entry goes away when the
-  page closes the surface itself, a view opened from the drawer takes that entry over, and a reload steps out of the one
-  it landed on. The sheet is a bottom sheet on a phone now, and it focuses itself rather than the search field, which
-  would bring the keyboard up over it; on a desktop it keeps the centred dialog and no grip, and Back closes it there too
-  (`overlay-history.test.ts`, `dismiss.test.ts`, `overlay-dismiss.e2e.test.ts`).
-
 - The host's `/api/say` accepts up to four images, including image-only messages. Uploads are sniffed from bytes,
   decoded and prepared once before Main receives them, with a 1568 px maximum edge, 200 px minimum short edge and
   1 MB base64 target. SVG, damaged or oversized uploads and image input when processing is disabled are refused
