@@ -10,6 +10,12 @@ function laterThan(id: string, than: string | undefined): boolean {
   return than === undefined || BigInt(id) > BigInt(than);
 }
 
+// A message id is a Snowflake, so one less sits below it and above everything before it: a baseline there keeps the
+// history out and still lets a read include the message itself.
+function justBefore(id: string): string {
+  return String(BigInt(id) - 1n);
+}
+
 function historyReader(transport: DiscordTransport, channelId: string, retry: () => void) {
   return async (after: string, limit: number) => {
     try {
@@ -69,8 +75,7 @@ export function createReceiver(deps: ReceiverDeps): Receiver {
   // skipped records, but is never persisted as the core's delivery cursor.
   const behind = new Map<string, string | undefined>();
   // Channels waiting for a baseline. Catch-up never reads one (from its start it would take in the history the seed
-  // keeps out, CP-D4), and live events for it wait too: a message taken before the baseline exists would be skipped by
-  // the newest-message baseline written after it, while nothing yet promised it would arrive (CP-D4).
+  // keeps out, CP-D4); a live message in one is taken as the baseline instead (adoptBaseline).
   const unseeded = new Set<string>();
   // When the catch-up state last changed: the health entry's age.
   let catchUpAt = now();
@@ -132,8 +137,23 @@ export function createReceiver(deps: ReceiverDeps): Receiver {
           retryLater(() => seed(channelId));
           return;
         }
-        // The channel has its baseline: health stops naming it, and its live events are taken from now on.
+        // The channel has its baseline: health stops naming it.
         if (unseeded.delete(channelId)) catchUpAt = now();
+      }
+
+      // A live message in a channel whose baseline never landed becomes that baseline, anchored just before itself: the
+      // history from before Pivot watched it stays out, and the message is taken instead of waiting behind a baseline
+      // that would land past it. false: the write failed, so the channel keeps waiting for its own seed retry.
+      async function adoptBaseline(event: DiscordMessageEvent): Promise<boolean> {
+        const channelId = event.channelId;
+        try {
+          await context.cursors.seed(source, discordThreadKey(channelId), justBefore(event.id));
+        } catch (error) {
+          console.error(`discord messenger: baseline for channel ${channelId} failed:`, error instanceof Error ? error.message : error);
+          return false;
+        }
+        if (unseeded.delete(channelId)) catchUpAt = now();
+        return true;
       }
 
       // Best effort: a failed reaction or an unusable reply target never blocks delivery. Only top-level messages
@@ -202,7 +222,8 @@ export function createReceiver(deps: ReceiverDeps): Receiver {
           if (!active) return Promise.resolve();
           if (isOwn(event) || event.author.id === open?.botUserId) return Promise.resolve(deps.posted(event));
           return enqueue(async () => {
-            if (behind.has(event.channelId) || unseeded.has(event.channelId)) return;
+            if (behind.has(event.channelId)) return;
+            if (unseeded.has(event.channelId) && !(await adoptBaseline(event))) return;
             await ingest(event);
           });
         },
@@ -230,7 +251,11 @@ export function createReceiver(deps: ReceiverDeps): Receiver {
       await enqueue(async () => {
         const listed = await context.cursors.list(source);
         for (const top of topChannels) {
-          if (listed.some((c) => c.threadKey === discordThreadKey(top))) continue;
+          if (listed.some((c) => c.threadKey === discordThreadKey(top))) {
+            // A stored cursor is a baseline, whoever wrote it: never keep a channel waiting past one.
+            if (unseeded.delete(top)) catchUpAt = now();
+            continue;
+          }
           await seed(top);
         }
         await catchUp();
