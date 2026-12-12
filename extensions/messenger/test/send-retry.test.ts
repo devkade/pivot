@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ExtensionHandle } from "@pivot/extension-api";
-import { createMemoryCursors } from "@pivot/extension-api/testing";
+import { createMemoryCursors, createMemoryStore } from "@pivot/extension-api/testing";
 import fc from "fast-check";
 import { createDiscordMessenger, discordThreadKey } from "../src/index.ts";
 import { DiscordGoneError } from "../src/transport.ts";
@@ -12,7 +12,7 @@ const thread = discordThreadKey(CHANNEL_ID);
 // An extension on the fake platform's clock, so the nonce window and the history lookup see one time.
 async function startOn(transport: FakeTransport) {
   const extension = createDiscordMessenger(testConfig({ now: () => transport.now() }), transport);
-  const handle = (await extension.start(async () => {}, { core: { report: async () => {} }, cursors: createMemoryCursors() })) as ExtensionHandle;
+  const handle = (await extension.start(async () => {}, { core: { report: async () => {} }, cursors: createMemoryCursors(), store: createMemoryStore() })) as ExtensionHandle;
   await extension.whenIdle();
   return { extension, handle };
 }

@@ -400,6 +400,14 @@ test("E-RO: a Watchdog built over a recording core view touches only read and re
         },
       },
       cursors: { list: async () => [], seed: async () => {} },
+      store: {
+        read: async () => {
+          throw new Error("the Watchdog has no store");
+        },
+        commit: async () => {
+          throw new Error("the Watchdog has no store");
+        },
+      },
     };
     const watchdog = createWatchdog({ reader: watchdogReaderOf(view), clock: s.clock, config: { entry: "e2e-ro" } });
     await watchdog.start(async (trigger) => {

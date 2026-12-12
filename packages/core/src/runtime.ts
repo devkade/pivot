@@ -9,7 +9,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { NOOP_TELEMETRY_CONTEXT } from "@earendil-works/pi-telemetry";
 import type { ExtensionHandle, SourceContext, Trigger, WatchdogFactory } from "@pivot/extension-api";
-import { DEFAULT_TIME_ZONE, threadKey as makeThreadKey } from "@pivot/extension-api";
+import { DEFAULT_TIME_ZONE, threadKey as makeThreadKey, type EntryId } from "@pivot/extension-api";
 import { DurableExtensions, PivotExtensions } from "@pivot/extension-api/chord";
 import type { PivotExtensionTable } from "@pivot/extension-api/chord";
 import type { S4Core } from "./api.ts";
@@ -33,6 +33,7 @@ import { migrateTicketNumbers } from "./ticket-names.ts";
 import { migrateLatchWaits } from "./migrate-latch.ts";
 import { migrateTicketRecords } from "./migrate-ticket-record.ts";
 import { listCursors, seedCursor } from "./source-cursors.ts";
+import { commitExtensionState, readExtensionState } from "./extension-state.ts";
 import { createTicketSpans } from "./telemetry.ts";
 import { createTicketTasks } from "./ticket-task.ts";
 import { allTicketsIn } from "./ticket-lookup.ts";
@@ -354,6 +355,11 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
             if (source.entry !== name) throw new CoreError("invalid_input", `cursors: the source ${source.entry} is not the entry ${name}`);
             await seedCursor(runtime, source, threadKey, after);
           }),
+      },
+      // The entry is this context's own name, never an argument: an extension cannot name another entry's store.
+      store: {
+        read: (key) => guarded(() => readExtensionState(runtime, name as EntryId, key)),
+        commit: (key, update) => guarded(() => commitExtensionState(runtime, name as EntryId, key, update)),
       },
     });
 

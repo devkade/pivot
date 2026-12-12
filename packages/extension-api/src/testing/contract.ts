@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
-import type { SourceCursors, ThreadCursor } from "../context.ts";
+import type { ExtensionStateValue, ExtensionStore, SourceCursors, ThreadCursor } from "../context.ts";
+import { copyValue, checkStoreFormat, checkStoreKey, commitToStore, STORE_FORMAT } from "../store.ts";
 import type { ThreadKey } from "../thread.ts";
 import type { SourceInstance, Trigger } from "../trigger.ts";
 
@@ -55,6 +56,47 @@ export function createMemoryCursors(): MemoryCursors {
     },
     get(source, threadKey) {
       return threadsOf(source).get(threadKey);
+    },
+  };
+}
+
+/**
+ * The core's side of `SourceContext.store` in memory: one entry's values, kept by the same model the core uses, so a
+ * write the core refuses is refused here too. `keys` is for a test that checks what an extension kept, not a scan an
+ * extension could ask the core for.
+ */
+export interface MemoryStore extends ExtensionStore {
+  readonly keys: readonly string[];
+  // The document's format as this store holds it, so a test can stand in for a newer Pivot's state.
+  format: number;
+}
+
+/** An in-memory `ExtensionStore`, with the keys it holds for a test to inspect. */
+export function createMemoryStore(): MemoryStore {
+  let values: Record<string, ExtensionStateValue> = {};
+  let format = STORE_FORMAT;
+  return {
+    get keys() {
+      return Object.keys(values);
+    },
+    get format() {
+      return format;
+    },
+    set format(next: number) {
+      format = next;
+    },
+    async read(key) {
+      checkStoreKey(key);
+      checkStoreFormat(format);
+      const value = values[key];
+      return value === undefined ? undefined : copyValue(value);
+    },
+    async commit(key, update) {
+      checkStoreFormat(format);
+      const { values: next, committed } = commitToStore(values, key, update);
+      values = next;
+      format = STORE_FORMAT;
+      return copyValue(committed);
     },
   };
 }

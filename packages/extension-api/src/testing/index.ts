@@ -1,8 +1,12 @@
 export { makeAssignment, makeTrigger } from "./builders.ts";
 export { createFakeHostServices } from "./fake-services.ts";
 export type { FakeHostServicesOptions } from "./fake-services.ts";
-export { createMemoryCursors, deferred, registerContract } from "./contract.ts";
-export type { ContractCase, Deferred, MemoryCursors } from "./contract.ts";
+export { createMemoryCursors, createMemoryStore, deferred, registerContract } from "./contract.ts";
+export type { ContractCase, Deferred, MemoryCursors, MemoryStore } from "./contract.ts";
+/** The store contract both implementations run, so a double cannot pass where the core refuses. */
+export { NEWER_FORMAT, storeContractCases } from "./store-contract.ts";
+/** One opened store, and the way to open it again after its holder restarts. */
+export type { StoreHarness } from "./store-contract.ts";
 export {
   createFakeExecutor,
   createFakeExecutorAdapter,

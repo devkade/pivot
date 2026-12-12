@@ -49,6 +49,15 @@ The model input is inline in the conversation entry that names the image: Main r
 A role difference must be written down with the reason the role needs it; a new attach point or contract follows
 [extension points and contracts](extension-points.md).
 
+A Source extension is handed `report`, `cursors` (where the core last recorded each Thread of it) and `store`. The store
+is the core's durable home for an extension's own state: one document per entry, holding that entry's keys, written
+atomically by `commit` and read back after a restart, at most 1 MiB for the entry's keys together and with no scan, so an
+extension that must find its records keeps their keys in one of them (`packages/core/src/extension-state.ts`, and the
+rules a write must meet in `packages/extension-api/src/store.ts`). The entry the core handed the context to owns that
+document, so one entry never reaches another's value, and the core never reads inside a value: an extension changes its
+own shape without the core changing. A Watchdog's read-only context refuses the store, because a watchdog observes and
+raises a Trigger and nothing else.
+
 ## Operations
 
 - **Host:** an always-on Mac; launchd keeps the supervisor running; sleep and automatic updates must not stop it.
