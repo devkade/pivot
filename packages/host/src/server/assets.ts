@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 const STATIC_FILES: Readonly<Record<string, string>> = {
   "index.html": "text/html; charset=utf-8",
   "app.js": "text/javascript; charset=utf-8",
+  "diagram.js": "text/javascript; charset=utf-8",
   "app.css": "text/css; charset=utf-8",
 };
 

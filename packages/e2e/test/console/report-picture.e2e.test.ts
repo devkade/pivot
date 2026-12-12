@@ -420,7 +420,7 @@ test("a file picture opens an HTML report in a frame with no scripts, and refuse
 // left edge reads as a left-aligned drawing beside a wide empty band.
 for (const { viewport, name } of viewports) {
   for (const colorScheme of ["light", "dark"] as const) {
-    test(`${viewport.width} wide, ${colorScheme}: a structure graph is centred in its card and meets a box at the middle of an edge`, async () => {
+    test(`${viewport.width} wide, ${colorScheme}: a stored structure graph renders with Pele, fits its card and expands with its theme`, async () => {
       const server = await startConsole({
         tickets: [{ ticketId: "T1", title: "Draw the graph", status: "working", updatedAt: AT }],
         entries: { T1: [{ id: "start", at: AT - 1, kind: "user", text: "draw the graph" }] },
@@ -430,69 +430,23 @@ for (const { viewport, name } of viewports) {
         try {
           server.push("T1", [{ id: "g1", at: AT, kind: "report", text: "Report: graph.", report: { state: "ready", text: "The shape:", ticketId: "T1", picture: structure } }]);
           const card = `${TICKET} .report-picture[data-picture="structure"]`;
-          await page.waitForSelector(`${card} svg.picture-svg`);
+          await page.waitForSelector(`${card} svg.pele`);
           const placed = await page.evaluate((selector) => {
-            const figure = document.querySelector(selector);
-            const wrap = figure?.querySelector(".diagramwrap");
+            const wrap = document.querySelector(`${selector} .diagramwrap`);
             const svg = wrap?.querySelector("svg");
-            if (figure === undefined || figure === null || wrap === undefined || wrap === null || svg === undefined || svg === null) return undefined;
-            const cardBox = wrap.getBoundingClientRect();
+            if (!wrap || !svg) return undefined;
+            const box = wrap.getBoundingClientRect();
             const drawn = svg.getBoundingClientRect();
-            const labels = [...svg.querySelectorAll("text")]
-              .filter((text) => text.getAttribute("font-size") === "12")
-              .map((text) => {
-                const box = text.parentElement?.querySelector("rect");
-                const value = box === null || box === undefined ? undefined : (box as SVGRectElement).getBoundingClientRect();
-                const line = text.getBoundingClientRect();
-                return value === undefined ? undefined : { off: line.x + line.width / 2 - (value.x + value.width / 2), anchor: text.getAttribute("text-anchor") };
-              });
-            return { left: drawn.x - cardBox.x, right: cardBox.x + cardBox.width - (drawn.x + drawn.width), cardWidth: cardBox.width, labels };
+            return { left: drawn.x - box.x, right: box.right - drawn.right, width: drawn.width, available: box.width,
+              nodes: svg.querySelectorAll(".pele-node").length, text: svg.textContent,
+              background: getComputedStyle(svg).getPropertyValue("--pele-bg").trim() };
           }, card);
-          assert.ok(placed !== undefined, "the graph is drawn in its card");
-          assert.ok(Math.abs(placed.left - placed.right) <= 1, `the drawing is centred in its card (${placed.left} px left, ${placed.right} px right of ${placed.cardWidth} px)`);
-          assert.equal(placed.labels.length, 5, "every box has its label and the drawing has no other 12 px line");
-          for (const label of placed.labels) {
-            assert.ok(label !== undefined, "a label still sits in a box");
-            assert.equal(label.anchor, "middle", "a label is centred on its box's middle, not started there");
-            assert.ok(Math.abs(label.off) <= 1, `a label sits on its box's middle (${label.off} px off)`);
-          }
-          // The arrows, by the browser's own reading of each path: the ends meeting one edge of one box straddle that
-          // edge's middle, which is what a centred label promises a reader.
-          const anchors = await page.evaluate((selector) => {
-            const svg = document.querySelector(`${selector} svg`);
-            if (svg === null) return undefined;
-            const boxes = [...svg.querySelectorAll("rect[rx='4']")].map((rect) => {
-              const r = rect as SVGRectElement;
-              return { x: r.x.baseVal.value, y: r.y.baseVal.value, w: r.width.baseVal.value, h: r.height.baseVal.value };
-            });
-            const ends = [...svg.querySelectorAll("path[marker-end]")].flatMap((path) => {
-              const p = path as SVGPathElement;
-              const from = p.getPointAtLength(0);
-              const to = p.getPointAtLength(p.getTotalLength());
-              return [{ x: from.x, y: from.y }, { x: to.x, y: to.y }];
-            });
-            return { boxes, ends };
-          }, card);
-          assert.ok(anchors !== undefined, "the arrows are in the drawing");
-          const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.01;
-          const meeting = new Map<string, number[]>();
-          for (const point of anchors.ends) {
-            const found = anchors.boxes.findIndex((box) => point.x >= box.x - 0.01 && point.x <= box.x + box.w + 0.01 && point.y >= box.y - 0.01 && point.y <= box.y + box.h + 0.01);
-            assert.ok(found >= 0, `an arrow's end (${point.x}, ${point.y}) meets a box`);
-            const box = anchors.boxes[found] as { x: number; y: number; w: number; h: number };
-            const side = near(point.y, box.y) ? "top" : near(point.y, box.y + box.h) ? "bottom" : near(point.x, box.x) ? "left" : near(point.x, box.x + box.w) ? "right" : "";
-            assert.notEqual(side, "", `an arrow's end (${point.x}, ${point.y}) meets a box's edge, not its corner`);
-            const along = side === "top" || side === "bottom" ? point.x : point.y;
-            meeting.set(`${found}:${side}`, [...(meeting.get(`${found}:${side}`) ?? []), along]);
-          }
-          assert.ok(meeting.size >= 6, `the arrows meet the boxes' edges (${meeting.size} edges)`);
-          for (const [key, along] of meeting) {
-            const box = anchors.boxes[Number(key.split(":")[0])] as { x: number; y: number; w: number; h: number };
-            const vertical = key.endsWith("left") || key.endsWith("right");
-            const middle = (Math.min(...along) + Math.max(...along)) / 2;
-            const center = vertical ? box.y + box.h / 2 : box.x + box.w / 2;
-            assert.ok(Math.abs(middle - center) < 0.01, `the arrows on a box's ${key.split(":")[1]} are centred on that edge (${middle} is not ${center})`);
-          }
+          assert.ok(placed);
+          assert.ok(placed.width <= placed.available + 1, "the graph fits even a phone card");
+          assert.ok(Math.abs(placed.left - placed.right) <= 1, "the graph is centred");
+          assert.equal(placed.nodes, 5);
+          for (const label of ["person", "Main", "core", "sqlite", "Executor", "asks", "spawns", "writes", "reads", "retries", "hands off"]) assert.ok(placed.text?.includes(label), label);
+          assert.notEqual(placed.background, "", "the SVG inherits the console theme");
           await page.locator(card).scrollIntoViewIfNeeded();
           await shot(page, `structure-${name}-${colorScheme}`);
           // The viewer's copy is placed by its own size and the fit: the card's centring must not travel with it.

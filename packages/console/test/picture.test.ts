@@ -12,36 +12,6 @@ after(closeLoader);
 
 const render = (picture: Picture) => draw(createElement(part.ReportPicture, { picture }));
 
-const NUMBER = /-?\d+(?:\.\d+)?/g;
-
-/** The two points an arrow's `d` joins, in the drawing's own units: its first pair, and its last (relative when `c`). */
-function arrowEnds(d: string): { readonly from: readonly number[]; readonly to: readonly number[] } {
-  const numbers = (d.match(NUMBER) ?? []).map(Number);
-  const x = numbers[0] ?? 0;
-  const y = numbers[1] ?? 0;
-  const ex = numbers.at(-2) ?? 0;
-  const ey = numbers.at(-1) ?? 0;
-  return d.includes("c ") ? { from: [x, y], to: [x + ex, y + ey] } : { from: [x, y], to: [ex, ey] };
-}
-
-interface Box {
-  readonly x: number;
-  readonly y: number;
-  readonly w: number;
-  readonly h: number;
-}
-
-const onBox = (box: Box, point: readonly number[]): "top" | "bottom" | "left" | "right" | undefined => {
-  const [x, y] = [point[0] ?? 0, point[1] ?? 0];
-  const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.01;
-  if (x < box.x - 0.01 || x > box.x + box.w + 0.01 || y < box.y - 0.01 || y > box.y + box.h + 0.01) return undefined;
-  if (near(y, box.y)) return "top";
-  if (near(y, box.y + box.h)) return "bottom";
-  if (near(x, box.x)) return "left";
-  if (near(x, box.x + box.w)) return "right";
-  return undefined;
-};
-
 test("a sequence draws actors and arrows as a diagram, with the text behind a toggle", () => {
   const root = render({
     type: "sequence",
@@ -58,113 +28,26 @@ test("a sequence draws actors and arrows as a diagram, with the text behind a to
   assert.match(only(root, "picture-toggle").textContent, /텍스트로 보기/);
 });
 
-test("a structure is a graph: every node, an arrow per edge, and the edges named in the drawing", () => {
+test("stored graphs keep the readable edge list before the lazy renderer loads", () => {
   const root = render({
     type: "structure",
-    nodes: [
-      { id: "person", label: "person" },
-      { id: "core", label: "core", group: "server" },
-      { id: "db", label: "db", group: "server" },
-    ],
-    edges: [
-      { from: "person", to: "core", label: "asks" },
-      { from: "core", to: "db", label: "writes" },
-    ],
+    nodes: [{ id: "person", label: "person" }, { id: "core", label: "core", group: "server" }],
+    edges: [{ from: "person", to: "core", label: "asks" }, { from: "core", to: "core", label: "retry" }],
   });
   assert.equal(tagged(root, "picture-structure").length, 1);
-  const svg = only(root, "picture-svg");
-  for (const label of ["person", "core", "db"]) assert.match(svg.textContent, new RegExp(label));
-  assert.match(svg.textContent, /asks/, "an edge keeps its label in the drawing");
-  const arrows = walk(svg).filter((node) => node.tagName === "path" && String(node.getAttribute("markerEnd") ?? "").includes("url(#"));
-  assert.equal(arrows.length, 2, "one arrow per edge, and no unconnected boxes");
+  assert.match(root.textContent, /person → core: asks/);
+  assert.match(root.textContent, /core → core: retry/);
+  assert.doesNotMatch(root.textContent, /flowchart TB|n0/);
+  assert.match(root.textContent, /asks/);
+  assert.match(root.textContent, /retry/);
   assert.equal(only(root, "picture-toggle").textContent, "텍스트로 보기");
 });
 
-test("a graph draws a loop for an edge that returns to its own node", () => {
-  const root = render({ type: "structure", nodes: [{ id: "worker", label: "worker" }], edges: [{ from: "worker", to: "worker", label: "retries" }] });
-  const svg = only(root, "picture-svg");
-  const arrows = walk(svg).filter((node) => node.tagName === "path" && node.getAttribute("markerEnd") !== undefined);
-  assert.equal(arrows.length, 1, "the loop is drawn as one arrow back to its own node");
-  assert.match(svg.textContent, /retries/);
-});
-
-test("a graph centers each box's label, and meets a box at the middle of the edge an arrow faces", () => {
-  // The person's report was that the drawing sits left inside its card, which is the page's business and is measured in
-  // `report-picture.e2e.test.ts`. This reads the drawing itself: every box's label is centred on its box, and the arrows
-  // meeting one edge are centred on that edge. The loop is what fails on the base branch, by 1 px: its two ends centred
-  // 216 where the node's middle is 215.
-  const root = render({
-    type: "structure",
-    nodes: [
-      { id: "person", label: "person" },
-      { id: "core", label: "core", group: "server" },
-      { id: "db", label: "db", group: "server" },
-      { id: "worker", label: "worker" },
-    ],
-    edges: [
-      { from: "person", to: "core", label: "asks" },
-      { from: "core", to: "db", label: "writes" },
-      { from: "db", to: "core", label: "reads" },
-      { from: "core", to: "core", label: "retries" },
-      { from: "core", to: "worker" },
-    ],
-  });
-  const svg = only(root, "picture-svg");
-  const boxes: Box[] = walk(svg)
-    .filter((node) => node.tagName === "rect" && node.getAttribute("rx") === "4")
-    .map((node) => ({ x: Number(node.getAttribute("x")), y: Number(node.getAttribute("y")), w: Number(node.getAttribute("width")), h: Number(node.getAttribute("height")) }));
-  assert.equal(boxes.length, 4, "one box per node");
-  const labels = walk(svg).filter((node) => node.tagName === "text" && node.getAttribute("fontSize") === "12");
-  assert.equal(labels.length, boxes.length, "one label per box, and no other 12 px line in the drawing");
-  for (const box of boxes) {
-    const label = labels.find((node) => Math.abs(Number(node.getAttribute("x")) - (box.x + box.w / 2)) < 0.01);
-    assert.ok(label !== undefined, `a box's label sits on the box's own middle (${JSON.stringify(box)})`);
-    assert.equal(label.getAttribute("textAnchor"), "middle", "the label is centred on that point, not started there");
-  }
-  const ends = walk(svg)
-    .filter((node) => node.tagName === "path" && String(node.getAttribute("markerEnd") ?? "").includes("url("))
-    .flatMap((node) => Object.values(arrowEnds(node.getAttribute("d") ?? "")));
-  assert.equal(ends.length, 10, "both ends of every arrow");
-  // The arrows meeting one edge of one box are centred on it together: two for the loop that leaves and returns on the
-  // same side, one otherwise.
-  const meeting = new Map<string, number[]>();
-  for (const point of ends) {
-    const box = boxes.find((each) => onBox(each, point) !== undefined);
-    assert.ok(box !== undefined, `an arrow's end ${JSON.stringify(point)} meets a box`);
-    const side = onBox(box, point) ?? "";
-    const key = `${boxes.indexOf(box)}:${side}`;
-    const along = side === "top" || side === "bottom" ? (point[0] ?? 0) : (point[1] ?? 0);
-    meeting.set(key, [...(meeting.get(key) ?? []), along]);
-  }
-  for (const [key, along] of meeting) {
-    const [index, side] = key.split(":");
-    const box = boxes[Number(index)] as Box;
-    const middle = (Math.min(...along) + Math.max(...along)) / 2;
-    const center = side === "top" || side === "bottom" ? box.x + box.w / 2 : box.y + box.h / 2;
-    assert.ok(Math.abs(middle - center) < 0.01, `the arrows on a box's ${side} are centred on that edge (${middle} is not ${center})`);
-  }
-});
-
-test("a cyclic graph leaves no empty layer, so every node still draws", () => {
-  // The level pass pushes every node off level 0: `a` sits below `c`, and `b` and `c` below each other. The layout must
-  // skip the levels no node landed on instead of reading the hole as a layer (#480).
-  const root = render({
-    type: "structure",
-    nodes: [
-      { id: "a", label: "a" },
-      { id: "b", label: "b" },
-      { id: "c", label: "c" },
-    ],
-    edges: [
-      { from: "b", to: "c" },
-      { from: "c", to: "b" },
-      { from: "c", to: "a" },
-    ],
-  });
-  const svg = only(root, "picture-svg");
-  const arrows = walk(svg).filter((node) => node.tagName === "path" && node.getAttribute("markerEnd") !== undefined);
-  assert.equal(arrows.length, 3, "every edge of a cyclic graph is still drawn");
-  for (const label of ["a", "b", "c"]) assert.match(svg.textContent, new RegExp(label), `the graph still draws ${label}`);
+test("new Pele pictures keep source and the text toggle available", () => {
+  const root = render({ type: "pele", source: "flowchart LR\nA --> B" });
+  assert.equal(tagged(root, "picture-pele").length, 1);
+  assert.match(root.textContent, /A --> B/);
+  assert.equal(only(root, "picture-toggle").textContent, "텍스트로 보기");
 });
 
 test("a stored structure still draws its columns, so an old Report keeps its picture", () => {

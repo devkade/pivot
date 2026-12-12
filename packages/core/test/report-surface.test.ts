@@ -5,7 +5,7 @@ import { CoreError } from "../src/errors.ts";
 import { checkReportParts, lowerReportSurface, tryLowerReportSurface } from "../src/report-surface.ts";
 import { checkSurface } from "../src/surface-schema.ts";
 
-const picture = { type: "structure", nodes: [{ id: "build", label: "build" }, { id: "pass", label: "pass" }], edges: [{ from: "build", to: "pass" }] } as const;
+const picture = { type: "pele", source: "flowchart LR\nbuild --> pass" } as const;
 
 const parts = {
   how: "Rebuilt the wrapper.",

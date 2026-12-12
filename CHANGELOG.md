@@ -18,6 +18,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- Report diagrams use `type: "pele"` with Mermaid-syntax source, rendered on demand by Pele with the console's theme,
+  source toggle and expanded viewer. Stored `structure` graphs and `mermaid` pictures remain readable; new Reports
+  no longer offer either kind. Markdown Mermaid fences share the renderer, replacing the Mermaid runtime dependency
+  (`report-pele.test.ts`, `structure-source.test.ts`, `report-pele.e2e.test.ts`, `report-picture.e2e.test.ts`).
 - The host's `/api/say` accepts up to four images, including image-only messages. Uploads are sniffed from bytes,
   decoded and prepared once before Main receives them, with a 1568 px maximum edge, 200 px minimum short edge and
   1 MB base64 target. SVG, damaged or oversized uploads and image input when processing is disabled are refused

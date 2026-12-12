@@ -23,9 +23,9 @@ test("the advertised picture schema excludes tables and explains the Markdown pa
   assert.equal(compile(reportPictureSchema).validate(table).ok, false);
   const description = String(reportPictureSchema.description ?? "");
   assert.match(description, /Markdown.*(?:text|how)/i);
-  assert.equal(createHash("sha256").update(description).digest("hex"), "f5246aaa800d32bfbaf288387863ad28856233b0f049b1ebe01406ded5459b6f", "pin the model-facing picture guidance (587 characters, including video)");
+  assert.equal(createHash("sha256").update(description).digest("hex"), "c0746320cae1624b11c0de7ab44dc026668083aba2737bfea45534a742772da7", "pin the model-facing picture guidance (529 characters, Pele replaces structure)");
   assert.equal(compile(reportPictureSchema).validate({ type: "file", path: "evidence/clip.mp4", kind: "video" }).ok, true);
-  assert.equal(compile(reportPictureSchema).validate({ type: "structure", nodes: [{ id: "web", label: "web" }], edges: [{ from: "web", to: "web" }] }).ok, true);
+  assert.equal(compile(reportPictureSchema).validate({ type: "pele", source: "flowchart LR\nweb --> web" }).ok, true);
 });
 
 test("new table pictures are refused with actionable guidance in every Report slot", () => {
@@ -51,9 +51,9 @@ test("the real report tool gives Markdown guidance before schema validation, wit
   assert.equal(tool.prepareArguments?.(args), args, "valid arguments are passed unchanged to normal schema validation");
 });
 
-test("a new structure is a graph, and the old columns form is refused with the graph to send", () => {
+test("new structure pictures are refused with Pele source guidance", () => {
   const columns = { type: "structure", columns: [["web"], ["api"]] };
-  const graphError = (error: unknown): boolean => error instanceof CoreError && error.code === "invalid_input" && /nodes and edges/.test(error.message);
+  const graphError = (error: unknown): boolean => error instanceof CoreError && error.code === "invalid_input" && /pele/.test(error.message);
   assert.throws(() => checkReportPicture(columns), graphError);
   assert.throws(() => checkReportBody([{ kind: "picture", picture: columns }]), graphError);
   const extensions = createCoreExtensions(() => { throw new Error("preparation must not read runtime state"); }, {} as never);

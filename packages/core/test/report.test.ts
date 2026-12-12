@@ -264,7 +264,7 @@ test("a Report may carry an ordered body with several pictures, and never parts 
     const trigger = await messenger.emit({ text: "body work", addressed: false });
     const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "body work" });
     await whenAssigned(pivot, telemetry, ticketId);
-    const graph = { type: "structure", nodes: [{ id: "person", label: "person" }, { id: "core", label: "core" }], edges: [{ from: "person", to: "core", label: "asks" }] } as const;
+    const graph = { type: "pele", source: "flowchart LR\nperson -->|asks| core" } as const;
     const body = [
       { kind: "markdown", text: "The person asks the core." },
       { kind: "picture", picture: graph },
@@ -298,7 +298,7 @@ test("a Report may carry an ordered body with several pictures, and never parts 
     }
     await assert.rejects(
       core.report({ ticketId, state: "progress", text: "old columns", body: [{ kind: "picture", picture: { type: "structure", columns: [["api"], ["db"]] } }] } as never),
-      (error: unknown) => error instanceof CoreError && error.code === "invalid_input" && /nodes and edges/.test(error.message),
+      (error: unknown) => error instanceof CoreError && error.code === "invalid_input" && /pele/.test(error.message),
       "a new Report sends a graph, and is told so when it sends the old columns",
     );
     const entry = (await core.entries({ conversation: "main", limit: 20 })).items.find((item) => item.kind === "report" && item.report?.text === "with a body");

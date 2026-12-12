@@ -1,24 +1,25 @@
 import type { ReportChartLabels, ReportPicture, StoredReportPicture } from "@pivot/extension-api";
 import { compile } from "@earendil-works/pi-schema";
 import { CoreError } from "./errors.ts";
-import { legacyReportColumnsSchema, legacyReportTableSchema, reportPictureSchema } from "./report-picture-schema.ts";
+import { legacyReportColumnsSchema, legacyReportGraphSchema, legacyReportMermaidSchema, legacyReportTableSchema, reportPictureSchema } from "./report-picture-schema.ts";
 import { isRecord } from "./type-guards.ts";
 
 const validator = compile(reportPictureSchema);
 const legacyTableValidator = compile(legacyReportTableSchema);
 const legacyColumnsValidator = compile(legacyReportColumnsSchema);
+const legacyGraphValidator = compile(legacyReportGraphSchema);
+const legacyMermaidValidator = compile(legacyReportMermaidSchema);
 
 const invalid = (message: string): CoreError => new CoreError("invalid_input", `report: picture ${message}`);
 
 /**
- * Keep a stale Executor's picture refusal actionable: a table belongs in Markdown, and a structure is a graph of nodes
- * and edges rather than boxes in columns. Both shapes still read from storage; only a new write is refused.
+ * Keep stale Executors' refusals actionable. Stored pictures remain readable; new diagrams use Pele source.
  */
 export function refuseOldPictureShape(value: unknown): void {
   if (!isRecord(value)) return;
   if (value.type === "table") throw invalid('type "table" is not supported in new Reports or option previews; write a Markdown table in text or a markdown block instead');
-  if (value.type === "structure" && Array.isArray(value.columns)) {
-    throw invalid('the columns form of type "structure" is not supported in new Reports: send nodes and edges, so the diagram shows what connects to what');
+  if (value.type === "structure" || value.type === "mermaid") {
+    throw invalid('send {type:"pele", source} with Mermaid-syntax source for diagrams in new Reports');
   }
 }
 
@@ -61,6 +62,18 @@ export function readReportPicture(value: unknown): StoredReportPicture | undefin
       const parsed = legacyColumnsValidator.validate(value);
       return parsed.ok ? (parsed.value as StoredReportPicture) : undefined;
     }
+    if (isRecord(value) && value.type === "structure") {
+      const parsed = legacyGraphValidator.validate(value);
+      if (!parsed.ok) return undefined;
+      const ids = parsed.value.nodes.map((node) => node.id);
+      const known = new Set(ids);
+      if (known.size !== ids.length || parsed.value.edges.some((edge) => !known.has(edge.from) || !known.has(edge.to))) return undefined;
+      return parsed.value;
+    }
+    if (isRecord(value) && value.type === "mermaid") {
+      const parsed = legacyMermaidValidator.validate(value);
+      return parsed.ok ? parsed.value : undefined;
+    }
     return checkReportPicture(value);
   } catch {
     return undefined;
@@ -87,19 +100,6 @@ export function checkReportPicture(value: unknown): ReportPicture {
         if (!known.has(message.from) || !known.has(message.to)) throw invalid(`sequence message ${at} names an actor that is not in actors`);
       }
       return { type: "sequence", actors: picture.actors, messages: picture.messages };
-    }
-    case "structure": {
-      const ids = picture.nodes.map((node) => node.id);
-      if (new Set(ids).size !== ids.length) throw invalid("structure node ids must be distinct");
-      const known = new Set(ids);
-      for (const [at, edge] of picture.edges.entries()) {
-        if (!known.has(edge.from) || !known.has(edge.to)) throw invalid(`structure edge ${at} names a node the graph does not list`);
-      }
-      return {
-        type: "structure",
-        nodes: picture.nodes.map((node) => ({ id: node.id, label: node.label, ...(node.group === undefined ? {} : { group: node.group }) })),
-        edges: picture.edges.map((edge) => ({ from: edge.from, to: edge.to, ...(edge.label === undefined ? {} : { label: edge.label }) })),
-      };
     }
     case "chart": {
       if (picture.variant === "scatter") {
@@ -128,8 +128,8 @@ export function checkReportPicture(value: unknown): ReportPicture {
         }),
       };
     }
-    case "mermaid":
-      return { type: "mermaid", source: picture.source };
+    case "pele":
+      return { type: "pele", source: picture.source };
     case "file":
       return { type: "file", path: checkPath(picture.path), kind: picture.kind };
   }

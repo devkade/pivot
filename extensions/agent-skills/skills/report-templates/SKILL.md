@@ -33,9 +33,9 @@ A Report that lists pull requests says what each one contains before its numbers
 
 A new Report writes `body`: an ordered list of blocks, read top to bottom. `markdown` is prose, `picture` is one structured picture, `changed` is the files a change touched, `commands` is what was run and printed, and `next` is display-only follow-up choices. Put each block where a reader needs it, so a claim, the picture that proves it and the sentence that reads the picture sit together. A body may carry several pictures; nothing caps it at one. Leave `parts` to Reports written before bodies existed: it fixes the section order and allows a single picture.
 
-## Pictures: graph or sequence
+## Pictures: relationships or messages
 
-Use a `structure` graph when the evidence is what connects to what: `nodes` with an id and a label, and labelled `edges` saying what passes between them. `group` names the container several nodes belong to. Use a `sequence` for messages in time order between a few actors. Charts compare numbers, tree/diff/code carry excerpts, and a `file` picture shows an artifact. A picture never replaces the sentence that draws its conclusion, and repeating a picture is better than one diagram stretched to carry two claims.
+Use `{type:"pele", source}` with Mermaid syntax rendered by Pele for relationships. Label arrows with what passes between parts; use subgraphs for containers. For example, `{type:"pele", source:"flowchart LR\nA -->|request| B"}`. Source is at most 20,000 characters; links and images are disabled. Use a `sequence` for compact message exchanges, or Pele's `sequenceDiagram` for richer sequence syntax. Charts compare numbers, tree/diff/code carry excerpts, and a `file` picture shows an artifact. A picture never replaces the sentence that draws its conclusion, and repeating a picture is better than one diagram stretched to carry two claims.
 
 ## Options without preview cards
 
@@ -49,6 +49,6 @@ Cells hold short values only: area, PR number, count or a one-line summary. Use 
 
 ## Structured pictures and separate documents
 
-Reserve pictures for what Markdown cannot show well: graphs, sequence diagrams, charts, or tree/diff/code when useful; an image file can show an artifact. Diagrams and charts must be structured objects, never Markdown/Mermaid blocks or mermaid pictures. Do not use Markdown file pictures or embed whole documents inline. A `structure` picture is a graph of nodes and edges; the old columns form is refused in a new Report.
+Reserve pictures for what Markdown cannot show well: graphs, sequence diagrams, charts, or tree/diff/code when useful; an image file can show an artifact. Diagrams use Pele source pictures, never Markdown fences; charts use structured objects. Do not use Markdown file pictures or embed whole documents inline. New Reports refuse `structure` and `mermaid` pictures; stored graphs and Mermaid pictures remain readable.
 
-Keep long documents in a separate file. Give an available entry link in `text` or prose for opening separately; if no open URL exists, give the file path and say so rather than inventing a link. Short prose, ordinary Markdown tables and clickable links remain useful. These are authoring rules, not changes to the runtime's accepted picture kinds.
+Keep long documents in a separate file. Give an available entry link in `text` or prose for opening separately; if no open URL exists, give the file path and say so rather than inventing a link. Short prose, ordinary Markdown tables and clickable links remain useful. The runtime schema lists the accepted picture kinds.

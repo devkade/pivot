@@ -14,16 +14,15 @@ for (const [kind, example] of Object.entries(reportTemplateExamples)) {
     if (kind === "code") {
       assert.equal(kindsOf(body, "changed").length, 1, "a code Report says what changed");
       const [graph] = picturesOf(body);
-      assert.equal(graph?.type, "structure", "the flow is a real graph");
-      assert.ok(graph?.type === "structure" && "nodes" in graph && graph.edges.length > 0, "a structure with no edges proves nothing");
+      assert.equal(graph?.type, "pele", "the flow uses Pele source");
+      assert.ok(graph?.type === "pele" && graph.source.includes("-->|"), "the diagram names what passes between parts");
     }
     if (kind === "research") assert.equal(picturesOf(body).some((picture) => picture.type === "chart"), true);
     if (kind === "prototype") {
       assert.match(example.text, /https:\/\//);
       const [graph] = picturesOf(body);
-      assert.equal(graph?.type, "structure");
-      assert.ok(graph?.type === "structure" && "edges" in graph && graph.edges.length >= 3, "the prototype example draws a flow, not four unrelated boxes");
-      assert.ok(graph?.type === "structure" && "edges" in graph && graph.edges.every((edge) => edge.label !== undefined), "every step says what moves the user on");
+      assert.equal(graph?.type, "pele");
+      assert.ok(graph?.type === "pele" && (graph.source.match(/-->\|/g)?.length ?? 0) >= 3, "the prototype draws labelled steps");
     }
     if (kind === "plan") {
       assert.equal(kindsOf(body, "changed").length, 0, "a plan proposes no changes to report as made");

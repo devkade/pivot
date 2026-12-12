@@ -261,21 +261,30 @@ function releaseWithConsole(t: TestContext, build: string) {
   return f;
 }
 
-test("a release archive carries the three page files built from its tag, beside the tree's own entries", (t) => {
+test("a release archive carries the four page files built from its tag, beside the tree's own entries", (t) => {
+  const f = releaseWithConsole(t, `node -e "const fs = process.getBuiltinModule('fs'); fs.mkdirSync('dist', { recursive: true }); for (const name of ['index.html', 'app.js', 'app.css', 'diagram.js']) fs.writeFileSync('dist/' + name, name)"`);
+  const built = f.run(process.execPath, [builder, "v1.0.0", join(f.published, "v1.0.0")]);
+  assert.equal(built.status, 0, built.stderr);
+  const listed = f.run("tar", ["-tzf", join(f.published, "v1.0.0", archive)]).stdout.split("\n");
+  for (const name of ["index.html", "app.js", "app.css", "diagram.js"]) assert.ok(listed.includes(`packages/console/dist/${name}`), name);
+  assert.ok(listed.includes("packages/console/package.json"));
+  assert.equal(readdirSync(dirname(f.home)).filter((name) => name.startsWith("pivot-release-page-")).length, 0, "the scratch copy is gone");
+});
+
+test("a release archive carries an older tag whose renderer is bundled in app.js", (t) => {
   const f = releaseWithConsole(t, `node -e "const fs = process.getBuiltinModule('fs'); fs.mkdirSync('dist', { recursive: true }); for (const name of ['index.html', 'app.js', 'app.css']) fs.writeFileSync('dist/' + name, name)"`);
   const built = f.run(process.execPath, [builder, "v1.0.0", join(f.published, "v1.0.0")]);
   assert.equal(built.status, 0, built.stderr);
   const listed = f.run("tar", ["-tzf", join(f.published, "v1.0.0", archive)]).stdout.split("\n");
   for (const name of ["index.html", "app.js", "app.css"]) assert.ok(listed.includes(`packages/console/dist/${name}`), name);
-  assert.ok(listed.includes("packages/console/package.json"));
-  assert.equal(readdirSync(dirname(f.home)).filter((name) => name.startsWith("pivot-release-page-")).length, 0, "the scratch copy is gone");
+  assert.ok(!listed.includes("packages/console/dist/diagram.js"));
 });
 
 // The page's build tools are devDependencies; a production or omit-dev environment (a shell with NODE_ENV=production,
 // or npm's own omit setting) must not drop them from the release build's install, which pnpm does not read them for.
 test("a release build installs the console's dev dependencies even when the environment omits them", (t) => {
   // The dev dependency is linked beside the package that declares it, which is where pnpm puts it.
-  const f = releaseWithConsole(t, `node -e "const fs = process.getBuiltinModule('fs'); if (!fs.existsSync('node_modules/fixture-tool/package.json')) process.exit(1); fs.mkdirSync('dist', { recursive: true }); for (const name of ['index.html', 'app.js', 'app.css']) fs.writeFileSync('dist/' + name, name)"`);
+  const f = releaseWithConsole(t, `node -e "const fs = process.getBuiltinModule('fs'); if (!fs.existsSync('node_modules/fixture-tool/package.json')) process.exit(1); fs.mkdirSync('dist', { recursive: true }); for (const name of ['index.html', 'app.js', 'app.css', 'diagram.js']) fs.writeFileSync('dist/' + name, name)"`);
   const tool = join(f.repo, "vendor/fixture-tool");
   mkdirSync(tool, { recursive: true });
   writeFileSync(join(tool, "package.json"), '{"name":"fixture-tool","version":"1.0.0"}');

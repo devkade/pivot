@@ -52,7 +52,7 @@ for (const viewport of [{ ...DESKTOP, height: 1000 }, PHONE]) {
           const box = await img.boundingBox();
           assert.ok(box !== null && box.width <= viewport.width, "images fit the conversation");
         }
-        await main.locator(".diagramwrap svg.flowchart").waitFor();
+        await main.locator(".diagramwrap svg.pele-flowchart").waitFor();
         assert.match((await main.locator("table").textContent()) ?? "", /MarkdownInline/);
         assert.match((await main.locator("ul").textContent()) ?? "", /Lists work/);
         assert.match((await main.locator('.code-block[data-lang="ts"]').textContent()) ?? "", /const ready = true/);
@@ -66,7 +66,7 @@ for (const viewport of [{ ...DESKTOP, height: 1000 }, PHONE]) {
         }
         server.partial("main", { gen: "media-stream", since: Date.now(), blocks: [{ index: 0, kind: "text", text, closed: true }] });
         await main.locator(".row.streaming .markdown-image").first().waitFor();
-        await main.locator(".row.streaming .diagramwrap svg.flowchart").waitFor();
+        await main.locator(".row.streaming .diagramwrap svg.pele-flowchart").waitFor();
         assert.match((await main.locator(".row.streaming table").textContent()) ?? "", /MarkdownInline/);
         await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>(".row.streaming img")].some((img) => img.alt === "Local image" && img.complete && img.naturalWidth > 0));
         assert.deepEqual(errors, [], "Main media draws without script errors");
