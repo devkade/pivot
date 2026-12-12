@@ -1,8 +1,9 @@
+// `pnpm --filter @pivot/host run setup`: ask an extension's own questions and write the resulting settings entry.
 import { homedir } from "node:os";
 import { createInterface } from "node:readline/promises";
 import type { SetupChoice } from "@pivot/extension-api";
-import { configPath } from "./config.ts";
-import { runSetup } from "./setup.ts";
+import { configPath } from "../config.ts";
+import { runSetup } from "../setup.ts";
 
 async function choose(question: string, choices: readonly SetupChoice[]): Promise<string> {
   const rl = createInterface({ input: process.stdin, output: process.stdout });

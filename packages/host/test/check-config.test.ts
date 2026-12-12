@@ -196,7 +196,7 @@ test("check-config: a broken settings file fails once, and a deployment without 
   assert.match(invalid[0]!, /^extensions\.chat\.settings/);
 });
 
-const cliScript = fileURLToPath(new URL("../src/check-config-cli.ts", import.meta.url));
+const cliScript = fileURLToPath(new URL("../src/cli/check-config-cli.ts", import.meta.url));
 
 test("check-config: the command, with the real messenger package, checks the bot against agent-messenger's store", async () => {
   const home = join(dir, "cli-home");

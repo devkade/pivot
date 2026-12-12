@@ -1,6 +1,7 @@
-import { readStatusSettings, systemTimeZone } from "./config.ts";
-import { STORAGE_PATH } from "./paths.ts";
-import { formatStatus, readStatusOf, StatusError, type StatusServer } from "./status.ts";
+// `pnpm --filter @pivot/host run status`: print one offline block about this instance — tickets, store, server, tailnet.
+import { readStatusSettings, systemTimeZone } from "../config.ts";
+import { STORAGE_PATH } from "../paths.ts";
+import { formatStatus, readStatusOf, StatusError, type StatusServer } from "../status.ts";
 
 // The zone `status` prints times in, and whether the HTTP server runs. A settings file that cannot be read is not this
 // command's job to report: the host's own check-config names the problem, and status still answers, on the machine's

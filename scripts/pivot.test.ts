@@ -107,9 +107,9 @@ function seedRuntime(f: Sandbox) {
   const host = join(f.repo, "packages/host");
   const entries = join(host, "src");
   const launchd = join(host, "launchd");
-  for (const dir of [entries, launchd, join(host, "test"), join(f.repo, "extensions/sample"), join(f.repo, "scripts")]) mkdirSync(dir, { recursive: true });
+  for (const dir of [entries, join(entries, "cli"), launchd, join(host, "test"), join(f.repo, "extensions/sample"), join(f.repo, "scripts")]) mkdirSync(dir, { recursive: true });
   copyFileSync(source("./deploy.sh"), join(f.repo, "scripts/deploy.sh"));
-  for (const path of ["src/launchd-cli.ts", "src/launchd.ts", "src/paths.ts", "launchd/ai.pivot.bot.plist.in"]) {
+  for (const path of ["src/cli/launchd-cli.ts", "src/launchd.ts", "src/paths.ts", "launchd/ai.pivot.bot.plist.in"]) {
     copyFileSync(source(`../packages/host/${path}`), join(host, path));
   }
   writeFileSync(join(f.repo, "package.json"), '{"name":"fixture","private":true,"type":"module"}');
@@ -122,20 +122,24 @@ function seedRuntime(f: Sandbox) {
   writeFileSync(join(f.repo, "internal.txt"), "not for distribution\n");
   const dependencies = f.run("pnpm", ["install", "--lockfile-only", "--ignore-scripts", "--offline"]);
   assert.equal(dependencies.status, 0, dependencies.stderr);
-  writeFileSync(join(entries, "migrate-cli.ts"), `import { readFileSync, writeFileSync } from 'node:fs';
+  writeFileSync(join(entries, "cli", "migrate-cli.ts"), `import { readFileSync, writeFileSync } from 'node:fs';
 if (process.argv[2] !== '--settings-only') process.exit(2);
 const config = process.env.CONFIG!;
 writeFileSync(config, readFileSync(config, 'utf8').replace('plugins', 'extensions'));
 `);
-  writeFileSync(join(entries, "check-config-cli.ts"), `import { readFileSync } from 'node:fs';
-if (process.env.BAD_CONFIG || readFileSync(new URL('./behavior', import.meta.url), 'utf8') === 'bad-config' ||
+  writeFileSync(join(entries, "cli", "check-config-cli.ts"), `import { readFileSync } from 'node:fs';
+if (process.env.BAD_CONFIG || readFileSync(new URL('../behavior', import.meta.url), 'utf8') === 'bad-config' ||
     !('extensions' in JSON.parse(readFileSync(process.env.CONFIG!, 'utf8')))) process.exit(78);
 `);
-  for (const name of ["status", "prompts", "setup", "supervisor"]) {
-    writeFileSync(join(entries, `${name}-cli.ts`), `console.log('${name}', JSON.stringify(process.argv.slice(2)), process.cwd(), process.env.PIVOT_HOME ?? 'default');
+  // `supervisor-cli.ts` stays beside `src/`: the launchd plist names that path, and this fixture mirrors the tree.
+  for (const name of ["status", "prompts", "setup"]) {
+    writeFileSync(join(entries, "cli", `${name}-cli.ts`), `console.log('${name}', JSON.stringify(process.argv.slice(2)), process.cwd(), process.env.PIVOT_HOME ?? 'default');
 process.exitCode = Number(process.env.FIXTURE_EXIT ?? 0);
 `);
   }
+  writeFileSync(join(entries, "supervisor-cli.ts"), `console.log('supervisor', JSON.stringify(process.argv.slice(2)), process.cwd(), process.env.PIVOT_HOME ?? 'default');
+process.exitCode = Number(process.env.FIXTURE_EXIT ?? 0);
+`);
 }
 
 function simulateServices(f: Sandbox) {

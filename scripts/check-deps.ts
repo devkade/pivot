@@ -33,7 +33,7 @@ const EXTENSION_PACKAGE_RE = /@pivot\/extension-(?!api(?:\/|$))/;
 // extension's own loader, because no extension interface exposes that listing; the running host loads every extension
 // by the package name in the settings file.
 const HOST_EXTENSION_IMPORTS: readonly { readonly file: string; readonly pkg: string }[] = [
-  { file: join("packages", "host", "src", "prompts-cli.ts"), pkg: "@pivot/agent-skills" },
+  { file: join("packages", "host", "src", "cli", "prompts-cli.ts"), pkg: "@pivot/agent-skills" },
 ];
 const PLATFORM_WORD_RE = /discord|slack|telegram/i;
 const SNOWFLAKE_RE = /\b\d{17,20}\b/;

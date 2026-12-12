@@ -14,7 +14,7 @@ const OPTIONS = { timeout: 60_000 };
 const dir = await mkdtemp(join(tmpdir(), "pivot-status-test-"));
 const dbPath = join(dir, "pivot.sqlite");
 const holdScript = fileURLToPath(new URL("./hold-db.ts", import.meta.url));
-const cliScript = fileURLToPath(new URL("../src/status-cli.ts", import.meta.url));
+const cliScript = fileURLToPath(new URL("../src/cli/status-cli.ts", import.meta.url));
 let fixture: Populated;
 
 before(async () => {

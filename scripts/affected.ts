@@ -121,7 +121,7 @@ export const LAUNCHER_FILES: readonly string[] = [
   "scripts/pivot.mjs",
   "scripts/build-release.mjs",
   "scripts/deploy.sh",
-  "packages/host/src/launchd-cli.ts",
+  "packages/host/src/cli/launchd-cli.ts",
   "packages/host/src/launchd.ts",
   "packages/host/src/paths.ts",
   "packages/host/launchd/",
