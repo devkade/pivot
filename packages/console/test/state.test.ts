@@ -2537,3 +2537,39 @@ test("a reconnect after more than one history page of new entries fills the gap 
   assert.equal(store.state.conversations.get("main")?.oldest, "81", "Load older still walks below what the page already held");
   release();
 });
+
+test("a gap wider than the reconnect walk stays reachable through Load older, even from a fully read conversation", async () => {
+  const page = (high: number, low: number, next?: string) => ({
+    status: 200,
+    body: { items: Array.from({ length: high - low + 1 }, (_, index) => ({ id: String(high - index), at: high - index, kind: "system", text: `entry ${high - index}` })), ...(next === undefined ? {} : { next }) },
+  });
+  // The conversation was read to its beginning before the disconnect, so it is whole; then 600 entries arrived.
+  let reconnected = false;
+  const { store, actions, timers } = harness((call) => {
+    if (!call.path.startsWith("/api/history")) return undefined;
+    const before = /[?&]before=(\d+)/.exec(call.path)?.[1];
+    if (!reconnected) return page(20, 1);
+    const high = before === undefined ? 620 : Number(before) - 1;
+    const low = Math.max(1, high - 19);
+    return page(high, low, low > 1 ? String(low) : undefined);
+  });
+  const release = actions.watch(MAIN);
+  await setImmediate();
+  const conversation = () => store.state.conversations.get("main")!;
+  assert.equal(conversation().exhausted, true, "the page held every entry there was");
+  assert.equal(conversation().oldest, undefined);
+
+  reconnected = true;
+  FakeEventSource.streams.open[0]!.onerror?.();
+  timers.shift()!();
+  await setImmediate();
+  await setImmediate();
+  assert.equal(conversation().exhausted, false, "a page with a gap in it is not a whole conversation");
+  assert.equal(conversation().oldest, "601", "the cursor sits at the gap, so the next older read is the one it missed");
+
+  await actions.loadOlder(MAIN);
+  const ids = [...conversation().entries.keys()].map(Number);
+  assert.ok(ids.includes(600) && ids.includes(581), "Load older reads the entries the walk left behind");
+  assert.equal(conversation().oldest, "581");
+  release();
+});
