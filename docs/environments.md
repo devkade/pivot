@@ -29,6 +29,8 @@ A write with a missing, `null` or foreign Origin is refused with 403 before it r
 
 ## Prompts per environment
 
+`$PIVOT_HOME/bot/AGENTS.md` (Main) and `$PIVOT_HOME/agent/AGENTS.md` (the Executors) are the person's own customization of their instance, not where Pivot's behaviour is set. The report contract, routing, safety and each tool's rules are the product's, in `packages/core/prompts/**`, the tool descriptions built from it and the bundled skills; an instance file only adds a layer below the core's own text (`packages/core/test/product-rules.test.ts`, `packages/host/test/prompts.test.ts`).
+
 If the fetch or the worktree fails, Pivot does not fall back to the checkout's stale state. The Executor starts in the Ticket's directory, its prompt names the reason, and it reports blocked. Worktrees and branches stay after the Ticket ends.
 
 ## A model requested for one Ticket

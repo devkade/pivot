@@ -7,6 +7,7 @@
 ## Open when needed
 
 `GLOSSARY.md` — product and code terms.
+`docs/environments.md#prompts-per-environment` — why a deployment's `bot/AGENTS.md` and `agent/AGENTS.md` never carry Pivot's own behaviour.
 `REVIEW.md` — reviewing a change.
 `CHANGELOG.md` — release history.
 `docs/ci.md` — checks and test commands.
