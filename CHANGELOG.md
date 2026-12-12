@@ -15,6 +15,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
   doctype, so a document that opens with a `<header>` or a comment that spells `<head>` no longer pushes the policy into a
   place the browser ignores and can load what it likes; the frame keeps its empty sandbox, so the document still runs no
   script (`picture.test.ts`, `report-picture.e2e.test.ts`, #421).
+- Console: a reconnect after a disconnect longer than one history page fills the entries it missed instead of leaving a
+  permanent gap between the cached rows and the newest ones; when more than 25 pages are missing, `Load older` walks into
+  the gap rather than past it (`state.test.ts`, #511).
 - Console: a choice staged on an Interview that a newer Report republished is no longer sent with the old label. The
   staged choice carries the Report it was made on, the card draws it as unchosen when another version asks the question,
   and the composer waits for a choice from the version on screen, so what the Executor receives is what the person read

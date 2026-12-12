@@ -11,6 +11,9 @@ import { refreshTickets } from "./lists.ts";
 import { conversationIn, conversationsOf, roleOfView, sortedEntries, ticketOf } from "./selectors.ts";
 
 const RETRY_MS = 2000;
+// History pages one reconnect reads back before it leaves the rest as the next older range: 25 pages of 20 entries covers a
+// disconnect of 500 entries, and each page is one request.
+const GAP_PAGES_MAX = 25;
 
 function clearSendDestination(ctx: Context, view: View): void {
   const key = viewKey(view);
@@ -95,16 +98,44 @@ function sayMain(ctx: Context, text: string): void {
   ctx.store.emit("main-news");
 }
 
-/** Merges the newest history page; false when the follow was closed meanwhile or the read failed (and is retried). */
+/**
+ * Merges the history a (re)open needs; false when the follow was closed meanwhile or the read failed (and is retried).
+ * A disconnect can outrun one page: the newest page then starts after what the page already holds, and the entries between
+ * belong to no cursor it kept, so it reads back until a page meets an entry already held (`GAP_PAGES_MAX` of them, after
+ * which the gap becomes the next older range instead).
+ */
 async function mergeHistory(ctx: Context, view: View, holder: Holder, retry: () => void): Promise<boolean> {
+  const read = (before?: string): Promise<Page<Entry>> =>
+    ctx.client.request<Page<Entry>>(`/api/history?conversation=${encodeURIComponent(conversationParam(view))}${before === undefined ? "" : `&before=${encodeURIComponent(before)}`}`);
   try {
-    const page = await ctx.client.request<Page<Entry>>(`/api/history?conversation=${encodeURIComponent(conversationParam(view))}`);
+    const held = new Set(conversationIn(ctx.state, view).entries.keys());
+    let page = await read();
     if (holder.closed) return false;
+    const items = [...page.items];
+    const newestNext = page.next;
+    let walked = 0;
+    while (held.size > 0 && page.next !== undefined && walked < GAP_PAGES_MAX && !page.items.some((entry) => held.has(entry.id))) {
+      page = await read(page.next);
+      if (holder.closed) return false;
+      items.push(...page.items);
+      walked += 1;
+    }
     // Where the paging stands is set before the entries are told, so a part that reads both sees them together.
     const conversation = conversationIn(ctx.state, view);
-    if (conversation.oldest === undefined && !conversation.exhausted) conversation.oldest = page.next;
-    if (page.next === undefined) conversation.exhausted = true;
-    addEntries(ctx, view, page.items);
+    // What was read reaches the beginning: nothing is older, whatever the page held before.
+    if (page.next === undefined) {
+      conversation.exhausted = true;
+      conversation.oldest = undefined;
+    } else if (held.size > 0 && !page.items.some((entry) => held.has(entry.id))) {
+      // The walk stopped short of what the page already held: the newest page's cursor is the nearest unread range, so Load
+      // older walks the gap rather than past it, and the conversation is no longer whole whatever it was before.
+      conversation.exhausted = false;
+      conversation.oldest = newestNext;
+    } else if (conversation.oldest === undefined) {
+      // The two ranges meet, so the older cursor stays where it was; a page reopened first says where paging back starts.
+      conversation.oldest = newestNext;
+    }
+    addEntries(ctx, view, items);
     return true;
   } catch (error) {
     if (holder.closed) return false;
