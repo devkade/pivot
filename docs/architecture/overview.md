@@ -46,7 +46,8 @@ The model input is inline in the conversation entry that names the image: Main r
 
 ![Code layout](figures/13-code-layout.svg)
 
-A role difference must be written down with the reason the role needs it.
+A role difference must be written down with the reason the role needs it; a new attach point or contract follows
+[extension points and contracts](extension-points.md).
 
 ## Operations
 

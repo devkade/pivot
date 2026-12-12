@@ -14,6 +14,7 @@
 `docs/environments.md` — local and deployed environments.
 `docs/architecture/overview.md` — module boundaries and data flow.
 `docs/architecture/console-ui-names.md` — console regions and selectors.
+`docs/architecture/extension-points.md` — designing an API or an extension point, and reviewing one.
 `docs/agents/issue-tracker.md` — filing and closing issues.
 `docs/agents/triage-labels.md` — choosing issue labels.
 `.agents/skills/mistake-to-rule/SKILL.md` — turning a caught mistake into a guard.
