@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { launchdVars, runLaunchdCommand, type LaunchctlResult, type LaunchdDeps } from "../launchd.ts";
 import { LAUNCH_AGENT_LABEL, LAUNCH_AGENT_PATH, LOG_DIR } from "../paths.ts";
 
-const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const TEMPLATE = join(REPO, "packages", "host", "launchd", "ai.pivot.bot.plist.in");
 const workingDirectory = process.env.PIVOT_LAUNCHD_DIR || REPO;
 if (!isAbsolute(workingDirectory)) throw new Error("PIVOT_LAUNCHD_DIR must be absolute");
