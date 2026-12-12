@@ -26,6 +26,7 @@ const FORCE_MS = 2000;
 // so a worktree does not rebuild its node_modules into a second one.
 const ENV_KEYS: readonly string[] = ["PATH", "LANG", "TMPDIR", "PIVOT_CHECK_LOCK_PORT", "PIVOT_CHECK_LOCK_MAX_SECONDS", "PIVOT_TEST_CONCURRENCY", "PIVOT_TEST_TIMEOUT_MS"];
 
+/** Where a Ticket's check runs and what it inherits: the Ticket's work root, the agent home, and the pnpm store if known. */
 export interface DoneCheckRunnerOptions {
   // Each Ticket works in <workRoot>/<ticketId>, used when the period recorded no directory of its own.
   readonly workRoot: string;
@@ -106,8 +107,7 @@ function runOnce(command: string, where: { readonly cwd: string; readonly env: R
   });
 }
 
-// The `DoneChecks` the core is given. `dir` is the directory the Ticket's period recorded; a Ticket that recorded none works
-// in its own directory under the work root, which is where the built-in Executor starts it.
+/** The `DoneChecks` the core is given: a Ticket that recorded no directory runs in its own one under the work root. */
 export function doneCheckRunner(options: DoneCheckRunnerOptions): DoneChecks {
   const env = checkEnv(options);
   const seconds = options.timeoutSeconds ?? DONE_CHECK_TIMEOUT_SECONDS;

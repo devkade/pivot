@@ -24,7 +24,7 @@ export interface Workspaces {
   prepare(input: TicketWorkspace & { readonly workDir: string }, signal: AbortSignal): Promise<{ readonly cwd: string; readonly base: string; readonly context: string }>;
 }
 
-// One command's measured result: what the Ticket's done-when gate records, and never more than it needs.
+/** One command's measured result: the exit code, the output the runner kept, and whether the deadline stopped it. */
 export interface DoneCheckResult {
   // The command's exit code; a command stopped at its time limit reports the one `timeout(1)` uses.
   readonly exitCode: number;
@@ -33,9 +33,7 @@ export interface DoneCheckResult {
   readonly timedOut: boolean;
 }
 
-// The host's shell for a Ticket's done-when check (host done-check.ts): the one capability the gate needs and the core must
-// not own, because running a command needs the deployment's environment, its shell and its clock. `dir` is the Ticket's
-// own directory, null when the period recorded none.
+/** The host's shell for a Ticket's done-when check: `dir` is the Ticket's own directory, null when the period recorded none. */
 export interface DoneChecks {
   run(input: { readonly command: string; readonly ticketId: string; readonly dir: string | null }): Promise<DoneCheckResult>;
 }

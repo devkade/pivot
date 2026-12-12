@@ -307,8 +307,7 @@ type ClosedQuestion = { id: string; text: string; at: number; by: "answer" | "wi
 
 export type AttentionState = { open: QuestionState[]; closed: ClosedQuestion[] };
 
-// The last measured run of the Ticket's done-when check (`done-check.ts`). The output is already cut to what a reader
-// gets; the runner kept more.
+/** The last measured run of the Ticket's done-when check: the output already cut to what a reader gets, and how long it took. */
 export type StoredDoneCheck = {
   command: string;
   exitCode: number;
@@ -317,8 +316,7 @@ export type StoredDoneCheck = {
   durationMs: number;
 };
 
-// This period's done-when check. Absent until a ready Report is measured, and absent for every Ticket without one.
-// `refusals` counts the ready Reports the check refused; the report after the last one is accepted with `last` attached.
+/** This period's done-when check: how many ready Reports it refused, whether it passed, and the last measurement. */
 export type DoneCheckState = {
   refusals: number;
   // The check passed in this period: a replay after a crash between the measuring commit and the Report's commit does not

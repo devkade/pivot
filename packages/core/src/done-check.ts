@@ -1,10 +1,3 @@
-import type { TaskId } from "@earendil-works/pi-durable";
-import { CTX } from "./ctx.ts";
-import { TicketRecordDoc, TicketStateDoc, type DoneCheckState, type StoredDoneCheck } from "./docs.ts";
-import type { DoneChecks } from "./options.ts";
-import type { Runtime } from "./runtime-context.ts";
-import { checkpointOf, findTicketIn, inputOf, isEnded } from "./ticket-lookup.ts";
-
 // The Ticket's done-when gate (`create_ticket`'s `doneWhen`): before the core records a `ready` Report it runs one command
 // in the Ticket's directory and measures it. The core does not judge completion, and this does not change that: the gate
 // never keeps a Ticket open on its own. It refuses a ready Report only to hand the command's own output back to the session
@@ -12,6 +5,13 @@ import { checkpointOf, findTicketIn, inputOf, isEnded } from "./ticket-lookup.ts
 //
 // The command runs in the Ticket's own directory, so a passing check was run on the work the Report is about. Nothing about
 // a Ticket without a `doneWhen` changes: the runner is never called and no evidence line is added.
+
+import type { TaskId } from "@earendil-works/pi-durable";
+import { CTX } from "./ctx.ts";
+import { TicketRecordDoc, TicketStateDoc, type DoneCheckState, type StoredDoneCheck } from "./docs.ts";
+import type { DoneChecks } from "./options.ts";
+import type { Runtime } from "./runtime-context.ts";
+import { checkpointOf, findTicketIn, inputOf, isEnded } from "./ticket-lookup.ts";
 
 /** Ready Reports refused with the check's output before the next one is accepted with the failure attached. */
 export const MAX_DONE_CHECK_REFUSALS = 5;
@@ -22,11 +22,13 @@ export const DONE_CHECK_OUTPUT_CHARS = 3000;
 /** The longest check command a Ticket may carry. A ticket's check is one line naming a command, not a script. */
 export const DONE_WHEN_MAX_CHARS = 500;
 
+/** What one gate call decided: nothing to measure, an evidence line, or a refusal with what it measured. */
 export type DoneCheckOutcome =
   | { readonly kind: "none" }
   | { readonly kind: "accepted"; readonly line: string }
   | { readonly kind: "refused"; readonly check: RefusedDoneCheck };
 
+/** The fields a refused ready Report hands back, which the report tool turns into the session's feedback. */
 export interface RefusedDoneCheck {
   readonly command: string;
   readonly exitCode: number;
@@ -36,8 +38,7 @@ export interface RefusedDoneCheck {
   readonly maxRounds: number;
 }
 
-// The end of a command's output: a check that fails usually explains it last, and a runaway command cannot flood the
-// Report. A cut says so, so nobody reads a fragment as the whole story.
+/** The end of a command's output: a check that fails explains it last, and a cut says so, so nobody reads a fragment as the whole story. */
 export function outputEnd(text: string, max: number = DONE_CHECK_OUTPUT_CHARS): string {
   const trimmed = text.trimEnd();
   if (trimmed.length <= max) return trimmed;
@@ -46,7 +47,7 @@ export function outputEnd(text: string, max: number = DONE_CHECK_OUTPUT_CHARS): 
 
 const elapsed = (ms: number): string => (ms < 1000 ? `${ms} ms` : `${Math.round(ms / 100) / 10} s`);
 
-// The evidence line the core writes beside whatever the Executor claimed: who measured it, what ran, and what it returned.
+/** The evidence line the core writes beside what the Executor claimed: who measured it, what ran, and what it returned. */
 export function doneCheckEvidenceLine(stored: StoredDoneCheck): string {
   const verdict = stored.exitCode === 0 && !stored.timedOut ? "passed" : "failed";
   const how = stored.timedOut ? "was stopped at its time limit" : `exited ${stored.exitCode}`;
@@ -54,8 +55,7 @@ export function doneCheckEvidenceLine(stored: StoredDoneCheck): string {
   return stored.output === "" ? head : `${head}\n${stored.output}`;
 }
 
-// What the Executor reads when its ready Report is refused. It keeps the same run going: the tool result is the whole
-// feedback, so no extra round trip is spent telling a session what its own check said.
+/** What the Executor reads when its ready Report is refused: the same run fixes the cause, so no round trip is spent. */
 export function doneCheckRefusalText(check: RefusedDoneCheck): string {
   const why = check.timedOut ? "was stopped at its time limit" : `exited ${check.exitCode}`;
   const left = check.maxRounds - check.round;
@@ -67,8 +67,7 @@ export function doneCheckRefusalText(check: RefusedDoneCheck): string {
   return `done_check_failed: the ticket's done-when check refused this ready report (round ${check.round} of ${check.maxRounds}) because \`${check.command}\` ${why}. Fix the cause and report ready again. ${after}\n${output}`;
 }
 
-// Reads what the gate needs and, when a check is due, runs it and records the result. An accepted Report gets the line to
-// write beside it; a refused one gets the fields the report tool turns into the model's feedback.
+/** Reads what the gate needs and, when a check is due, runs it and records the result: an accepted Report gets a line, a refused one its fields. */
 export async function runDoneCheck(rt: Runtime, ticketId: string): Promise<DoneCheckOutcome> {
   const runner: DoneChecks | undefined = rt.options.doneChecks;
   if (runner === undefined) return { kind: "none" };
