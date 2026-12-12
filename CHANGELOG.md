@@ -44,6 +44,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
   (`report-pele.test.ts`, `structure-source.test.ts`, `report-pele.e2e.test.ts`, `report-picture.e2e.test.ts`). Source-checkout
   upgrades must restart the supervisor before publishing the new four-file console; an old publisher's staged build
   stops with restart instructions rather than losing the diagram bundle (`console-assets.test.ts`).
+- Console: a paste too long for the composer's field — a log, a stack trace, a whole file — waits beside it as a chip
+  (`붙여넣은 텍스트 · 1,800자`) instead of filling the field, and is sent after what the person wrote, so Main still reads the
+  whole thing. `텍스트로 붙여넣기` puts it back into the field to be edited there, and next to it a control drops it; a short
+  paste is the field's own, as it always was (`pastes.test.ts`, `composer-pastes.e2e.test.ts`).
+
 - Console: a picture pasted into a composer becomes a label in the message where the person was writing (`[Image #1]`), with
   the picture waiting beside the field as a tile and a control to take it back out. The message carries the pictures as
   bytes — up to four in one message, numbered on rather than renumbered when one is removed — and the labels travel in the
