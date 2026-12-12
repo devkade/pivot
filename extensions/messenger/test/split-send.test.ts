@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { splitText, textLength, type ExtensionHandle } from "@pivot/extension-api";
-import { createMemoryCursors, createMemoryStore } from "@pivot/extension-api/testing";
+import { createFakeSourceContext } from "@pivot/extension-api/testing";
 import { chunkNonce, createDiscordMessenger, DISCORD_CHUNK_LIMIT, DISCORD_TEXT_LIMIT, discordThreadKey } from "../src/index.ts";
 import { BOT_ID, CHANNEL_ID, createFakeTransport, sentEvidence, testConfig, type FakeTransport } from "./fake-transport.ts";
 
@@ -13,7 +13,7 @@ const thread = discordThreadKey(CHANNEL_ID);
 
 async function startOn(transport: FakeTransport) {
   const extension = createDiscordMessenger(testConfig({ now: () => transport.now() }), transport);
-  const handle = (await extension.start(async () => {}, { core: { report: async () => {} }, cursors: createMemoryCursors(), store: createMemoryStore() })) as ExtensionHandle;
+  const handle = (await extension.start(async () => {}, createFakeSourceContext())) as ExtensionHandle;
   await extension.whenIdle();
   return { extension, handle };
 }

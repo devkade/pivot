@@ -7,7 +7,8 @@ import type { StartResult } from "../handle.ts";
 import type { TriggerAPI } from "../trigger-api.ts";
 import type { ThreadKey } from "../thread.ts";
 import type { Receive, Trigger } from "../trigger.ts";
-import { createMemoryCursors, createMemoryStore, type MemoryCursors } from "./contract.ts";
+import { createFakeSourceContext } from "./fake-source-context.ts";
+import { createMemoryCursors, type MemoryCursors } from "./contract.ts";
 
 // What a test needs from the platform side of an adapter. For the fake it pokes the fake; for the Discord adapter it
 // drives a fake transport (no network). Every method resolves once the adapter has processed the event.
@@ -70,7 +71,7 @@ export function recording(cursors: MemoryCursors, receive: Receive): Receive {
 }
 
 export async function startExtension(extension: SurfaceContractExtension, receive: Receive, cursors: MemoryCursors): Promise<ExtensionHandle | undefined> {
-  const result: StartResult = await extension.start(receive, { core: { report: async () => {} }, cursors, store: createMemoryStore() });
+  const result: StartResult = await extension.start(receive, createFakeSourceContext({ cursors }));
   return result ?? undefined;
 }
 

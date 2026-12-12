@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { compile } from "@earendil-works/pi-schema";
 import { PersonError, type ExtensionHandle, type Trigger } from "@pivot/extension-api";
-import { createFakeHostServices, createMemoryCursors, createMemoryStore } from "@pivot/extension-api/testing";
+import { createFakeHostServices, createFakeSourceContext, createMemoryCursors } from "@pivot/extension-api/testing";
 import { discordThreadKey, messengerFromSettings, messengerSettings, pivotExtension, type MessengerSettings } from "../src/index.ts";
 import { BOT_ID, CHANNEL_ID, createFakeTransport } from "./fake-transport.ts";
 
 const TOKEN = "a-token-that-must-not-appear-anywhere";
 const settings: MessengerSettings = { botId: BOT_ID, guildId: "guild-1", channelId: CHANNEL_ID };
 const services = () => createFakeHostServices({ instance: "inst-1" });
-const sourceContext = () => ({ core: { report: async () => {} }, cursors: createMemoryCursors(), store: createMemoryStore() });
+const sourceContext = () => (createFakeSourceContext());
 
 describe("messenger extension definition", () => {
   it("is an extension definition whose schema takes exactly the deployment settings", () => {
@@ -92,7 +92,7 @@ describe("messenger settings reach the extension", () => {
     const seen: string[] = [];
     const start = async (extra: Partial<MessengerSettings>) => {
       const extension = messengerFromSettings({ ...settings, ...extra }, services(), { makeTransport: () => transport, tokenSource: async () => TOKEN });
-      return (await extension.start(async (t) => void seen.push(t.text), { core: { report: async () => {} }, cursors, store: createMemoryStore() })) as ExtensionHandle;
+      return (await extension.start(async (t) => void seen.push(t.text), createFakeSourceContext({ cursors }))) as ExtensionHandle;
     };
     await (await start({})).stop();
     for (let i = 0; i < 5; i++) await transport.post(CHANNEL_ID, { content: `m${i}` });
