@@ -88,6 +88,26 @@ describe("commit validation through Git", () => {
     });
   });
 
+  it("fails a fix that only deletes production code, by hook and by SHA", () => {
+    repository((root, git) => {
+      git("rm", "-q", "packages/x/src/a.ts");
+      const message = "fix: drop the dead path\n\nTested: test passed";
+      const hooked = spawnSync("git", ["commit", "-qm", message], { cwd: root, encoding: "utf8" });
+      assert.equal(hooked.status, 1, hooked.stderr);
+      assert.match(hooked.stderr, /stages the test/);
+      git("-c", "core.hooksPath=/dev/null", "commit", "-qm", message);
+      const bySha = spawnSync(process.execPath, [join(source, "check-commit-msg.ts"), "--commit", git("rev-parse", "HEAD").trim()], { cwd: root, encoding: "utf8" });
+      assert.equal(bySha.status, 1, "CI reads the same parser");
+      assert.match(bySha.stderr, /stages the test/);
+      git("reset", "-q", "--hard", "HEAD~1");
+      git("rm", "-q", "packages/x/src/a.ts");
+      writeFileSync(join(root, "packages/x/test/a.test.ts"), "regression\n");
+      git("add", "packages/x/test/a.test.ts");
+      const pinned = spawnSync("git", ["commit", "-qm", message], { cwd: root, encoding: "utf8" });
+      assert.equal(pinned.status, 0, "the removal's own test passes it");
+    });
+  });
+
   it("amends a fix whose test is already in HEAD", () => {
     repository((root, git) => {
       writeFileSync(join(root, "packages/x/src/a.ts"), "fixed\n");
