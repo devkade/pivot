@@ -15,7 +15,7 @@ import type { PivotExtensionTable } from "@pivot/extension-api/chord";
 import type { S4Core } from "./api.ts";
 import { mainExtensionOf } from "./main-extension.ts";
 import { CTX } from "./ctx.ts";
-import { commonPolicy, composeHarnessSettings, mainCompactionOf } from "./harness-settings.ts";
+import { commonPolicy, composeHarnessSettings, contextWindowOf, mainCompactionOf } from "./harness-settings.ts";
 import { CoreError } from "./errors.ts";
 import { createFailpoint } from "./failpoints.ts";
 import { createJobTask } from "./job-task.ts";
@@ -103,13 +103,17 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
   const sameModel = (a: { provider: string; modelId: string } | undefined, b: { provider: string; modelId: string }): boolean =>
     a !== undefined && a.provider === b.provider && a.modelId === b.modelId;
 
+  // The model registry as it stands now: `options.models` is a thunk while the host may still swap the set (reconfigure).
+  const modelsOf = () => (typeof options.models === "function" ? options.models() : options.models);
+
   // Writes the Main Session's model and thinking level only when they differ from the stored ones, so a no-op writes nothing.
   async function applyMainSettings(root: Runtime["root"]): Promise<void> {
     const stored = await root.agent(CTX);
     const thinkingLevel = options.thinkingLevel ?? "medium";
     // Compare with Durable's stored shape, which omits undefined properties, even in model overrides. It is written for
-    // Main's model, so a live change of that model moves it too.
-    const compaction = mainCompactionOf(options.compaction, options.mainModel);
+    // Main's model, so a live change of that model moves it too, and a window-relative start is resolved for the window
+    // that model has now.
+    const compaction = mainCompactionOf(options.compaction, options.mainModel, contextWindowOf(modelsOf(), options.mainModel));
     const policy = compaction === undefined ? undefined : copyJson(compaction, { omitUndefinedProperties: true });
     const change = {
       ...(sameModel(stored.model, options.mainModel) ? {} : { model: options.mainModel }),
@@ -209,7 +213,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         ...(options.env ? { env: options.env } : {}),
         ...(options.onReport ? { onReport: options.onReport } : {}),
         settings: composeHarnessSettings({
-          core: commonPolicy(() => (typeof options.models === "function" ? options.models() : options.models)),
+          core: commonPolicy(modelsOf),
           host: options.restartLimit === undefined ? {} : { restartLimit: options.restartLimit },
         }),
       },
@@ -226,7 +230,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         extensions: mainBundle,
         instructions: mainPrompt,
         ...(options.mainWorkDir === undefined ? {} : { cwd: options.mainWorkDir }),
-        ...(options.compaction === undefined ? {} : { compaction: mainCompactionOf(options.compaction, options.mainModel) }),
+        ...(options.compaction === undefined ? {} : { compaction: mainCompactionOf(options.compaction, options.mainModel, contextWindowOf(modelsOf(), options.mainModel)) }),
       },
     });
     await reconcileRoot(root, mainBundle);

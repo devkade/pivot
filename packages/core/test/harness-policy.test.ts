@@ -8,7 +8,7 @@ import type { Storage } from "@earendil-works/pi-durable";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { waitForValue } from "@pivot/extension-api/testing";
-import { commonPolicy, compactionProfile, composeHarnessSettings, mainCompactionOf } from "../src/harness-settings.ts";
+import { commonPolicy, compactionProfile, composeHarnessSettings, contextWindowOf, mainCompactionOf } from "../src/harness-settings.ts";
 import { compactionParts, withCompaction } from "./compaction-kit.ts";
 import { ctx, say } from "./kit.ts";
 import { TEST_OPTIONS } from "./recovery-kit.ts";
@@ -55,6 +55,60 @@ test("Main's override is written on the model it reads, where it ranks above the
   assert.equal(mainCompactionOf({ enabled: false }, main)?.enabled, false, "kept on the root too, for a request prepared for another model");
 });
 
+// The percentage a person sets is a percent of the window of the model that reads Main, resolved into Durable's own field
+// for that window: `backgroundTokens` counts below the blocking threshold, `contextWindow - reserveTokens`. One setting then
+// means one thing on every model, which a token count cannot.
+const WINDOWED = { provider: "p", modelId: "m" };
+const backgroundOf = (compaction: Parameters<typeof mainCompactionOf>[0], contextWindow: number): number | undefined =>
+  mainCompactionOf(compaction, WINDOWED, contextWindow)?.backgroundTokens;
+
+// 80% of a 272k window is 217,600 tokens, and blocking compaction begins at 272,000 - 16,384 (Durable's default reserve below
+// 500k): background compaction therefore starts 38,016 tokens below it.
+const BLOCKING_272K = 272_000 - 16_384;
+// The same 80% on a 1,050k window is 840,000 tokens, and the profile keeps 32,768 free from 500k: 177,232 below blocking.
+const BLOCKING_1050K = 1_050_000 - 32_768;
+
+test("backgroundPercent is a percent of the reading model's window, resolved on the model Main reads next", () => {
+  assert.deepEqual(mainCompactionOf({ backgroundPercent: 80 }, WINDOWED, 272_000), {
+    backgroundTokens: BLOCKING_272K - 217_600,
+    modelOverrides: { "p/m": { backgroundTokens: BLOCKING_272K - 217_600 } },
+  });
+  assert.equal(backgroundOf({ backgroundPercent: 80 }, 1_050_000), BLOCKING_1050K - 840_000, "one percent, two windows");
+  assert.notEqual(backgroundOf({ backgroundPercent: 80 }, 272_000), backgroundOf({ backgroundPercent: 80 }, 1_050_000), "the token count differs by window");
+  assert.equal(Object.hasOwn(mainCompactionOf({ backgroundPercent: 80 }, WINDOWED, 272_000)!, "backgroundPercent"), false, "Durable reads tokens, never the percent");
+  assert.equal(backgroundOf({ backgroundTokens: 40_000 }, 272_000), 40_000, "an absolute count the window can hold is left alone");
+});
+
+// One instance's `backgroundTokens: 383616` on a 272k window put the background threshold below the first token of every
+// conversation, so compaction never stopped. The floor is the recent context a summary keeps verbatim (20,000 on that
+// window), the point where a compaction starts freeing anything.
+test("no setting starts background compaction at a conversation's first token", () => {
+  assert.equal(backgroundOf({ backgroundTokens: 383_616 }, 272_000), BLOCKING_272K - 20_000, "an absolute count past the window is reduced to where a compaction frees something");
+  assert.equal(backgroundOf({ backgroundPercent: 99 }, 272_000), 0, "a percent past the blocking threshold leaves background compaction off");
+  assert.equal(backgroundOf({ backgroundPercent: 1 }, 272_000), BLOCKING_272K - 20_000, "a percent below the recent context starts at that floor too");
+  assert.equal(backgroundOf({ backgroundPercent: 1, keepRecentTokens: 1 }, 272_000), BLOCKING_272K - 2_720, "the floor follows the recent context the person set");
+  assert.equal(backgroundOf({ backgroundPercent: 80 }, 8_000), 0, "a window with no room before its reserve has no background run");
+  assert.equal(backgroundOf({ backgroundTokens: 0 }, 272_000), 0, "0 still turns background compaction off");
+});
+
+// Without a window the registry knows, nothing can be a percent of it: the percent is dropped (Durable's own defaults then
+// decide) rather than stored where Durable would read it as a field of its own.
+test("a model the registry does not know keeps Durable's own compaction defaults", () => {
+  assert.deepEqual(mainCompactionOf({ backgroundPercent: 80 }, WINDOWED), { modelOverrides: { "p/m": {} } });
+  assert.deepEqual(mainCompactionOf({ backgroundPercent: 80, reserveTokens: 8_000 }, WINDOWED, 0), {
+    reserveTokens: 8_000,
+    modelOverrides: { "p/m": { reserveTokens: 8_000 } },
+  });
+});
+
+test("contextWindowOf reads the window the registry gives a model", () => {
+  const models = createModels();
+  models.setProvider(fauxProvider({ provider: "p", models: [{ id: "big", contextWindow: 1_048_576 }, { id: "small", contextWindow: 128_000 }] }).provider);
+  assert.equal(contextWindowOf(models, { provider: "p", modelId: "big" }), 1_048_576);
+  assert.equal(contextWindowOf(models, { provider: "p", modelId: "gone" }), undefined);
+  assert.equal(contextWindowOf(models, { provider: "other", modelId: "big" }), undefined);
+});
+
 // Compaction entries in the conversations a Ticket's task owns, which is every Executor's and never Main's root.
 async function executorCompactionCount(storage: Storage): Promise<number> {
   let count = 0;
@@ -73,7 +127,7 @@ async function executorCompactionCount(storage: Storage): Promise<number> {
 
 type Compaction = Parameters<typeof withCompaction>[0]["compaction"];
 
-async function compactionsAfter(role: "executor" | "main", text: string, compaction?: Compaction, mainModel?: "main-2"): Promise<number> {
+async function compactionsAfter(role: "executor" | "main", text: string, compaction?: Compaction, mainModel?: "main-2", window = WINDOW): Promise<number> {
   const parts = compactionParts();
   let requests = 0;
   const exec = {
@@ -86,7 +140,7 @@ async function compactionsAfter(role: "executor" | "main", text: string, compact
     },
   };
   let count = 0;
-  await withCompaction({ parts: { ...parts, exec }, execContextWindow: WINDOW, mainContextWindow: WINDOW, ...(compaction === undefined ? {} : { compaction }) }, async (world) => {
+  await withCompaction({ parts: { ...parts, exec }, execContextWindow: window, mainContextWindow: window, ...(compaction === undefined ? {} : { compaction }) }, async (world) => {
     if (mainModel !== undefined) await world.pivot.core.setAgent({ conversation: "main", model: { provider: "faux-main", model: mainModel } });
     if (role === "executor") {
       await world.ticket("first input", "idle");
@@ -127,4 +181,16 @@ test("Main's compaction override applies to Main alone: the same input and the s
 test("Main's compaction override still applies after setAgent moves Main to another model", TEST_OPTIONS, async () => {
   assert.equal(await compactionsAfter("main", SMALL, undefined, "main-2"), 0, "without an override the new model compacts at the profile's threshold");
   assert.ok((await compactionsAfter("main", SMALL, MAIN_OVERRIDE, "main-2")) >= 1, "the override follows Main to the new model");
+});
+
+// The resolved percent is what Durable reads, not only what Pivot stores. On a 272k window half the window is 136,000
+// tokens, where the window's own start is 222,848 (blocking 255,616 less 32,768), so a context of about 200k tokens is
+// compacted with the setting and left whole without it.
+const PERCENT_WINDOW = 272_000;
+const AT_HALF = "context ".repeat(85_000);
+
+test("Main compacts where a percent of its model's window says, not where the window's own token count would", TEST_OPTIONS, async () => {
+  assert.equal(await compactionsAfter("main", AT_HALF, undefined, undefined, PERCENT_WINDOW), 0, "the window's own start is later than half of it");
+  assert.equal(await compactionsAfter("main", AT_HALF, { backgroundPercent: 80 }, undefined, PERCENT_WINDOW), 0, "and so is 80% of the window");
+  assert.equal(await compactionsAfter("main", AT_HALF, { backgroundPercent: 50 }, undefined, PERCENT_WINDOW), 1, "half the window starts Main's compaction");
 });

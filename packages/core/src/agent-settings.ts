@@ -7,7 +7,7 @@ import type { AgentChangeInput, AgentSettings, ConversationRef } from "./api.ts"
 import { conversationOf, validConversationRef } from "./conversations.ts";
 import { CTX } from "./ctx.ts";
 import { CoreError } from "./errors.ts";
-import { mainCompactionOf } from "./harness-settings.ts";
+import { contextWindowOf, mainCompactionOf } from "./harness-settings.ts";
 import type { Runtime } from "./runtime-context.ts";
 
 /**
@@ -55,9 +55,14 @@ export async function setAgent(rt: Runtime, input: AgentChangeInput): Promise<Ag
   // A Ticket's Executor conversation exists from its first period's start phase; until then there is nothing to configure.
   if (conversation === undefined) throw new CoreError("unavailable", "setAgent: the Ticket's Executor conversation does not exist yet");
   const model = input.model === undefined || input.model === null ? input.model : { provider: input.model.provider, modelId: input.model.model };
+  const models = typeof rt.options.models === "function" ? rt.options.models() : rt.options.models;
   // Main's compaction override is stored promoted to Main's model (`mainCompactionOf`): a new model needs it again, or the
-  // Harness's profile for that model would outrank what the person set. An Executor conversation holds no override.
-  const promoted = ref === "main" && model ? mainCompactionOf((await conversation.agent(CTX)).compaction, model) : undefined;
+  // Harness's profile for that model would outrank what the person set. An Executor conversation holds no override. The
+  // settings file owns that override, so its `backgroundPercent` is resolved for the window of the model Main reads next
+  // rather than carried over as the token count it once meant; a stored policy stands in when the file names none.
+  const policy =
+    ref !== "main" || model === undefined || model === null ? undefined : (rt.options.compaction ?? (await conversation.agent(CTX)).compaction);
+  const promoted = policy === undefined || model === undefined || model === null ? undefined : mainCompactionOf(policy, model, contextWindowOf(models, model));
   const change: AgentChange = {
     ...(model === undefined ? {} : { model }),
     ...(input.thinkingLevel === undefined ? {} : { thinkingLevel: input.thinkingLevel }),
