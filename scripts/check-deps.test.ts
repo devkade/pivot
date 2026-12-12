@@ -98,7 +98,8 @@ describe("check:deps rules, each with a violating fixture", () => {
     await fc.assert(fc.asyncProperty(fc.nat(), fc.boolean(), fc.boolean(), async (id, promptsCli, skills) => {
       const other = `@sample/tool-${id}`;
       const spec = skills ? "@pivot/agent-skills" : other;
-      const file = `packages/host/src/${promptsCli ? "prompts-cli" : `cli-${id}`}.ts`;
+      // The exception is by path: `prompts-cli.ts` rides the CLI directory, so the fixture has to spell where it lives.
+      const file = promptsCli ? "packages/host/src/cli/prompts-cli.ts" : `packages/host/src/cli-${id}.ts`;
       assert.deepEqual(await rulesOf({
         "extensions/skills/package.json": JSON.stringify({ name: "@pivot/agent-skills" }),
         "extensions/other/package.json": JSON.stringify({ name: other }),
