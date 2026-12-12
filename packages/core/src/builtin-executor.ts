@@ -6,6 +6,7 @@ import type {
   ExecutorAgentProfile,
   ExecutorAPI,
   ExecutorContext,
+  ExecutorInput,
   ExecutorConversation,
   ExecutorRun,
 } from "@pivot/extension-api";
@@ -70,10 +71,11 @@ function languageLine(reportLanguage: string | undefined): string {
 // then the self-check's own text. The brief stays first, character for character: it is the work Main asked for, and an
 // Executor (or a test's scripted model) that reads the first line for the task must still find it there. Exported so a
 // test can read this exact text, as `builtinExecutorPrompt` is.
-export function assignmentInput(assignment: Assignment, briefLost: boolean, reportLanguage?: string): string {
+export function assignmentInput(assignment: Assignment, briefLost: boolean, reportLanguage?: string): ExecutorInput {
   const brief = briefLost && assignment.firstBrief !== undefined ? briefAgainText(assignment.firstBrief, assignment.brief) : assignment.brief;
   // The language follows the words it governs, because the brief itself is Main's writing and may be in another one.
-  return `${brief}${languageLine(reportLanguage)}\n\n${SELF_CHECK_TEXT}`;
+  const text = `${brief}${languageLine(reportLanguage)}\n\n${SELF_CHECK_TEXT}`;
+  return assignment.images?.length ? [{ type: "text", text }, ...assignment.images] : text;
 }
 
 /** What the core tells its own Executor that no ExecutorContext carries. */
@@ -194,7 +196,9 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions, core: Bui
       // driven twice is written once. The language line rides with every delivery, on purpose: the newest message is where a
       // model is most likely to drift back to its own default, and the line costs one sentence. It follows the person's own
       // words for the same reason it follows the brief above: the message stays what it was.
-      const run = await conversation.submit(`${input}${languageLine(context.reportLanguage)}`, `deliver:${delivery.key}`, { whenBusy: "steer" });
+      const suffix = languageLine(context.reportLanguage);
+      const content = typeof input === "string" ? `${input}${suffix}` : suffix === "" ? input : [...input, { type: "text" as const, text: suffix }];
+      const run = await conversation.submit(content, `deliver:${delivery.key}`, { whenBusy: "steer" });
       const current = running.get(ticketId);
       if (current) cancel(current);
       const entry = { conversation, number: current?.number ?? 0, cancelled: false, wake: new AbortController() };

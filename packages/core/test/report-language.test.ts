@@ -53,6 +53,7 @@ test("an Assignment with no known language is the text it always was, byte for b
 
 test("an Assignment for a Korean Ticket names the language after the brief, which stays first", () => {
   const text = assignmentInput(makeAssignment({ brief: "Fix the report language." }), false, "ko");
+  assert.ok(typeof text === "string");
   assert.ok(text.startsWith(`Fix the report language.\n\n${KOREAN_LINE}`), text.slice(0, 200));
   assert.ok(text.endsWith(`\n\n${SELF_CHECK_TEXT}`), "the self-check's own text stays last");
 });
@@ -62,6 +63,7 @@ test("an Assignment for a Korean Ticket names the language after the brief, whic
 // putting the language first.
 test("the brief's first line is untouched, so a reader that matches it from the start still finds it", () => {
   const text = assignmentInput(makeAssignment({ brief: "Write hello.txt containing hi" }), false, "en");
+  assert.ok(typeof text === "string");
   assert.match(text, /^Write hello\.txt containing hi/);
 });
 
@@ -74,7 +76,8 @@ test("a follow-up to a Korean Ticket carries the language line too", async () =>
   await adapter.driver.settle();
   const [submission] = adapter.conversationFor("t1").submissions;
   assert.equal(submission?.submissionKey, "deliver:k1");
-  assert.ok(submission?.input.startsWith("also check the tests"), submission?.input.slice(0, 120));
+  assert.ok(typeof submission?.input === "string");
+  assert.ok(submission.input.startsWith("also check the tests"), submission.input.slice(0, 120));
   assert.ok(submission?.input.includes(KOREAN_LINE), submission?.input);
   assert.deepEqual(reports.map((report) => report.text), ["noted"]);
 });

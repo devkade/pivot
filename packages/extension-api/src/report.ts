@@ -1,3 +1,5 @@
+import type { ExecutorImage } from "./executor.ts";
+
 export type ReportState = "progress" | "idle" | "ready" | "blocked" | "failed" | "dropped";
 
 export type AssignmentReason = "start" | "retry" | "resume";
@@ -9,6 +11,12 @@ export interface Assignment {
   readonly number: number;
   // The request on start; the person's new message on resume.
   readonly brief: string;
+  // Materialized at handoff, never stored in the Ticket input. Append these parts when submitting the brief as a model
+  // input. Restored opening images precede new images, and their trace is in firstBrief: include that brief too if the
+  // current brief does not already contain it. A profile-less Executor gets the opening images again on retry/resume,
+  // since the core cannot read its context. The brief may also carry image fitting/missing-document notes.
+  // Absent leaves the text-only path unchanged.
+  readonly images?: readonly ExecutorImage[];
   // The Ticket's first brief, present on a later Assignment (retry, resume). An Executor whose conversation no longer
   // reads it (`ExecutorConversation.reads`, after a compaction) sends it again: the brief above says only what is new.
   readonly firstBrief?: string;

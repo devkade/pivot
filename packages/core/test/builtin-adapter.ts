@@ -1,5 +1,5 @@
 import { createFakeExecutorConversation, createMemoryClaimStore, type ReportDraft, type ScriptOptions } from "@pivot/extension-api/testing";
-import type { ExecutorAPI, ExecutorContext, ExecutorCore, RunOutcome } from "@pivot/extension-api";
+import type { ExecutorAPI, ExecutorContext, ExecutorCore, ExecutorInput, RunOutcome } from "@pivot/extension-api";
 import { createBuiltinExecutor, type BuiltinExecutor } from "../src/builtin-executor.ts";
 
 function fakeContext(core: ExecutorCore, ticketId: string, conversation?: ExecutorContext["conversation"], reportLanguage?: string): ExecutorContext {
@@ -65,7 +65,7 @@ export function makeBuiltinAdapter(options: { readonly jobRunning?: boolean; rea
       });
       const submit = conversation.submit.bind(conversation);
       conversations.set(ticketId, Object.assign(conversation, {
-        async submit(input: string, key: string, options?: { readonly whenBusy?: "steer" | "followUp" }) {
+        async submit(input: ExecutorInput, key: string, options?: { readonly whenBusy?: "steer" | "followUp" }) {
           const run = await submit(input, key, options);
           running.add(run.outcome);
           void run.outcome.finally(() => running.delete(run.outcome));

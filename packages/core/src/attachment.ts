@@ -23,8 +23,8 @@ const SVG_PREFIX = "image/svg";
 /**
  * Keys and checks the images a Source prepared, refusing anything the entry could not hold for good. Everything this
  * reads comes from the bytes: the type, the size and the key. The one thing it cannot read is whether the image decodes,
- * because the core has no processor (the host's is handed to extensions, not to the core) and a damaged image in an
- * Entry would fail every later request with no way to remove it; that is the Source's promise, made by `fitImage` before
+ * because intake does not decode images and a damaged image in an Entry would fail every later request with no way to
+ * remove it; that is the Source's promise, made by `fitImage` before
  * the image ever gets here. Returns `undefined` for a message without images, so the text path is untouched.
  */
 export function preparedAttachments(images: readonly TriggerImage[] | undefined): PreparedAttachments | undefined {

@@ -211,11 +211,6 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
   // Before the commit and before anything is stored: an image the core cannot vouch for is refused whole, so no entry
   // ever holds one that would fail every later request. A repeat of a Trigger already received re-checks its images
   // here, so only a limit tightened between versions can turn a retry from `duplicate` into `invalid_input`.
-  // A Ticket's Executor is handed text alone until PR 4 carries images across the handoff; accepting an image here
-  // would store it and let it vanish without a word.
-  if (deliverTo !== undefined && trigger.images !== undefined && trigger.images.length > 0) {
-    throw new CoreError("invalid_input", "receive: an image cannot reach a Ticket's Executor yet, so deliverTo takes text alone");
-  }
   const prepared = preparedAttachments(trigger.images);
   return rt.telemetry.startSpan(
     { name: "pivot.receive", attributes: { entry: trigger.source.entry, triggerId: trigger.triggerId } },

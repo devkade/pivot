@@ -231,6 +231,7 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
           index,
           startThread,
           brief: input.brief,
+          ...(stored.images?.length ? { images: stored.images.map((image) => ({ ...image })) } : {}),
           title,
           slug,
           ...(reportLanguage === undefined ? {} : { reportLanguage }),

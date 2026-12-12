@@ -210,11 +210,20 @@ function contextLines(extra: DeliveryContext | undefined): string[] {
   ];
 }
 
+export function imageTrace(refs: readonly string[]): string {
+  return `(${refs.length} image${refs.length === 1 ? "" : "s"} attached, ref ${refs.join(", ")})`;
+}
+
+export function withImageTrace(text: string, images: readonly { readonly ref: string }[] | undefined): string {
+  return images?.length ? `${text}\n${imageTrace(images.map((image) => image.ref))}` : text;
+}
+
 export function deliveryText(trigger: Trigger, extra?: DeliveryContext): string {
   const author = trigger.author.name ?? trigger.author.id;
   const reply = replyOf(trigger);
   const message = `message ${triggerRefOf(trigger.source, trigger.triggerId)}${reply === undefined ? "" : `, in reply to ${reply}`}`;
-  return [`The person (${author}) wrote in thread ${trigger.threadKeys[0]} (${message}): ${trigger.text}`, ...contextLines(extra)].join("\n");
+  const refs = trigger.images?.flatMap((image) => image.ref === undefined ? [] : [image.ref]) ?? [];
+  return [`The person (${author}) wrote in thread ${trigger.threadKeys[0]} (${message}): ${trigger.text}`, ...(refs.length === 0 ? [] : [imageTrace(refs)]), ...contextLines(extra)].join("\n");
 }
 
 // The text of an answer: every answered question with its id and text, then the person's words.

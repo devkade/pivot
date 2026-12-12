@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { sep } from "node:path";
-import { threadKey, ticketPath, type ExecutorContext, type Report, type SourceContext } from "../src/index.ts";
+import { threadKey, ticketPath, type ExecutorContext, type ExecutorInput, type Report, type SourceContext } from "../src/index.ts";
 import {
   agentContractCases,
   channelContractCases,
@@ -359,7 +359,7 @@ test("the executor contract fails an adapter that injects into a busy pane", asy
     ...adapter,
     extension: {
       ...real,
-      async deliver(ticketId: string, _input: string, context: ExecutorContext) {
+      async deliver(ticketId: string, _input: ExecutorInput, context: ExecutorContext) {
         await context.core.report({ ticketId, state: "ready", text: "second" });
       },
     },

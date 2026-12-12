@@ -1,6 +1,6 @@
 import type { ChannelAPI } from "./channel-api.ts";
 import type { ExecutorContext, SourceContext } from "./context.ts";
-import type { ExecutorAgentProfile } from "./executor.ts";
+import type { ExecutorAgentProfile, ExecutorInput } from "./executor.ts";
 import type { HealthEntry } from "./health.ts";
 import type { Assignment } from "./report.ts";
 import type { TriggerAPI } from "./trigger-api.ts";
@@ -55,7 +55,9 @@ export interface ExecutorExtension extends ExtensionBase {
   // Declare it to run in the core's conversation (see executor.ts); omit it for an executor that runs elsewhere.
   agentProfile?(assignment: Assignment): ExecutorAgentProfile;
   start(assignment: Assignment, context: ExecutorContext): Promise<StartResult>;
-  deliver(ticketId: string, input: string, context: ExecutorContext, delivery: Delivery): Promise<void>;
+  // Core handoffs send text first, then inline images. Forward the parts to a model, or use inputText deliberately for
+  // a text-only adapter (it drops pictures but keeps their trace). A function property enforces this migration at build.
+  readonly deliver: (ticketId: string, input: ExecutorInput, context: ExecutorContext, delivery: Delivery) => Promise<void>;
   stop(ticketId: string, context: ExecutorContext): Promise<void>;
 }
 

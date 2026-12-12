@@ -44,7 +44,7 @@ export type {
   SourceCursors,
   ThreadCursor,
 } from "./context.ts";
-export { checkEvidence, profilePrompt, ticketPath } from "./executor.ts";
+export { checkEvidence, inputText, profilePrompt, ticketPath, type ExecutorInput, type ExecutorImage, type ExecutorText } from "./executor.ts";
 export type {
   AssignmentProgress,
   Claim,

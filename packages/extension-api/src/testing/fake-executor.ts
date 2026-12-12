@@ -1,5 +1,5 @@
 import type { ExecutorContext } from "../context.ts";
-import { checkEvidence, type Claim, type ClaimStore, type ExecutorConversation, type RunOutcome } from "../executor.ts";
+import { checkEvidence, inputText, type ExecutorInput, type Claim, type ClaimStore, type ExecutorConversation, type RunOutcome } from "../executor.ts";
 import type { ExecutorAPI } from "../extension.ts";
 import type { Assignment } from "../report.ts";
 import type { ExecutorContractAdapter, ReportDraft, ScriptOptions } from "./executor-adapter.ts";
@@ -28,7 +28,7 @@ export interface FakeExecutor extends ExecutorAPI {
   // Resolves when every started run has reported everything or was stopped.
   settle(): Promise<void>;
   readonly started: readonly Assignment[];
-  readonly delivered: readonly { readonly ticketId: string; readonly input: string; readonly key: string }[];
+  readonly delivered: readonly { readonly ticketId: string; readonly input: ExecutorInput; readonly key: string }[];
   readonly stopCalls: readonly string[];
   readonly reportFailures: readonly unknown[];
   // A new extension object over the same backing runs, as after a reopen: it knows which Assignments already run there.
@@ -73,7 +73,7 @@ function newBacking() {
     stopped: new Set<string>(),
     running: new Set<Promise<void>>(),
     started: [] as Assignment[],
-    delivered: [] as { ticketId: string; input: string; key: string }[],
+    delivered: [] as { ticketId: string; input: ExecutorInput; key: string }[],
     stopCalls: [] as string[],
     reportFailures: [] as unknown[],
   };
@@ -347,7 +347,7 @@ export function createFakePaneDriverAdapter(): ExecutorContractAdapter {
 
 // `whenBusy` is present only when the caller passed it.
 export interface FakeSubmission {
-  readonly input: string;
+  readonly input: ExecutorInput;
   readonly submissionKey: string;
   readonly whenBusy?: "steer" | "followUp";
 }
@@ -356,7 +356,7 @@ export interface FakeSubmission {
 // `run` plays the session: it gets each input and answers like the model would. A repeated `submissionKey` returns the
 // original run without calling `run` again, as the core does.
 export function createFakeExecutorConversation(
-  run: (input: string, submissionKey: string) => Promise<RunOutcome>,
+  run: (input: ExecutorInput, submissionKey: string) => Promise<RunOutcome>,
 ): ExecutorConversation & { readonly submissions: readonly FakeSubmission[] } {
   const submissions: FakeSubmission[] = [];
   const runs = new Map<string, { readonly outcome: Promise<RunOutcome> }>();
@@ -373,7 +373,7 @@ export function createFakeExecutorConversation(
       return created;
     },
     async reads(text) {
-      return submissions.some((submission) => submission.input.includes(text));
+      return submissions.some((submission) => inputText(submission.input).includes(text));
     },
   };
 }
