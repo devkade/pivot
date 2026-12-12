@@ -2,7 +2,7 @@ import { realpathSync } from "node:fs";
 import type { Models } from "@earendil-works/pi-ai";
 import type { LiveSettings } from "@pivot/core";
 import type { PromptSource } from "./config.ts";
-import { observeFiles, type Observer, WatchRegistrationError } from "./observe.ts";
+import { observeFiles, type Observer, type WatchFactory, WatchRegistrationError } from "./observe.ts";
 import { executorPromptFileOf, mainPromptFileOf } from "./paths.ts";
 import { loadPromptsFromConfig, type LoadedPrompts } from "./prompts.ts";
 import { applyLive, liveLine, type LiveReload } from "./reload.ts";
@@ -37,6 +37,8 @@ interface HotReloadInput {
   readonly applied?: (what: "prompts" | "settings", now: { readonly prompts: LoadedPrompts; readonly live: string }) => void;
   // The observers' settle and retry waits; main.ts leaves it out and gets real timers.
   readonly delay?: (ms: number) => Promise<void>;
+  // The directory watches both observers register; a test hands over its own so it reports the saves itself.
+  readonly watch?: WatchFactory;
 }
 
 export interface HotReload {
@@ -98,6 +100,7 @@ export function startHotReload(input: HotReloadInput): HotReload {
     onError: (error) =>
       input.log(reloadError(error, "the prompt files were rejected, the previous text stays")),
     delay,
+    watch: input.watch,
   });
 
   const configObserver: Observer = observeFiles<LiveReload>({
@@ -122,6 +125,7 @@ export function startHotReload(input: HotReloadInput): HotReload {
     },
     onError: (error) => input.log(reloadError(error, "reload rejected, nothing changed")),
     delay,
+    watch: input.watch,
   });
 
   return {
