@@ -251,7 +251,7 @@ describe("discord messenger catch-up", () => {
     const handle = (await extension.start(async (trigger) => {
       seen.push(trigger.text);
       cursors.record(trigger);
-    }, { core: { report: async () => {} }, cursors, store: createMemoryStore() })) as ExtensionHandle;
+    }, createFakeSourceContext({ cursors }))) as ExtensionHandle;
     try {
       // The channel with a stored cursor is not held back by the other one's failed seed.
       assert.deepEqual(seen, ["b0"]);
@@ -301,7 +301,7 @@ describe("discord messenger catch-up", () => {
     const handle = (await extension.start(async (trigger) => {
       seen.push(trigger.text);
       cursors.record(trigger);
-    }, { core: { report: async () => {} }, cursors, store: createMemoryStore() })) as ExtensionHandle;
+    }, createFakeSourceContext({ cursors }))) as ExtensionHandle;
     try {
       assert.equal(cursors.get(SOURCE, discordThreadKey(CHANNEL_ID)), undefined);
       assert.equal(pending.length, 1);
@@ -341,7 +341,7 @@ describe("discord messenger catch-up", () => {
     const handle = (await extension.start(async (trigger) => {
       seen.push(trigger.text);
       cursors.record(trigger);
-    }, { core: { report: async () => {} }, cursors, store: createMemoryStore() })) as ExtensionHandle;
+    }, createFakeSourceContext({ cursors }))) as ExtensionHandle;
     try {
       assert.deepEqual(seen, ["b0"]);
       assert.equal(cursors.get(SOURCE, discordThreadKey(CHANNEL_ID)), undefined);
@@ -362,7 +362,7 @@ describe("discord messenger catch-up", () => {
     const config = testConfig({ catchUp: { schedule: (fn) => void pending.push(fn) } });
     failNextNewestRead(transport, CHANNEL_ID);
     const extension = createDiscordMessenger(config, transport);
-    const handle = (await extension.start(async () => {}, { core: { report: async () => {} }, cursors, store: createMemoryStore() })) as ExtensionHandle;
+    const handle = (await extension.start(async () => {}, createFakeSourceContext({ cursors }))) as ExtensionHandle;
     try {
       assert.equal(catchUpHealth(extension).status, "degraded");
       assert.equal(pending.length, 1);
@@ -387,7 +387,7 @@ describe("discord messenger catch-up", () => {
     const config = testConfig({ catchUp: { schedule: (fn) => void pending.push(fn) } });
     failNextNewestRead(transport, CHANNEL_ID);
     const extension = createDiscordMessenger(config, transport);
-    const first = (await extension.start(async () => {}, { core: { report: async () => {} }, cursors, store: createMemoryStore() })) as ExtensionHandle;
+    const first = (await extension.start(async () => {}, createFakeSourceContext({ cursors }))) as ExtensionHandle;
     assert.equal(catchUpHealth(extension).status, "degraded");
     await first.stop();
 
@@ -397,7 +397,7 @@ describe("discord messenger catch-up", () => {
     for (const retry of pending.splice(0)) retry();
 
     const seen: string[] = [];
-    const second = (await extension.start(async (trigger) => void seen.push(trigger.text), { core: { report: async () => {} }, cursors, store: createMemoryStore() })) as ExtensionHandle;
+    const second = (await extension.start(async (trigger) => void seen.push(trigger.text), createFakeSourceContext({ cursors }))) as ExtensionHandle;
     try {
       assert.equal(catchUpHealth(extension).status, "ok");
       await transport.post(CHANNEL_ID, { content: "m1" });
