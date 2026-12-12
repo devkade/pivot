@@ -237,21 +237,31 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
     const rows = rowsRef.current;
-    if (!scroller || !rows || scroller.clientHeight === 0) return;
-    if (!restored.current) {
-      restored.current = true;
-      const saved = state.scroll.get(key);
-      state.scroll.delete(key);
-      restore(scroller, rows, saved);
-    } else {
-      const keep = keepRow.current;
-      keepRow.current = undefined;
-      const row = keep && rows.querySelector(rowSelector(keep.key));
-      if (keep && row) scroller.scrollTop += row.getBoundingClientRect().top - keep.top;
-      else if (atBottomRef.current) scroller.scrollTop = scroller.scrollHeight;
+    if (!scroller || !rows) return;
+    const place = () => {
+      if (!restored.current) {
+        restored.current = true;
+        const saved = state.scroll.get(key);
+        state.scroll.delete(key);
+        restore(scroller, rows, saved);
+      } else {
+        const keep = keepRow.current;
+        keepRow.current = undefined;
+        const row = keep && rows.querySelector(rowSelector(keep.key));
+        if (keep && row) scroller.scrollTop += row.getBoundingClientRect().top - keep.top;
+        else if (atBottomRef.current) scroller.scrollTop = scroller.scrollHeight;
+      }
+      focusReport(rows);
+      updateBottom(scroller);
+    };
+    // A column with no height yet cannot take a place: nothing to scroll, and the saved position would clamp to the top.
+    // A shell that has just mounted can be one — the phone fits its frame after its children — so the place is taken on
+    // the next frame, when there is room for it.
+    if (scroller.clientHeight === 0) {
+      const frame = requestAnimationFrame(place);
+      return () => cancelAnimationFrame(frame);
     }
-    focusReport(rows);
-    updateBottom(scroller);
+    place();
   });
 
   function toggleRow(rowKey: string, role: string | undefined, kind: "steps" | "thought" | "report-group") {
