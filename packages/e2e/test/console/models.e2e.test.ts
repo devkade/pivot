@@ -8,6 +8,11 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
     const browser = await launchBrowser();
     const { context, page } = await openConsole(browser, `${server.url}#/main`, viewport);
     const sent: unknown[] = [];
+    const seen: string[] = [];
+    page.on("pageerror", (error) => seen.push(`pageerror: ${error.message}`));
+    page.on("response", (response) => {
+      if (/\/api\/(models|agents)/.test(response.url())) seen.push(`${response.status()} ${new URL(response.url()).pathname}`);
+    });
     let level: string | undefined;
     const rows = () => [
       { role: "main", model: { provider: "test", model: "main" }, thinkingLevel: "medium", path: "config.json", inEffect: true },
@@ -27,7 +32,12 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
       });
       await page.keyboard.press("Control+Comma");
       const selector = 'select[aria-label="Executor (새 Ticket) 사고 수준"]';
-      await page.waitForSelector(selector);
+      try {
+        await page.waitForSelector(selector);
+      } catch (cause) {
+        const drawn = await page.evaluate(() => ({ shell: document.querySelector("#app")?.getAttribute("data-shell"), settings: document.querySelector(".settings-page")?.textContent, selects: Array.from(document.querySelectorAll("select")).map((select) => select.getAttribute("aria-label")) })).catch((error: unknown) => ({ diagnosticError: String(error) }));
+        throw new Error(`Executor selector did not appear: ${JSON.stringify({ seen, drawn })}`, { cause });
+      }
       assert.equal(await page.inputValue(selector), "");
       assert.match(await page.textContent(selector) ?? "", /상속.*중간/);
       assert.deepEqual(await page.locator(`${selector} option`).evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value)), ["", "off", "high"]);
