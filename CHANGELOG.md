@@ -15,6 +15,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
   doctype, so a document that opens with a `<header>` or a comment that spells `<head>` no longer pushes the policy into a
   place the browser ignores and can load what it likes; the frame keeps its empty sandbox, so the document still runs no
   script (`picture.test.ts`, `report-picture.e2e.test.ts`, #421).
+- `pivot status` says the tailnet is off when the same settings file disables the HTTP server, instead of `tailnet: on`
+  beside `server: off` and a pointer to a supervisor log for a publisher that never started; the line still separates
+  what the file asks for (`server.tailscale.enabled is true`) from what runs (`server.enabled is false`, so nothing is
+  published) (`status.test.ts`, #508).
 - An Inbox mark survives its own no-op. A write that changed nothing answers the mark the Ticket already had instead of
   an empty one, so opening an already-read Report again no longer makes it unread and its handled and aside flags stay;
   and each Ticket's answer is now ordered by that Ticket's own stamp, so two Tickets marked one after the other both
