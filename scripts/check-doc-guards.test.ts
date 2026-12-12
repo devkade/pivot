@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
-import { BASELINE, instructionContents, instructionCounts, pathOffenders, runInstructionBudget, TEMPLATE_FILE, templateOffenders, trackedFiles } from "./check-doc-guards.ts";
+import { BASELINE, brokenReferences, instructionContents, instructionCounts, missingSelectors, pathOffenders, runInstructionBudget, TEMPLATE_FILE, templateOffenders, trackedFiles, unroutedDocs } from "./check-doc-guards.ts";
 
 describe("the plan and archive guard", () => {
   it("refuses a plan, an archive and a capture under docs by their path alone, a renamed plan included", () => {
@@ -51,7 +51,7 @@ describe("the instance prompt template guard", () => {
     await writeFile(join(root, rule), "Before you report, call create_ticket for anything you find.\n");
     assert.deepEqual(
       templateOffenders(root, [canary, rule, "docs/ci.md"]).map((offender) => [offender.path, offender.rule]),
-      [[rule, "G3"]],
+      [[rule, "G6"]],
       "a path the guard does not read, and a template that carries its canary, both pass",
     );
   });
@@ -114,5 +114,37 @@ describe("the instruction budget", () => {
     assert.deepEqual(pathOffenders(trackedFiles()), []);
     const run = runInstructionBudget(BASELINE, instructionContents(), false);
     assert.deepEqual([...run.grown, ...run.slack], [], "scripts/instructions.baseline.json matches AGENTS.md, REVIEW.md and CODING_STANDARD.md as committed");
+  });
+});
+
+describe("the routing guards", () => {
+  it("refuses a plan folder at any depth and a new markdown file at the root", () => {
+    assert.deepEqual(
+      pathOffenders(["packages/core/plans/next.ts", ".scratch/a.md", "PR_SUMMARY.md", "GLOSSARY.md"]).map((offender) => [offender.path, offender.rule]),
+      [
+        [".scratch/a.md", "P1"],
+        ["packages/core/plans/next.ts", "P1"],
+        ["PR_SUMMARY.md", "P5"],
+      ],
+    );
+  });
+
+  it("names a path that does not exist, and resolves a skill's own scripts and a line suffix", () => {
+    const exists = (path: string) => ["scripts/a.ts", ".agents/skills/s/scripts/run.sh"].includes(path);
+    const docs = {
+      "AGENTS.md": "Run `scripts/a.ts:12` and `scripts/gone.ts`, not `packages/*/src/**`.\n",
+      ".agents/skills/s/SKILL.md": "Run `scripts/run.sh`.\n",
+      "CHANGELOG.md": "`scripts/removed-long-ago.ts`\n",
+    };
+    assert.deepEqual(brokenReferences(docs, exists), [{ doc: "AGENTS.md", line: 1, path: "scripts/gone.ts" }]);
+  });
+
+  it("finds a routed document no document reachable from AGENTS.md names", () => {
+    const docs = { "AGENTS.md": "Terms: `GLOSSARY.md`.\n", "GLOSSARY.md": "See docs/architecture/names.md.\n", "docs/architecture/names.md": "", "docs/orphan.md": "" };
+    assert.deepEqual(unroutedDocs(docs, ["GLOSSARY.md", "docs/architecture/names.md", "docs/orphan.md"]), ["docs/orphan.md"]);
+  });
+
+  it("names a console selector the page's source does not use", () => {
+    assert.deepEqual(missingSelectors("| Rail | `.lnav-count` | `.gone-bar` |", 'className="lnav-count"'), ["gone-bar"]);
   });
 });

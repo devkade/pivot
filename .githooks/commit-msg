@@ -1,0 +1,3 @@
+#!/bin/sh
+# The commit message shape: `type(scope): message`, no emoji (scripts/check-commit-msg.ts).
+exec node scripts/check-commit-msg.ts "$1"
