@@ -336,7 +336,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
   const reportParameters = obj({
     state: oneOf(REPORT_STATES, { description: "progress, idle, ready, blocked, failed or dropped" }),
     text: str({ description: "The summary a person reads" }),
-    evidence: opt(str({ description: "On ready: verification from the real surface; tests, lint and CI go in one `checks:` line in `text`" })),
+    evidence: opt(str({ description: "On ready: verification from the real surface; tests, lint, typecheck and CI go in one `checks:` line in `text`" })),
     body: opt(reportBodySchema),
     parts: opt(reportPartsSchema),
     picture: opt(reportPictureSchema),
