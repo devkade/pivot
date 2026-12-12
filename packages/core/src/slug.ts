@@ -1,4 +1,4 @@
-// The readable half of a Ticket's display id (`<slug>-<ticketId>`). The id stays the key: a slug is worked out once, when
+// The readable half of a Ticket's worktree branch name (`<slug>-<ticketId>`); people see `T-<n>`. The id stays the key: a slug is worked out once, when
 // the Ticket is created, and stored on its record, so a later title edit can never rename a Ticket that a person, a
 // message or a report already names. Nothing else reads this module's output as a key: documents, tasks, Receipts,
 // Thread keys and work directories all take `ticketId`.

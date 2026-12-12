@@ -1,11 +1,11 @@
 ---
 name: mistake-to-rule
-description: "Turn a mistake made while building Pivot into something that fails mechanically: record it with its evidence, decide whether it becomes a check, a test, or a line under AGENTS.md \"Rules no check enforces\", and drain the open records in a retrospective. Use when a review, CI, a deploy, verify-pivot or a person catches a mistake an agent or person made in this repo; when asked to record a mistake, run a retrospective, or ask what went wrong; and before a merge or the end of a long session."
+description: "Turn a mistake made while building Pivot into something that fails mechanically: record it with its evidence, decide whether it becomes a check, a test, or an `R-nn` rule in REVIEW.md, and drain the open records in a retrospective. Use when a review, CI, a deploy, verify-pivot or a person catches a mistake an agent or person made in this repo; when asked to record a mistake, run a retrospective, or ask what went wrong; and before a merge or the end of a long session."
 ---
 
 # Mistake to rule
 
-**Record**, **decide**, **apply**, and **drain**. See `AGENTS.md`.
+**Record**, **decide**, **apply**, and **drain**.
 
 ## 1. Record
 
@@ -23,7 +23,7 @@ Take the first outcome that can hold the mistake, in this order. Write the choic
 |---|---|---|
 | A check | Source or doc text can show the mistake: a forbidden import or name, a stale path, an assertion that cannot fail, a copied type. | A check with a fixture. |
 | A test | Only running the code shows it: an order, a race, a recovery, a reply that must or must not be posted. | A regression test in the package whose behaviour broke. |
-| A rule line | Neither a check nor a test can see it: a judgment, a process step, wording a model reads. | One `R-nn` rule in `REVIEW.md`, which the reviewer applies to every pull request. `AGENTS.md` takes none: a blind run showed agents follow checks, not instruction lines. |
+| A rule line | Neither a check nor a test can see it: a judgment, a process step, wording a model reads. | One `R-nn` rule in `REVIEW.md`, which the reviewer applies to every pull request. |
 | No outcome | A one-off that no structure made likely (a typo caught by the existing checks, an outage outside the repo). | The `wontfix` label and a close as not planned, with that reason. |
 
 Before choosing a rule line, try once more for a check: most "remember to" lines are a missing check. Before choosing a check, make sure it would have failed on the commit in the evidence; a check that would have passed it holds nothing.
