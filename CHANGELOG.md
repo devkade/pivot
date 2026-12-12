@@ -72,6 +72,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
   over it, so what a person does to what it lists is admitted there while a field in the drawer keeps its own keys;
   Escape still closes it (`shortcuts.test.ts`, `inbox-handling.e2e.test.ts`).
 - Console: the conversation's working line is the only thing that says a session is busy. A tab, a Ticket row and the sidebar's Main row keep their title and its state dot, and no longer carry a spinning marker beside them, and the tab strip stops subscribing to each open session's activity (`working.e2e.test.ts`).
+- Console: the composer's Send button keeps its arrow still while the message is out, for Main and for a Ticket's Executor alike. It dims through `disabled` and says it is busy with `aria-busy`, the field stays read-only, and a second Enter sends nothing; only the conversation's own working line turns now (`working.e2e.test.ts`).
 ### Added
 
 - `reportLanguage` in the settings file names the language every Report, question and progress note is written in, as a tag
