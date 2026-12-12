@@ -262,7 +262,7 @@ test("with the on-screen keyboard open, the composer stays above it and only the
       view.dispatchEvent(new Event("scroll"));
     });
     assert.ok(await inView(page, '.composer[data-view="ticket:T1"]'), "the composer is inside what the keyboard leaves");
-    assert.ok(await inView(page, ".tabbar"), "the bar stays at the top of what shows");
+    assert.ok(await inView(page, ".frame > .tabbar"), "the bar stays at the top of what shows");
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("composer-input")), true, "the input keeps focus");
     assert.deepEqual(await overflowing(page), []);
   } finally {
@@ -284,6 +284,8 @@ test("the palette opens and folds Inbox, and opens Main as a centre tab", async 
     await page.fill(".palette-query", "Inbox 목록");
     await page.keyboard.press("Enter");
     assert.equal(await page.isVisible("#phone-left"), false);
+    // A fold key works outside a field: the palette hands focus back to the composer, which would type the bracket.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press("]");
     assert.ok(await page.isVisible("#phone-left"));
     await page.keyboard.press("ControlOrMeta+KeyK");
@@ -380,9 +382,10 @@ test("the left drawer has Inbox, Tickets, Main and a workspace foot; Main opens 
     await page.fill(".palette-query", "작업 목록");
     await page.keyboard.press("Enter");
     await page.waitForSelector(".phone-item .jobs-pane");
-    assert.equal(await page.locator('.phone-item .body-tabs [role="tab"][aria-selected="true"]').textContent(), "작업");
-    await page.locator('.phone-item .tab:has(> .tab-label[data-view="jobs"]) summary.tab-more').click();
-    await page.locator('.phone-item [role="menuitem"]:has-text("오른쪽으로 이동")').click();
+    assert.equal(await page.locator('.body-tabs [role="tab"][aria-selected="true"]').textContent(), "작업");
+    const jobTab = page.locator('.tab:has(> .tab-label[data-view="jobs"])');
+    await jobTab.locator("summary.tab-more").click();
+    await jobTab.locator('[role="menuitem"]:has-text("오른쪽으로 이동")').click();
     await page.click(".drawer-right-toggle");
     await page.waitForSelector("#phone-right .jobs-pane");
     assert.deepEqual(await page.locator("#phone-right .right-tabs [role=tab]").allTextContents(), ["작업"], "the drawer's own tab bar");
@@ -423,7 +426,7 @@ for (const viewport of PHONES) {
     try {
       await page.waitForSelector(".report-page");
       assert.deepEqual(await page.locator(".report-actions button").allTextContents(), ["Ticket 세션으로", "Main 대화로", "확인함"]);
-      const path = await page.locator(".location-path").boundingBox();
+      const path = await page.locator(".phone-item .location-path").boundingBox();
       const actions = await page.locator(".report-actions").boundingBox();
       assert.ok(path !== null && actions !== null && actions.y >= path.y + path.height, "actions are below the path");
       assert.deepEqual(await overflowing(page), []);

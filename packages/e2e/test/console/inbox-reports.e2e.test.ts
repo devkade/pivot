@@ -180,7 +180,6 @@ test("a Report arrives in the Inbox, opens as its own document, and is read only
       ],
     },
   });
-  // Main sits beside the document, in the right area, as a visit that moved it there leaves it.
   const { context, page } = await openConsole(browser, `${fixture.url}#/ticket/T2`, DESKTOP, { storage: MAIN_IN_RIGHT });
   try {
     await page.waitForSelector(".inbox-rows");
@@ -215,15 +214,15 @@ test("a Report arrives in the Inbox, opens as its own document, and is read only
     await page.goto(`${fixture.url}#/report/T1/1`);
     await doc.locator('.report-body').waitFor();
 
-    // 'Main 대화로' shows the Report in Main, where the card that holds it opens; the transcript is drawn twice at a
-    // desktop (Main's centre tab and Main's sidebar), so the picture is counted where it is being read.
+    // 'Main 대화로' shows the Report in Main, where the card that holds it opens. Main is the right area's tab here, so
+    // the picture is counted in that area's transcript, where the person is reading it.
     await page.click('.location-bar .report-action:has-text("Main 대화로")');
-    const focused = page.locator('.conv[data-view="main"] .report-group[data-report-ticket="T1"] [data-report-focus]');
+    const focused = page.locator('aside.mainbar .conv[data-view="main"] .report-group[data-report-ticket="T1"] [data-report-focus]');
     await focused.waitFor();
-    const centre = page.locator('.center .conv[data-view="main"]');
-    assert.equal(await centre.locator('.report-group[data-report-ticket="T1"] .report-picture').count(), 1, "the group opened itself to show the Report it was asked for");
+    const transcript = page.locator('aside.mainbar .conv[data-view="main"]');
+    assert.equal(await transcript.locator('.report-group[data-report-ticket="T1"] .report-picture').count(), 1, "the group opened itself to show the Report it was asked for");
     assert.equal(await page.locator('.tab-label[data-view="report:T1:1"]').count(), 1, "the final Report document remains available on Main navigation");
-    assert.equal(await page.getAttribute('.tab-label[aria-selected="true"]', "data-view"), "main", "Main is now the selected centre tab");
+    assert.equal(await page.locator('aside.mainbar .tab-label[aria-selected="true"]').getAttribute("data-view"), "main", "Main is now the shown tab of its own area");
 
     await page.reload();
     await page.waitForSelector(".inbox-rows");
