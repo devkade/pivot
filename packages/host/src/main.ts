@@ -3,6 +3,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
+import { imageLimits } from "@earendil-works/pi-durable/tools";
 import { preparePivotHost, ReloadNeedsRestart, type PivotHost } from "./assemble.ts";
 import { agentBundles, type AgentBundles } from "./agent-entries.ts";
 import { composeFromConfig, type Composed } from "./compose.ts";
@@ -75,7 +76,7 @@ try {
 } catch (error) {
   exitOnConfigError(error);
 }
-// Built once per process: Photon's WebAssembly for a large image in `read` (`executors.builtin.images`, on by default),
+// Built once per process: Photon for message image intake and large images in `read` (`executors.builtin.images`, on by default),
 // and the skill section's renderer, which re-reads `executors.builtin.skills` before every Executor request.
 // The pnpm store this tree was installed from is read once too: a shell that runs pnpm is told it rather than resolving
 // one from its own HOME (pnpm-store.ts).
@@ -162,6 +163,14 @@ const prepared = await preparePivotHost({
     ? {
         server: {
           identity: serverIdentityOf(paths, config.instance),
+          ...(images === undefined ? {} : { images }),
+          imageLimits: () => {
+            const mainRef = effective?.mainModel ?? models.mainModel;
+            const executorRef = effective?.executorModel ?? models.executorModel;
+            const main = imageLimits(models.models.getModel(mainRef.provider, mainRef.modelId));
+            const executor = imageLimits(models.models.getModel(executorRef.provider, executorRef.modelId));
+            return { maxWidth: Math.min(main.maxWidth, executor.maxWidth), maxHeight: Math.min(main.maxHeight, executor.maxHeight), maxBytes: Math.min(main.maxBytes, executor.maxBytes) };
+          },
           // What a person's Host header must name: the public port. Under the supervisor that port is the proxy's
           // (PIVOT_PUBLIC_PORT) and this process binds a loopback port of its own that only the proxy connects to.
           door: authority === undefined ? { kind: "loopback" as const, port: publicPort ?? config.server.port ?? 0 } : { kind: "tailnet" as const, ...authority },

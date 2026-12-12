@@ -25,6 +25,9 @@ export const IMAGES_PER_MESSAGE_MAX = 4;
 /** The most bytes one upload may carry before it is prepared (8 MiB); anything larger is refused, never cut. */
 export const IMAGE_UPLOAD_MAX_BYTES = 8 * 1024 * 1024;
 
+/** The most decoded pixels one upload may allocate (50 MP), checked before the decoder sees it. */
+export const IMAGE_UPLOAD_MAX_PIXELS = 50_000_000;
+
 /** The most bytes a request carrying images may take (12 MiB): base64 is 4/3 of the bytes, with room for the text. */
 export const IMAGE_REQUEST_MAX_BYTES = 12 * 1024 * 1024;
 

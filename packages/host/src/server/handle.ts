@@ -1,6 +1,7 @@
 import { clampThinkingLevel, getSupportedThinkingLevels, type Models } from "@earendil-works/pi-ai";
 import type { ConsoleCore, ConversationRef } from "@pivot/core";
-import { entryId, threadKey, type EntryId, type PublicReply, type WebhookRequest, type WebhookTrigger } from "@pivot/extension-api";
+import { imageLimits, type ImageLimits, type ImageProcessor } from "@earendil-works/pi-durable/tools";
+import { decodeImageData, prepareImage, entryId, threadKey, type EntryId, type PublicReply, type WebhookRequest, type WebhookTrigger } from "@pivot/extension-api";
 import { EntryChangeError, type EntriesPanel } from "../entries-panel.ts";
 import { ModelChangeError, type ModelsPanel } from "../models-panel.ts";
 import { updateOff, type UpdateState } from "../update-check.ts";
@@ -24,6 +25,8 @@ export interface ServerIdentity {
 }
 
 export interface HandleDeps {
+  readonly images?: ImageProcessor;
+  readonly imageLimits?: () => ImageLimits;
   readonly ticketFileRoot?: string;
   // Read at every request: Pivot reopens after a failed session, and the server outlives one open.
   readonly core: () => ConsoleCore | undefined;
@@ -101,8 +104,24 @@ async function handleCompaction(request: CompactionRequest, need: Need): Promise
 // source, where Main must not answer for the console, so the message goes to the console's home Thread and names the
 // Ticket in its first line instead (#147: a Stopped Ticket's composer can only send to Main). A follow-up written in a
 // Report's own document names that Report in its first line, in either Thread: the Ticket may have sent several.
-async function handleSay(request: Extract<Request, { kind: "say" }>, need: Need, now: () => number): Promise<Reply> {
+async function handleSay(request: Extract<Request, { kind: "say" }>, deps: HandleDeps, need: Need, now: () => number): Promise<Reply> {
   const core = need();
+  const images = [];
+  if (request.images !== undefined) {
+    const processor = deps.images;
+    if (processor === undefined) throw new RequestError("invalid_input", "image input is disabled: executors.builtin.images must be enabled");
+    const agent = await core.read({ kind: "agent", conversation: "main" });
+    const model = agent?.model;
+    const main = imageLimits(model === undefined ? undefined : deps.models().getModel(model.provider, model.model));
+    const shared = deps.imageLimits?.() ?? main;
+    const limits = { maxWidth: Math.min(main.maxWidth, shared.maxWidth), maxHeight: Math.min(main.maxHeight, shared.maxHeight), maxBytes: Math.min(main.maxBytes, shared.maxBytes) };
+    for (const image of request.images) {
+      const bytes = decodeImageData(image.data);
+      if (bytes === undefined) throw new RequestError("invalid_input", "image data must be canonical base64");
+      try { images.push(await prepareImage(bytes, processor, limits)); }
+      catch (error) { throw new RequestError("invalid_input", error instanceof Error ? error.message : "image preparation failed"); }
+    }
+  }
   let thread: string = SOURCE_HOME_THREAD;
   let text = request.text;
   if (request.ticketId !== undefined) {
@@ -124,6 +143,7 @@ async function handleSay(request: Extract<Request, { kind: "say" }>, need: Need,
       addressed: true,
       receivedAt: now(),
       raw: {},
+      ...(images.length === 0 ? {} : { images }),
     }),
   );
 }
@@ -345,7 +365,7 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
       return handleConfigure(request, deps, need);
 
     case "say":
-      return handleSay(request, need, now);
+      return handleSay(request, deps, need, now);
 
     case "deliver":
       return handleDeliver(request, need, now);

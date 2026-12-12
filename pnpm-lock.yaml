@@ -244,6 +244,9 @@ importers:
       '@earendil-works/pi-schema':
         specifier: 1.7.0
         version: 1.7.0
+      '@silvia-odwyer/photon':
+        specifier: 0.3.3
+        version: 0.3.3
     devDependencies:
       fast-check:
         specifier: 4.11.0

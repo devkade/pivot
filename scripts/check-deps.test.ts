@@ -123,6 +123,13 @@ describe("check:deps rules, each with a violating fixture", () => {
     ]);
   });
 
+  it("B3: only shared image preparation and its test may import Photon directly", async () => {
+    const photon = 'import "@silvia-odwyer/photon/photon_rs.js";\n';
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/extension-api/src/prepare-image.ts": photon, "packages/extension-api/test/prepare-image.test.ts": photon }), []);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/extension-api/src/other.ts": photon }), ["B3"]);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/watchdog/src/prepare-image.ts": photon }), ["B3"]);
+  });
+
   it("B3: an extension imports only the extension API and host packages", async () => {
     assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/watchdog/src/b.ts": 'import x from "left-pad";\nexport { x };\n' }), ["B3"]);
     assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/watchdog/src/b.ts": 'import { a } from "@pivot/core";\nexport { a };\n' }), ["B3"]);
