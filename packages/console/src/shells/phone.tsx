@@ -11,7 +11,7 @@ import { Icon } from "../parts/icons.tsx";
 import { LeftSide, MainUnread, RAIL_BUTTON } from "../parts/left-side.tsx";
 import { LocationBar } from "../parts/location-bar.tsx";
 import { RightSide } from "../parts/right-side.tsx";
-import { areaView } from "../state/tab-areas.ts";
+import { areaView, ownerOf } from "../state/tab-areas.ts";
 import type { Drawer } from "../state/store.ts";
 import { shownIn } from "../state/store.ts";
 import { BODY_PANEL_ID, TabBar, tabId } from "../parts/tab-bar.tsx";
@@ -86,10 +86,11 @@ export function Phone() {
     if (drawer === undefined && before !== undefined && lost) frame.current?.querySelector<HTMLElement>(before === "left" ? ".drawer-left-toggle" : ".drawer-right-toggle")?.focus();
   }, [drawer, frame]);
 
-  // Main, from Alt+M or the palette, is the right drawer: it opens on it rather than leaving it shut behind the centre.
+  // A view the right area holds shows in that drawer, never over the centre: Main from Alt+M or the palette, and every
+  // view a person opens or reopens there, whose home the centre cannot be. The centre's own views close the drawer.
   useStoreEvent("view", (detail) => {
-    if (detail !== "main") return;
-    if (areaView(store.state.layout, "right")?.kind === "main") actions.setDrawer("right");
+    if (detail === undefined || ownerOf(store.state.layout, detail) !== "right") return;
+    actions.setDrawer("right");
   });
   // The palette's Inbox ends in the left drawer, on the Inbox.
   useStoreEvent("inbox", () => actions.setDrawer("left"));

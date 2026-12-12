@@ -134,7 +134,8 @@ function resetPaneWidth(ctx: Context, pane: ResizablePane): void {
 /**
  * Opens `view`: the one thing both shells show as open, and what the URL names. A view already open anywhere is shown
  * where it is — one tab never has two homes. A new one opens in `area` when the caller names one (the left sidebar's
- * Inbox and Tickets name the centre), else in the focused area.
+ * Inbox and Tickets name the centre), else in the focused area. Opening a view says which one, by key, so the phone can
+ * lay the drawer that view lives in over the centre — where the centre cannot show it.
  */
 export function open(ctx: Context, view: View, area?: AreaId): void {
   const { state, store } = ctx;
@@ -156,10 +157,10 @@ export function open(ctx: Context, view: View, area?: AreaId): void {
   state.errors.delete(key);
   const picker = state.openPicker !== undefined;
   state.openPicker = undefined;
-  if (view.kind === "main") {
-    clearMainUnread(ctx);
-    store.emit("view", "main");
-  }
+  if (view.kind === "main") clearMainUnread(ctx);
+  // The view that was opened, by key: Main's own entry points and the palette read `main`, and the phone opens the drawer
+  // a view lives in, since one the right area holds shows nowhere over the centre, even when its tab is already selected.
+  if (view.kind === "main" || ownerOf(state.layout, key) === "right") store.emit("view", key);
   if (picker) store.emit("picker");
   // The status line never speaks of a view that is no longer in front.
   if (state.status !== "") announce(ctx, "");
