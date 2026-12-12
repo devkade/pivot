@@ -7,8 +7,12 @@ export type { ContractCase, Deferred, MemoryCursors, MemoryStore } from "./contr
 export { createFakeSourceContext } from "./fake-source-context.ts";
 /** The store contract both implementations run, so a double cannot pass where the core refuses. */
 export { NEWER_FORMAT, storeContractCases } from "./store-contract.ts";
+/** What a Source extension owes the core: a start that resolves, one Trigger per due, one id per due, a loop that stops. */
+export { runSourceContract } from "./source-contract.ts";
 /** One opened store, and the way to open it again after its holder restarts. */
 export type { StoreHarness } from "./store-contract.ts";
+/** One started Source, with the clock it was built with and what the core took from it. */
+export type { SourceHarness } from "./source-contract.ts";
 /** What a test sees of a Source context it built, and what that Source handed to a Ticket. */
 export type { FakeSourceContext, FakeSourceContextOptions, HandedTrigger } from "./fake-source-context.ts";
 export {

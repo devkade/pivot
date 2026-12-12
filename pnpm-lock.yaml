@@ -95,6 +95,25 @@ importers:
         specifier: 4.11.0
         version: 4.11.0
 
+  extensions/schedule:
+    dependencies:
+      '@earendil-works/chord':
+        specifier: 1.7.0
+        version: 1.7.0(react@19.3.1)(ws@8.21.0)
+      '@earendil-works/pi-durable':
+        specifier: 1.7.0
+        version: 1.7.0(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.21.0)(zod@4.6.7)
+      '@earendil-works/pi-schema':
+        specifier: 1.7.0
+        version: 1.7.0
+      '@pivot/extension-api':
+        specifier: workspace:*
+        version: link:../../packages/extension-api
+    devDependencies:
+      fast-check:
+        specifier: 4.11.0
+        version: 4.11.0
+
   extensions/watchdog:
     dependencies:
       '@earendil-works/chord':
