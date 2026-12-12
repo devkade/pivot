@@ -142,7 +142,7 @@ function TabStrip({ area }: { readonly area: AreaId }) {
             <TabMenu area={area} view={view} title={title} />
             <button
               type="button"
-              className={cx("tab-close mr-1 grid size-6 flex-none place-items-center rounded-sm text-faint hover:bg-block hover:text-ink focus-visible:opacity-100", selected ? "opacity-100" : "opacity-0 group-hover/tab:opacity-100")}
+              className={cx("tab-close mr-1 grid size-6 flex-none place-items-center rounded-sm text-faint hover:bg-block hover:text-ink focus-visible:opacity-100 phone:hidden", selected ? "opacity-100" : "opacity-0 group-hover/tab:opacity-100")}
               tabIndex={-1}
               aria-label={`${title} 닫기`}
               title={`${title} 닫기`}
