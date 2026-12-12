@@ -237,30 +237,32 @@ export const SourceDoc = defineDocFamily<SourceState, null>({
   checkpointWhen,
 });
 
-/** The document kind of one extension entry's stored value (C1). */
+/** The document kind of one extension entry's stored state (C1). */
 export const EXTENSION_STATE_DOC_KIND = "pivot.extension-state";
 
 /**
- * One extension entry's durable value under one of its own keys (C1). The core never reads inside `value`: it is the
+ * One extension entry's durable state (C1): every key it committed, in one document, because the store's limit is the
+ * entry's and a commit has to measure all of its keys together. The core never reads inside a value: it is the
  * extension's JSON, written back as it was committed, so a field the extension adds needs no change here (the extension's
  * own `version` inside its value carries its migration rules).
  */
-export type ExtensionStateValueDoc = {
+export type ExtensionStateDocValue = {
   // "" on a document nobody wrote: a family read of an unknown id creates the seed, so this is how absence reads.
   entry: EntryId;
-  key: string;
-  // Absent until the first commit under this key.
-  value?: JsonObject;
-  updatedAt: number;
+  // The format this document was written in (extension-api's `STORE_FORMAT`); 0 on a seed nobody committed to. Only a
+  // successful commit creates the record: a read leaves no document behind.
+  format: number;
+  // The extension's values by key. Empty until the first commit.
+  values: Record<string, JsonObject>;
 };
 
-/** One extension entry's state under one of its keys: the core writes it back unread (C1). */
-export const ExtensionStateDoc = defineDocFamily<ExtensionStateValueDoc, null>({
+/** One extension entry's whole store: the core writes it back unread (C1). */
+export const ExtensionStateDoc = defineDocFamily<ExtensionStateDocValue, null>({
   kind: EXTENSION_STATE_DOC_KIND,
   version: 1,
   scope: "session",
   family: true,
-  initial: () => ({ entry: "" as EntryId, key: "", updatedAt: 0 }),
+  initial: () => ({ entry: "" as EntryId, format: 0, values: {} }),
   checkpointWhen,
 });
 
@@ -361,6 +363,9 @@ export type TicketStateValue = {
   attention: AttentionState | null;
   // Set by an `idle` Report, cleared by any other Report and by any delivery. Absent before S5, read as false.
   idle: boolean;
+  // What this period took from each Source that hands Triggers to a Ticket (`SourceContext.deliver`, C2): the count is
+  // the flood limit's evidence, kept in the period it counts so a resumed period starts from zero. Absent before C2.
+  sourceDeliveries?: Record<string, number>;
   // Follow-ups handed to this period's Executor, append-only (the delivery ledger). Absent before S4.
   // `context`/`pointsAt` are Main's additions, kept beside the rendered `text` so a reader can tell them apart.
   deliveries: { key: string; threadKey: string; text: string; images?: ImageState[]; at: number; answers?: string[]; context?: string; pointsAt?: string }[];

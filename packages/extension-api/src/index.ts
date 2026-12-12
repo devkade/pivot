@@ -33,6 +33,21 @@ export { agentRole, CORE_EXTENSION_NAMES } from "./agent-api.ts";
 export type { AgentAPI, SubagentSpec } from "./agent-api.ts";
 export type { Binding, CompletionJudge, CompletionVerdict, StartJudge } from "./judges.ts";
 export { DEFAULT_TIME_ZONE, formatTime, isTimeZone } from "./time.ts";
+/** The store's rules (C1), so an extension or a test double holds a write to the ones the core holds it to. */
+export {
+  checkStoreFormat,
+  checkStoreKey,
+  checkStoreValue,
+  commitToStore,
+  copyValue,
+  STORE_FORMAT,
+  STORE_KEY_MAX,
+  STORE_MAX_BYTES,
+  StoreRefusal,
+  storeBytes,
+} from "./store.ts";
+/** Why the store refused a read or a commit. */
+export type { StoreRefusalReason } from "./store.ts";
 export { definePivotExtensionDefinition } from "./definition.ts";
 export type { CheckResult, HostServices, MessengerRef, PivotExtensionDefinition } from "./definition.ts";
 export type {
