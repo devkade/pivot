@@ -8,12 +8,12 @@ export const CONFIG_SCHEMA_FILE = "config.schema.json";
 const entryShape = (packageSchema: object, settingsSchema: object): object => ({
   type: "object",
   properties: {
-    package: packageSchema,
-    settings: settingsSchema,
-    description: { type: "string", minLength: 1 },
+    package: { description: "Extension package to load; applies by automatic swap. Required for each entry.", ...packageSchema },
+    settings: { description: "Settings validated by the extension's own settings schema; applies by automatic swap. Default: none (required).", ...settingsSchema },
+    description: { type: "string", minLength: 1, description: "Description of an Executor entry shown to Main; applies by automatic swap. Default: none." },
     model: modelChoice,
-    enabled: { type: "boolean" },
-    provides: { type: "array", items: { enum: [...ATTACH_POINTS] }, minItems: 1 },
+    enabled: { type: "boolean", description: "Load this extension entry; applies by automatic swap. Default: true." },
+    provides: { type: "array", items: { enum: [...ATTACH_POINTS], description: "An attachment point exposed by this entry." }, minItems: 1, description: "Attachment points this entry exposes; applies by automatic swap. Default: all attachment points the extension provides." },
   },
   required: ["package", "settings"],
   additionalProperties: false,
