@@ -23,7 +23,7 @@ const clip = (text: string, max: number): string => (text.length <= max ? text :
 
 /**
  * One picture with the way back to its text: diagrams always offer the same data as lines. A diagram's toggle is the
- * `</>` mark a person reads as "the code behind this", and its name stays "원문 보기" while `aria-pressed` says which of
+ * `</>` icon a person reads as "the code behind this", and its name stays "원문 보기" while `aria-pressed` says which of
  * the two views is showing, so a screen reader hears one button that is on or off rather than a button that renames
  * itself. A chart passes its own label, because switching it to a table is not reading source.
  */
@@ -34,7 +34,7 @@ function Figure({ kind, extra, children, toggle, shown, label }: { readonly kind
       {toggle !== undefined && shown !== undefined ? (
         <div className="picture-tools">
           <button type="button" className="picture-toggle" aria-pressed={shown === "text"} aria-label={name} title={name} onClick={toggle}>
-            {label ?? <span aria-hidden="true">{"</>"}</span>}
+            {label ?? <Icon name="code" size={14} />}
           </button>
         </div>
       ) : null}

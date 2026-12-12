@@ -53,7 +53,16 @@ for (const viewport of [DESKTOP, PHONE]) {
         assert.deepEqual(dialogs, []);
         const toggle = first.locator(".picture-toggle");
         assert.equal(await toggle.getAttribute("aria-label"), "원문 보기", "the source toggle is the icon button, named once");
-        assert.equal(await toggle.textContent(), "</>");
+        assert.equal(await toggle.textContent(), "", "the source toggle draws an icon, not the `</>` characters");
+        assert.deepEqual(
+          await toggle.evaluate((button) => {
+            const icon = button.querySelector("svg.icon");
+            const box = icon?.getBoundingClientRect();
+            return { icons: button.querySelectorAll("svg.icon").length, width: Math.round(box?.width ?? 0), height: Math.round(box?.height ?? 0) };
+          }),
+          { icons: 1, width: 14, height: 14 },
+          "one icon from the console's own set, the size of the zoom control's",
+        );
         assert.equal(await toggle.getAttribute("aria-pressed"), "false");
         await toggle.click();
         assert.equal(await toggle.getAttribute("aria-pressed"), "true");

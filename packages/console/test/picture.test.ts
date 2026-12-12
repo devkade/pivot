@@ -12,13 +12,14 @@ after(closeLoader);
 
 const render = (picture: Picture) => draw(createElement(part.ReportPicture, { picture }));
 
-// A diagram's only control for its source: the `</>` mark, one stable name, and the pressed state that says which view
-// is showing (a name that renamed itself would make a screen reader hear two different buttons).
+// A diagram's only control for its source: the code icon, one stable name, and the pressed state that says which view is
+// showing (a name that renamed itself would make a screen reader hear two different buttons).
 const sourceToggle = (root: Parameters<typeof only>[0]) => {
   const toggle = only(root, "picture-toggle");
   assert.equal(toggle.getAttribute("aria-label"), "원문 보기");
   assert.equal(toggle.getAttribute("title"), "원문 보기");
-  assert.equal(toggle.textContent, "</>");
+  assert.equal(toggle.textContent, "", "the mark is an icon, not the `</>` characters");
+  assert.equal(tagged(toggle, "icon").length, 1);
   return toggle;
 };
 
