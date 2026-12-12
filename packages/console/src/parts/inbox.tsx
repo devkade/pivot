@@ -7,7 +7,7 @@ import { useStore, useTick } from "../lib/hooks.ts";
 import { CHEVRON_CLASS } from "../lib/classes.ts";
 import { cx } from "../lib/cx.ts";
 import { entriesOfView, ticketOf } from "../state/actions/index.ts";
-import { askingReportSeq, inboxGroups, isResult, type InboxHandledRow, type InboxQuestionRow, type InboxReportRow, type InboxTicketGroup } from "../state/inbox.ts";
+import { askingReportSeq, inboxGroups, type InboxHandledRow, type InboxQuestionRow, type InboxReportRow, type InboxTicketGroup } from "../state/inbox.ts";
 import { MAIN, sameView } from "../state/store.ts";
 import { stateLabel } from "../state/tools.ts";
 import { clock } from "../state/time.ts";
@@ -119,7 +119,7 @@ export function InboxList() {
         >
           <Dot tone={tone} />
           <span className="inbox-line flex min-w-0 flex-1 flex-col">
-            <span className={cx(TITLE, row.read ? "text-mute" : "font-medium text-ink")}>{`${isResult(row.state) ? "완료" : "중간"} 보고 · ${stateLabel(row.state)}`}</span>
+            <span className={cx(TITLE, row.read ? "text-mute" : "font-medium text-ink")}>{`완료 보고 · ${stateLabel(row.state)}`}</span>
             <span className={META}>
               {clock(row.receivedAt, now)}
               {row.read ? " \u00b7 읽음" : ""}
@@ -135,13 +135,13 @@ export function InboxList() {
       <button
         type="button"
         className={OPEN}
-        aria-label={`처리한 ${isResult(row.state) ? "완료" : "중간"} 보고, ${nameOf(row.ticketId)}, ${HOW[row.how]}`}
+        aria-label={`처리한 완료 보고, ${nameOf(row.ticketId)}, ${HOW[row.how]}`}
         title={`${HOW[row.how]} · ${clock(row.handledAt, now)}`}
         onClick={() => actions.openReport(row.ticketId, { receivedAt: row.receivedAt, ...(row.seq === undefined ? {} : { seq: row.seq }) })}
       >
         <Dot tone="bg-faint" />
         <span className="inbox-line flex min-w-0 flex-1 flex-col">
-          <span className={cx(TITLE, "text-mute")}>{`${isResult(row.state) ? "완료" : "중간"} 보고`}</span>
+          <span className={cx(TITLE, "text-mute")}>{`완료 보고`}</span>
           <span className={META}>
             {`${clock(row.receivedAt, now)} \u00b7 ${HOW[row.how]}`}
             {row.superseded ? <span className="inbox-superseded">{" \u00b7 새 보고로 대체"}</span> : null}

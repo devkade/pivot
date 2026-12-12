@@ -86,10 +86,10 @@ test("progress guidance replaces timer-driven heartbeat and separate news instru
   const tool = readPrompt("tools/progress.md");
   const executorPrompt = readPrompt("executor.md");
   const main = readPrompt("main.md");
-  assert.match(tool, /batch/i);
   assert.match(tool, /never on a timer/i);
   assert.match(tool, /pull request/i);
   assert.match(tool, /not a step or stage update/i, "progress means a meaningful report, not a change of step");
+  assert.match(tool, /stage completions included/i, "stage completions fold into one report, not one report each");
   assert.match(executorPrompt, /meaningful/i);
   assert.doesNotMatch(tool, /fifteen-minute|Add note|when a run starts|interim/);
   assert.doesNotMatch(executorPrompt, /interim/);
