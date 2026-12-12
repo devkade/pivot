@@ -49,8 +49,12 @@ const PINNED = {
   // from the Executor (a Report's text, its questions and its progress notes) is written in the person's language, and
   // code, identifiers, commands, paths and quoted text stay as they are. Every earlier line is left byte for byte;
   // executor.md grows from 1398 to 1596 characters (+198).
-  executor: "30020b4249bd1ad26d9f8204d01432856d83f5016f22eb4a507cb824b35a4b67",
-  selfCheck: "c6087e6fe67f3015fcd82934c22417d0e42dede026883472a9220e5d014c75d6",
+  // One appended line in self-check.md keeps a passing test, lint or CI run in the one `checks:` line, never in
+  // verification: the self-check asked for "commands run and their results" as `evidence`, which reads as a verified
+  // result. self-check.md grows from 1125 to 1209 characters (+84) and the composed prompt reaches 2,808 characters;
+  // every earlier line of both files is left byte for byte.
+  executor: "51587677bdfb8e25de44d3d20a7495e0f447aa5838eaba0c2b16e055de3a76b9",
+  selfCheck: "d44827cd5aeb2b91a03c2275dbd223011b58f00cd14984169f744465cb3cc745",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
   // The continue a run the Host cut off (turn_limit, model_error) gets; written with the turn-cap fix (ticket 4d1a98966bb7e16e).
   continue: "87f154cb7005c1efaad2e7d9e61e694dead9fbe6edd389adb32bed0c64b778a5",
@@ -99,7 +103,10 @@ const TOOL_PINS: Record<string, string> = {
   // 23: a new Report gives its body as ordered blocks, so the fixed order and one-picture rules are the older `parts`
   // form; a structure picture is a graph of nodes and edges. Description: 4,087 → 4,921 UTF-8 bytes (+156 words); the
   // earlier prefixes are untouched and the guidance is appended.
-  report: "52175695cc0dc1507023eeeef8a2e94d28a8cc6b5db88a0012a999b0454b5776",
+  // 24: a passing test, lint or CI run is one `checks:` line, not verification; verification is evidence from the real
+  // surface, listed per deliverable in the `report-templates` skill. Description: 4,921 → 5,244 UTF-8 bytes (+53 words),
+  // appended after 23's text, so both earlier prefixes still hold.
+  report: "484e79c9edf710324319a9f1a7a937554bc3ead73dddb618eb9947cef59ace61",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.
