@@ -56,6 +56,11 @@ export function usePullToDismiss(surface: RefObject<HTMLElement | null>, onDismi
   const settle = () => {
     const node = surface.current;
     if (node === null) return;
+    // A tap that never moved has nothing to spring back from, so it leaves no transition behind to wait on.
+    if (node.style.transform === "" || node.style.transform === "none") {
+      rest();
+      return;
+    }
     node.style.transition = `transform ${SETTLE_MS}ms ease-out`;
     node.style.transform = "";
     node.addEventListener(
@@ -68,9 +73,11 @@ export function usePullToDismiss(surface: RefObject<HTMLElement | null>, onDismi
   };
   const end = (event: ReactPointerEvent<HTMLElement>) => {
     const begun = pull.current;
-    pull.current = undefined;
     const node = surface.current;
-    if (begun === undefined || node === null || event.pointerId !== begun.id) return;
+    // A second pointer lifting over the grip is not the stroke that started: the one still down keeps its pull.
+    if (begun !== undefined && event.pointerId !== begun.id) return;
+    pull.current = undefined;
+    if (begun === undefined || node === null) return;
     if (dismissByPull(event.clientY - begun.y, node.getBoundingClientRect().height, event.timeStamp - begun.at)) {
       rest();
       onDismiss();

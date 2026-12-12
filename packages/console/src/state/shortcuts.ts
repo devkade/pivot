@@ -116,12 +116,12 @@ export function overlayOf(state: OverlayState, shell: "phone" | "desktop"): Over
   return state.drawer !== undefined && shell === "phone" ? "drawer" : undefined;
 }
 /**
- * The surfaces that take a place in the page's history, so Back closes them and leaves the view behind them where it
- * was: the phone's drawer and the sheet. A dialog a press dismisses anyway (`Escape`, the scrim) keeps no entry, since a
- * Back spent on one would replace a Back through the views.
+ * Whether a surface that takes a place in the page's history is open: the phone's drawer and the sheet, so Back closes
+ * them and leaves the view behind them where it was. Read as "is one open", never as "is one on top": a picker or the
+ * palette opened inside the drawer is no reason for the drawer to lose the place it holds.
  */
-export function takesBack(overlay: Overlay | undefined): boolean {
-  return overlay === "drawer" || overlay === "sheet";
+export function holdsPlace(state: OverlayState, shell: "phone" | "desktop"): boolean {
+  return state.sheetOpen || (shell === "phone" && state.drawer !== undefined);
 }
 export interface ShortcutContext {
   readonly overlay?: Overlay;

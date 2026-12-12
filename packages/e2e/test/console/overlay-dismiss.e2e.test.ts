@@ -251,3 +251,23 @@ test("a drawer spends none of the page's own forward run", async () => {
     await context.close();
   }
 });
+
+test("a picker opened inside the drawer does not take the drawer's place in the history", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, PHONE);
+  try {
+    await page.click(".drawer-right-toggle");
+    await page.waitForSelector("#phone-right", { state: "visible" });
+    // Main's own composer sits in the drawer, and its model picker is a popover over it: a surface no Back closes.
+    await page.locator("#phone-right .model-toggle").click();
+    await page.waitForSelector("#phone-right .agent-popover:not([hidden])", { state: "visible" });
+    await back(page);
+    await page.waitForTimeout(250);
+    assert.equal(await page.isVisible("#phone-right .agent-popover:not([hidden])"), false, "Back dismissed the popover, as Escape does");
+    assert.equal(await page.isVisible("#phone-right"), true, "and left the drawer where it was");
+    await back(page);
+    await page.waitForSelector("#phone-right", { state: "hidden" });
+    assert.equal(hashOf(page), "#/ticket/T1", "the second press closed the drawer and the view behind it is unchanged");
+  } finally {
+    await context.close();
+  }
+});
