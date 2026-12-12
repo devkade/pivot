@@ -26,3 +26,21 @@ export function groupOf(rows: readonly Row[], index = 0): Row & { readonly repor
   assert.ok(group !== undefined, `expected a report-group row at ${index}`);
   return group;
 }
+
+/**
+ * A turn that reads one file, edits two and runs two commands, over a span of 129 s: what a folded run line has to keep
+ * saying. The entries are stamped a second apart, then two minutes apart, so the span is the run's own and not the test's
+ * wall clock.
+ */
+export const workedTurn: readonly Entry[] = [
+  entry({ id: "w1", at: 1_000, kind: "tool_call", tool: "read", callId: "r1", args: JSON.stringify({ path: "/tmp/project/a.ts" }) }),
+  entry({ id: "w2", at: 2_000, kind: "tool_result", tool: "read", callId: "r1", text: "export const a = 1;" }),
+  entry({ id: "w3", at: 3_000, kind: "tool_call", tool: "edit", callId: "e1", args: JSON.stringify({ path: "/tmp/project/a.ts", oldText: "a", newText: "b" }) }),
+  entry({ id: "w4", at: 4_000, kind: "tool_result", tool: "edit", callId: "e1", text: "edited a.ts" }),
+  entry({ id: "w5", at: 5_000, kind: "tool_call", tool: "edit", callId: "e2", args: JSON.stringify({ path: "/tmp/project/b.ts", oldText: "c", newText: "d" }) }),
+  entry({ id: "w6", at: 6_000, kind: "tool_result", tool: "edit", callId: "e2", text: "edited b.ts" }),
+  entry({ id: "w7", at: 7_000, kind: "tool_call", tool: "bash", callId: "b1", args: JSON.stringify({ command: "pnpm run typecheck" }) }),
+  entry({ id: "w8", at: 8_000, kind: "tool_result", tool: "bash", callId: "b1", text: "ok" }),
+  entry({ id: "w9", at: 9_000, kind: "tool_call", tool: "bash", callId: "b2", args: JSON.stringify({ command: "pnpm test" }) }),
+  entry({ id: "w10", at: 130_000, kind: "tool_result", tool: "bash", callId: "b2", text: "ok" }),
+];

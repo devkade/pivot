@@ -30,3 +30,25 @@ export function clock(at: number | undefined, now: number): string {
   const time = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
   return isYesterday(date, now) ? `어제 ${time}` : time;
 }
+
+const DAY_MS = 24 * HOUR_MS;
+
+/** How long something took, as a run's own line says it: seconds under a minute, then minutes, hours and days. */
+export function duration(ms: number): string {
+  const elapsed = Math.max(0, ms);
+  if (elapsed < 1_000) return "1초 미만";
+  if (elapsed < MINUTE_MS) return `${Math.floor(elapsed / 1_000)}초`;
+  if (elapsed < HOUR_MS) {
+    const minutes = Math.floor(elapsed / MINUTE_MS);
+    const seconds = Math.floor((elapsed % MINUTE_MS) / 1_000);
+    return seconds === 0 ? `${minutes}분` : `${minutes}분 ${seconds}초`;
+  }
+  if (elapsed < DAY_MS) {
+    const hours = Math.floor(elapsed / HOUR_MS);
+    const minutes = Math.floor((elapsed % HOUR_MS) / MINUTE_MS);
+    return minutes === 0 ? `${hours}시간` : `${hours}시간 ${minutes}분`;
+  }
+  const days = Math.floor(elapsed / DAY_MS);
+  const hours = Math.floor((elapsed % DAY_MS) / HOUR_MS);
+  return hours === 0 ? `${days}일` : `${days}일 ${hours}시간`;
+}

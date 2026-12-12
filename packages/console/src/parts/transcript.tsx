@@ -9,7 +9,7 @@ import { isResult, reportTitle } from "../state/inbox.ts";
 import { defaultLevel, formatUsage, reportKind, reportKindWord, type ReportKind, shortModel, thinkingLabel } from "../state/model.ts";
 import type { Row, RunSummary, ThoughtItem, ToolItem } from "../state/rows.ts";
 import type { StreamingAnswer } from "../state/types.ts";
-import { clock } from "../state/time.ts";
+import { clock, duration } from "../state/time.ts";
 import { clipBody, prettyArgs } from "../state/tools.ts";
 import { Markdown } from "./markdown.tsx";
 import { ReportPicture, type ReadFile, UnreadablePicture } from "./picture.tsx";
@@ -132,11 +132,19 @@ function Chevron({ open, inDetails }: { open?: boolean; inDetails?: boolean }) {
   return <span className={cx(CHEVRON_CLASS, open && "open [transform:rotate(90deg)]", inDetails && "[[open]>summary_&]:[transform:rotate(90deg)]")}>{"\u203a"}</span>;
 }
 
-/** Counts come from the run's own summary, never off a preview. Kinds with none are left out, except steps. */
-function countsText(summary: RunSummary): string {
+/**
+ * Counts come from the run's own summary, never off a preview. Kinds with none are left out, except steps; what it changed
+ * and how long it took follow the counts, so a folded run says what the turn did without being opened.
+ */
+function countsText(summary: RunSummary, running = false): string {
   const parts = [`${summary.steps.toLocaleString("ko-KR")}단계`];
   if (summary.tools > 0) parts.push(`도구 ${summary.tools.toLocaleString("ko-KR")}개`);
   if (summary.thoughts > 0) parts.push(`사고 ${summary.thoughts.toLocaleString("ko-KR")}개`);
+  if (summary.edits > 0) parts.push(`파일 ${summary.edits.toLocaleString("ko-KR")}개 편집`);
+  if (summary.commands > 0) parts.push(`명령 ${summary.commands.toLocaleString("ko-KR")}개`);
+  // A run still working has no span yet: what it took is only known once its last step landed, and a frozen number under
+  // "진행 중" would read as the time since.
+  if (!running && summary.elapsed >= 1_000) parts.push(`소요 ${duration(summary.elapsed)}`);
   return parts.join(" \u00b7 ");
 }
 
@@ -253,7 +261,7 @@ function ErrorLine({ error, count }: { error: NonNullable<RunSummary["error"]>; 
 
 function StepsRow({ row, level, onToggle, runningRowId, ...cardProps }: FoldProps & CardProps & { runningRowId?: string }) {
   const items = row.items ?? [];
-  const summary = row.summary ?? { steps: items.length, tools: 0, errors: 0, thoughts: 0, thoughtChars: 0, lastProgress: "", error: undefined };
+  const summary = row.summary ?? { steps: items.length, tools: 0, errors: 0, thoughts: 0, thoughtChars: 0, lastProgress: "", error: undefined, edits: 0, commands: 0, elapsed: 0 };
   const running = row.id === runningRowId;
   const open = level !== "folded";
   const key = row.key ?? row.id;
@@ -261,9 +269,16 @@ function StepsRow({ row, level, onToggle, runningRowId, ...cardProps }: FoldProp
   const progress = open ? items.findLast((item): item is ToolItem => item.kind === "tool" && item.tool === "progress") : undefined;
   return (
     <div className={cx("steps", `level-${level}`, COLUMN)} data-row-key={key}>
-      <button type="button" className={cx("steps-head flex min-w-0 items-center gap-2 rounded-sm pr-1 text-left tabular-nums text-mute [&:hover]:text-ink", MONO)} aria-expanded={open} title={open ? "이번 실행 접기" : "이번 실행 펼치기"} onClick={() => onToggle(key, row.role, "steps")}>
+      <button
+        type="button"
+        className={cx("steps-head flex min-w-0 items-center gap-2 rounded-sm pr-1 text-left tabular-nums text-mute [&:hover]:text-ink", MONO)}
+        aria-expanded={open}
+        // The line shrinks to fit a phone; this is the whole of it, for the part a narrow screen leaves out.
+        title={`${running ? "진행 중 · " : ""}${countsText(summary, running)} · ${open ? "이번 실행 접기" : "이번 실행 펼치기"}`}
+        onClick={() => onToggle(key, row.role, "steps")}
+      >
         <Chevron open={open} />
-        <span className={cx("steps-label flex-none whitespace-nowrap", running && "working text-ink")}>{`${running ? "진행 중 \u00b7 " : ""}${countsText(summary)}`}</span>
+        <span className={cx("steps-label min-w-0 truncate", running && "working text-ink")}>{`${running ? "진행 중 \u00b7 " : ""}${countsText(summary, running)}`}</span>
         {summary.errors > 0 && summary.error && <ErrorLine error={summary.error} count={summary.errors} />}
         <Stamp at={row.at} now={cardProps.now} />
       </button>
