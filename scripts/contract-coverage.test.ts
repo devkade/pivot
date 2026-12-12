@@ -11,6 +11,13 @@ import { createFakeHostServices } from "@pivot/extension-api/testing";
 const ROOT = new URL("..", import.meta.url).pathname;
 const CONTRACT_TEST = join("test", "contract.test.ts");
 const contractName = (point: string): string => `run${point[0]!.toUpperCase()}${point.slice(1)}Contract`;
+// A `trigger` entry that is a Source and not a messenger runs `runSourceContract`: it has no posts to fake, and the
+// messenger suite would make it build a platform shell it does not have.
+const CONTRACT_FOR: Readonly<Record<string, readonly string[]>> = {
+  trigger: ["runTriggerContract", "runSourceContract"],
+};
+const runsPoint = (text: string, point: string): boolean =>
+  (CONTRACT_FOR[point] ?? [contractName(point)]).some((name) => text.includes(`${name}(`));
 
 interface Provided {
   readonly dir: string;
@@ -29,7 +36,7 @@ function missingCoverage(root: string, provided: readonly Provided[]): readonly 
       continue;
     }
     for (const point of points) {
-      if (!text.includes(`${contractName(point)}(`)) missing.push(`${dir}: ${CONTRACT_TEST} does not run ${contractName(point)}`);
+      if (!runsPoint(text, point)) missing.push(`${dir}: ${CONTRACT_TEST} does not run ${(CONTRACT_FOR[point] ?? [contractName(point)]).join(" or ")}`);
     }
   }
   return missing;

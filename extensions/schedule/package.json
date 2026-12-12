@@ -1,0 +1,24 @@
+{
+  "name": "@pivot/extension-schedule",
+  "version": "0.4.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "dependencies": {
+    "@pivot/extension-api": "workspace:*"
+  },
+  "peerDependencies": {
+    "@earendil-works/chord": "1.7.0",
+    "@earendil-works/pi-durable": "1.7.0",
+    "@earendil-works/pi-schema": "1.7.0"
+  },
+  "devDependencies": {
+    "fast-check": "4.11.0"
+  },
+  "scripts": {
+    "test": "node --test 'test/**/*.test.ts'"
+  }
+}
