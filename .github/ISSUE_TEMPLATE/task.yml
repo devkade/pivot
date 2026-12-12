@@ -8,36 +8,41 @@ body:
     id: problem
     attributes:
       label: Problem
+      description: What is missing or wrong today, and who feels it.
     validations:
       required: true
   - type: textarea
     id: behaviour
     attributes:
       label: Behaviour
+      description: What will be true once this is done, as Given / When / Then scenarios in a fenced `gherkin` block, the failure or restart path included.
     validations:
       required: true
   - type: textarea
     id: design
     attributes:
       label: Design sketch
+      description: A Mermaid diagram of the modules this touches and how they relate, and one line on coupling.
     validations:
       required: true
   - type: textarea
     id: change
     attributes:
       label: Change
+      description: What changes, by behaviour or by file.
     validations:
       required: true
   - type: textarea
     id: acceptance
     attributes:
       label: Acceptance
+      description: The test or run that shows each scenario holds.
     validations:
       required: true
   - type: textarea
     id: related
     attributes:
       label: Related issues
-      description: scripts/issues.ts
+      description: One per line, as `Blocked by: #N` or `Deferred: #N` (read by `pnpm run issues`).
     validations:
       required: false

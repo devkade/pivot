@@ -20,7 +20,7 @@ Closes #
 
 ## Test plan
 
-<!-- The commands a reviewer runs as written, and the result each one should give. Name the test behind each claim and whether it fails on the base: a test that passes on the base proves nothing. Paste the result of `pnpm run check:changed --base origin/dev`. -->
+<!-- The commands a reviewer runs as written, and the result each one should give. Name the test behind each claim and whether it fails on the base: a test that passes on the base proves nothing. -->
 
 ## Screenshots
 
