@@ -19,7 +19,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 ### Added
 
 - Report diagrams use `type: "pele"` with Mermaid-syntax source, rendered on demand by Pele with the console's theme,
-  source toggle and expanded viewer. Stored `structure` graphs and `mermaid` pictures remain readable; new Reports
+  a `</>` source toggle and expanded viewer. Stored `structure` graphs and `mermaid` pictures remain readable; new Reports
   no longer offer either kind. Markdown Mermaid fences share the renderer, replacing the Mermaid runtime dependency
   (`report-pele.test.ts`, `structure-source.test.ts`, `report-pele.e2e.test.ts`, `report-picture.e2e.test.ts`). Source-checkout
   upgrades must restart the supervisor before publishing the new four-file console; an old publisher's staged build
