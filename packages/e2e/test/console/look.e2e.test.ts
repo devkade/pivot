@@ -109,7 +109,7 @@ async function measure(page: Page, rules: LookRules, state: string, least = { te
 for (const [viewport, rules] of SIZES) {
   for (const colorScheme of ["light", "dark"] as const) {
     test(`${viewport.width} wide, ${colorScheme}: every rule holds in Ticket, Inbox, Tickets, Report, question, Main drawer and settings`, async () => {
-      const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport, { colorScheme });
+      const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport, { colorScheme, storage: MAIN_IN_RIGHT });
       try {
         await page.waitForSelector('.conv[data-view="ticket:T1"] .conv-rows >> text=1.3.0');
         const phone = viewport.width <= 720;
@@ -248,7 +248,7 @@ for (const [viewport] of SIZES.slice(0, 3)) {
 
 test("1280 wide: the Ticket's send ends its bottom row 20 px from the pane edge, as Main's does", async () => {
   for (const colorScheme of ["light", "dark"] as const) {
-    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, SIZES[1]![0], { colorScheme });
+    const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, SIZES[1]![0], { colorScheme, storage: MAIN_IN_RIGHT });
     try {
       await page.waitForSelector('.conv[data-view="ticket:T1"] .conv-rows .row');
       const placed = await page.evaluate(() => {
