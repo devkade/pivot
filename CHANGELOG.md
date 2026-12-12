@@ -66,6 +66,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - Console: a reconnect that finds more history than it reads back keeps Load older for the missing middle, even when an
   older page asked for before the drop lands afterwards. The late page no longer moves that cursor below the gap, nor
   calls the conversation whole, so the entries no read reached stay reachable (`connection.test.ts`, #523).
+- Console: on a phone, reopening a Report that lives in the right area shows it instead of leaving it shut behind the
+  centre: that drawer opens on the Report a person asked for, and it keeps the one tab it already had
+  (`phone.e2e.test.ts`, #562).
 
 - Console: a Report a person asks to see in Main (`Main 대화로`, an Inbox row from before the count) comes into view again,
   and its folded group opens to show it. A transcript shorter than its column has nothing to scroll, and the place pass
