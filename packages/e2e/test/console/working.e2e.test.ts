@@ -26,7 +26,7 @@ for (const viewport of [DESKTOP, PHONE]) {
     const { context, page } = await openConsole(browser, `${server.url}#/main`, viewport);
     try {
       if (viewport === PHONE) await page.click(".drawer-left-toggle");
-      await page.click('[title="Main 중앙 탭 열기"]');
+      await page.click(".sidebar .lnav, #phone-left .lnav");
       server.say.hold();
       await page.fill("textarea:visible", "Check now");
       await page.click('button[aria-label="보내기"]:visible');
@@ -111,7 +111,7 @@ test("a failed send becomes an inline error rather than a permanent spinner", as
   try {
     await page.route("**/api/say", (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ message: "Unavailable" }) }));
     await page.click(".drawer-left-toggle");
-    await page.click('[title="Main 중앙 탭 열기"]');
+    await page.click(".sidebar .lnav, #phone-left .lnav");
     await page.fill("textarea:visible", "Try this");
     await page.click('button[aria-label="보내기"]:visible');
     await page.waitForSelector('.conv-working[data-state="error"]:visible');
