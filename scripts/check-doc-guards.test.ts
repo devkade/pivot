@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, describe, it } from "node:test";
+import { BASELINE, instructionContents, instructionCounts, pathOffenders, runInstructionBudget, trackedFiles } from "./check-doc-guards.ts";
+
+describe("the plan and archive guard", () => {
+  it("refuses a plan, an archive and a capture under docs by their path alone", () => {
+    const offenders = pathOffenders(["docs/plans/pr-a.md", "docs/archive/audit.md", "docs/plan.md", "docs/notes/agent-capture.md"]);
+    assert.deepEqual(
+      offenders.map((offender) => [offender.path, offender.rule]),
+      [
+        ["docs/archive/audit.md", "P1"],
+        ["docs/notes/agent-capture.md", "P3"],
+        ["docs/plan.md", "P2"],
+        ["docs/plans/pr-a.md", "P1"],
+      ],
+    );
+  });
+
+  it("refuses a markdown file under docs/ that DOC_ALLOW does not name, and passes a listed one", () => {
+    assert.deepEqual(pathOffenders(["docs/ci.md"]), []);
+    assert.deepEqual(pathOffenders(["docs/new-audit.md"]), [
+      {
+        path: "docs/new-audit.md",
+        rule: "P4",
+        reason: "a new file under docs/ needs a line in DOC_ALLOW, so the folder cannot fill with documents nobody vouched for",
+      },
+    ]);
+  });
+
+  it("passes a plan outside docs/ whose path the allow list explains, and a file that is not a document", () => {
+    assert.deepEqual(pathOffenders(["extensions/agent-skills/skills/report-templates/plan.md", "scripts/check-doc-guards.ts"]), []);
+  });
+});
+
+describe("the instruction budget", () => {
+  const DOC = "# A\n\n## Rules no check enforces\n\n- one\n- two\n* three\n\n## Next\n\n- four\n";
+
+  it("counts bytes, lines, list items anywhere, and the items of the rules list", () => {
+    const counts = instructionCounts({ "AGENTS.md": DOC, "REVIEW.md": "no list here\n" });
+    assert.deepEqual(counts, {
+      bytes: { "AGENTS.md": 70, "REVIEW.md": 13 },
+      lines: { "AGENTS.md": 11, "REVIEW.md": 1 },
+      bullets: { "AGENTS.md": 4, "REVIEW.md": 0 },
+      rules: { "AGENTS.md": 3, "REVIEW.md": 0 },
+    });
+  });
+
+  const temp = mkdtemp(join(tmpdir(), "pivot-doc-guards-"));
+  after(async () => rm(await temp, { recursive: true, force: true }));
+
+  // A budget taken from a document rather than typed: the four numbers the guard measures, as the file has them.
+  const BUDGETTED = "# A\n\n## Rules no check enforces\n\n- one\n- two\n";
+
+  it("fails a file that grew past its budget, every number a new rule bullet moves included", async () => {
+    const path = join(await temp, "grown.json");
+    await writeFile(path, JSON.stringify(instructionCounts({ "AGENTS.md": BUDGETTED })));
+
+    const grown = runInstructionBudget(path, { "AGENTS.md": `${BUDGETTED}- three\n` }, false);
+    assert.deepEqual(
+      [grown.grown.map((change) => change.group), grown.exitCode],
+      [["bullets", "bytes", "lines", "rules"], 1],
+      "one more rule is one more bullet, one more line and one more byte, all of them growth",
+    );
+    assert.deepEqual(runInstructionBudget(path, { "AGENTS.md": BUDGETTED }, false).exitCode, 0, "the budget the file was measured at passes");
+  });
+
+  it("fails a file that shrank without --update, and lowers the budget with --update", async () => {
+    const path = join(await temp, "shrank.json");
+    await writeFile(path, JSON.stringify(instructionCounts({ "AGENTS.md": BUDGETTED })));
+
+    const shrank = runInstructionBudget(path, { "AGENTS.md": "# A\n" }, false);
+    assert.deepEqual(
+      [shrank.slack.map((change) => change.group), shrank.exitCode],
+      [["bullets", "bytes", "lines", "rules"], 1],
+      "a shrunken file is slack, not a pass: the budget has to follow it down, so the room cannot be spent later",
+    );
+
+    assert.equal(runInstructionBudget(path, { "AGENTS.md": "# A\n" }, true).exitCode, 0);
+    assert.deepEqual(JSON.parse(await readFile(path, "utf8")).bytes, { "AGENTS.md": 4 }, "the budget now holds what the file is");
+    assert.deepEqual(runInstructionBudget(path, { "AGENTS.md": "# A\n" }, false).exitCode, 0, "the lowered budget passes the tree it was lowered to");
+  });
+
+  it("holds the tree that is committed: every tracked path and every instruction file within its budget", () => {
+    assert.deepEqual(pathOffenders(trackedFiles()), []);
+    const run = runInstructionBudget(BASELINE, instructionContents(), false);
+    assert.deepEqual([...run.grown, ...run.slack], [], "scripts/instructions.baseline.json matches AGENTS.md, REVIEW.md and CODING_STANDARD.md as committed");
+  });
+});
