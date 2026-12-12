@@ -238,7 +238,15 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
     const scroller = scrollerRef.current;
     const rows = rowsRef.current;
     if (!scroller || !rows) return;
+    let frame: number | undefined;
     const place = () => {
+      // A column with no height yet cannot take a place: nothing to scroll, and the saved position would clamp to the
+      // top and be given up. A shell that has just mounted can be one — the phone fits its frame after its children —
+      // so the place waits for the first frame that has room for it.
+      if (scroller.clientHeight === 0) {
+        frame = requestAnimationFrame(place);
+        return;
+      }
       if (!restored.current) {
         restored.current = true;
         const saved = state.scroll.get(key);
@@ -254,14 +262,10 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
       focusReport(rows);
       updateBottom(scroller);
     };
-    // A column with no height yet cannot take a place: nothing to scroll, and the saved position would clamp to the top.
-    // A shell that has just mounted can be one — the phone fits its frame after its children — so the place is taken on
-    // the next frame, when there is room for it.
-    if (scroller.clientHeight === 0) {
-      const frame = requestAnimationFrame(place);
-      return () => cancelAnimationFrame(frame);
-    }
     place();
+    return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
   });
 
   function toggleRow(rowKey: string, role: string | undefined, kind: "steps" | "thought" | "report-group") {
