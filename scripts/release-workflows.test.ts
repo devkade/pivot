@@ -42,7 +42,7 @@ test("a change to CHANGELOG.md alone runs the released-section gate, because che
   assert.match(workflow("check.yml"), /\*\*\/\*\.md/, "the premise: check.yml ignores a markdown-only change");
 });
 
-test("the existing workflows still declare what docs/ci.md says they do", () => {
+test("the check workflow declares the unit and e2e jobs", () => {
   const check = workflow("check.yml");
   assert.match(check, /name: check\n/);
   for (const job of ["unit:", "e2e:"]) assert.ok(check.includes(job), `check.yml still has ${job}`);

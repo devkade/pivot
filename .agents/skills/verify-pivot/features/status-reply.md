@@ -1,11 +1,6 @@
 # Ask what is going on
 
-A person asks Pivot about the state of the work. The Main Session answers: `read_tickets` with no arguments covers the **live** Tickets (working, attention, blocked, idle, faulted) by title and open questions; a finished Ticket is named by searching with `read_tickets`, and the unfiltered listing alone only gives a count of finished work. No Ticket is created and no Executor runs.
-
-## Sub-features
-
-- `status-list` answers about live Tickets from an unfiltered `read_tickets` and names finished work through a `read_tickets` search (a count is not a name).
-- `status-no-ticket` creates no Ticket or thread for a question.
+A person asks Pivot about the state of the work.
 
 ## How to get to it (user POV)
 
@@ -20,8 +15,8 @@ Preconditions:
 
 - **Ask.** Run `Q=$($S/say.sh "What are you working on right now, and what did you finish?")`.
 - **Answer.** Run `$S/wait-for.sh "$PIVOT_VERIFY_CHANNEL" . --after "$Q" --timeout 180`. Pivot should reply to `$Q` in the channel and name the earlier Ticket by its title (the thread's name). Use that title rather than expecting the words of the request verbatim.
-- **No Ticket.** `messages.ts "$Q"` finds no thread, and `ticket-id.sh "$Q" --timeout 30` finds no Ticket.
-- **Proof.** Run `$S/transcript.sh "$PIVOT_VERIFY_CHANNEL" status` and `$S/spans.sh`, then `$S/stop.sh`. Look for `pivot.receive`/`pivot.route` for the question and one `pivot.outbox.send` for Main's `reply` (`messageId` `r_...`). There should be no `pivot.main-answer`, `open:` send, or new `pivot.ticket` span. Use the transcript for a long reply split across posts.
+- **No Ticket.** `node "$S/messages.ts" "$Q"` finds no thread, and `$S/ticket-id.sh "$Q" --timeout 30` finds no Ticket.
+- **Proof.** Run `$S/transcript.sh "$PIVOT_VERIFY_CHANNEL" status` and `$S/spans.sh`, then `$S/stop.sh`. Use the transcript for a long reply split across posts.
 
 ## Gotchas
 

@@ -24,7 +24,7 @@ _Avoid_: execution layer, lane runner
 The Executor Pivot carries itself, used when no other Executor is chosen. With it, Pivot runs Tickets with no extension installed.
 
 **Capability**:
-Something Pivot can do only when an extension or Pivot itself provides it, such as carrying text to a Thread or running an Assignment. When a capability is missing, Pivot shows it as a state instead of failing; with no way to carry text to a Thread, the Main Session answers in its own conversation.
+Something Pivot can do only when an extension or Pivot itself provides it, such as carrying text to a Thread or running an Assignment.
 _Avoid_: feature flag, permission
 
 **Executor Session**:
@@ -39,11 +39,11 @@ A replaceable unit that fills one or more Attach points and so adds a Capability
 _Avoid_: extension, 플러그인
 
 **Attach point**:
-Where an Extension attaches to Pivot. There are five, named in code by `ATTACH_POINTS`/`AttachPoint`, one per entry in `extensions.<id>.provides`. **Trigger**: turning outside input into Triggers for the Router (a messenger's receiving side). **Channel**: carrying Pivot's text out (a messenger's sending side). **Webhook**: a route on Pivot's server an outside system POSTs to. **Executor**: running a Ticket's work. **Agent**: tools, prompt sections and subagents for Main or an Executor. Beside them sit two judgement places with one judge each: the start judge (does an unaddressed message start work) and the completion judge (has a bound outside object finished). The interface an extension implements at an attach point is named `<Point>API` (`TriggerAPI`, `WebhookAPI`); a judge is `<Decision>Judge` (`StartJudge`, `CompletionJudge`); what an entry's `create` returns, one or more of the five plus the judges, is `ExtensionAPIs`. The split into five lands with structure issues 04, 06, 07 and 08; today's code still has the fused messenger (`TriggerAPI`/`ChannelAPI` alias the same object).
+Where an Extension attaches to Pivot. See `packages/extension-api/src/attach-points.ts`.
 _Avoid_: slot, hook, role
 
 **Durable extension**:
-pi-durable's own term for a bundle of tools, tasks and prompt sections an extension contributes at the agent attach point. It names the library API only (`defineExtension`, the `DurableExtensions` Chord token); everywhere else the word Extension means Pivot's own unit.
+pi-durable's own term for a bundle of tools, tasks and prompt sections an extension contributes at the agent attach point.
 
 **Entry**:
 One extension's line in the settings file: an id, the package that provides the extension, and its settings. Other entries refer to it by that id (a Watchdog's `notify`).
@@ -54,11 +54,11 @@ The deployment values in `~/.pivot/bot/config.json`, and within an Entry its `se
 _Avoid_: config (when it would blur with Pi's config), environment variables
 
 **Prompt**:
-The text Pivot writes for a model to read before it acts: the core's own Main and Executor texts, every tool description, and the sentence cards Main and the Executors read. Each one is a prose file under `packages/core/prompts/` (the Watchdog's notice sentence under `extensions/watchdog/prompts/`), pinned by hash in the test that also says which text reaches which role, so wording never sits as a string literal inside code.
+The text Pivot writes for a model to read before it acts: the core's own Main and Executor texts, every tool description, and the sentence cards Main and the Executors read. See `packages/core/prompts/` and `packages/core/test/prompt-files.test.ts`.
 _Avoid_: system prompt, instruction, instruction file
 
 **Prompt layer**:
-One piece of the prompt Main or an Executor Session starts with, written by the person rather than by Pivot. The core's own prompt text is the first layer and is never replaced; the host appends an environment layer it generates, and the role's own `AGENTS.md` (`bot/AGENTS.md` for Main, `agent/AGENTS.md` for an Executor). The core takes the appended layers as one string per role (`mainPromptSuffix`, `executorPromptSuffix`). A Ticket with a Workspace adds its repository's `AGENTS.md` files to its own Executor's prompt.
+One piece of the prompt Main or an Executor Session starts with, written by the person rather than by Pivot. See `packages/core/src/api.ts`.
 The two files the host reads for a role, `bot/AGENTS.md` and `agent/AGENTS.md`, are the person's customization of their own instance and never where Pivot's own behaviour is written: a rule only they state is not Pivot's (`packages/core/test/product-rules.test.ts`).
 _Avoid_: instruction layer, prompt file, system prompt override
 
@@ -96,79 +96,77 @@ A time-ordered stream of Triggers that a Source groups together, such as a Disco
 _Avoid_: conversation (when it could be confused with the Main Session conversation), channel, topic
 
 **Channel**:
-The write side of a Thread. Acknowledgements, replies, results, and notices go out through it. A Channel declares its `textLimit` — `{ max, unit }`, how much text one message carries and in which unit the platform counts it (code units, code points, bytes) — and cuts a longer text with the shared `splitText`; the core always hands over the whole text, and the Channel keeps its own send loop, nonces and in-doubt lookup.
+The write side of a Thread. See `packages/extension-api/src/channel-api.ts`.
 _Avoid_: outbox (when meaning the Channel)
 
 **Receipt**:
-The record of one outgoing message through a Channel: the text, the Thread, the attempts, and its status. `pending` means the Channel has not confirmed it and the outbox will retry; `sent` and `gone` are final; `failed` means every attempt was used and the answer reached no one, which the Health board reports as `core/answer-not-delivered:<messageId>`.
+The record of one outgoing message through a Channel: the text, the Thread, the attempts, and its status. See `packages/core/src/api.ts`.
 _Avoid_: message (when naming the record), delivery record
 
 **Disposition**:
-The record of how one Trigger was handled: whether it was filtered, sent to the Main Session, delivered to a Ticket, or was a person's `/clear` that started the Main Session's context over without reaching it.
+The record of how one Trigger was handled. See `packages/core/src/api.ts`.
 
 ## Work
 
 **Ticket**:
-One piece of work a person handed over. After it ends, it can be resumed when a person speaks again in its Thread.
+One piece of work a person handed over. See `packages/core/src/docs.ts`.
 _Avoid_: lane, job, task, 작업 (when naming the unit)
 
 **Ticket display id**:
-The readable form of a Ticket's id: two English words of the title, kebab-cased, then the id, such as `fix-bug-f672de30a9f95887`. The slug is worked out once, when the Ticket is created, and stored on its record, so editing a title later never renames a Ticket someone already mentioned. Words that name nothing (`the`, `please`) are skipped, so `Fix the bug in the login form` gives `fix-bug`; when the title is in another language the Main Session passes the same name in English (a `slug`), because only a model can translate. A title with no English words and no `slug` (a Korean title alone, Chinese, emoji) leaves the bare id rather than a romanization. The title itself is the person's own language and names the messenger's Thread. Everything a person or the Main Session reads shows this form, and the tools take either it or the bare id; records, tasks, Receipts, Thread keys and work directories keep the bare id. Pinned by `packages/core/test/slug.test.ts`, `packages/core/test/create-ticket.test.ts` and `packages/core/test/read-ids.test.ts`.
+The readable alias of a Ticket's id, `T-<n>`. See `packages/core/src/ticket-names.ts`.
 _Avoid_: ticket name (that is the title), id (unqualified, when the display id is meant)
 
 **Workspace**:
-The git repository a Ticket works in, named by the Main Session in `create_ticket` from what the person's request points at. The Ticket gets its own worktree of it, `<work directory>/<repository name>` on a new branch (`pivot/<display id>` unless the person names one) from the remote's default branch, fetched first, and its Executor starts there with the repository's `AGENTS.md` files in its prompt. The repository's own checkout is never switched. Pinned by `packages/core/test/ticket-workspace.test.ts` and `packages/host/test/workspace.test.ts`.
+The git repository a Ticket works in, named by the Main Session in `create_ticket` from what the person's request points at. See `packages/core/test/ticket-workspace.test.ts` and `packages/host/test/workspace.test.ts`.
 _Avoid_: lane, project (for this)
 
 **Plan Ticket**:
-A Ticket whose only deliverable is a plan rather than the work, opened when a request is too large to state the steps of or its pieces' independence is unclear. Its Executor writes no code and reports one table: step, branch, scope (files or areas), depends on, done when. The Main Session then opens the independent rows as Tickets in one turn and holds each dependent row until its prerequisite has merged. A convention, not a core object: nothing in the core starts a Ticket when another ends, so the waiting is Main's to keep. Named in `packages/core/prompts/main.md` and `prompts/executor.md`.
+A Ticket whose only deliverable is a plan rather than the work, opened when a request is too large to state the steps of or its pieces' independence is unclear. Its Executor writes no code and reports one table: step, branch, scope (files or areas), depends on, done when. The Main Session then opens the independent rows as Tickets in one turn and holds each dependent row until its prerequisite has merged. A convention, not a core object: nothing in the core starts a Ticket when another ends, so the waiting is Main's to keep. Named in `packages/core/prompts/main.md` and `packages/core/prompts/executor.md`.
 _Avoid_: plan mode, DAG, task graph
 
 **Assignment**:
-One attempt by the Executor to run a Ticket. A new one starts when the Ticket is first handed over, retried, or resumed.
+One attempt by the Executor to run a Ticket. See `packages/core/src/assignment.ts`.
 _Avoid_: attempt, lane run
 
 **Subscription**:
-The link between a Ticket and a Thread. One Ticket can link to many Threads and one Thread to many Tickets.
+The link between a Ticket and a Thread. See `packages/core/src/docs.ts`.
 _Avoid_: 구독 테이블
 
 **Start Thread**:
-The Thread a Ticket started in. It is linked together with the Ticket and cannot be unlinked. Creating a Ticket posts nothing in it: `create_ticket`'s result tells the Main Session the Ticket's id, title and Thread, and Main's own reply there is the first message a person reads. Only when nothing at all reaches the Thread within a minute does the core post one fact-only line, `ticket <id> opened: <title>` (the opening line), so a person is never left with an empty Thread; that line going out means Main's run failed to answer, and the host logs `pivot: ticket unanswered`. Pinned by `packages/core/test/ticket-start.test.ts`.
+The Thread a Ticket started in. See `packages/core/test/ticket-start.test.ts`.
 _Avoid_: ack, start notice (the core-posted `On it:` line they named is gone)
 
 **Attached Thread**:
-A Thread linked to a Ticket later because a message pointed at that Ticket explicitly. Similar topics alone never create one.
+A Thread linked to a Ticket later because a message pointed at that Ticket explicitly. See `packages/core/src/docs.ts`.
 
 **Resume**:
-An ended Ticket reopening because a person spoke in one of its linked Threads. It stays the same Ticket and continues the same Executor Session's context. A Ticket a person stopped never resumes.
+An ended Ticket reopening because a person spoke in one of its linked Threads. See `packages/core/src/deliver.ts`.
 _Avoid_: revive, reopen, 재오픈, 되살리기
 
 **Recovery**:
-Pivot continuing its work from where it was cut off after it went down and came back. People do not have to explain again, and stopped Tickets do not restart.
+Pivot continuing its work from where it was cut off after it went down and came back. See `packages/core/src/recovery.ts`.
 _Avoid_: resume (when it could be confused with a Ticket's Resume), 재개, 재시작 연속성
 
 ## Reports and endings
 
 **Report**:
-What an Executor Session sends the Main Session about its work. Its state is one of progress, idle, ready, blocked, failed, or dropped. Only ready, dropped and failed end a Ticket period; these final Reports appear in the Inbox and Report tabs as Reports. Progress, idle and blocked Reports are not results. Their bodies stay in Main and Ticket history, outside Report lists and unread counts. Open questions from such a Report still appear in the Inbox and keep their answer documents (`inbox.test.ts` in core and console).
+What an Executor Session sends the Main Session about its work. See `packages/extension-api/src/report.ts`.
 _Avoid_: 중간 보고 (this product does not use the name), status notice, notification
 
 **Report surface**:
-The A2UI messages a Report carries: its summary, evidence and optional show-me parts, lowered by the core at commit
-time into a fixed component order, and drawn by the console. A surface outside the console's catalog falls back to the
-whole summary and evidence. An older `picture` is lowered on read.
+The A2UI messages a Report carries: its summary, evidence and optional show-me parts. See `packages/extension-api/src/surface.ts`.
 _Avoid_: A2UI card (when it means the whole Report), widget
 
 **Progress**:
-The Report an Executor Session sends through `progress({ text })` when it has something meaningful to present: the findings, decisions, scope changes or milestones since its last one, with their consequence for the person. It is not a step or stage update, and never a start-of-run, still-working or timer-driven report; whether work is still running is read from Ticket activity instead. The tool accepts at most 600 characters and twelve reports per period, and its shared three-minute interval is an anti-flood refusal limit, not a schedule. It rides the Report relay with state `progress`, stays in Main and Ticket history, is relayed concisely in the Ticket's Thread, and the console draws it as `진행`. A stored note or heartbeat is the same kind. It answers nothing, ends nothing, and never counts as the result (`progress.test.ts`, `progress-report.test.ts`, `progress-rate.test.ts`, `ticket-activity.test.ts`, `main-report-groups.e2e.test.ts`).
+The Report an Executor Session sends through `progress({ text })` when it has something meaningful to present, never a step or a timer. See `packages/core/src/progress.ts`.
 _Avoid_: 중간 보고, status update, heartbeat, memo (when it means a file the Ticket writes)
 
 **Ready**:
-The completion report an Executor Session sends after checking the work itself. Pivot does not judge it and ends the Ticket as Completed.
+The completion report an Executor Session sends after checking the work itself. See `packages/extension-api/src/report.ts`.
 _Avoid_: verified, 검증 통과, 완료 주장 (when it implies a judgment follows)
 
 **Idle**:
-A Report state with no open question and nothing blocking, where there is simply nothing to do until the next message or a background result arrives. If a question is waiting for an answer, the state is not Idle.
+A Report state with no open question and nothing blocking, where there is simply nothing to do until the next message or a background result arrives.
 _Avoid_: waiting
 
 **Attention**:
@@ -183,11 +181,11 @@ _Avoid_: 막힘 (when it also covers Attention)
 The outcome of a Ticket that ended with a Ready report.
 
 **Dropped**:
-The outcome of a Ticket that ended because there was nothing for a person to act on, such as an issue that does not reproduce or is already fixed. A person's next message can resume it.
+The outcome of a Ticket that ended because there was nothing for a person to act on, such as an issue that does not reproduce or is already fixed.
 _Avoid_: cancelled, 취소
 
 **Stopped**:
-The outcome of a Ticket a person stopped. It never resumes.
+The outcome of a Ticket a person stopped. See `packages/console/src/state/outcome.ts`.
 _Avoid_: cancelled (when it could be confused with Dropped), aborted
 
 ## Terms not used yet

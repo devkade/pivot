@@ -26,7 +26,7 @@ const NOTES = 5;
 const GIT_MAX_BYTES = 8 * 1024 * 1024;
 const LOCK_NAME = "pivot-update.lock";
 const CONSOLE_DIR = "packages/console";
-// A change here swaps the process (docs/environments.md, "Changes apply while it runs").
+// A change here swaps the process (supervisor.ts).
 const RESTART_DIRS = ["packages/core/", "packages/host/", "packages/extension-api/", "extensions/"];
 // The files a root install reads, and every manifest: the lock, the workspace it resolves, and a `package.json` at any
 // depth. A change to one of them needs `pnpm install` before the tree it produced matches. A lock nested inside the

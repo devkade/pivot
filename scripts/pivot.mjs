@@ -260,7 +260,7 @@ function unpackRelease(scratch, verified) {
   // say so here, where the command is missing or too old, instead of failing at the next start.
   const pnpmVersion = execute("pnpm", ["--version"], { capture: true });
   if (pnpmVersion.code !== 0) {
-    throw new CliError(`pnpm is required to install a release: install pnpm ${minimumPnpm} and run this again (see docs/environments.md)`);
+    throw new CliError(`pnpm is required to install a release: install pnpm ${minimumPnpm} and run this again`);
   }
   const pnpmMajor = Number.parseInt(pnpmVersion.output.split(".")[0] ?? "", 10);
   if (!(pnpmMajor >= Number.parseInt(minimumPnpm, 10))) {

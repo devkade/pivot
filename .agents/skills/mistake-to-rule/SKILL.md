@@ -5,39 +5,13 @@ description: "Turn a mistake made while building Pivot into something that fails
 
 # Mistake to rule
 
-A mistake fixed once comes back unless something fails the next time. This repo's answer is already written in AGENTS.md: a decision that must keep holding becomes a check or a test, and only what no check can hold becomes a line under "Rules no check enforces". This skill is the loop that gets a mistake there: **record** it while the evidence is fresh, **decide** what holds it, **apply** that in the same commit that closes the record, and **drain** the open records in a retrospective so none waits forever.
-
-Fix the structure that let the mistake happen, not the instance. "Be careful next time" is not an outcome.
+**Record**, **decide**, **apply**, and **drain**. See `AGENTS.md`.
 
 ## 1. Record
 
 A record is a GitHub issue (`docs/agents/issue-tracker.md`): one issue per mistake, labelled `area:mistakes`, `needs-triage` and `task`. First search for the same cause (`gh issue list --label area:mistakes --state all --search '<symptom words>'`); if a record has it, add the new occurrence as a comment instead of opening a second one. A repeat is itself evidence that the first outcome did not hold.
 
-Open it with `gh issue create --title "<What went wrong, in one line>" --label area:mistakes --label needs-triage --label task --body-file <file>`, the body being:
-
-```markdown
-## Symptom
-What failed or was wrong, as observed.
-
-## Behaviour
-The scenario once, as Given / When / Then: what should have happened, then `But` what happened instead.
-
-## Cause
-The assumption, missing step or missing check that let it happen. Name the structure, not the person.
-
-## Design sketch
-A Mermaid diagram of the modules involved and how they relate (dependency, call or data flow), marking where it goes wrong, and a line on the coupling that let it happen. One line saying so when a single module is involved.
-
-## Impact
-What it cost: a broken main, a revert, a wrong reply posted, a review round, hours.
-
-## Evidence
-At least one pointer someone else can open: a commit SHA, a PR or review link, a CI run, a test name with its
-failing output, a log path, a verify-pivot journey. A record without evidence stays `needs-info`.
-
-## Candidates
-The check, test or rule line that would have caught it, if one comes to mind.
-```
+Open the "Mistake" form on GitHub: `.github/ISSUE_TEMPLATE/mistake.yml`.
 
 Never paste a secret, a token, a Discord id of a real person, or a credential file's content into a record.
 
@@ -47,8 +21,8 @@ Take the first outcome that can hold the mistake, in this order. Write the choic
 
 | Outcome | Choose it when | Lands as |
 |---|---|---|
-| A check | Source or doc text can show the mistake: a forbidden import or name, a stale path, an assertion that cannot fail, a copied type. | A new rule in `scripts/check-deps.ts` (B-rules), `scripts/check-stale-paths.ts` (S-rules), `scripts/check-tests.ts`, a Biome rule in `biome.jsonc`, or a pinned hash. Each has fixtures in its `*.test.ts`. |
-| A test | Only running the code shows it: an order, a race, a recovery, a reply that must or must not be posted. | A regression test named and commented with the record's id (`CODING_STANDARD.md`, Tests), in the package whose behaviour broke; a contract suite under `packages/extension-api/src/testing/` when every adapter must hold it. |
+| A check | Source or doc text can show the mistake: a forbidden import or name, a stale path, an assertion that cannot fail, a copied type. | A check with a fixture. |
+| A test | Only running the code shows it: an order, a race, a recovery, a reply that must or must not be posted. | A regression test in the package whose behaviour broke. |
 | A rule line | Neither a check nor a test can see it: a judgment, a process step, wording a model reads. | One line under "Rules no check enforces" in `AGENTS.md`. Keep that list short: a new line needs a reason no check can hold it. |
 | No outcome | A one-off that no structure made likely (a typo caught by the existing checks, an outage outside the repo). | The `wontfix` label and a close as not planned, with that reason. |
 
@@ -58,7 +32,7 @@ A check that starts failing on existing code uses the ratchet the other guards u
 
 ## 3. Apply
 
-In one PR: the check, test or line; its fixtures; and the record closed by that PR (`Closes #n`) with an `## Answer` comment that names what now fails and where. The commit message carries the reason, as AGENTS.md asks. A new check or test carries a fixture made of the offending lines from the evidence, and is shown failing on it before the fix. Run `pnpm run check:changed --base origin/dev` before pushing.
+In one PR: the check, test or line; its fixtures; and the record closed by that PR (`Closes #n`) with an `## Answer` comment that names what now fails and where. A new check or test carries a fixture made of the offending lines from the evidence, and is shown failing on it before the fix. Run `pnpm run check:changed --base origin/dev` before pushing.
 
 ## 4. Drain (retrospective)
 

@@ -4,19 +4,17 @@ This directory is the maintained source for what `verify-codebase` measures. Rea
 
 ## Baseline preconditions
 
-- This checkout has its own install (`pnpm install --frozen-lockfile`; see the skill's Launch).
-- `scripts/doctor.sh` exits 0. For a timing claim it also shows no load or other-test-run warning.
-- Keep the previous report directory if the run is meant to be compared.
+Run `.agents/skills/verify-codebase/scripts/doctor.sh`; keep the previous report directory for comparison.
 
 ## Driving conventions
 
-- Every measurement comes from one `metrics.ts` run; never mix numbers from two runs in one claim without `--baseline`.
+- Every measurement comes from one `.agents/skills/verify-codebase/scripts/metrics.ts` run; never mix numbers from two runs in one claim without `--baseline`.
 - Static numbers (size, structure) are valid on a busy machine; timings are not.
 - Treat every command as literal.
 
 ## Proof and skip reporting
 
-- A number is proved by the report directory it came from: `metrics.md` and `metrics.json`.
+- A number is proved by the report directory it came from.
 - A branch the run did not execute is reported as `not run` with its reason, never as passing.
 - A delta claim names both report directories.
 
