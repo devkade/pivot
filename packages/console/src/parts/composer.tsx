@@ -256,11 +256,14 @@ function Destination({ view, inputId, input, actions, state }: {
           }}
           onKeyDown={({ nativeEvent }) => slash.onKey(nativeEvent)}
         />
+        {/* The press holds the arrow still: the field goes read-only, `disabled` dims the button, and the
+            conversation's own line says what runs. A turning button would be a second working indicator. */}
         <button
           type="submit"
-          className={cx("composer-send grid size-7 flex-none place-items-center rounded-sm bg-brand text-on-brand disabled:opacity-60 phone:size-(--target)", sending && "sending animate-spin-fast")}
+          className="composer-send grid size-7 flex-none place-items-center rounded-sm bg-brand text-on-brand disabled:opacity-60 phone:size-(--target)"
           title="보내기"
           aria-label="보내기"
+          aria-busy={sending}
           disabled={sending || (view.kind === "report" && reportRefOf(state, view) === undefined) || (question !== undefined && choice === undefined && actions.draftOf(view).trim() === "")}
         >
           <Icon name="arrow-up" size={16} />
