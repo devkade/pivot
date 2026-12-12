@@ -24,21 +24,33 @@ describe("the commit message shape", () => {
 
 describe("what a change says verified it", () => {
   const fix = (trailers: string) => `fix(console): drop a repeated read before it splits a run\n\nWhy.\n\n${trailers}\n`;
+  /** The paths a commit changed, as a commit that keeps every one of them. */
+  const kept = (...paths: readonly string[]) => paths.map((path) => ({ path }));
 
   it("asks a feat, fix, perf or refactor commit for a Tested or Not-tested trailer", () => {
-    assert.equal(commitMessageProblems(fix(""), ["packages/console/test/fold.test.ts"]).length, 1);
-    assert.deepEqual(commitMessageProblems(fix("Tested: node --test packages/console/test/fold.test.ts (23 pass)"), ["packages/console/test/fold.test.ts"]), []);
+    assert.equal(commitMessageProblems(fix(""), kept("packages/console/test/fold.test.ts")).length, 1);
+    assert.deepEqual(commitMessageProblems(fix("Tested: node --test packages/console/test/fold.test.ts (23 pass)"), kept("packages/console/test/fold.test.ts")), []);
     assert.deepEqual(commitMessageProblems("docs: trim\n"), [], "a docs commit needs none");
   });
 
   it("asks a fix to production code to stage its test, unless Not-tested says why", () => {
-    const src = ["packages/console/src/state/rows.ts"];
+    const src = kept("packages/console/src/state/rows.ts");
     assert.deepEqual(commitMessageProblems(fix("Tested: by hand"), src), [
       "a fix to production code stages the test that pins it; if no test can hold it, say why in a `Not-tested:` trailer",
     ]);
-    assert.deepEqual(commitMessageProblems(fix("Tested: fold.test.ts"), [...src, "packages/console/test/fold.test.ts"]), []);
+    assert.deepEqual(commitMessageProblems(fix("Tested: fold.test.ts"), [...src, ...kept("packages/console/test/fold.test.ts")]), []);
     assert.deepEqual(commitMessageProblems(fix("Not-tested: a race only a live provider shows"), src), []);
-    assert.deepEqual(commitMessageProblems(fix("Tested: prompt-files.test.ts"), ["packages/core/prompts/main.md"]), [], "wording is not production code");
+    assert.deepEqual(commitMessageProblems(fix("Tested: prompt-files.test.ts"), kept("packages/core/prompts/main.md")), [], "wording is not production code");
+  });
+
+  it("counts a deleted production file as a production change, and a deleted test as no test", () => {
+    const removal = [{ path: "packages/console/src/state/rows.ts", deleted: true }];
+    const pinned = ["a fix to production code stages the test that pins it; if no test can hold it, say why in a `Not-tested:` trailer"];
+    assert.deepEqual(commitMessageProblems(fix("Tested: by hand"), removal), pinned, "a fix that only deletes production code is a production fix");
+    assert.deepEqual(commitMessageProblems(fix("Tested: by hand"), [...removal, { path: "packages/console/test/fold.test.ts", deleted: true }]), pinned, "a deleted test does not pin it");
+    assert.deepEqual(commitMessageProblems(fix("Tested: fold.test.ts"), [...removal, { path: "packages/console/test/fold.test.ts" }]), []);
+    assert.deepEqual(commitMessageProblems(fix("Not-tested: the removal leaves nothing to run"), removal), []);
+    assert.deepEqual(commitMessageProblems(fix("Tested: by hand"), [{ path: "packages/console/test/fold.test.ts", deleted: true }]), [], "deleting only a test changes no production code");
   });
 
   it("requires nonempty values in the final trailer block", () => {
