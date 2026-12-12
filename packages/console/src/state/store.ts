@@ -183,11 +183,11 @@ export interface State {
 }
 
 /**
- * Whether Main is in sight on the page: the shell reported the right area or a drawer showing Main, or the centre shows
- * Main's own tab. What is in sight needs no count: its answers appear in it as they come.
+ * Whether Main is in sight on the page: the shell reported it (the desktop's right area on Main, the phone's right drawer
+ * on Main), or the centre shows Main's own tab. Only the shell knows what it draws: the phone's right area is in sight
+ * when its drawer is open, not whenever the area holds Main. What is in sight needs no count.
  */
-export const mainInSight = (state: State): boolean =>
-  state.mainShown || areaView(state.layout, "center")?.kind === "main" || (rightShown(state.layout) && areaView(state.layout, "right")?.kind === "main");
+export const mainInSight = (state: State): boolean => state.mainShown || areaView(state.layout, "center")?.kind === "main";
 
 /** The tabs one area holds, in their order. */
 export const tabsOf = (state: State, area: "center" | "right"): readonly Tab[] => state.layout.areas[area].tabs;

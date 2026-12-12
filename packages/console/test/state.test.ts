@@ -10,7 +10,7 @@ import { answerChoiceKey, answeringQuestion } from "../src/state/actions/answer.
 import { buildOfModuleUrl } from "../src/state/actions/running-build.ts";
 import { createClient } from "../src/state/client.ts";
 import { formatRoute, hashFollower, pageTitle, parseRoute } from "../src/state/route.ts";
-import { ALL, createStore, initialState, mainInSight, rightAreaShown, type Store, shownIn, tabsOf, viewKey, viewOfKey } from "../src/state/store.ts";
+import { ALL, createStore, initialState, rightAreaShown, type Store, shownIn, tabsOf, viewKey, viewOfKey } from "../src/state/store.ts";
 import type { CompactionRequest, CompactionStatus, StreamingAnswer, StreamingEvent, View } from "../src/state/types.ts";
 
 const MAIN: View = { kind: "main" };
@@ -914,7 +914,7 @@ test("an answer from Main while Main is out of sight counts on Main's entries, a
   streams.open[0]!.push([{ id: "a3", at: 4, kind: "assistant", text: "One more." }]);
   assert.equal(store.state.mainUnread, 1);
   actions.focusMain();
-  assert.deepEqual([store.state.mainUnread, mainInSight(store.state)], [0, true], "Main comes forward, and its answers are read");
+  assert.deepEqual([store.state.mainUnread, store.state.layout.focusedArea, store.state.view], [0, "right", MAIN], "Main comes forward where it is, and its answers are read");
   release();
 });
 
