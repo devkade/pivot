@@ -7,11 +7,13 @@
 // keeps what it composed: which bundle an agent entry joins is fixed when Pivot opens, so the change applies through a
 // new process (the supervisor's swap), and the panel says so instead of pretending it is live.
 import { compile } from "@earendil-works/pi-schema";
-import { DEFAULT_AGENT_ENTRIES, withDefaultAgentEntries } from "./agent-entries.ts";
-import { loadExtensionEntries } from "./config.ts";
-import { SettingsRefused, type SettingsFile } from "./settings-file.ts";
+import { DEFAULT_AGENT_ENTRIES, withDefaultAgentEntries } from "../agent-entries.ts";
+import { loadExtensionEntries } from "../config.ts";
+import { SettingsRefused, type SettingsFile } from "../settings-file.ts";
 
+/** The scopes an agent entry may serve: both roles, Main only, or an Executor only. */
 export const SCOPES = ["both", "main", "executor"] as const;
+/** One of `SCOPES`: the role an agent entry's tools reach. */
 export type Scope = (typeof SCOPES)[number];
 
 interface EntryRow {
@@ -26,6 +28,7 @@ interface EntryRow {
   readonly builtin: boolean;
 }
 
+/** The two things the panel may change on one entry: whether it is enabled, and the scope it serves. */
 export interface EntryChange {
   readonly enabled?: boolean;
   readonly scope?: Scope;
@@ -33,13 +36,16 @@ export interface EntryChange {
 
 // `swapping`: the supervisor was asked for a new process (it still runs its gate and honours deploy's pause marker). `restart`: no supervisor runs this process; the change waits
 // for the next start. `unchanged`: the entry already was as asked, and the file was not touched.
+/** What writing a change cost: a new process, the next start, or nothing because the entry was already as asked. */
 export type Applied = "swapping" | "restart" | "unchanged";
 
+/** The page's Extensions view: it lists the settings file's entries and changes one entry's `enabled` or `scope`. */
 export interface EntriesPanel {
   list(): Promise<readonly EntryRow[]>;
   set(id: string, change: EntryChange): Promise<{ readonly entry: EntryRow; readonly applied: Applied }>;
 }
 
+/** A refused panel write, carrying the answer its route gives: `invalid_input` or `not_found`. */
 export class EntryChangeError extends Error {
   readonly code: "invalid_input" | "not_found";
   constructor(code: "invalid_input" | "not_found", message: string) {
@@ -68,6 +74,7 @@ const isScope = (value: unknown): value is Scope => typeof value === "string" &&
 const scopeOf = (named: unknown, schemaDefault: unknown): { scope?: Scope } =>
   isScope(named) ? { scope: named } : isScope(schemaDefault) ? { scope: schemaDefault } : {};
 
+/** Builds the Extensions view over one settings file, refusing any change a boot of that file would refuse. */
 export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
   const importPackage = deps.importPackage ?? ((specifier: string) => import(specifier));
   const file = deps.settings;

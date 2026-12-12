@@ -2,9 +2,9 @@ import { clampThinkingLevel, getSupportedThinkingLevels, type Models } from "@ea
 import type { ConsoleCore, ConversationRef } from "@pivot/core";
 import { imageLimits, type ImageLimits, type ImageProcessor } from "@earendil-works/pi-durable/tools";
 import { decodeImageData, prepareImage, entryId, threadKey, type EntryId, type PublicReply, type WebhookRequest, type WebhookTrigger } from "@pivot/extension-api";
-import { EntryChangeError, type EntriesPanel } from "../entries-panel.ts";
-import { ModelChangeError, type ModelsPanel } from "../models-panel.ts";
-import { updateOff, type UpdateState } from "../update-check.ts";
+import { EntryChangeError, type EntriesPanel } from "../panels/entries-panel.ts";
+import { ModelChangeError, type ModelsPanel } from "../panels/models-panel.ts";
+import { updateOff, type UpdateState } from "../panels/update-check.ts";
 import type { CompactionRequest } from "./compaction-route.ts";
 import { readMainFile, readTicketFile } from "./file-route.ts";
 import { SOURCE_EXTENSION, SOURCE_HOME_THREAD } from "./source.ts";

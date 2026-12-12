@@ -10,9 +10,9 @@ import { entryId, threadKey, verifyHmac, type WebhookAPI, type WebhookTrigger } 
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { startPivotHost } from "../src/assemble.ts";
 import { startHostServer, type HostServer, type HostServerOptions } from "../src/server/index.ts";
-import { EntryChangeError } from "../src/entries-panel.ts";
-import { ModelChangeError } from "../src/models-panel.ts";
-import { updateOff, type UpdateState } from "../src/update-check.ts";
+import { EntryChangeError } from "../src/panels/entries-panel.ts";
+import { ModelChangeError } from "../src/panels/models-panel.ts";
+import { updateOff, type UpdateState } from "../src/panels/update-check.ts";
 import { fauxModels, loopback, say, scripted, send } from "./kit.ts";
 
 const SECRET = "webhook-secret-for-the-test";

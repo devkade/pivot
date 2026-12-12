@@ -8,7 +8,7 @@ import { definePivotExtension, definePivotExtensionDefinition } from "@pivot/ext
 import { agentBundles } from "../src/agent-entries.ts";
 import { composeFromConfig } from "../src/compose.ts";
 import { loadPivotConfig } from "../src/config.ts";
-import { createEntriesPanel, EntryChangeError, type Applied } from "../src/entries-panel.ts";
+import { createEntriesPanel, EntryChangeError, type Applied } from "../src/panels/entries-panel.ts";
 import { createSettingsFile } from "../src/settings-file.ts";
 import { deferred } from "./kit.ts";
 

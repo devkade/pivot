@@ -9,12 +9,12 @@ import { IMAGE_REQUEST_MAX_BYTES, WEBHOOK_BODY_BYTES, WEBHOOK_MAX_HEADERS, type 
 import { admit, allowed, type Door, type Headers } from "./admit.ts";
 import { assetOf, assetReply, buildIdOf } from "./assets.ts";
 import { handle, type HandleDeps, type ServerIdentity } from "./handle.ts";
-import type { EntriesPanel } from "../entries-panel.ts";
-import type { ModelsPanel } from "../models-panel.ts";
+import type { EntriesPanel } from "../panels/entries-panel.ts";
+import type { ModelsPanel } from "../panels/models-panel.ts";
 import { BOUNDS, parseRequest, statusOf, webhookRequest, type ApiError, type Request } from "./request.ts";
 import { openStream, type OpenStream } from "./stream.ts";
 import { mountWebhooks } from "./webhooks.ts";
-import type { UpdateState } from "../update-check.ts";
+import type { UpdateState } from "../panels/update-check.ts";
 
 // The whole web tier behind one call: routing, admission, validation, the operations, SSE, the page and the push
 // slot. No node:http type crosses out of this file.

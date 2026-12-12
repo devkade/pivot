@@ -2,8 +2,8 @@ import type { ConversationRef, InboxAction, InboxReportRef, TicketStatus } from 
 import type { EntryId, WebhookRoute } from "@pivot/extension-api";
 import { THINKING_LEVELS } from "../config.ts";
 import type { ModelChoice } from "../config.ts";
-import { SCOPES, type Scope } from "../entries-panel.ts";
-import { ROLES, type Role } from "../models-panel.ts";
+import { SCOPES, type Scope } from "../panels/entries-panel.ts";
+import { ROLES, type Role } from "../panels/models-panel.ts";
 import { compactionRoute, type CompactionRequest } from "./compaction-route.ts";
 import { BOUNDS, conversationOfString, imageFields, optionalTextField, RequestError, sayTextField, textField, type ApiError, type Args } from "./request-fields.ts";
 
