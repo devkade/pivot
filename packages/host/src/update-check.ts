@@ -34,10 +34,6 @@ const RESTART_DIRS = ["packages/core/", "packages/host/", "packages/extension-ap
 const DEPS_FILE = /^(?:pnpm-lock\.yaml|pnpm-workspace\.yaml)$|(?:^|\/)package\.json$/;
 const LOCK_FILE = "pnpm-lock.yaml";
 const INSTALLED_LOCK = "node_modules/.pnpm/lock.yaml";
-const UNRELEASED = /^##\s+unreleased\s*$/i;
-const HEADING = /^##\s/;
-const BULLET = /^[-*]\s+(.*)$/;
-const CONTINUES = /^\s{2,}(\S.*)$/;
 
 /** What an update to a set of changed paths needs afterwards, in the order it is done. */
 export type UpdateNeed = "deps" | "console" | "restart";
@@ -63,7 +59,7 @@ export interface UpdateState {
   /** Commits here that `origin/<branch>` lacks: with any of these an update is not a fast-forward. */
   readonly ahead: number;
   readonly commits: readonly UpdateCommit[];
-  /** The `## Unreleased` bullets `CHANGELOG.md` gained in the range: what a person gets, in its own words. */
+  /** The added CHANGELOG bullets in the update, from any release section. */
   readonly notes: readonly string[];
   readonly needs: readonly UpdateNeed[];
   /** `pnpm-lock.yaml` is not the lock `node_modules` was installed from: `pnpm install` is owed. */
@@ -180,44 +176,27 @@ export function parseCounts(text: string): { readonly ahead: number; readonly be
   return { ahead, behind };
 }
 
-/** The bullets of `## Unreleased`, each joined from the lines it wraps onto. */
-export function unreleasedBullets(markdown: string): readonly string[] {
-  const lines = markdown.split("\n");
-  const start = lines.findIndex((line) => UNRELEASED.test(line));
-  if (start < 0) return [];
+/** Added CHANGELOG bullets in a zero-context git diff, with added continuation lines joined. */
+export function addedBullets(diff: string, limit = NOTES): readonly string[] {
   const bullets: string[] = [];
   let current: string[] | undefined;
-  for (const line of lines.slice(start + 1)) {
-    if (HEADING.test(line)) break;
-    const bullet = BULLET.exec(line)?.[1];
+  for (const line of diff.split("\n")) {
+    const bullet = /^\+- (.*)$/.exec(line)?.[1];
     if (bullet !== undefined) {
       if (current !== undefined) bullets.push(current.join(" "));
       current = [bullet.trim()];
       continue;
     }
-    const carries = CONTINUES.exec(line)?.[1];
-    // A blank line, a sub-heading or an unindented line ends the bullet it followed.
-    if (carries === undefined) {
+    const continuation = /^\+\s{2,}(\S.*)$/.exec(line)?.[1];
+    if (current !== undefined && continuation !== undefined) {
+      current.push(continuation.trim());
+    } else {
       if (current !== undefined) bullets.push(current.join(" "));
       current = undefined;
-      continue;
     }
-    if (current !== undefined) current.push(carries.trim());
   }
   if (current !== undefined) bullets.push(current.join(" "));
-  return bullets.map((bullet) => bullet.replace(/\s+/g, " ").trim()).filter((bullet) => bullet !== "");
-}
-
-/**
- * The `## Unreleased` bullets origin has and this checkout does not: what the range would add for a person to read.
- * Read from the file itself on both sides, so a bullet that wraps keeps its whole sentence and only the Unreleased
- * section counts; a release cut in the same range shows as moved lines and adds nothing.
- */
-export function addedBullets(local: string, remote: string, limit = NOTES): readonly string[] {
-  const mine = new Set(unreleasedBullets(local));
-  return unreleasedBullets(remote)
-    .filter((bullet) => !mine.has(bullet))
-    .slice(0, limit);
+  return bullets.filter((bullet) => bullet !== "").slice(0, limit);
 }
 
 /**
@@ -302,13 +281,9 @@ async function buildOwedNow(root: string, git: Git): Promise<boolean> {
   }
 }
 
-/** The `## Unreleased` bullets the range added, read from the file on both sides; nothing when it did not change. */
-async function unreleasedNotes(git: Git, remote: string): Promise<readonly string[]> {
-  const [local, origin] = await Promise.all([
-    git("show", "HEAD:CHANGELOG.md").catch(() => ""),
-    git("show", `${remote}:CHANGELOG.md`).catch(() => ""),
-  ]);
-  return origin === "" ? [] : addedBullets(local, origin);
+/** Notes come from the same merge-base range as the update's changed paths. */
+async function changelogNotes(git: Git, remote: string): Promise<readonly string[]> {
+  return addedBullets(await git("diff", "--no-ext-diff", "--unified=0", `HEAD...${remote}`, "--", "CHANGELOG.md"));
 }
 
 interface UpdateOptions {
@@ -321,7 +296,7 @@ interface UpdateOptions {
 /**
  * Reads this tree's stand against its origin, in this order: an installed release says so and compares nothing (its
  * own comparison needs the network and `gh`, `pivot check`'s job); a checkout fetches when due, counts, lists the
- * newest commits and the `## Unreleased` bullets, classifies the paths, and compares the lock file and the page with
+ * newest commits and added CHANGELOG bullets, classifies the paths, and compares the lock file and the page with
  * what was installed and built. Everything that goes wrong becomes a field, never a throw: a check that fails is a
  * thing a person is told, not an error a route returns.
  */
@@ -382,7 +357,7 @@ export async function readUpdateState({ root, now = Date.now, git = gitIn(root) 
       git("diff", "--name-only", `HEAD...${remote}`),
     ]);
     const paths = changed.split("\n").filter((path) => path !== "");
-    const notes = paths.includes("CHANGELOG.md") ? await unreleasedNotes(git, remote) : [];
+    const notes = paths.includes("CHANGELOG.md") ? await changelogNotes(git, remote) : [];
     return { ...base, branch, behind: counts.behind, ahead: counts.ahead, commits: subjects, notes, needs: classifyPaths(paths) };
   } catch (error) {
     return { ...base, branch, problem: "git-failed", detail: messageOf(error) };

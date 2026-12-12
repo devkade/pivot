@@ -6,8 +6,7 @@ description: "Prepare a Pivot release: choose and approve a version, raise the m
 # Release a tag
 
 A release pairs a git tag with installable artifacts built from its tree. The versions in the tree match the tag.
-The owner chooses and approves the version; [Release and deploy](../../../docs/environments.md#release-and-deploy)
-owns the publishing and installation procedure.
+The owner chooses and approves the version. This skill owns publishing and first installation.
 
 Pull requests merge into `dev` by rebase; `main` takes releases only. No fix lands on `main` directly: it goes through
 a pull request into `dev` and reaches `main` with the next release. A release runs in this order:
@@ -31,7 +30,7 @@ The checks `scripts/check-release.ts` and `scripts/check-changelog.ts` run on No
 
 The point is that a checkout says which release it is without asking git.
 
-Use `scripts/release-bump.sh <version>`. Use `--root-only` only if the person asks for it: it does not prepare a release tag.
+Use `.agents/skills/release-tag/scripts/release-bump.sh <version>`. Use `--root-only` only if the person asks for it: it does not prepare a release tag.
 
 
 ## Release commit and CHANGELOG heading
@@ -59,20 +58,72 @@ Steps 1 and 2 write nothing. Do not start step 3 until the person approves the n
 and never deploy without that yes: a tag that reached the remote outlives the mistake, and a deploy restarts the running
 instance.
 
-1. **Read.** `scripts/release-preview.sh`. Run it on `main` after step 1 above; a checkout behind the last tag must not be released.
+1. **Read.** `.agents/skills/release-tag/scripts/release-preview.sh`. Run it on `main` after step 1 above; a checkout behind the last tag must not be released. An empty `Unreleased` is expected between releases: read the commits since the tag to draft the notes.
 
 2. **Propose.** Give the number and the reason from the table above, plus what the entry will say. Wait for the yes.
    If the person asks for a different number, that number wins; note why.
 
-3. **Prepare and commit.** Run `scripts/release-bump.sh <version>`. Draft the `## Unreleased` lines from `git log <last-tag>..` as part of preparing the release commit; commit messages carry what changed and why. Then run
+3. **Prepare and commit.** Run `.agents/skills/release-tag/scripts/release-bump.sh <version>`. Draft the `## Unreleased` lines from `git log <last-tag>..` as part of preparing the release commit; commit messages carry what changed and why. Then run
    `node scripts/release-changelog.mjs prepare <previous-tag> <new-tag> <YYYY-MM-DD> --base origin/main` from the repository root.
    Review the versions and CHANGELOG together, run `pnpm run check:changed --base origin/dev`, and commit as `Release v<version>`.
    `node scripts/release-notes.ts --version <version> --body` previews the prepared notes before tagging.
 
-4. **Verify and publish.** Follow [Release and deploy](../../../docs/environments.md#release-and-deploy) on the exact candidate. Do not tag, publish or activate a release without the owner's approval.
+4. **Verify and publish.** Follow [Verify and publish](#verify-and-publish) on the exact candidate. Do not tag, publish or activate a release without the owner's approval.
 
 5. **Verify activation.** Use `pivot status` and `pivot status --install` to verify the installed tag and service.
    Report the tag, its commit, and the verification evidence; name anything not checked.
+
+## Verify and publish
+
+Ordinary PRs use local regression checks and GitHub CI. Record live `verify-pivot` as not run (release only); do not send Discord test messages or invoke a model for PR verification.
+
+On the release commit on `main`, run these candidate checks from the repository root:
+
+```bash
+node scripts/release-changelog.mjs check <previous-tag> <new-tag> --base origin/main
+pnpm run check:changelog --base origin/main
+PIVOT_KILL_SET=all pnpm run check
+```
+
+For host, core, messenger or Executor changes, also run the matching live `verify-pivot` journeys on that commit. Record the verified commit and evidence before tagging. Set `tag` to the approved `vX.Y.Z`, `verified_commit` to that full commit ID, `notes` to a notes output file, and `out` to a new directory outside the checkout. The builder reads the tagged tree and builds its console page in a scratch copy.
+
+```bash
+git tag -a "$tag" "$verified_commit" -m "$tag" &&
+  node scripts/check-release.ts --tag "$tag" &&
+  node scripts/check-changelog.ts --tag "$tag" &&
+  node scripts/release-notes.ts --tag "$tag" --body --out "$notes" &&
+  node scripts/build-release.mjs "$tag" "$out" &&
+  git push origin "refs/tags/$tag" &&
+  gh release create "$tag" --verify-tag --title "$tag" --notes-file "$notes" \
+    "$out/pivot-runtime.tar.gz" "$out/pivot-release.json"
+```
+
+Both assets are required for installation. Check `.github/workflows/release.yml` succeeds for this tag before activating it. Never move a published tag or replace its assets; cut a new version instead.
+
+### First launcher installation
+
+Use the logged-in macOS user with Node.js 24 or newer, Pi 1.5.0 or newer for model login, pnpm 11 (the root manifest pins `pnpm@11.8.0`), Git and authenticated GitHub CLI access. For a private repository, run `gh auth login` and, if Git cannot read tags over HTTPS, `gh auth setup-git`. Leave `PIVOT_HOME` and `PIVOT_CONFIG` unset. Set `PIVOT_INSTALL_DIR` or `PIVOT_LAUNCH_AGENT_LABEL` only if needed, and retain those values for later CLI calls. The default installation directory is `$HOME/.local/share/pivot`.
+
+Save the standalone launcher outside the installation. Set `PIVOT_CLI_COMMIT` to the verified full commit ID containing the launcher, not a moving branch.
+
+```bash
+mkdir -p "$HOME/.local/bin" &&
+  gh api -H 'Accept: application/vnd.github.raw+json' \
+    "repos/devkade/pivot/contents/scripts/pivot.mjs?ref=${PIVOT_CLI_COMMIT:?set a verified full commit ID}" > "$HOME/.local/bin/pivot.new" &&
+  chmod +x "$HOME/.local/bin/pivot.new" &&
+  mv "$HOME/.local/bin/pivot.new" "$HOME/.local/bin/pivot" &&
+  export PATH="$HOME/.local/bin:$PATH"
+```
+
+Log in to the model provider with Pi and put `config.json` under the default instance's `bot/` directory. The owner then runs these commands from a terminal; installation changes are refused in a Pivot agent shell:
+
+```bash
+pivot install vX.Y.Z
+pivot status
+pivot status --install
+```
+
+Use the approved published tag in place of `vX.Y.Z`. `pivot install --prepare` stages without activating; a retry reuses the prepared release. Use a dedicated installation directory: the installer refuses a Git checkout or an existing service. Instance state stays outside the installation. Later activation uses `pivot update` (or `pivot update vX.Y.Z`); a failed activation restores the previous release, and `pivot rollback` selects the retained previous release. There is no `--no-restart`: activation stops the service before backing up state, migrating settings and switching `current`.
 
 ## When it goes wrong
 
@@ -81,7 +132,7 @@ instance.
 | The bump | pnpm reports the working tree's lock does not match the bumped manifests, before anything is written | Run `pnpm install`, commit the lock, and rerun the bump. Never work around a 404 here. |
 | Candidate checks | Nothing is tagged | Fix the failure and recheck the candidate. |
 | Tag checks | The tag is still local | Fix the candidate before publishing. Never replace a tag or assets that have reached the remote. |
-| Activation | The launcher restores the previous release on a failed update | Check `pivot status` and follow [Release and deploy](../../../docs/environments.md#release-and-deploy). |
+| Activation | The launcher restores the previous release on a failed update | Check `pivot status` and `pivot status --install`; use `pivot rollback` to activate the retained previous release. |
 
 A tag that was deployed and then rolled back stays: do not delete and re-create it under the same name. Cut a new patch
 version, so the tag on `origin` always names what was actually attempted.
