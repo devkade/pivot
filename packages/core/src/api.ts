@@ -831,11 +831,11 @@ export interface Core {
   report(report: Report): Promise<ReportResult>;
 
   /**
-   * An Executor explicitly sends one batch of meaningful findings, decisions, scope changes or milestones. There is no
-   * heartbeat window or scheduled relay. Accepted batches are progress-state Reports in Main and Ticket history, outside
-   * Inbox, and do not count as the run's outcome. The existing three-minute minimum interval is an anti-flood refusal,
-   * not a reminder to report; questions and non-progress states bypass it. The tool accepts at most 600 characters and
-   * twelve batches per period. Repeated text is not relayed again. Stored heartbeat/note flags remain readable.
+   * An Executor sends one meaningful progress report: findings, decisions, scope changes or milestones, never a step or
+   * stage update. There is no heartbeat window or scheduled relay. Accepted reports are progress-state Reports in Main and
+   * Ticket history, outside the Inbox, and do not count as the run's outcome. The existing three-minute minimum interval is
+   * an anti-flood refusal, not a reminder to report; questions and non-progress states bypass it. The tool accepts at most
+   * 600 characters and twelve reports per period. Repeated text is not relayed again. Stored heartbeat/note flags remain readable.
    * Rejects `invalid_input` (empty ticketId or text, non-string or overlong text), `unknown_ticket`, `unavailable`.
    * An ended or stopping Ticket is `ignored`.
    *
