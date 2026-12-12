@@ -1,0 +1,42 @@
+name: docs
+
+# `check.yml` ignores a change that touches only documents (`paths-ignore: docs/**, **/*.md, .github/ISSUE_TEMPLATE/**`),
+# so a check that reads prose is bypassed by exactly the change it exists to stop. This workflow is that check's own
+# trigger, the way `changelog.yml` is the released-section gate's: it runs on the set `check.yml` ignores, and the heavy
+# jobs stay skipped for it.
+on:
+  push:
+    branches: [dev, main]
+    paths:
+      - "docs/**"
+      - "**/*.md"
+      - ".github/ISSUE_TEMPLATE/**"
+  pull_request:
+    paths:
+      - "docs/**"
+      - "**/*.md"
+      - ".github/ISSUE_TEMPLATE/**"
+
+concurrency:
+  group: docs-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  guards:
+    runs-on: ubuntu-latest
+    steps:
+      # No history and no install: the doc guard reads `git ls-files`, and every script here reads git and files alone,
+      # so it runs on the Node the setup step installs.
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: no plan, archive or unlisted document, and every instruction file within its budget
+        run: node scripts/check-doc-guards.ts
+      - name: no document names a removed path
+        run: node scripts/check-stale-paths.ts
+      - name: no machine-local configuration in the text
+        run: node scripts/check-internal-config.ts
