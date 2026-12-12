@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { entryId, type WebhookAPI } from "@pivot/extension-api";
 import fc from "fast-check";
-import { BOUNDS, parseRequest, statusOf } from "../src/server/request.ts";
+import { BOUNDS, parseRequest, statusOf, WRITES } from "../src/server/request.ts";
 import { mountWebhooks, WebhookMountError, webhookUrlOf } from "../src/server/webhooks.ts";
 import { formatStatus, type StatusServer } from "../src/status.ts";
 import type { PivotStatus } from "@pivot/core";
@@ -221,4 +221,53 @@ test("parseRequest: the Models view reads both roles and changes one, and a role
   assert.equal(refused({ role: "main", model: null }), "invalid_input");
   assert.equal(refused({ role: "main", model: { provider: "", model: "m2" } }), "invalid_input");
   assert.equal(refused({ role: "main", model: { provider: "p", model: "m2" }, thinkingLevel: "loud" }), "invalid_input");
+});
+
+// The route table, as a table: every route a person has, in one place. The parser may be split across files, but this
+// list is what a reader checks against `WRITES` — a Record over every kind, so a new kind fails here until it has a row.
+// A split that drops a route, or lets a broader pattern shadow a narrower one, fails this test.
+test("parseRequest: one row per route, and every kind in the union has one", () => {
+  const rows: readonly (readonly [string, string, unknown, string])[] = [
+    ["GET", "/app.js", undefined, "asset"],
+    ["GET", "/api/entries", undefined, "entries"],
+    ["POST", "/api/entries/tool-codemode", { enabled: false }, "entry"],
+    ["GET", "/api/access", undefined, "access"],
+    ["GET", "/api/update", undefined, "update"],
+    ["GET", "/api/health", undefined, "health"],
+    ["GET", "/api/tickets", undefined, "tickets"],
+    ["GET", "/api/inbox", undefined, "inbox"],
+    ["POST", "/api/inbox/t-1/seen", {}, "inbox-write"],
+    ["GET", "/api/tickets/t-1", undefined, "ticket"],
+    ["GET", "/api/tickets/t-1/file?path=out/report.html", undefined, "file"],
+    ["GET", "/api/main/file?path=out/report.html", undefined, "main-file"],
+    ["GET", "/api/tasks", undefined, "tasks"],
+    ["GET", "/api/history?conversation=main", undefined, "history"],
+    ["GET", "/api/follow?conversation=main", undefined, "follow"],
+    ["GET", "/api/agents?conversation=main", undefined, "agents"],
+    ["GET", "/api/agent?conversation=main", undefined, "agent"],
+    ["GET", "/api/models", undefined, "models"],
+    ["POST", "/api/models", { role: "main", model: { provider: "p", model: "m" } }, "model"],
+    ["GET", "/api/jobs", undefined, "jobs"],
+    ["POST", "/api/jobs/j1/kill", {}, "kill-job"],
+    ["POST", "/api/receipts/r1/dismiss", {}, "dismiss-receipt"],
+    ["POST", "/api/abort", { target: "main" }, "abort"],
+    ["POST", "/api/clear", { requestId: "c1" }, "clear"],
+    ["GET", "/api/compaction?conversation=main", undefined, "compaction"],
+    ["POST", "/api/compaction", { requestId: "c1" }, "compact"],
+    ["POST", "/api/compaction/abort", {}, "abort-compaction"],
+    ["POST", "/api/tickets/t-1/stop", {}, "stop-ticket"],
+    ["POST", "/api/say", { text: "hi", clientMessageId: "m1" }, "say"],
+    ["POST", "/api/deliver", { ticketId: "t-1", text: "hi", clientMessageId: "m1" }, "deliver"],
+    ["POST", "/api/answer", { ticketId: "t-1", answers: [{ questionId: "q1", text: "x" }], clientMessageId: "m1" }, "answer"],
+    ["POST", "/api/agent", { conversation: "main" }, "configure"],
+  ];
+  const reached = new Set<string>();
+  for (const [method, target, body, kind] of rows) {
+    const [path, query = ""] = target.split("?");
+    const parsed = parseRequest({ method, path: path!, query: new URLSearchParams(query), ...(body === undefined ? {} : { body }) });
+    assert.equal(parsed.ok === true ? parsed.request.kind : `refused:${parsed.error.code}`, kind, `${method} ${target}`);
+    reached.add(kind);
+  }
+  const expected = new Set(Object.keys(WRITES).filter((kind) => kind !== "webhook"));
+  assert.deepEqual([...reached].sort(), [...expected].sort(), "every kind is reached by one row, and no kind is missing one");
 });

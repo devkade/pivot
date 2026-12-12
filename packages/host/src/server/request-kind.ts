@@ -1,0 +1,157 @@
+// What a person's HTTP request becomes: the Request union, and the two Records over its kinds that say what each one may
+// do. The parser (request.ts) and the two route tables (get-route.ts, post-route.ts) both read this module, so a table
+// can name the union without the union's module importing a table back.
+import type { ConversationRef, InboxAction, InboxReportRef, TicketStatus } from "@pivot/core";
+import type { EntryId, WebhookRoute } from "@pivot/extension-api";
+import type { THINKING_LEVELS } from "../config.ts";
+import type { ModelChoice } from "../config.ts";
+import type { Scope } from "../panels/entries-panel.ts";
+import type { Role } from "../panels/models-panel.ts";
+import type { CompactionRequest } from "./compaction-route.ts";
+
+/** One of the host's `THINKING_LEVELS`, as a request names it. */
+export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+
+/** One request a person or a push sender made, as the server hands it to its routes. */
+export type Request =
+  | { readonly kind: "asset"; readonly name: string }
+  | { readonly kind: "entries" }
+  | { readonly kind: "entry"; readonly id: string; readonly enabled?: boolean; readonly scope?: Scope }
+  | { readonly kind: "access" }
+  // This checkout's stand against its origin: read-only, and nothing an update would do.
+  | { readonly kind: "update" }
+  | { readonly kind: "health" }
+  | { readonly kind: "tickets"; readonly status?: readonly TicketStatus[]; readonly cursor?: string; readonly limit?: number }
+  // The Inbox: its marks, then one write to them. The action names the Ticket in the path and the Report or question in the body.
+  | { readonly kind: "inbox" }
+  | { readonly kind: "inbox-write"; readonly action: InboxAction; readonly mark?: boolean }
+  | { readonly kind: "ticket"; readonly ticketId: string }
+  // One file inside a Ticket's working folder, read-only. The path is relative to that folder and confined to it.
+  | { readonly kind: "file"; readonly ticketId: string; readonly path: string }
+  | { readonly kind: "main-file"; readonly path: string }
+  | { readonly kind: "tasks" }
+  | { readonly kind: "history"; readonly conversation: ConversationRef; readonly before?: string; readonly limit?: number }
+  | { readonly kind: "follow"; readonly conversation: ConversationRef; readonly after?: string; readonly blocks?: boolean }
+  | { readonly kind: "agents"; readonly conversation?: ConversationRef }
+  | { readonly kind: "agent"; readonly conversation: ConversationRef }
+  | { readonly kind: "models" }
+  | {
+      readonly kind: "model";
+      readonly role: Role;
+      readonly model?: ModelChoice;
+      readonly thinkingLevel?: ThinkingLevel | null;
+    }
+  | { readonly kind: "jobs" }
+  | { readonly kind: "kill-job"; readonly jobId: string }
+  // A person closes an answer that never arrived: the core's `dismissReceipt`. Nothing is sent.
+  | { readonly kind: "dismiss-receipt"; readonly messageId: string }
+  | { readonly kind: "abort"; readonly target: "main" }
+  // A person's `/clear`: Main's context starts over, and nothing durable is dropped (the console's /clear command).
+  | { readonly kind: "clear"; readonly requestId: string }
+  | CompactionRequest
+  // A person stops one Ticket for good: the core's `stop`, the call Main's stop_ticket makes.
+  | { readonly kind: "stop-ticket"; readonly ticketId: string }
+  // A message to Main, optionally about one Ticket and, from a Report's own document, about that one Report of it.
+  | { readonly kind: "say"; readonly text: string; readonly images?: readonly { readonly data: string; readonly mimeType: string }[]; readonly clientMessageId: string; readonly ticketId?: string; readonly report?: InboxReportRef }
+  | { readonly kind: "deliver"; readonly ticketId: string; readonly text: string; readonly clientMessageId: string }
+  // A person answers an Interview card without a Main turn: the ids close and one message reaches the Executor.
+  | { readonly kind: "answer"; readonly ticketId: string; readonly answers: readonly { readonly questionId: string; readonly text: string }[]; readonly clientMessageId: string }
+  | {
+      readonly kind: "configure";
+      readonly conversation: ConversationRef;
+      readonly model?: ModelChoice | null;
+      readonly thinkingLevel?: ThinkingLevel | null;
+    }
+  | {
+      readonly kind: "webhook";
+      readonly entry: EntryId;
+      readonly route: WebhookRoute;
+      readonly method: "POST" | "GET";
+      readonly path: string;
+      readonly query: Readonly<Record<string, string>>;
+      readonly headers: Readonly<Record<string, string | undefined>>;
+      readonly raw: Uint8Array;
+    };
+
+/** A `Request`'s tag: the kind every table in the server is a Record over. */
+export type RequestKind = Request["kind"];
+
+/**
+ * Whether a request changes Pivot's state. A person's write also needs an Origin (admit.ts); a push route has no Origin
+ * by nature and is authenticated by the extension instead.
+ */
+export const WRITES: { readonly [K in RequestKind]: boolean } = {
+  asset: false,
+  entries: false,
+  entry: true,
+  access: false,
+  update: false,
+  health: false,
+  tickets: false,
+  inbox: false,
+  "inbox-write": true,
+  ticket: false,
+  file: false,
+  "main-file": false,
+  tasks: false,
+  history: false,
+  follow: false,
+  agents: false,
+  agent: false,
+  models: false,
+  model: true,
+  jobs: false,
+  "kill-job": true,
+  "dismiss-receipt": true,
+  abort: true,
+  clear: true,
+  compaction: false,
+  compact: true,
+  "abort-compaction": true,
+  "stop-ticket": true,
+  say: true,
+  deliver: true,
+  answer: true,
+  configure: true,
+  webhook: true,
+};
+
+/**
+ * Who may call a request. "person" is someone at a browser or a script on the machine (loopback Host, or the tailnet
+ * allowlist); "push" is an outside system whose sender the extension proves. A Funnel door admits push only.
+ */
+export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
+  asset: "person",
+  entries: "person",
+  entry: "person",
+  access: "person",
+  update: "person",
+  health: "person",
+  tickets: "person",
+  inbox: "person",
+  "inbox-write": "person",
+  ticket: "person",
+  file: "person",
+  "main-file": "person",
+  tasks: "person",
+  history: "person",
+  follow: "person",
+  agents: "person",
+  agent: "person",
+  models: "person",
+  model: "person",
+  jobs: "person",
+  "kill-job": "person",
+  "dismiss-receipt": "person",
+  abort: "person",
+  clear: "person",
+  compaction: "person",
+  compact: "person",
+  "abort-compaction": "person",
+  "stop-ticket": "person",
+  say: "person",
+  deliver: "person",
+  answer: "person",
+  configure: "person",
+  webhook: "push",
+};

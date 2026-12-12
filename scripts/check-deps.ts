@@ -109,7 +109,7 @@ const CANONICAL_COPIES: readonly CanonicalCopy[] = [
   { file: "packages/host/src/supervisor.ts", name: "CONFIG_EXIT_CODE", owner: "packages/host/src/config.ts", why: "B12: the supervisor imports only node:*" },
   { file: "packages/core/src/agent-settings.ts", name: "THINKING_LEVELS", owner: "packages/host/src/config.ts", why: "the core does not import the host; the list could move beside ThinkingLevel in the extension API" },
   { file: "packages/host/src/panels/models-panel.ts", name: "ThinkingLevel", owner: "packages/extension-api/src/executor.ts", why: "derived from the host's THINKING_LEVELS; the same union as the extension API's" },
-  { file: "packages/host/src/server/request.ts", name: "ThinkingLevel", owner: "packages/extension-api/src/executor.ts", why: "derived from the host's THINKING_LEVELS; the same union as the extension API's" },
+  { file: "packages/host/src/server/request-kind.ts", name: "ThinkingLevel", owner: "packages/extension-api/src/executor.ts", why: "derived from the host's THINKING_LEVELS; the same union as the extension API's" },
   { file: "packages/console/src/state/types.ts", name: "SurfacePath", owner: "packages/extension-api/src/surface.ts", why: "B18: the console state layer imports only itself, so the page's wire shape is copied" },
   { file: "packages/console/src/state/types.ts", name: "SurfaceValue", owner: "packages/extension-api/src/surface.ts", why: "B18: the console state layer imports only itself, so the page's wire shape is copied" },
   { file: "packages/console/src/state/types.ts", name: "SurfaceComponent", owner: "packages/extension-api/src/surface.ts", why: "B18: the console state layer imports only itself, so the page's wire shape is copied" },
