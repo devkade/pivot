@@ -33,7 +33,7 @@ const PROMPT =
   "Answers arrive as messages that name a question id; continue with them. Call `report` with `withdraw` listing the id of a question you no longer need answered.\n" +
   "If you cannot do the work, call `report` with state \"failed\" and say why. Never end a run without calling `report`.\n" +
   "If the person asks you to drop the work, or it should not be done, call `report` with state \"dropped\" and say why.\n" +
-  "Report a passing test, lint or CI run as one `checks:` line, never as verification.";
+  "This supersedes the earlier lines: tests, lint and CI are one `checks:` line in `text`, and `evidence` holds verification from the real surface, or says none was used.";
 
 test("the built-in Executor's prompt is today's text, byte for byte", () => {
   assert.equal(builtinExecutorPrompt(), PROMPT);
