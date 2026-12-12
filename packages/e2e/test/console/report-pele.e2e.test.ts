@@ -69,6 +69,33 @@ for (const viewport of [DESKTOP, PHONE]) {
           "the same click that unpressed the toggle drew the diagram",
         );
         await first.locator("svg.pele").waitFor();
+        // Two buttons, one row, one shape, both visible without a hover: the source toggle and the card's zoom control.
+        // The colours read after the card's 120 ms transition settles, so the comparison is of the two buttons and not of
+        // one of them mid-fade.
+        const controlsOf = (card: Element) => {
+          const shape = (element: Element) => {
+            const style = getComputedStyle(element);
+            const box = element.getBoundingClientRect();
+            return { width: Math.round(box.width), height: Math.round(box.height), radius: style.borderRadius, border: style.borderColor, background: style.backgroundColor, color: style.color, top: Math.round(box.top), left: Math.round(box.left), opacity: style.opacity };
+          };
+          return { toggle: shape(card.querySelector(".picture-toggle")!), zoom: shape(card.querySelector(".diagram-open")!) };
+        };
+        // Away from the card, so neither button is in its hover colour while the two are compared.
+        await page.mouse.move(2, 2);
+        const measured = await (async () => {
+          for (let attempt = 0; attempt < 20; attempt++) {
+            const read = await first.evaluate(controlsOf);
+            await page.waitForTimeout(60);
+            const again = await first.evaluate(controlsOf);
+            if (JSON.stringify(read) === JSON.stringify(again)) return again;
+          }
+          throw new Error("the card's two controls never settled");
+        })();
+        const { top: toggleTop, left: toggleLeft, ...toggleShape } = measured.toggle;
+        const { top: zoomTop, left: zoomLeft, ...zoomShape } = measured.zoom;
+        assert.deepEqual(zoomShape, { ...toggleShape, opacity: "1" }, "the zoom control has the source toggle's own UI and is always visible");
+        assert.equal(zoomTop, toggleTop, "both controls sit on one row");
+        assert.ok(zoomLeft > toggleLeft, "the zoom control follows the source toggle");
         const background = () => first.locator("svg.pele").evaluate((svg) => getComputedStyle(svg).getPropertyValue("--pele-bg").trim());
         const light = await background();
         await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));

@@ -316,10 +316,16 @@
 .prose .code-block[data-diagram="mermaid"] .copy { top: 4px; right: calc(var(--target) + 8px); }
 .diagramwrap svg { display: block; height: auto; max-width: 100%; margin-inline: auto; }
 .pele { --pele-bg: var(--paper); --pele-fg: var(--ink); --pele-muted: var(--mute); --pele-line: var(--ink); --pele-surface: var(--page); --pele-surface-alt: var(--hair); --pele-border: var(--soft); --pele-accent: var(--line); --pele-font: var(--sans); }
-/* A picture that already has a tools row puts the icon in it, one row and no extra height. */
+/* A picture that already has a tools row puts the icon in it: the source toggle and the card's zoom control are one row
+   of two buttons with the same shape, both always visible (a hover-only neighbour reads as a missing control). */
 .report-picture:has(.picture-tools) .diagramwrap { position: static; padding-top: 0; }
-.report-picture:has(.picture-tools) .picture-tools { padding-right: calc(var(--target) + 4px); }
-.report-picture:has(.picture-tools) .diagram-open { top: 8px; right: 12px; }
+.report-picture:has(.diagram-open) .picture-tools { padding-right: calc(var(--target) + 4px); }
+.report-picture:has(.diagram-open) .picture-toggle,
+.report-picture:has(.picture-tools) .diagram-open { box-sizing: border-box; width: var(--target); min-width: var(--target); height: var(--target); min-height: var(--target); margin: 0; padding: 0; border: 1px solid var(--soft); border-radius: var(--radius-sm); background: var(--paper); color: var(--mute); }
+.report-picture:has(.picture-tools) .diagram-open { position: absolute; top: 8px; right: 12px; opacity: 1; }
+.report-picture:has(.picture-tools) .diagram-open .icon { width: 14px; height: 14px; }
+.report-picture:has(.diagram-open) .picture-toggle:hover,
+.report-picture:has(.picture-tools) .diagramwrap:hover .diagram-open { color: var(--ink); background: var(--paper); }
 .diagram-open { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: var(--target); height: var(--target); border-radius: var(--radius-sm); color: var(--faint); opacity: 0; transition: opacity 120ms ease-out, color 120ms ease-out, background-color 120ms ease-out; }
 .diagram-open .icon { width: 14px; height: 14px; }
 .diagramwrap:hover .diagram-open,
