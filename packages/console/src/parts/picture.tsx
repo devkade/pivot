@@ -682,6 +682,20 @@ function FilePicture({ picture, ticketId, readFile }: { readonly picture: Extrac
         </button>
       );
     }
+    if (file.kind === "video") {
+      return (
+        // biome-ignore lint/a11y/useMediaCaption: File pictures supply no caption asset; an empty track would falsely claim captions.
+        <video
+          className="file-video"
+          aria-label={picture.path}
+          src={`data:${file.mime};base64,${file.data ?? ""}`}
+          controls
+          preload="metadata"
+          playsInline
+          onError={() => setRead({ state: "error", message: `동영상을 재생할 수 없습니다: ${picture.path}. 지원하지 않는 코덱이거나 손상된 파일입니다.` })}
+        />
+      );
+    }
     if (file.kind === "markdown") return <DocumentCard path={picture.path} ticketId={ticketId} />;
     return <pre className="picture-lines">{file.text ?? ""}</pre>;
   })();

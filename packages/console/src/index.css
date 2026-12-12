@@ -378,7 +378,7 @@
 .file-open .icon { width: 14px; height: 14px; }
 .imagewrap { position: relative; display: block; width: 100%; max-width: 100%; margin: 0; padding: calc(var(--target) + 8px) 0 0; border: 0; background: none; cursor: zoom-in; }
 .imagewrap img { display: block; }
-.file-image { max-width: 100%; height: auto; border: 1px solid var(--hair); border-radius: var(--radius-sm); }
+.file-image, .file-video { max-width: 100%; height: auto; border: 1px solid var(--hair); border-radius: var(--radius-sm); }
 .file-note { margin: 0; font-size: var(--fs-2); color: var(--mute); }
 /* sugar-high writes color:var(--sh-<type>) inline and a sh__token-- class; without these the declarations are invalid
    and every token inherits the body colour. */

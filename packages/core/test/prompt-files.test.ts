@@ -107,7 +107,9 @@ const TOOL_PINS: Record<string, string> = {
   // from the real surface, listed per deliverable in the `report-templates` skill, and the line names the earlier
   // sentences here it supersedes, so `commands` and `evidence` get their new jobs. Description: 4,921 → 5,585 UTF-8
   // bytes (+105 words), appended after 23's text, so both earlier prefixes still hold.
-  report: "6f3c03845c3b4cbc4d7d90cc69a1ba8e553ca2a2ff0b8fbfa9133667f9e9cef1",
+  // 25: append video file evidence limits and playback/retention guidance; the prior prompt stays an exact prefix.
+  // readPrompt's description measures 5,584 → 6,037 UTF-8 bytes and 885 → 958 whitespace-separated words.
+  report: "1acc096beb7c7f9d91d4aaf97f27439df94950891351fc48632772fd0cbacaa8",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.

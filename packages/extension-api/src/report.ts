@@ -62,7 +62,7 @@ export type ReportPicture =
   // Mermaid source, drawn by the console's bundled renderer in strict security mode; the source is the fallback.
   | { readonly type: "mermaid"; readonly source: string }
   // A file inside the Ticket's working folder: the report shows a preview card and opens it by its kind.
-  | { readonly type: "file"; readonly path: string; readonly kind: "html" | "image" | "markdown" };
+  | { readonly type: "file"; readonly path: string; readonly kind: "html" | "image" | "markdown" | "video" };
 
 /** One node of a structure graph. `id` is what its edges name; `label` is what a person reads. */
 export interface ReportGraphNode {
