@@ -19,6 +19,7 @@ import { lifecycleLine } from "./lifecycle-log.ts";
 import { logStamp } from "./log-stamp.ts";
 import { describeFailure } from "./open-loop.ts";
 import { createEntriesPanel } from "./panels/entries-panel.ts";
+import { createInputPanel } from "./panels/input-panel.ts";
 import { createModelsPanel } from "./panels/models-panel.ts";
 import { createSettingsFile } from "./settings-file.ts";
 import { AGENT_DIR, BOT_DIR, LOG_DIR, PID_PATH, paths, STATE_DIR, STORAGE_PATH, UPDATE_HOLD_PATH, ticketWorkRoot } from "./paths.ts";
@@ -269,12 +270,15 @@ const prepared = await preparePivotHost({
           roles: createModelsPanel({
             settings: settingsFile,
             validate: async (path) => void (await buildModels(await loadPivotConfig({ path }), models.models)),
-            apply: async (live) => {
-              // Nothing is open yet: the file is written and this process's own start reads it.
-              if (host === undefined) return "restart";
-              await reconfigure(live);
-              return "live";
-            },
+            apply: applyPageSettings,
+            effective: () => effective,
+          }),
+          // The page's Input view: how a person's own message reaches a turn that is already going, in this same settings
+          // file. The core reads it at each admission, so the next message follows it without a restart.
+          input: createInputPanel({
+            settings: settingsFile,
+            validate: async (path) => void (await buildModels(await loadPivotConfig({ path }), models.models)),
+            apply: applyPageSettings,
             effective: () => effective,
           }),
           ...(supervised || config.server.port === undefined ? {} : { port: config.server.port }),
@@ -287,6 +291,7 @@ const prepared = await preparePivotHost({
   mainLoopRounds: config.main.loopRounds,
   timeZone: config.timeZone,
   ...(config.reportLanguage === undefined ? {} : { reportLanguage: config.reportLanguage }),
+  inputMode: config.input.mode,
   ...(config.runtime.restartLimit === undefined ? {} : { restartLimit: config.runtime.restartLimit }),
   ...(config.runtime.compaction === undefined ? {} : { compaction: config.runtime.compaction }),
   onEvent: (event) => {
@@ -343,6 +348,13 @@ async function applyLive(live: Live): Promise<void> {
   effective = { ...(effective ?? {}), ...live };
   void changes?.settingsApplied(effective);
 }
+// A settings page's write: the file is already written and checked, and the running Pivot takes it now. Nothing open
+// yet means the next start reads it, which is what the page says back.
+async function applyPageSettings(live: Live): Promise<"live" | "restart"> {
+  if (host === undefined) return "restart";
+  await reconfigure(live);
+  return "live";
+}
 function reconfigure(live: Live): Promise<void> {
   const applied = reloading.then(() => applyLive(live));
   reloading = applied.catch(() => undefined);
@@ -394,13 +406,13 @@ host = await prepared.go();
 // What this generation runs on, as fingerprints of what it parsed and applied (never a re-read of the file), with why the
 // supervisor started it. A record that fails is not a reason to stop serving.
 recordProcessOpen(telemetry.context, processStartOf(process.env[PROCESS_START_ENV]), {
-  settings: canonicalJson(liveOf(config.models, config.builtin?.maxTurns)),
+  settings: canonicalJson(liveOf(config.models, config.builtin?.maxTurns, config.input.mode)),
   mainPrompt: prompts.main,
   executorPrompt: prompts.executor,
   config: JSON.stringify(startedRoot),
 }).catch(() => {});
-changes = createChangeRecorder(telemetry.context, { live: liveOf(config.models, config.builtin?.maxTurns), prompts });
-effective = liveOf(config.models, config.builtin?.maxTurns);
+changes = createChangeRecorder(telemetry.context, { live: liveOf(config.models, config.builtin?.maxTurns, config.input.mode), prompts });
+effective = liveOf(config.models, config.builtin?.maxTurns, config.input.mode);
 // migrate.ts reads this to tell whether a host holds this home's database. Written only once this generation holds it,
 // and removed only while it still names this process: during a swap the next generation writes its own before the
 // previous one has exited, so a blind remove would erase the live generation's.
@@ -417,7 +429,7 @@ hotReload = startHotReload({
   models: models.models,
   prompts,
   promptSource: { instance: config.instance, models: config.models, timeZone: config.timeZone },
-  startedLive: liveOf(config.models, config.builtin?.maxTurns),
+  startedLive: liveOf(config.models, config.builtin?.maxTurns, config.input.mode),
   reconfigure,
   restartNeeded: (keys) => {
     const reason = `the settings file changed keys only a new process applies (${keys.join(", ")})`;

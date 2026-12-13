@@ -12,7 +12,7 @@
 // restart keeps the choice instead of reverting to a value the file held before.
 import type { LiveSettings } from "@pivot/core";
 import { compile } from "@earendil-works/pi-schema";
-import { modelsSchema, THINKING_LEVELS, type ModelChoice, type ModelsConfig } from "../config.ts";
+import { modelsSchema, THINKING_LEVELS, type InputConfig, type ModelChoice, type ModelsConfig } from "../config.ts";
 import { DEFAULT_THINKING_LEVEL } from "../models.ts";
 import { liveOf } from "../reload.ts";
 import { SettingsRefused, type SettingsFile } from "../settings-file.ts";
@@ -168,9 +168,10 @@ export function createModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
     await file.replace(nextRoot, deps.validate, { expected: snapshot });
     // Read after the apply below, so a row never says a choice is out of effect because the page answered first.
     const row = (): RoleRow => rowsOf(nextRoot).find((candidateRow) => candidateRow.role === role)!;
-    // The live settings a reload of the written file would apply, so a reload and this click can never disagree.
+    // The live settings a reload of the written file would apply, so a reload and this click can never disagree. A
+    // models write carries the file's own `input.mode`, so it reports the file as it is instead of an absent change.
     const maxTurns = (nextRoot.executors as { builtin?: { maxTurns?: number } } | undefined)?.builtin?.maxTurns;
-    const live = liveOf(nextModels as ModelsConfig, maxTurns);
+    const live = liveOf(nextModels as ModelsConfig, maxTurns, (nextRoot as { input?: InputConfig }).input?.mode ?? "queue");
     try {
       const applied = await deps.apply(live);
       return { row: row(), applied };

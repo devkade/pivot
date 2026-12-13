@@ -132,6 +132,18 @@ test("reportLanguage is carried, and absent when the file names none", async () 
   assert.equal((await loadPivotConfig({ path: await write(valid()), importPackage })).reportLanguage, undefined);
 });
 
+// `input.mode`: how a person's own message reaches a turn that is already going. Absent is `queue`, what Pivot did before
+// the key existed, and it is one of the two keys a reload applies without a restart.
+test("input.mode is carried with queue as its default, is live, and refuses any other word", async () => {
+  assert.deepEqual((await loadPivotConfig({ path: await write(valid()), importPackage })).input, { mode: "queue" });
+  const steered = await write(valid({ input: { mode: "steer" } }));
+  assert.deepEqual((await loadPivotConfig({ path: steered, importPackage })).input, { mode: "steer" });
+  assert.deepEqual((await loadLiveConfig(steered, {})).input, { mode: "steer" }, "a reload reads it");
+  assert.deepEqual((await loadLiveConfig(await write(valid({ input: { mode: "steer" } })), valid({ input: { mode: "steer" } }))).restartKeys, [], "and applies it without a restart");
+  const error = await rejection(loadPivotConfig({ path: await write(valid({ input: { mode: "join" } })), importPackage }));
+  assert.match(error.message, /input\.mode: /);
+});
+
 test("a wrong model choice fails with its path", async () => {
   const badChoice = await write(valid({ models: { main: { provider: 5, model: "m" }, executor: choice, thinkingLevel: "loud" } }));
   const error = await rejection(loadPivotConfig({ path: badChoice, importPackage }));

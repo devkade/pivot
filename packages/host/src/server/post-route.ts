@@ -1,8 +1,8 @@
 // The POST routes, as one table: each row's path pattern and the request it builds, in the order the parser tries them.
 // The rows that carry an id in the path come before the plain ones, and the body's fields are read here rather than in
 // the parser, so what a route accepts is what its row says.
-import type { InboxReportRef } from "@pivot/core";
-import { THINKING_LEVELS } from "../config.ts";
+import type { InboxReportRef, InputMode } from "@pivot/core";
+import { INPUT_MODES, THINKING_LEVELS } from "../config.ts";
 import type { ModelChoice } from "../config.ts";
 import { ROLES, type Role } from "../panels/models-panel.ts";
 import type { UpdateAction } from "../panels/update-apply.ts";
@@ -52,6 +52,13 @@ function modelChange(body: Args): Request {
     throw new RequestError("invalid_input", "model must name {provider, model}; a role's model is never cleared");
   }
   return { kind: "model", role: role as Role, ...(model === undefined ? {} : { model }), ...(thinkingLevel === undefined ? {} : { thinkingLevel }) };
+}
+
+/** The `mode` a POST /api/input names: one of the two modes the settings file accepts. */
+function modeField(body: Args): InputMode {
+  const mode = body.mode;
+  if (typeof mode !== "string" || !(INPUT_MODES as readonly string[]).includes(mode)) throw new RequestError("invalid_input", `mode must be one of ${INPUT_MODES.join(", ")}`);
+  return mode as InputMode;
 }
 
 // One question answered on the Interview card: its id and what the person chose or typed. The route hands them to the
@@ -189,6 +196,8 @@ const POST_ROUTES: readonly PostRoute[] = [
   { pattern: /^\/api\/models$/, build: (_match, _query, body) => modelChange(body) },
   // The update chip's own two steps: the pull with its install and page build, then the restart a person chooses.
   { pattern: /^\/api\/update$/, build: (_match, _query, body) => ({ kind: "update-write", action: updateActionField(body) }) },
+  // How a person's own message reaches a turn that is already going, written to the settings file's `input.mode`.
+  { pattern: /^\/api\/input$/, build: (_match, _query, body) => ({ kind: "input-mode", mode: modeField(body) }) },
 ];
 
 /** The request a POST path names, or `undefined` when no row matches. */

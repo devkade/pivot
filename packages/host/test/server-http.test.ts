@@ -11,6 +11,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { startPivotHost } from "../src/assemble.ts";
 import { startHostServer, type HostServer, type HostServerOptions } from "../src/server/index.ts";
 import { EntryChangeError } from "../src/panels/entries-panel.ts";
+import { InputChangeError } from "../src/panels/input-panel.ts";
 import { ModelChangeError } from "../src/panels/models-panel.ts";
 import { updateOff, type UpdateState } from "../src/panels/update-check.ts";
 import { fauxModels, loopback, say, scripted, send } from "./kit.ts";
@@ -594,6 +595,41 @@ test("the Models routes reach the panel, a change needs an Origin, and a refused
   });
   await withServer({}, async (server) => {
     assert.equal((await send(server.port, "/api/models", { headers: loopback(server) })).status, 503, "a server with no settings file has no Models view");
+  });
+});
+
+test("the Input route reads the mode and writes it back, needing an Origin; a refused mode is a 400 naming why", async () => {
+  const calls: string[] = [];
+  const row = (mode: "queue" | "steer") => ({ mode, source: "settings" as const, path: "/bot/config.json", inEffect: true });
+  const input = {
+    list: async () => row("queue"),
+    set: async (mode: "queue" | "steer") => {
+      calls.push(mode);
+      if (mode === "queue") throw new InputChangeError("invalid_input", "the change was not written: /bot/config.json would not load");
+      return { row: row(mode), applied: "live" as const };
+    },
+  };
+  await withServer({ input }, async (server) => {
+    const list = await send(server.port, "/api/input", { headers: loopback(server) });
+    assert.equal(list.status, 200);
+    assert.equal((list.json() as { input: { mode: string } }).input.mode, "queue");
+    const body = JSON.stringify({ mode: "steer" });
+    const noOrigin = await send(server.port, "/api/input", { method: "POST", headers: loopback(server, { "content-type": "application/json" }), body });
+    assert.equal(noOrigin.status, 403, "writing the settings file is a write: no Origin, no change");
+    const origin = { "content-type": "application/json", origin: `http://127.0.0.1:${server.port}` };
+    const changed = await send(server.port, "/api/input", { method: "POST", headers: loopback(server, origin), body });
+    assert.equal(changed.status, 200);
+    assert.equal((changed.json() as { applied: string }).applied, "live");
+    assert.equal((changed.json() as { row: { mode: string } }).row.mode, "steer");
+    const refused = await send(server.port, "/api/input", { method: "POST", headers: loopback(server, origin), body: JSON.stringify({ mode: "queue" }) });
+    assert.equal(refused.status, 400);
+    assert.match((refused.json() as { message: string }).message, /not written/);
+    const unknown = await send(server.port, "/api/input", { method: "POST", headers: loopback(server, origin), body: JSON.stringify({ mode: "join" }) });
+    assert.equal(unknown.status, 400, "a mode that is neither of the two is refused before the panel is asked");
+    assert.deepEqual(calls, ["steer", "queue"], "only a mode the file accepts reached the panel");
+  });
+  await withServer({}, async (server) => {
+    assert.equal((await send(server.port, "/api/input", { headers: loopback(server) })).status, 503, "a server with no settings file has no Input view");
   });
 });
 

@@ -90,7 +90,7 @@ async function world(name: string, body: (world: World) => Promise<void>, target
   mainFaux.setResponses(Array.from({ length: 200 }, () => mainScript));
   execFaux.setResponses(Array.from({ length: 200 }, () => async () => say("working")));
 
-  const config = { instance: "t", models: { main: { provider: "faux-main", model: "main-1" }, executor: { provider: "faux-exec", model: "exec-1" } } };
+  const config = { instance: "t", models: { main: { provider: "faux-main", model: "main-1" }, executor: { provider: "faux-exec", model: "exec-1" } }, input: { mode: "queue" as const } };
   // The file sets no `timeZone`, so the host starts on the machine's zone, as a reload of the same file reads it.
   const promptSource: PromptSource = { ...config, timeZone: systemTimeZone() };
   const prompts = await loadPromptsFromConfig(promptSource, { botDir, agentDir });
@@ -123,7 +123,7 @@ async function world(name: string, body: (world: World) => Promise<void>, target
     models: checked,
     prompts,
     promptSource,
-    startedLive: liveOf(config.models, undefined),
+    startedLive: liveOf(config.models, undefined, config.input.mode),
     reconfigure: (live) => host.reconfigure(live),
     restartNeeded: (keys) => void restarts.push([...keys]),
     log: (line) => void lines.push(line),

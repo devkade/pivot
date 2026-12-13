@@ -3,6 +3,7 @@ import type { ConsoleCore, ConversationRef } from "@pivot/core";
 import { imageLimits, type ImageLimits, type ImageProcessor } from "@earendil-works/pi-durable/tools";
 import { decodeImageData, prepareImage, entryId, threadKey, type EntryId, type PublicReply, type WebhookRequest, type WebhookTrigger } from "@pivot/extension-api";
 import { EntryChangeError, type EntriesPanel } from "../panels/entries-panel.ts";
+import { InputChangeError, type InputPanel } from "../panels/input-panel.ts";
 import { ModelChangeError, type ModelsPanel } from "../panels/models-panel.ts";
 import type { UpdateAction, UpdateReply } from "../panels/update-apply.ts";
 import { updateOff, type UpdateState } from "../panels/update-check.ts";
@@ -42,6 +43,8 @@ export interface HandleDeps {
   readonly entries?: EntriesPanel;
   // The Models view over the same file (models-panel.ts). Absent: `/api/models` answers `unavailable`.
   readonly roles?: ModelsPanel;
+  // The Input view over the same file (input-panel.ts). Absent: `/api/input` answers `unavailable`.
+  readonly input?: InputPanel;
   // This tree's stand against its update channel (update-check.ts). Absent: the update check is off, and `/api/update`
   // answers `unavailable` so the console draws no chip at all.
   readonly update?: () => Promise<UpdateState>;
@@ -373,6 +376,22 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
         return json(await deps.roles.set(request.role, { ...(request.model === undefined ? {} : { model: request.model }), ...(request.thinkingLevel === undefined ? {} : { thinkingLevel: request.thinkingLevel }) }));
       } catch (error) {
         if (error instanceof ModelChangeError) throw new RequestError(error.code, error.message);
+        throw error;
+      }
+    }
+
+    // How a person's own message reaches a turn that is already going, as the settings file holds it.
+    case "input": {
+      if (deps.input === undefined) throw new RequestError("unavailable", "this server has no settings file to show");
+      return json({ input: await deps.input.list() });
+    }
+
+    case "input-mode": {
+      if (deps.input === undefined) throw new RequestError("unavailable", "this server has no settings file to change");
+      try {
+        return json(await deps.input.set(request.mode));
+      } catch (error) {
+        if (error instanceof InputChangeError) throw new RequestError(error.code, error.message);
         throw error;
       }
     }

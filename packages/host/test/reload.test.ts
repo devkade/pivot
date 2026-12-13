@@ -36,7 +36,7 @@ test("a reload applies new models, thinking level and maxTurns", async () => {
   await setup(async ({ path, applied, lines, reload }) => {
     await writeFile(path, file({ executors: { builtin: { maxTurns: 200 } } }, { main: { provider: "p", model: "b" }, executor: { provider: "p", model: "b" }, thinkingLevel: "high" }));
     assert.equal(await reload(), true);
-    assert.deepEqual(applied, [{ mainModel: { provider: "p", modelId: "b" }, executorModel: { provider: "p", modelId: "b" }, thinkingLevel: "high", executorThinkingLevel: "high", maxTurns: 200 }]);
+    assert.deepEqual(applied, [{ mainModel: { provider: "p", modelId: "b" }, executorModel: { provider: "p", modelId: "b" }, thinkingLevel: "high", executorThinkingLevel: "high", maxTurns: 200, inputMode: "queue" }]);
     assert.match(lines.join("\n"), /reload applied main=p\/b executor=p\/b thinking=high maxTurns=200/);
   });
 });
@@ -118,7 +118,7 @@ test("b89fa614: reloads and fresh loads agree when a turn limit is changed or re
           const live = applied.at(-1)!;
           if (live.maxTurns !== undefined) effective = live.maxTurns;
           assert.equal(effective, maxTurns ?? null);
-          assert.deepEqual(live, liveOf(fresh.models, fresh.builtin?.maxTurns));
+          assert.deepEqual(live, liveOf(fresh.models, fresh.builtin?.maxTurns, fresh.input.mode));
         }
       });
     }),
