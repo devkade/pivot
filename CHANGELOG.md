@@ -24,6 +24,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- After a rollback, Schedule leaves reservations from a newer schema untouched. It stops firing them, reports the store
+  as down and explains the version mismatch in its tools (#605).
 - The chat box now sits directly on the Main, Ticket and Report pages without a full-width divider or a separate Report footer background.
 - The `후속 요청 N` count on Main's head is gone: it counted follow-up requests this page sent from a Report's document,
   which told a person nothing they could act on. Sending a follow-up from a Report, handling the Report, and Main's

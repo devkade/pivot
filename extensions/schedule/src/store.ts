@@ -5,8 +5,16 @@ import type { ExtensionStateValue, ExtensionStore } from "@pivot/extension-api";
 /** The key this extension's state lives under, in its own entry's store. */
 export const SCHEDULE_STORE_KEY = "schedules";
 
-/** The shape this version writes. A newer number is a newer Pivot's state and is refused by the store itself. */
+/** The schedule schema inside the core store's independently versioned document. */
 export const SCHEDULE_STORE_VERSION = 1;
+
+/** The explanation shared by store health and tool refusals. */
+export const VERSION_MISMATCH = "the stored schedule data is newer than this Pivot build";
+
+/** Distinguishes a newer schema from a storage failure that a retry could resolve. */
+export class ScheduleVersionError extends Error {
+  override name = "version-mismatch";
+}
 
 /** The part of a day an interval rule is allowed to fire in, by local weekday and minutes from midnight. */
 export type ScheduleWindow = {
@@ -236,9 +244,10 @@ function itemOf(value: unknown): ScheduleItem | undefined {
   };
 }
 
-/** The state as this version reads it: a value from a newer Pivot never reaches here (the store refuses it). */
+/** Check the raw value both on read and inside the atomic update, before normalizing any fields. */
 export function parseScheduleState(value: ExtensionStateValue | undefined): ScheduleState {
   if (value === undefined) return emptyScheduleState();
+  if (typeof value.version === "number" && value.version > SCHEDULE_STORE_VERSION) throw new ScheduleVersionError(VERSION_MISMATCH);
   const seq = typeof value.seq === "number" ? value.seq : 0;
   const lastSweepAtMs = typeof value.lastSweepAtMs === "number" ? value.lastSweepAtMs : undefined;
   const items = Array.isArray(value.items) ? value.items.flatMap((item) => (itemOf(item) === undefined ? [] : [itemOf(item) as ScheduleItem])) : [];

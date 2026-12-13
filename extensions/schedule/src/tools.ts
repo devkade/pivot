@@ -11,7 +11,7 @@ import { formatTime, type AgentAPI, type Clock, type ExtensionStore, type Thread
 import { DEFAULT_SCHEDULE_CONFIG, type ScheduleConfig } from "./config.ts";
 import { nextDueAfter } from "./next-due.ts";
 import { describe, parseWhen, SCHEDULE_SHAPES } from "./parse.ts";
-import { commitScheduleState, readScheduleState, scheduleOf, withItem, type ScheduleItem, type ScheduleState, type ScheduleTarget } from "./store.ts";
+import { commitScheduleState, readScheduleState, scheduleOf, ScheduleVersionError, withItem, type ScheduleItem, type ScheduleState, type ScheduleTarget } from "./store.ts";
 
 /** The parts of the entry both surfaces share: its identity, its clock, its settings and the store the Source was given. */
 export interface ScheduleRuntime {
@@ -75,6 +75,17 @@ function refusal(reason: string, extra: Record<string, unknown> = {}) {
   return json({ ok: false, reason, ...extra });
 }
 
+function explainVersionMismatch<Args>(execute: (args: Args) => Promise<ReturnType<typeof refusal>>) {
+  return async (args: Args) => {
+    try {
+      return await execute(args);
+    } catch (error) {
+      if (error instanceof ScheduleVersionError) return refusal(error.message);
+      throw error;
+    }
+  };
+}
+
 /** What a person reads when the entry already holds as many schedules as it may. */
 function full(state: ScheduleState, max: number): ReturnType<typeof refusal> | undefined {
   const active = state.items.filter((item) => item.state !== "ended").length;
@@ -99,7 +110,7 @@ ${SET_ACTION}`,
       id: opt(str({ minLength: 1, description: "An existing schedule to replace, pause or resume. An unknown id is refused." })),
       state: opt(union([lit("active"), lit("paused")], { description: "With id: pause the schedule, or resume it from the next slot after now." })),
     }),
-    async execute(args) {
+    execute: explainVersionMismatch(async (args) => {
       const store = storeOf(runtime);
       const now = runtime.clock.now();
       const zone = args.zone ?? runtime.timeZone;
@@ -209,7 +220,7 @@ ${SET_ACTION}`,
         return { ...withItem(current, item), seq: current.seq + 1 };
       });
       return answer as { output: { type: "text"; text: string }[] };
-    },
+    }),
   });
 
   const list = defineTool({
@@ -221,7 +232,7 @@ ${LIST_ACTION}`,
       include: opt(union([lit("active"), lit("all")], { description: "active only (the default), or every schedule including paused and ended ones." })),
       limit: opt(int({ minimum: 1, maximum: 100, description: "How many to list. Default 20." })),
     }),
-    async execute(args) {
+    execute: explainVersionMismatch(async (args) => {
       const state = await readScheduleState(storeOf(runtime));
       const include = args.include ?? "active";
       const limit = args.limit ?? 20;
@@ -251,7 +262,7 @@ ${LIST_ACTION}`,
           consecutiveFailures: item.failures,
         })),
       });
-    },
+    }),
   });
 
   const cancel = defineTool({
@@ -260,7 +271,7 @@ ${LIST_ACTION}`,
 
 ${CANCEL_ACTION}`,
     parameters: obj({ id: str({ minLength: 1, description: "The schedule to cancel, as schedule_list shows it." }) }),
-    async execute(args) {
+    execute: explainVersionMismatch(async (args) => {
       let answer: unknown;
       await commitScheduleState(storeOf(runtime), (current) => {
         const found = scheduleOf(current, args.id);
@@ -278,7 +289,7 @@ ${CANCEL_ACTION}`,
         return withItem(current, ended);
       });
       return answer as { output: { type: "text"; text: string }[] };
-    },
+    }),
   });
 
   return {
