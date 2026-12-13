@@ -15,6 +15,8 @@ import {
   type Models,
 } from "@earendil-works/pi-ai";
 import { InMemoryTelemetryContext, type RecordedTelemetryMeasurement, type RecordedTelemetrySpan, type TelemetrySpan } from "@earendil-works/pi-telemetry";
+import { DatabaseSync } from "node:sqlite";
+import { openTelemetry } from "../src/telemetry.ts";
 import { labelRequest } from "@pivot/core/testing";
 import { POLL_SPAN, REQUEST_SPAN, withRequestTelemetry } from "../src/model-telemetry.ts";
 import { buildModels, openPiModels } from "../src/models.ts";
@@ -234,6 +236,28 @@ test("a deferred poll is a pi.ai.poll span, and a poll that has not answered add
   // Token and cost counters skip a poll that has not produced the answer: the request and the answered poll only.
   assert.equal(measurementsNamed(telemetry, "pi.ai.cost").length, 2);
   assert.equal(measurementsNamed(telemetry, "pi.ai.tokens").length, 8);
+  const path = join(dir, "poll.sqlite");
+  const at = Date.now();
+  let now = at;
+  const recorded = await openTelemetry(path, 31, () => now);
+  try {
+    await recorded.rollUp();
+    const db = new DatabaseSync(path);
+    const add = db.prepare("INSERT INTO telemetry_metrics (interval_ms, series_key, name, kind, attributes, count, sum) VALUES (?, ?, ?, 'counter', ?, 1, ?)");
+    for (const [i, metric] of telemetry.getMetrics().entries()) {
+      add.run(at, String(i), metric.name, JSON.stringify(metric.attributes), metric.value);
+    }
+    db.close();
+    const [row] = (await recorded.usage.models(7)).items;
+    assert.equal(row?.calls, 3);
+    assert.equal(row?.input, usage.input);
+    assert.equal(row?.cost, usage.cost.total);
+    now += 86_400_000;
+    await recorded.rollUp();
+    assert.deepEqual((await recorded.usage.models(7)).items, [row]);
+  } finally {
+    await recorded.close();
+  }
 });
 
 test("a runtime that already opens a request span is left alone, so a request is never counted twice", async () => {
