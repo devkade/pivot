@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { obj } from "@earendil-works/pi-schema";
+import { definePivotExtensionDefinition } from "@pivot/extension-api";
+import { createFakeMessenger } from "@pivot/extension-api/testing";
 import { createManualClock, sourceRecorder } from "@pivot/extension-schedule/testing";
 import { agentBundles } from "../src/agent-entries.ts";
 import { startPivotHost } from "../src/assemble.ts";
@@ -24,8 +27,15 @@ async function fixture(t: TestContext, extensions: Record<string, unknown>) {
   const model = { provider: "test", model: "test" };
   await writeFile(path, JSON.stringify({ version: 1, instance: "test", models: { main: model, executor: model }, extensions }));
   const clock = createManualClock(Date.UTC(2026, 1, 1));
-  const boot = async (candidate = path) => composeFromConfig({ config: await loadPivotConfig({ path: candidate }), agentDir: dir, clock });
+  const importPackage = async (name: string) => {
+    if (name === "custom-channel") return {
+      pivotExtension: definePivotExtensionDefinition({ settingsSchema: obj({}), create: () => ({ channel: createFakeMessenger() }) }),
+    };
+    return import(name);
+  };
+  const boot = async (candidate = path) => composeFromConfig({ config: await loadPivotConfig({ path: candidate, importPackage }), agentDir: dir, clock });
   const panel = createEntriesPanel({
+    importPackage,
     settings: createSettingsFile({ path, backupDir: join(dir, "backups") }),
     validate: async (candidate) => void agentBundles((await boot(candidate)).agents),
     apply: () => "restart",
@@ -112,6 +122,18 @@ test("Main can use Schedule across host restarts and source reload with the same
       await host.close();
     }
     assert.equal(clock.pending(), 0);
+  }
+});
+
+test("a custom channel with implicit provides can receive the first Schedule and Watchdog notifications", async (t) => {
+  const channel = { package: "custom-channel", settings: {} };
+  const { panel, saved, boot } = await fixture(t, { custom: channel, disabled: { ...channel, enabled: false } });
+  const channels = [...(await boot()).channels.keys()];
+  assert.deepEqual(channels, ["custom"]);
+  for (const id of ["schedule", "watchdog"]) {
+    assert.deepEqual((await panel.list()).find((row) => row.id === id)?.channels, channels);
+    await panel.set(id, { enabled: true, notify: "custom" });
+    assert.deepEqual((await saved())[id].settings, { notify: "custom" });
   }
 });
 

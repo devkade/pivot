@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { fileURLToPath } from "node:url";
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
@@ -257,6 +258,7 @@ const prepared = await preparePivotHost({
           // next start when no supervisor runs this one.
           entries: createEntriesPanel({
             settings: settingsFile,
+            compose: (snapshot) => isDeepStrictEqual(snapshot.root, config.root) ? composed : compose(snapshot),
             validate: async (path) => void agentBundles(compose(await loadPivotConfig({ path })).agents),
             apply: (reason) => {
               if (!supervised) return "restart";

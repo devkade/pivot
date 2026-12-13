@@ -454,7 +454,10 @@ function builtinConfigOf(schema: Static<typeof builtinExecutorSchema> | undefine
 }
 
 async function readValidatedRoot(path: string): Promise<Static<typeof rootSchema>> {
-  const root = await readRoot(path);
+  return validatedRoot(await readRoot(path), path);
+}
+
+function validatedRoot(root: unknown, path: string): Static<typeof rootSchema> {
   if (!validateRoot.check(root)) {
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${issues(validateRoot.errors(root), "")}`);
   }
@@ -476,11 +479,16 @@ export async function readStatusSettings(path = configPath()): Promise<{ timeZon
 
 export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<LoadedConfig> {
   const path = options.path ?? configPath(options.env);
-  const root = await readValidatedRoot(path);
+  return loadConfigSnapshot(await readRoot(path), path, options.importPackage);
+}
+
+/** Load the same bytes the settings writer will compare before publishing a change. */
+export async function loadConfigSnapshot(snapshot: unknown, path: string, importPackage?: LoadConfigOptions["importPackage"]): Promise<LoadedConfig> {
+  const root = validatedRoot(snapshot, path);
   const promptSource = promptSourceOf(root, path);
   // The host's own agent entries join the file's before anything is imported, so a settings file that names none still
   // gets today's tools and `enabled: false` on one of them is the way to drop one (agent-entries.ts).
-  const entries = await loadExtensionEntries(withDefaultAgentEntries(root.extensions), path, options.importPackage);
+  const entries = await loadExtensionEntries(withDefaultAgentEntries(root.extensions), path, importPackage);
   if (root.main?.replyGuard !== undefined) {
     throw new ConfigError(
       "invalid",
