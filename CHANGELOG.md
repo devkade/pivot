@@ -63,6 +63,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- The console keeps long pastes across reloads and warns when storage is full. Switching to a question answer keeps
+  unsupported attachments in the draft. Image pastes share one message limit, show partial refusals, and leave only
+  new pictures after a successful send (#551, #552, #553, #558, #559, #602).
 - Discord now retries a channel's first live message if Pivot could not accept it after a failed startup read.
   A pending retry of that read no longer blocks delivery or leaves the channel marked behind
   (`extensions/messenger/test/catch-up.test.ts`, #587).

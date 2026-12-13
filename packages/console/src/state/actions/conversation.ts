@@ -6,7 +6,7 @@ import { defaultLevel, toggleFold } from "../model.ts";
 import { buildRows } from "../rows.ts";
 import { conversationParam, MAIN, viewKey } from "../store.ts";
 import { stateLabel } from "../tools.ts";
-import type { Attachment } from "../attachments.ts";
+import { type Attachment, MESSAGE_MAX_BASE64 } from "../attachments.ts";
 import { withPastes } from "../pastes.ts";
 import type { Caret, Entry, InboxReportRef, MessageChoice, MessageMode, Page, PendingInput, ScrollPosition, View } from "../types.ts";
 import { addEntries, tookWords } from "./follow.ts";
@@ -15,7 +15,7 @@ import { message, setError, type Context } from "./context.ts";
 import { refreshTickets } from "./lists.ts";
 import { holdAnsweredReport } from "./frame.ts";
 import { replyHandled } from "./inbox.ts";
-import { clearAttachments, attachmentsOf } from "./attachments.ts";
+import { clearAttachments, attachmentsOf, encodedSize } from "./attachments.ts";
 import { clearPastes, pastesOf } from "./pastes.ts";
 import { draftKey } from "./saved.ts";
 import { conversationIn, destinationOf, entriesOfView, reportRefOf, targetOf } from "./selectors.ts";
@@ -51,14 +51,21 @@ async function post(
   if (!to.executor) {
     const about = view.kind === "ticket" ? view.id : view.kind === "report" ? view.ticketId : undefined;
     const report = about === undefined ? undefined : to.report;
-    const answered = await ctx.client.post<{ result?: string; inputMode?: MessageMode } | undefined>("/api/say", {
+    const request = {
       text: body,
       clientMessageId,
       ...choice,
       ...(images.length === 0 ? {} : { images: images.map((image) => ({ data: image.data, mimeType: image.mimeType })) }),
       ...(about === undefined ? {} : { ticketId: about }),
       ...(report === undefined ? {} : { report }),
-    });
+    };
+    // A long log can use more than the space reserved for text. Base64 itself needs no JSON escaping.
+    if (request.images) {
+      const envelope = { ...request, images: request.images.map(({ mimeType }) => ({ mimeType, data: "" })) };
+      const bytes = new TextEncoder().encode(JSON.stringify(envelope)).length + encodedSize(images);
+      if (bytes > 12 * 1024 * 1024) throw new Error("이미지와 텍스트 합계가 12MiB를 넘습니다. 메시지를 나눠 주세요");
+    }
+    const answered = await ctx.client.post<{ result?: string; inputMode?: MessageMode } | undefined>("/api/say", request);
     return { resumed: false, accepted: answered?.result !== "duplicate", ...(answered?.inputMode === undefined ? {} : { inputMode: answered.inputMode }) };
   }
   const delivered = await ctx.client.post<{ result?: string; delivery?: string; inputMode?: MessageMode } | undefined>("/api/deliver", {
@@ -139,6 +146,10 @@ async function send(ctx: Context, view: View, text: string, options: { readonly 
     setError(ctx, view, "이미지는 Main에게 보내는 메시지에만 붙일 수 있습니다");
     return false;
   }
+  if (encodedSize(attached) > MESSAGE_MAX_BASE64) {
+    setError(ctx, view, "이미지 합계가 전송 한도를 넘습니다. 이미지를 줄여 주세요");
+    return false;
+  }
   state.sending.add(key);
   state.errors.delete(key);
   store.emit("composer", key);
@@ -171,11 +182,11 @@ async function send(ctx: Context, view: View, text: string, options: { readonly 
     // A resumed Ticket starts an Assignment immediately. It has no waiting delivery to withdraw.
     if (answered.accepted && !resumed) awaitPending(ctx, destination, { id: clientMessageId, text: sent, ...(attached.length ? { images: attached } : {}), ...(answered.inputMode === undefined ? {} : { mode: answered.inputMode }), at: ctx.now() }, held);
     // The pictures and pastes that went with the message leave the composer; one pasted while the request was out stays.
-    clearAttachments(ctx, key, attached);
+    clearAttachments(ctx, view, attached, text);
     clearPastes(ctx, key, pastes);
     if (conversation.working === sending) conversation.working = { kind: "waiting", since: sending.since };
     if (toExecutor && storage.getItem(retryKey) === `${clientMessageId}\n${sent}`) storage.removeItem(retryKey);
-    if (storage.getItem(draftKey(view)) === text) storage.removeItem(draftKey(view));
+    if (attached.length === 0 && storage.getItem(draftKey(view)) === text) storage.removeItem(draftKey(view));
     // A message to Main from a Report the person opened is the reply the Report was waiting for.
     if (reply !== undefined) replyHandled(ctx, reply);
     // The Report stays where that answer was written from, so another instruction can follow it (frame.ts).

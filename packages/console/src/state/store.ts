@@ -108,6 +108,7 @@ export interface State {
   // Long pastes waiting in one composer's message, keyed by viewKey (`pastes.ts`): the field stays readable and what was
   // pasted is sent after what the person wrote. Not kept either, for the same reason.
   pastes: Map<string, readonly Paste[]>;
+  unsavedPastes: Set<string>;
   // GET /api/health: the entries of the last read that worked (`undefined` before one has), whether the latest read
   // failed, and when the entries were read.
   health: { entries: readonly HealthRow[] | undefined; failed: boolean; readAt: number | undefined };
@@ -246,6 +247,7 @@ export function initialState(saved: SavedChoices = {}): State {
     caret: new Map(),
     attachments: new Map(),
     pastes: new Map(),
+    unsavedPastes: new Set(),
     health: { entries: undefined, failed: false, readAt: undefined },
     access: undefined,
     update: undefined,
