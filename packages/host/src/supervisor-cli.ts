@@ -3,6 +3,7 @@ import { existsSync, readFileSync, watch } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildPage, discardPage, publishPage, stagePage } from "./console-page.ts";
+import { installOwedNow } from "./update/plan.ts";
 import { logRotationOf, rotateLog } from "./log-rotate.ts";
 import { CONFIG_PATH, LOG_DIR, SUPERVISOR_PAUSE_PATH, UPDATE_HOLD_PATH } from "./paths.ts";
 import { createPortProxy, type PortProxy } from "./proxy.ts";
@@ -137,16 +138,20 @@ function spawnMain(start: ProcessStart): ChildProcess {
 
 // What a change must pass before the running process is swapped. In a checkout the page is built beside `dist/` and
 // published only after the config check, so a change that fails any step leaves the page a person has open as it was.
-async function gate(): Promise<{ ok: boolean; output: string }> {
+const paused = () => existsSync(SUPERVISOR_PAUSE_PATH) || existsSync(UPDATE_HOLD_PATH);
+
+async function gate(build = true): Promise<{ ok: boolean; output: string }> {
   let staged: string | undefined;
   if (!installed) {
     const types = await run(process.execPath, [join(REPO, "node_modules/typescript/bin/tsc"), "-p", "tsconfig.json"]);
     if (!types.ok) return { ok: false, output: `type check failed:\n${types.output}` };
     const pageTypes = await run(process.execPath, [join(REPO, "node_modules/typescript/bin/tsc"), "-p", "packages/console/tsconfig.json"]);
     if (!pageTypes.ok) return { ok: false, output: `console type check failed:\n${pageTypes.output}` };
-    const built = await stagePage(REPO);
-    if (!built.ok || built.dir === undefined) return { ok: false, output: `console build failed:\n${built.output}` };
-    staged = built.dir;
+    if (build) {
+      const built = await stagePage(REPO);
+      if (!built.ok || built.dir === undefined) return { ok: false, output: `console build failed:\n${built.output}` };
+      staged = built.dir;
+    }
   }
   const config = await run(process.execPath, [join(REPO, "packages/host/src/cli/check-config-cli.ts")]);
   if (!config.ok) {
@@ -154,6 +159,10 @@ async function gate(): Promise<{ ok: boolean; output: string }> {
     return { ok: false, output: `check-config failed:\n${config.output}` };
   }
   if (staged !== undefined) {
+    if (paused()) {
+      await discardPage(staged);
+      return { ok: false, output: "checkout paused before Console publication" };
+    }
     try {
       await publishPage(staged, PAGE_DIR);
     } catch (error) {
@@ -167,8 +176,9 @@ const supervisor = createSupervisor({
   spawn: spawnMain,
   ...(proxy === undefined ? {} : { proxy }),
   gate,
+  ...(installed ? {} : { installOwed: () => installOwedNow(REPO) }),
   // Two markers mean the same thing here: a deploy holds the tree, or an installed update waits for the person's restart.
-  paused: () => existsSync(SUPERVISOR_PAUSE_PATH) || existsSync(UPDATE_HOLD_PATH),
+  paused,
   restartOnlySettingsChanged,
   delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref()),
   log: (line) => console.log(stamp(line)),

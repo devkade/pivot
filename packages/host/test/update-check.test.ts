@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
+import { planUpdate } from "../src/update/plan.ts";
 import {
   addedBullets,
   channelOf,
@@ -260,6 +261,36 @@ test("a checkout whose git cannot be read is still a checkout, and says it could
   assert.match(state.detail ?? "", /not a git repository/);
 });
 
+test("deletions and both sides of renames contribute even with unusual filenames", async () => {
+  const { seed, clone } = world();
+  commit(seed, "baseline", { "extensions/x/src/old.ts": "same", "packages/console/src/gone.ts": "gone" });
+  git(seed, "push", "-q", "origin", "dev");
+  git(clone, "pull", "--ff-only");
+  git(seed, "mv", "extensions/x/src/old.ts", "한글\nunknown");
+  git(seed, "rm", "packages/console/src/gone.ts");
+  git(seed, "commit", "-qm", "move and delete");
+  git(seed, "push", "-q", "origin", "dev");
+  git(clone, "fetch", "-q", "origin");
+  const state = await readUpdateState({ root: clone });
+  assert.deepEqual(state.needs, ["console", "reload"]);
+  assert.equal(state.block, "unknown");
+});
+
+test("both inputs accumulate compatibility blocks and plan install independently of activation", () => {
+  for (const source of ["checkout", "watcher"] as const) {
+    const input = { source, active: { installOwed: false }, target: { runtimeDependenciesChanged: false } };
+    const paths = ["packages/core/src/schema.ts", "packages/host/src/supervisor.ts", "packages/host/src/supervisor-protocol.ts", "new/runtime", "pnpm-lock.yaml"];
+    const plan = planUpdate({ ...input, paths });
+    assert.deepEqual(plan.blocks, ["schema", "supervisor", "protocol", "unknown"]);
+    assert.deepEqual(plan.needs, ["deps"]);
+    const mixed = ["extensions/x/src/index.ts", "packages/console/src/app.tsx"];
+    assert.deepEqual(planUpdate({ ...input, paths: mixed }).needs, ["console", "reload"]);
+    for (const target of [{ extensionContractChanged: true }, { runtimeDependenciesChanged: true }]) {
+      assert.deepEqual(planUpdate({ ...input, target, paths: mixed }).needs, ["console", "restart"]);
+    }
+  }
+});
+
 test("a dev branch without its origin tracking ref cannot be updated", async () => {
   const { clone } = world();
   git(clone, "branch", "--unset-upstream");
@@ -343,9 +374,9 @@ test("the parsers read git's own words, and the layers name what an update needs
   assert.equal(parseCommits(Array.from({ length: 9 }, (_, i) => `s${i}\tsubject ${i}`).join("\n")).length, 5, "five at most");
 
   const cases: readonly (readonly [readonly string[], readonly string[]])[] = [
-    [["pnpm-lock.yaml"], ["deps"]],
-    [["pnpm-workspace.yaml"], ["deps"]],
-    [["package.json"], ["deps"]],
+    [["pnpm-lock.yaml"], ["deps", "restart"]],
+    [["pnpm-workspace.yaml"], ["deps", "restart"]],
+    [["package.json"], ["deps", "restart"]],
     [["packages/console/package.json"], ["deps", "console"]],
     [["extensions/messenger/package.json"], ["deps", "restart"]],
     [["packages/console/src/app.tsx"], ["console"]],

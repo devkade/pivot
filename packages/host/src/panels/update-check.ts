@@ -13,6 +13,9 @@ import type { Dirent } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
+import { installOwedNow, planUpdate, type PlanBlock, type UpdateNeed } from "../update/plan.ts";
+
+export { installOwedNow, type UpdateNeed } from "../update/plan.ts";
 
 /** One `git fetch origin` per checkout per hour, however many Pivots run from it. */
 export const FETCH_EVERY_MS = 60 * 60_000;
@@ -33,26 +36,14 @@ const GIT_MAX_BYTES = 8 * 1024 * 1024;
 const LOCK_NAME = "pivot-update.lock";
 const CONSOLE_DIR = "packages/console";
 const MANIFEST = "pivot-release.json";
-// A change here swaps the process (supervisor.ts).
-const RESTART_DIRS = ["packages/core/", "packages/host/", "packages/extension-api/", "extensions/"];
-// The files a root install reads, and every manifest: the lock, the workspace it resolves, and a `package.json` at any
-// depth. A change to one of them needs `pnpm install` before the tree it produced matches. A lock nested inside the
-// tree is not the workspace's (pnpm reads one lockfile per workspace root), so it needs no install at the root.
-const DEPS_FILE = /^(?:pnpm-lock\.yaml|pnpm-workspace\.yaml)$|(?:^|\/)package\.json$/;
-const LOCK_FILE = "pnpm-lock.yaml";
-const INSTALLED_LOCK = "node_modules/.pnpm/lock.yaml";
-
 /** Which line an update follows: `main` for a release installation, `dev` for a development checkout. */
 export type UpdateChannel = "main" | "dev";
-
-/** What an update to a set of changed paths needs afterwards, in the order it is done. */
-export type UpdateNeed = "deps" | "console" | "restart";
 
 /** Why nothing could be compared with the channel. */
 export type UpdateProblem = "detached" | "no-channel" | "git-failed";
 
 /** Why an update cannot be applied from this tree now, whatever the channel says. */
-export type UpdateBlock = "detached" | "other-branch" | "dirty" | "diverged" | "no-channel" | "git-failed";
+export type UpdateBlock = PlanBlock | "not-tracking" | "detached" | "other-branch" | "dirty" | "diverged" | "no-channel" | "git-failed";
 
 /** One commit an update would bring: its short sha and subject. */
 export interface UpdateCommit {
@@ -127,6 +118,7 @@ export interface UpdateState {
   readonly restartNeeded: boolean;
   /** Why an apply cannot run here now; absent when it can. */
   readonly block?: UpdateBlock;
+  readonly planBlocks?: readonly PlanBlock[];
   /** When origin was last reached from this checkout; absent when it never was. */
   readonly fetchedAt?: number;
   readonly checkedAt: number;
@@ -230,16 +222,13 @@ async function newestUnder(dir: string, skip: (path: string) => boolean = () => 
  * process swap. One path can name two (`packages/console/package.json` needs the install and the build).
  */
 export function classifyPaths(paths: Iterable<string>): readonly UpdateNeed[] {
-  let deps = false;
-  let page = false;
-  let restart = false;
-  for (const path of paths) {
-    const file = path.replace(/^\.\//, "");
-    if (DEPS_FILE.test(file)) deps = true;
-    if (file.startsWith(`${CONSOLE_DIR}/`)) page = true;
-    else if (RESTART_DIRS.some((dir) => file.startsWith(dir))) restart = true;
-  }
-  return [...(deps ? (["deps"] as const) : []), ...(page ? (["console"] as const) : []), ...(restart ? (["restart"] as const) : [])];
+  return planUpdate({ source: "checkout", paths, active: { installOwed: false }, target: {} }).needs;
+}
+
+/** Check the configured upstream, not just the local branch's spelling. */
+export async function tracksChannel(git: Git, channel: UpdateChannel): Promise<boolean> {
+  const upstream = await git("rev-parse", "--symbolic-full-name", "@{upstream}").catch(() => "");
+  return upstream.trim() === `refs/remotes/origin/${channel}`;
 }
 
 /** `git log --format=%h%x09%s`: a short sha and its subject, one commit a line. */
@@ -375,23 +364,9 @@ async function fetchIfDue(fetchHead: string, lockDir: string, git: Git, now: num
 }
 
 /** Reach origin once, whatever the hour: what an apply does before it counts again. Writes no lock of its own. */
-export function fetchOrigin(git: Git): Promise<void> {
-  return git("-c", "gc.auto=0", "-c", "maintenance.auto=false", "fetch", "--quiet", "origin").then(() => undefined);
-}
-
-// pnpm writes a byte-identical copy of the lock it installed from to node_modules/.pnpm/lock.yaml, so the two copies
-// can be compared by content: identical means this tree was installed from this lock. Content and not mtime is what
-// makes a rebase that rewrites the lock with the same bytes read as settled, and an install cut short before it writes
-// that copy as owed. A copy that exists but cannot be read is owed too, since an install is what repairs it, and a tree
-// with no lock at all is one from before the switch, with nothing to install from. The comparison assumes both files
-// are the lock's one document, which holds unless the workspace names `configDependencies` (a different install engine,
-// whose document pnpm writes into the checkout's lock alone); this repository names none.
-/** Whether `node_modules` was not installed from the lock on disk: what an apply runs `pnpm install` for. */
-export async function installOwedNow(root: string): Promise<boolean> {
-  const lock = await readFile(join(root, LOCK_FILE)).catch((error: NodeJS.ErrnoException) => error);
-  if (!Buffer.isBuffer(lock)) return lock.code !== "ENOENT";
-  const installed = await readFile(join(root, INSTALLED_LOCK)).catch(() => undefined);
-  return installed === undefined || !lock.equals(installed);
+export function fetchOrigin(git: Git, channel?: UpdateChannel): Promise<void> {
+  const ref = channel ? [`+refs/heads/${channel}:refs/remotes/origin/${channel}`] : [];
+  return git("-c", "gc.auto=0", "-c", "maintenance.auto=false", "fetch", "--quiet", "origin", ...ref).then(() => undefined);
 }
 
 // The page a checkout serves is built from packages/console. Either the source on disk is newer than the page (a pull
@@ -413,8 +388,8 @@ export async function buildOwedNow(root: string, git: Git): Promise<boolean> {
 }
 
 /** Notes come from the same merge-base range as the update's changed paths. */
-async function changelogNotes(git: Git, remote: string): Promise<readonly string[]> {
-  return addedBullets(await git("diff", "--no-ext-diff", "--unified=0", `HEAD...${remote}`, "--", "CHANGELOG.md"));
+async function changelogNotes(git: Git, range: string): Promise<readonly string[]> {
+  return addedBullets(await git("diff", "--no-ext-diff", "--unified=0", range, "--", "CHANGELOG.md"));
 }
 
 /** Whether this tree is an installed release at all: the manifest's presence is what says so, readable or not. */
@@ -538,7 +513,7 @@ export async function readUpdateState({ root, now = Date.now, git = gitIn(root),
   const head = await git("rev-parse", "HEAD")
     .then((text) => text.trim())
     .catch(() => "");
-  const localVersion = head === "" ? undefined : await versionAt(git, "HEAD");
+  const localVersion = head === "" ? undefined : await versionAt(git, head);
   const local: UpdateVersion | undefined = head === "" ? undefined : { ...(localVersion === undefined ? {} : { version: localVersion }), commit: head };
   const restartNeeded = running?.commit !== undefined && head !== "" && running.commit !== head;
   const base = {
@@ -566,23 +541,26 @@ export async function readUpdateState({ root, now = Date.now, git = gitIn(root),
 
   // The block is about this tree, not about the count: another branch, local changes and commits of its own each stop a
   // fast-forward from being what a person asked for. The count is read anyway, so the popover can say what is coming.
-  const dirty = await git("status", "--porcelain")
-    .then((text) => text.trim() !== "")
-    .catch(() => false);
-  const blocked = (ahead: number): UpdateBlock | undefined =>
-    branch !== followed ? "other-branch" : dirty ? "dirty" : ahead > 0 ? "diverged" : undefined;
-
   try {
-    const [counts, subjects, changed, remoteVersion] = await Promise.all([
-      git("rev-list", "--left-right", "--count", `HEAD...${remote}`).then(parseCounts),
-      git("log", "-n", String(COMMITS), "--format=%h%x09%s", `HEAD..${remote}`).then((text) => parseCommits(text)),
-      // Three dots: what the update brings from the merge base, not what a local commit of ours also changed.
-      git("diff", "--name-only", `HEAD...${remote}`),
-      versionAt(git, remote),
+    const range = `${head}...${remoteHead}`;
+    const [counts, subjects, changed, remoteVersion, status, tracking] = await Promise.all([
+      git("rev-list", "--left-right", "--count", range).then(parseCounts),
+      git("log", "-n", String(COMMITS), "--format=%h%x09%s", `${head}..${remoteHead}`).then((text) => parseCommits(text)),
+      // A rename contributes both the deletion and the addition, including names containing newlines.
+      git("diff", "--no-renames", "--name-only", "-z", range),
+      versionAt(git, remoteHead),
+      git("status", "--porcelain", "--untracked-files=normal"),
+      tracksChannel(git, followed),
     ]);
-    const paths = changed.split("\n").filter((path) => path !== "");
-    const notes = paths.includes("CHANGELOG.md") ? await changelogNotes(git, remote) : [];
-    const block = blocked(counts.ahead);
+    const paths = changed.split("\0").filter(Boolean);
+    const notes = paths.includes("CHANGELOG.md") ? await changelogNotes(git, range) : [];
+    const plan = planUpdate({ source: "checkout", paths, active: { installOwed, buildOwed }, target: { commit: remoteHead } });
+    let block: UpdateBlock | undefined = plan.blocks[0];
+    if (branch !== followed) block = "other-branch";
+    else if (!tracking) block = "not-tracking";
+    else if (status.trim()) block = "dirty";
+    else if (counts.ahead > 0) block = "diverged";
+    else if (fetched.error !== undefined || !head) block = "git-failed";
     return {
       ...base,
       branch,
@@ -590,7 +568,8 @@ export async function readUpdateState({ root, now = Date.now, git = gitIn(root),
       ahead: counts.ahead,
       commits: subjects,
       notes,
-      needs: classifyPaths(paths),
+      needs: plan.changes,
+      ...(plan.blocks.length ? { planBlocks: plan.blocks } : {}),
       versions: { ...base.versions, newest: { ...(remoteVersion === undefined ? {} : { version: remoteVersion }), commit: remoteHead } },
       ...(block === undefined ? {} : { block }),
     };

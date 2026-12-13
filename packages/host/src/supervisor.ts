@@ -1,3 +1,5 @@
+import { classifyChange, INSTALLED_LOCK, planUpdate } from "./update/plan.ts";
+export { classifyChange } from "./update/plan.ts";
 import type { Stall } from "./proxy.ts";
 import { type ChildProcess, release, type Running, stopChild } from "./supervisor-child.ts";
 import type { ChildMessage, ProcessStart } from "./supervisor-protocol.ts";
@@ -15,45 +17,7 @@ import type { ChildMessage, ProcessStart } from "./supervisor-protocol.ts";
 // and route the held connections to it when it says `ready`. A generation that fails to prepare never reaches the
 // database, so the old one keeps serving and the port never moves.
 
-type ChangeKind = "extension" | "core";
-
-// The supervisor's own code: supervisor-cli.ts and every file it imports. A swap only restarts the child
-// (main.ts); this code keeps running in the supervisor process until the supervisor itself restarts.
-const SUPERVISOR_OWN_FILES = new Set([
-  "packages/host/src/supervisor-cli.ts",
-  "packages/host/src/console-page.ts",
-  "packages/host/src/supervisor.ts",
-  "packages/host/src/supervisor-child.ts",
-  "packages/host/src/supervisor-protocol.ts",
-  "packages/host/src/proxy.ts",
-  "packages/host/src/tailnet.ts",
-  "packages/host/src/paths.ts",
-  "packages/host/src/log-stamp.ts",
-  "packages/host/src/log-rotate.ts",
-]);
-
-function isSupervisorOwnFile(path: string): boolean {
-  return SUPERVISOR_OWN_FILES.has(path);
-}
-
 const SUPERVISOR_RESTART_HINT = "restart the supervisor (launchctl kickstart -k, or Ctrl-C and pnpm run start:dev)";
-
-// What a path (relative to the repository root, `/`-separated) changes. Undefined: nothing the host runs.
-export function classifyChange(path: string): ChangeKind | undefined {
-  const parts = path.split("/");
-  const name = parts.at(-1) ?? "";
-  if (name === "" || name.startsWith(".") || name.endsWith("~") || /\.(swp|swx|tmp)$/.test(name) || /^\d+$/.test(name)) return undefined;
-  if (parts.some((part) => part === "node_modules" || part === "test" || part.startsWith("."))) return undefined;
-  // The console page's build output: the gate writes it, so it is no change of its own.
-  if (parts[0] === "packages" && parts[1] === "console" && parts[2] === "dist") return undefined;
-  // The lock and the workspace list change what is installed, so the process is rebuilt like a changed manifest is.
-  if (parts.length === 1) return ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.json"].includes(name) ? "core" : undefined;
-  const [area, pkg] = parts;
-  if (area === "extensions" && pkg !== undefined && parts.length > 2) return parts.length === 3 && name === "package.json" ? "core" : "extension";
-  // The end-to-end harness runs in its own process; the host never loads it.
-  if (area === "packages" && pkg !== undefined && pkg !== "e2e" && parts.length > 2) return "core";
-  return undefined;
-}
 
 // What the supervisor needs of the public port (proxy.ts). Absent: `server.enabled: false`, so nothing is bound at
 // all and no connection exists to hold (structure 01, answer 4b).
@@ -66,8 +30,10 @@ export interface ProxyControl {
 export interface SupervisorDeps {
   spawn(start: ProcessStart): ChildProcess;
   readonly proxy?: ProxyControl;
-  // Offline settings check, with a type check when running from a checkout.
-  gate(): Promise<{ readonly ok: boolean; readonly output: string }>;
+  // A checkout watcher waits for the operator to install the lock on disk.
+  installOwed?(): Promise<boolean>;
+  // Explicit swaps build by default. A save rebuilds only when Console inputs changed.
+  gate(buildPage?: boolean): Promise<{ readonly ok: boolean; readonly output: string }>;
   // Blocks new reloads and swaps, but does not interrupt a database handover already in progress: a deploy holds the
   // tree, or an update is prepared and waits for the person to choose when it activates (update-apply.ts).
   paused(): boolean;
@@ -123,7 +89,8 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
   let failedBoots = 0;
   let stopped = false;
   let waitingForChange = false;
-  let pending: { extension: boolean; core: boolean; ownCode: boolean } = { extension: false, core: false, ownCode: false };
+  let pending = new Set<string>();
+  let deferred = new Set<string>();
   let settle: Promise<void> | undefined;
   let work: Promise<void> = Promise.resolve();
   let reloadId = 0;
@@ -288,6 +255,10 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
   // that passes applies it.
   async function requestedSwap(reason: string): Promise<void> {
     if (changeBlocked(reason)) return;
+    if (deferred.size || (await deps.installOwed?.())) {
+      deps.logError(`pivot-supervisor: ${reason}, but checkout changes are still held`);
+      return;
+    }
     const gate = await deps.gate();
     if (!gate.ok) {
       deps.logError(`pivot-supervisor: ${reason}, but the code on disk fails the gate; the running process stays as it is\n${gate.output.trim()}`);
@@ -306,23 +277,32 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
   }
 
   async function apply(): Promise<void> {
-    const change = pending;
-    pending = { extension: false, core: false, ownCode: false };
-    if (!change.extension && !change.core) return;
-    if (stopped) return;
-    if (change.ownCode) deps.log(`pivot-supervisor: its own code changed; ${SUPERVISOR_RESTART_HINT} to apply it`);
+    const paths = pending;
+    pending = new Set();
+    if (stopped || changeBlocked("a change arrived")) return;
+    for (const path of deferred) paths.add(path);
+    const installOwed = (await deps.installOwed?.()) ?? false;
+    const plan = planUpdate({ source: "watcher", paths, active: { installOwed }, target: {} });
+    if (plan.blocks.length) {
+      deferred = paths;
+      if (plan.blocks.includes("supervisor")) deps.log(`pivot-supervisor: its own code changed; ${SUPERVISOR_RESTART_HINT} to apply it`);
+      deps.logError(`pivot-supervisor: change held (${plan.blocks.join(", ")})`);
+      return;
+    }
+    deferred.clear();
     if (changeBlocked("a change arrived")) return;
-    const gate = await deps.gate();
+    const gate = await deps.gate(plan.needs.includes("console"));
     if (!gate.ok) {
       deps.logError(`pivot-supervisor: the change fails the gate; the running process stays as it is\n${gate.output.trim()}`);
       return;
     }
     const entry = running;
-    if (change.core || entry === undefined || !entry.ready) {
-      await swap(change.core ? "the core changed" : entry === undefined ? "no process is running" : "the process is not open yet");
+    const restart = plan.needs.includes("restart");
+    if (restart || entry === undefined || !entry.ready) {
+      await swap(restart ? "the core changed" : entry === undefined ? "no process is running" : "the process is not open yet");
       return;
     }
-    if (changeBlocked("an extension change arrived")) return;
+    if (!plan.needs.includes("reload") || changeBlocked("an extension change arrived")) return;
     const result = await reload(entry);
     if (result.type !== "reload-result") return;
     if (result.outcome === "reloaded") deps.log(`pivot-supervisor: extensions reloaded in process ${entry.generation}`);
@@ -337,10 +317,8 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       launch("live", "first");
     },
     changed(path) {
-      const kind = classifyChange(path);
-      if (kind === undefined || stopped) return;
-      pending[kind] = true;
-      if (isSupervisorOwnFile(path)) pending.ownCode = true;
+      if (stopped || (classifyChange(path) === undefined && !(deferred.size && path === INSTALLED_LOCK))) return;
+      pending.add(path);
       if (settle) return;
       settle = deps.delay(SETTLE_MS).then(() => {
         settle = undefined;

@@ -19,6 +19,7 @@ interface FakeChild extends ChildProcess {
 function harness(
   options: {
     gate?: boolean;
+    installOwed?: () => Promise<boolean>;
     paused?: boolean;
     reloadAnswer?: "reloaded" | "restart" | "failed" | "none";
     gateWait?: Promise<void>;
@@ -33,6 +34,7 @@ function harness(
   const timers: { ms: number; resolve: () => void }[] = [];
   const routed: string[] = [];
   let gates = 0;
+  const pageBuilds: boolean[] = [];
   const state = {
     gate: options.gate ?? true,
     paused: options.paused ?? false,
@@ -84,7 +86,9 @@ function harness(
       children.push(child);
       return child;
     },
-    async gate() {
+    ...(options.installOwed ? { installOwed: options.installOwed } : {}),
+    async gate(build = true) {
+      pageBuilds.push(build);
       gates++;
       await options.gateWait;
       return state.gate ? { ok: true, output: "" } : { ok: false, output: "src/x.ts(1,1): error TS1005" };
@@ -109,7 +113,7 @@ function harness(
   const flush = async (): Promise<void> => {
     for (let turn = 0; turn < 4; turn++) await new Promise((resolve) => setTimeout(resolve, 0));
   };
-  return { supervisor, children, starts, lines, routed, state, fire, flush, gates: () => gates };
+  return { supervisor, children, starts, lines, routed, state, fire, flush, pageBuilds, gates: () => gates };
 }
 
 test("classifyChange: extension code reloads, the rest of what the host runs swaps, everything else is ignored", () => {
@@ -152,8 +156,27 @@ test("Console changes share one gate with extension changes and never request a 
   h.supervisor.changed("packages/console/src/app.tsx");
   h.supervisor.changed("extensions/messenger/src/rest.ts");
   await h.supervisor.idle();
-  assert.equal(h.gates(), 2);
+  assert.deepEqual(h.pageBuilds, [true, true]);
   assert.deepEqual(h.children[0]!.sent.map((message) => message.type), ["reload-extensions"]);
+});
+
+test("a local lock change holds the entire batch until the installed lock catches up", async () => {
+  let owed = true;
+  const h = harness({ installOwed: async () => owed });
+  h.supervisor.start();
+  h.children[0]!.open(5001);
+  h.supervisor.changed("pnpm-lock.yaml");
+  h.supervisor.changed("packages/console/src/app.tsx");
+  await h.supervisor.idle();
+  assert.equal(h.gates(), 0);
+  assert.equal(h.children.length, 1);
+  owed = false;
+  h.supervisor.changed("node_modules/.pnpm/lock.yaml");
+  await h.flush();
+  assert.deepEqual(h.pageBuilds, [true]);
+  h.children[1]!.prepare(5002);
+  await h.supervisor.idle();
+  assert.deepEqual(h.children[1]!.sent, [{ type: "go" }]);
 });
 
 test("a change to the supervisor's own code logs that a supervisor restart applies it, once per batch; a core change elsewhere does not", async () => {
@@ -165,6 +188,9 @@ test("a change to the supervisor's own code logs that a supervisor restart appli
   await h.flush();
   assert.equal(h.children.length, 1);
   assert.equal(h.gates(), 0);
+  h.supervisor.requestSwap("settings");
+  await h.supervisor.idle();
+  assert.equal(h.children.length, 1);
   const ownCodeLines = h.lines.filter((line) => line.includes("its own code changed"));
   assert.equal(ownCodeLines.length, 1, "one line for the whole batch, not one per file");
   assert.ok(ownCodeLines[0]!.includes("launchctl kickstart -k"));
@@ -215,7 +241,7 @@ test("an extension change passes the gate and reloads inside the running process
   await h.supervisor.idle();
   assert.equal(h.children.length, 1);
   assert.deepEqual(h.children[0]!.sent, [{ type: "reload-extensions", id: 1 }], "one reload for a burst of saves");
-  assert.equal(h.gates(), 1);
+  assert.deepEqual(h.pageBuilds, [false]);
   assert.ok(h.lines.some((line) => line.includes("extensions reloaded in process 1")));
 });
 

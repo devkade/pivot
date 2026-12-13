@@ -30,6 +30,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- Checkout updates stop if the selected channel moves after the check or the branch no longer tracks it. The dev
+  watcher keeps the host running for Console edits and waits for a matching install after lockfile changes. Schema,
+  supervisor, protocol and unrecognized changes need manual review.
 - Pivot now uses Pi 1.10.0. Large photos use Pi Images for decoding and shrinking. Tiny images still get a short edge of
   at least 200 pixels. Pi recognizes more transient failures and OpenCode Go's request size limit, so a retry after
   that refusal can compact first. When a stream failure also says the request exceeds the model's context window,
