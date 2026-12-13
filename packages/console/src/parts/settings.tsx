@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { useConsole } from "../lib/console.tsx";
 import { useStore } from "../lib/hooks.ts";
 import { Extensions } from "./extensions.tsx";
+import { InputMode } from "./input-mode.tsx";
 import { Models } from "./models.tsx";
 import type { Refresh } from "./panel-section.ts";
 
@@ -29,10 +30,12 @@ export function SettingsPage({ shell }: { readonly shell: "phone" | "desktop" })
   const { actions } = useConsole();
   const back = useRef<HTMLButtonElement>(null);
   const models = useRef<Refresh>(null);
+  const inputMode = useRef<Refresh>(null);
   const extensions = useRef<Refresh>(null);
 
   useLayoutEffect(() => {
     void models.current?.();
+    void inputMode.current?.();
     void extensions.current?.();
   }, []);
 
@@ -66,6 +69,12 @@ export function SettingsPage({ shell }: { readonly shell: "phone" | "desktop" })
               모델
             </h3>
             <Models ref={models} api={actions.request} announce={actions.announce} modelSaved={actions.modelSaved} />
+          </section>
+          <section className="settings-section" aria-labelledby="settings-input">
+            <h3 id="settings-input" className="m-0 mb-2 text-xs font-semibold text-mute">
+              입력
+            </h3>
+            <InputMode ref={inputMode} api={actions.request} />
           </section>
           <section className="settings-section" aria-labelledby="settings-extensions">
             <h3 id="settings-extensions" className="m-0 mb-2 text-xs font-semibold text-mute">
