@@ -9,7 +9,7 @@
 import { execFile } from "node:child_process";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { buildPage } from "../console-page.ts";
+import { discardPage, stagePage } from "../console-page.ts";
 import {
   buildOwedNow,
   classifyPaths,
@@ -53,6 +53,22 @@ export interface UpdateHold {
   clear(): Promise<void>;
 }
 
+/**
+ * Build the page into a directory of its own and throw it away. What a press owes is a proven build, not a new page: the
+ * live `dist` stays the one the running host serves, so a second tab or a refresh before the restart cannot load the new
+ * console in front of the old API. The restart's own gate builds and publishes the page it is about to serve.
+ */
+export async function buildUntouched(
+  root: string,
+  stage: (repo: string) => Promise<{ readonly ok: boolean; readonly dir?: string; readonly output: string }> = stagePage,
+  discard: (staged: string) => Promise<void> = discardPage,
+): Promise<{ readonly ok: boolean; readonly output: string }> {
+  const built = await stage(root);
+  if (!built.ok || built.dir === undefined) return { ok: false, output: built.output };
+  await discard(built.dir);
+  return { ok: true, output: built.output };
+}
+
 /** One command run in the checkout; stdout and stderr, and whether it succeeded. */
 export type Runner = (command: string, args: readonly string[]) => Promise<{ readonly ok: boolean; readonly output: string }>;
 
@@ -68,7 +84,7 @@ export interface UpdatePanelOptions {
   readonly git?: Git;
   /** Runs the install in the checkout. The default is `execFile` with the checkout as its directory. */
   readonly run?: Runner;
-  /** Builds the page and puts it live, atomically. The default is console-page.ts's stage-then-publish. */
+  /** Builds the page without putting it live. The default is console-page.ts's staged build, discarded afterwards. */
   readonly build?: () => Promise<{ readonly ok: boolean; readonly output: string }>;
   /** The supervisor's pause marker. Absent: no supervisor watches this tree, so there is nothing to hold off. */
   readonly hold?: UpdateHold;
@@ -138,7 +154,7 @@ const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(do
 export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
   const now = options.now ?? Date.now;
   const run = options.run ?? runnerIn(options.root);
-  const build = options.build ?? (() => buildPage(options.root));
+  const build = options.build ?? (() => buildUntouched(options.root));
   const delay = options.delay ?? sleep;
   const log = options.log ?? (() => undefined);
   const everyMs = options.everyMs ?? IDLE_EVERY_MS;
@@ -157,6 +173,12 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
   let applying = false;
   let waiting = false;
   let closed = false;
+  // Once an apply has moved the tree, this process owes it an activation: the marker stays for every later failure too, so
+  // a retry that fails before it touches anything cannot unlock a checkout the running generation is already behind.
+  let moved = false;
+  // Every cancel and every new request replaces the queued intent, so a waiter that wakes up late cannot act on an
+  // instruction a person has already taken back.
+  let restartIntent = 0;
 
   const record = (state: UpdateState): UpdatePrepareState => prepare ?? { phase: "idle", channel: state.channel, did: [], at: 0 };
 
@@ -194,7 +216,6 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
   async function applyCheckout(state: UpdateState): Promise<void> {
     applying = true;
     prepare = { phase: "preparing", channel: state.channel, at: now(), did: [] };
-    let changed = false;
     let lock: Awaited<ReturnType<typeof takeUpdateLock>> | undefined;
     let beat: NodeJS.Timeout | undefined;
     try {
@@ -227,7 +248,7 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       });
       if (counts.behind > 0) {
         await git("merge", "--ff-only", remote);
-        changed = true;
+        moved = true;
       }
       // The install and the page's build are owed by what changed, and by what this tree already owed: both facts are read
       // again from the tree after the pull, so an update that pulled and then failed at the install finishes the install on
@@ -250,9 +271,9 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       watch.forget();
       log(`pivot: update to ${state.channel} ${to === from ? "changed nothing" : `moved ${from.slice(0, 7)}..${to.slice(0, 7)}`}`);
     } catch (error) {
-      // A tree that did not move owes nothing to the running process, so nothing has to be held back; one that did keeps
+      // A tree that never moved owes nothing to the running process, so nothing has to be held back; one that moved keeps
       // the marker until a person restarts or sets the update aside, so the supervisor cannot swap it in behind them.
-      if (!changed) await options.hold?.clear();
+      if (!moved) await options.hold?.clear();
       prepare = { phase: "failed", channel: state.channel, at: now(), did: [], error: messageOf(error) };
       log(`pivot: the update to ${state.channel} failed: ${messageOf(error)}`);
     } finally {
@@ -269,18 +290,26 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       : "the code on disk changed since this process started";
   }
 
-  /** Waits for the work a person asked to finish, then asks the supervisor for the new process. */
-  async function waitForWork(channel: UpdateChannel): Promise<void> {
+  /**
+   * Waits for the work a person asked to finish, then asks the supervisor for the new process. A cancel makes the intent
+   * stale, and the check sits after every await: a waiter that wakes up after the person took the restart back asks for
+   * nothing, and so does one whose host is closing.
+   */
+  async function waitForWork(channel: UpdateChannel, intent: number): Promise<void> {
+    const stale = (): boolean => closed || intent !== restartIntent;
     waiting = true;
     try {
-      while (!closed) {
+      while (!stale()) {
         await delay(everyMs);
-        if (closed) return;
-        const busy = await options.busy?.().catch(() => undefined);
+        if (stale()) return;
+        // What cannot be read cannot be called idle: a failed probe keeps waiting with its words rather than restarting
+        // in the middle of work nobody measured.
+        const busy = await options.busy?.().catch((error: unknown) => `작업 상태를 읽지 못했습니다: ${messageOf(error)}`);
         if (busy !== undefined) {
           if (prepare?.restart !== undefined) prepare = { ...prepare, restart: { ...prepare.restart, waiting: busy } };
           continue;
         }
+        if (stale()) return;
         markRestart("after-work", channel);
         await requestRestart(reasonOf(), channel);
         return;
@@ -294,8 +323,11 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     if (closed) return { result: "refused", detail: "the host is closing" };
     const state = await read();
     if (action.kind === "cancel") {
+      // The queued intent dies here, before anything is awaited, so no waiter can act on it afterwards.
+      restartIntent += 1;
       await options.hold?.clear();
       prepare = undefined;
+      moved = false;
       return { result: "canceled" };
     }
     if (action.kind === "restart") {
@@ -303,13 +335,15 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       if (prepare?.restart?.when === "now") return { result: "restarting" };
       const reason = reasonOf();
       if (action.when === "after-work") {
-        const busy = await options.busy?.().catch(() => undefined);
+        const busy = await options.busy?.().catch((error: unknown) => `작업 상태를 읽지 못했습니다: ${messageOf(error)}`);
         if (busy !== undefined) {
+          restartIntent += 1;
           markRestart("after-work", state.channel, busy);
-          if (!waiting) void waitForWork(state.channel);
+          if (!waiting) void waitForWork(state.channel, restartIntent);
           return { result: "queued", detail: busy };
         }
       }
+      restartIntent += 1;
       if (!(await requestRestart(reason, state.channel))) {
         return { result: "refused", detail: "이 Pivot은 supervisor 없이 실행 중이라 스스로 재시작할 수 없습니다" };
       }
@@ -338,6 +372,7 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     act,
     async close() {
       closed = true;
+      restartIntent += 1;
       // A queued restart that never ran must not outlive the process that queued it: the next boot starts on what is on
       // disk, and the marker would only keep the supervisor from applying anything.
       if (waiting) await options.hold?.clear();

@@ -172,7 +172,10 @@ function prepareOf(info: UpdateInfo, now: number): UpdateChip["prepare"] {
  * comparison: each names the one thing a person should do, and the actions say what pressing each button would run.
  */
 export function updateChip(info: UpdateInfo, now: number): UpdateChip {
-  const comparing = info.problem === undefined && (info.fetchError === undefined || info.behind > 0);
+  // A release installation compares through the published set alone: without it nothing was read, and "최신" would be a
+  // guess dressed as a result.
+  const comparing =
+    info.problem === undefined && (info.fetchError === undefined || info.behind > 0) && (info.kind !== "release" || info.versions.newest !== undefined);
   const prepare = prepareOf(info, now);
   const newerRelease = tagNewer(info.versions.newest?.tag, info.versions.installed?.tag);
   // A restart is already on its way when a prepared update or a bare restart carries one.
@@ -194,10 +197,10 @@ export function updateChip(info: UpdateInfo, now: number): UpdateChip {
               ? "install"
               : info.buildOwed
                 ? "build"
-                : info.kind === "release"
-                  ? "release"
-                  : !comparing
-                    ? "unknown"
+                : !comparing
+                  ? "unknown"
+                  : info.kind === "release"
+                    ? "release"
                     : info.behind > 0
                       ? "behind"
                       : "current";
@@ -247,7 +250,9 @@ export function updateChip(info: UpdateInfo, now: number): UpdateChip {
     ],
     ...(prepare === undefined ? {} : { prepare }),
     ...(info.block === undefined ? {} : { block: BLOCKS[info.block] ?? "지금은 업데이트할 수 없습니다" }),
-    ...(info.fetchError === undefined ? {} : { warning: `origin을 가져오지 못했습니다: ${info.fetchError}` }),
+    ...(info.fetchError === undefined
+      ? {}
+      : { warning: info.kind === "release" ? `게시된 릴리스를 읽지 못했습니다: ${info.fetchError}` : `origin을 가져오지 못했습니다: ${info.fetchError}` }),
     checked: [info.kind === "checkout" ? fetched : "", info.checkedAt ? `${ago(info.checkedAt, now)} 확인` : ""].filter((part) => part !== "").join(" · "),
     actions: {
       // A release installation's press runs `pivot update`, which is the only safe path onto a published release.

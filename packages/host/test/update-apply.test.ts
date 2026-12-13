@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
-import { createUpdatePanel, holdAt, type Runner, type UpdatePanel, type UpdateReply } from "../src/panels/update-apply.ts";
+import { buildUntouched, createUpdatePanel, holdAt, type Runner, type UpdatePanel, type UpdateReply } from "../src/panels/update-apply.ts";
 import type { UpdateState } from "../src/panels/update-check.ts";
 
 // This file runs in its own process, so the GIT_* variables a commit hook sets can be dropped once, here.
@@ -105,11 +105,15 @@ function panel(
   return { panel: created, commands, builds: () => builds, swaps, hold };
 }
 
-/** Wait until the background apply settled, the way the console's poll does. */
+/** Wait until the background apply settled, the way the console's poll does, and its lock is released. */
 async function settled(one: UpdatePanel): Promise<UpdateState> {
   for (let attempt = 0; attempt < 400; attempt += 1) {
     const state = await one.read();
-    if (state.prepare?.phase !== "preparing") return state;
+    if (state.prepare?.phase !== "preparing") {
+      // The phase is written before the finally releases the clone lock; a press in that window is refused as busy.
+      await new Promise((done) => setTimeout(done, 25));
+      return state;
+    }
     await new Promise((done) => setTimeout(done, 5));
   }
   throw new Error("the apply never settled");
@@ -302,4 +306,93 @@ test("a host clearing a queued restart leaves no marker behind", async () => {
   assert.equal((await one.panel.act({ kind: "restart", when: "after-work" })).result, "queued");
   await one.panel.close();
   assert.equal(existsSync(one.hold), false, "the next boot clears it anyway; a closing host does not leave it to be found");
+});
+
+test("canceling a queued after-work restart takes the restart back, even once the work ends", async () => {
+  const { seed, clone } = world();
+  commit(seed, "두 번째", { "packages/core/src/api.ts": "export const api = 2;\n" });
+  git(seed, "push", "-q", "origin", "dev");
+  let working: string | undefined = "작업 중인 Ticket 1개";
+  const one = panel(clone, { busy: async () => working });
+  await one.panel.act({ kind: "apply" });
+  await settled(one.panel);
+  assert.equal((await one.panel.act({ kind: "restart", when: "after-work" })).result, "queued");
+
+  // The person presses 나중에 while the Ticket still runs: the waiter must not ask for a swap when it wakes up.
+  assert.deepEqual(await one.panel.act({ kind: "cancel" }), { result: "canceled" });
+  working = undefined;
+  for (let attempt = 0; attempt < 100 && one.swaps.length === 0; attempt += 1) await new Promise((done) => setTimeout(done, 5));
+  assert.deepEqual(one.swaps, [], "a canceled restart asks for nothing, however idle the host becomes");
+  assert.equal(existsSync(one.hold), false, "and the marker a cancel clears stays clear");
+  await one.panel.close();
+});
+
+test("two failures in a row keep the marker once the tree moved, and a press still changes nothing in the process", async () => {
+  const { seed, clone } = world();
+  commit(seed, "두 번째", {
+    "pnpm-lock.yaml": LOCK("      zod:\n        specifier: 4.0.0\n        version: 4.0.0\n"),
+    "packages/core/src/api.ts": "export const api = 2;\n",
+  });
+  git(seed, "push", "-q", "origin", "dev");
+  // The first attempt pulls and fails at the install; the second finds nothing to pull and fails at the same install.
+  const one = panel(clone, { run: async () => ({ ok: false, output: "ERR_PNPM_OUTDATED_LOCKFILE" }) });
+  await one.panel.act({ kind: "apply" });
+  assert.equal((await settled(one.panel)).prepare?.phase, "failed");
+  assert.ok(existsSync(one.hold), "the pulled code stays unswapped");
+
+  // The install is still owed after the pull, so the second press retries it and fails again.
+  assert.equal((await one.panel.act({ kind: "apply" })).result, "started");
+  const again = await settled(one.panel);
+  assert.equal(again.prepare?.phase, "failed");
+  assert.ok(existsSync(one.hold), "the marker belongs to a tree this process is behind, not to one attempt of it");
+  assert.deepEqual(one.swaps, [], "and no activation happened in either attempt");
+});
+
+test("a failed busy probe keeps an after-work restart waiting instead of calling the host idle", async () => {
+  const { seed, clone } = world();
+  commit(seed, "두 번째", { "packages/core/src/api.ts": "export const api = 2;\n" });
+  git(seed, "push", "-q", "origin", "dev");
+  let probes = 0;
+  const one = panel(clone, {
+    busy: async () => {
+      probes += 1;
+      if (probes < 3) throw new Error("Pivot is not open");
+      return undefined;
+    },
+  });
+  await one.panel.act({ kind: "apply" });
+  await settled(one.panel);
+  const queued = await one.panel.act({ kind: "restart", when: "after-work" });
+  assert.equal(queued.detail ?? "", "작업 상태를 읽지 못했습니다: Pivot is not open", "an unreadable probe is not called idle");
+  for (let attempt = 0; attempt < 200 && one.swaps.length === 0; attempt += 1) await new Promise((done) => setTimeout(done, 5));
+  assert.equal(one.swaps.length, 1, "the restart happens once the host can say it is idle");
+});
+
+test("a press builds the page without publishing it, so the running host keeps serving what it has", async () => {
+  const staged: string[] = [];
+  const discarded: string[] = [];
+  const built = await buildUntouched(
+    "/repo",
+    async () => {
+      staged.push("dir");
+      return { ok: true, dir: "/repo/packages/console/.dist-next-1", output: "vite build" };
+    },
+    async (dir) => {
+      discarded.push(dir);
+    },
+  );
+  assert.deepEqual(built, { ok: true, output: "vite build" });
+  assert.deepEqual(staged, ["dir"]);
+  assert.deepEqual(discarded, ["/repo/packages/console/.dist-next-1"], "the build proves itself and is thrown away");
+
+  const failed = await buildUntouched(
+    "/repo",
+    async () => ({ ok: false, output: "error during build" }),
+    async (dir) => {
+      discarded.push(dir);
+    },
+  );
+  assert.equal(failed.ok, false);
+  assert.match(failed.output, /error during build/);
+  assert.equal(discarded.length, 1, "nothing is discarded when no directory was written");
 });
