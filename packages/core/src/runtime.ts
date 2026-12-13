@@ -9,13 +9,13 @@ import {
 } from "@earendil-works/pi-durable";
 import { NOOP_TELEMETRY_CONTEXT } from "@earendil-works/pi-telemetry";
 import type { ExtensionHandle, SourceContext, Trigger, WatchdogFactory } from "@pivot/extension-api";
-import { DEFAULT_TIME_ZONE, threadKey as makeThreadKey } from "@pivot/extension-api";
+import { DEFAULT_TIME_ZONE, threadKey as makeThreadKey, type EntryId } from "@pivot/extension-api";
 import { DurableExtensions, PivotExtensions } from "@pivot/extension-api/chord";
 import type { PivotExtensionTable } from "@pivot/extension-api/chord";
 import type { S4Core } from "./api.ts";
 import { mainExtensionOf } from "./main-extension.ts";
 import { CTX } from "./ctx.ts";
-import { commonPolicy, composeHarnessSettings, mainCompactionOf } from "./harness-settings.ts";
+import { commonPolicy, composeHarnessSettings, contextWindowOf, mainCompactionOf } from "./harness-settings.ts";
 import { CoreError } from "./errors.ts";
 import { createFailpoint } from "./failpoints.ts";
 import { createJobTask } from "./job-task.ts";
@@ -33,6 +33,8 @@ import { migrateTicketNumbers } from "./ticket-names.ts";
 import { migrateLatchWaits } from "./migrate-latch.ts";
 import { migrateTicketRecords } from "./migrate-ticket-record.ts";
 import { listCursors, seedCursor } from "./source-cursors.ts";
+import { commitExtensionState, readExtensionState } from "./extension-state.ts";
+import { deliverFromSource } from "./source-deliver.ts";
 import { createTicketSpans } from "./telemetry.ts";
 import { createTicketTasks } from "./ticket-task.ts";
 import { allTicketsIn } from "./ticket-lookup.ts";
@@ -103,13 +105,17 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
   const sameModel = (a: { provider: string; modelId: string } | undefined, b: { provider: string; modelId: string }): boolean =>
     a !== undefined && a.provider === b.provider && a.modelId === b.modelId;
 
+  // The model registry as it stands now: `options.models` is a thunk while the host may still swap the set (reconfigure).
+  const modelsOf = () => (typeof options.models === "function" ? options.models() : options.models);
+
   // Writes the Main Session's model and thinking level only when they differ from the stored ones, so a no-op writes nothing.
   async function applyMainSettings(root: Runtime["root"]): Promise<void> {
     const stored = await root.agent(CTX);
     const thinkingLevel = options.thinkingLevel ?? "medium";
     // Compare with Durable's stored shape, which omits undefined properties, even in model overrides. It is written for
-    // Main's model, so a live change of that model moves it too.
-    const compaction = mainCompactionOf(options.compaction, options.mainModel);
+    // Main's model, so a live change of that model moves it too, and a window-relative start is resolved for the window
+    // that model has now.
+    const compaction = mainCompactionOf(options.compaction, options.mainModel, contextWindowOf(modelsOf(), options.mainModel));
     const policy = compaction === undefined ? undefined : copyJson(compaction, { omitUndefinedProperties: true });
     const change = {
       ...(sameModel(stored.model, options.mainModel) ? {} : { model: options.mainModel }),
@@ -209,7 +215,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         ...(options.env ? { env: options.env } : {}),
         ...(options.onReport ? { onReport: options.onReport } : {}),
         settings: composeHarnessSettings({
-          core: commonPolicy(() => (typeof options.models === "function" ? options.models() : options.models)),
+          core: commonPolicy(modelsOf),
           host: options.restartLimit === undefined ? {} : { restartLimit: options.restartLimit },
         }),
       },
@@ -226,7 +232,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         extensions: mainBundle,
         instructions: mainPrompt,
         ...(options.mainWorkDir === undefined ? {} : { cwd: options.mainWorkDir }),
-        ...(options.compaction === undefined ? {} : { compaction: mainCompactionOf(options.compaction, options.mainModel) }),
+        ...(options.compaction === undefined ? {} : { compaction: mainCompactionOf(options.compaction, options.mainModel, contextWindowOf(modelsOf(), options.mainModel)) }),
       },
     });
     await reconcileRoot(root, mainBundle);
@@ -355,6 +361,12 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
             await seedCursor(runtime, source, threadKey, after);
           }),
       },
+      // The entry is this context's own name, never an argument: an extension cannot name another entry's store.
+      store: {
+        read: (key) => guarded(() => readExtensionState(runtime, name as EntryId, key)),
+        commit: (key, update) => guarded(() => commitExtensionState(runtime, name as EntryId, key, update)),
+      },
+      deliver: (ticketId, trigger) => guarded(() => deliverFromSource(runtime, name as EntryId, ticketId, trigger)),
     });
 
     // Starts each configured messenger from the extension table as it is now: at open, and again after an extension reload.

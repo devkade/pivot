@@ -1,0 +1,296 @@
+// The three tools Main calls. They are one surface of the same entry that fires (`schedule.ts`): the tools write the
+// store, the look reads it, and either sees the other's change because both go through the core's store (C1).
+//
+// Main is the only caller: `scope: "main"` keeps them out of every Executor's bundle, so an Executor cannot set itself a
+// schedule and ask for a follow-up in thirty minutes. A fire is not an approval either: nothing here merges, deploys or
+// creates a Ticket.
+import { readFileSync } from "node:fs";
+import { defineExtension, defineTool } from "@earendil-works/pi-durable";
+import { int, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
+import { formatTime, type AgentAPI, type Clock, type ExtensionStore, type ThreadKey } from "@pivot/extension-api";
+import { DEFAULT_SCHEDULE_CONFIG, type ScheduleConfig } from "./config.ts";
+import { nextDueAfter } from "./next-due.ts";
+import { describe, parseWhen, SCHEDULE_SHAPES } from "./parse.ts";
+import { commitScheduleState, readScheduleState, scheduleOf, withItem, type ScheduleItem, type ScheduleState, type ScheduleTarget } from "./store.ts";
+
+/** The parts of the entry both surfaces share: its identity, its clock, its settings and the store the Source was given. */
+export interface ScheduleRuntime {
+  readonly entry: string;
+  // The deployment's zone; an item stores the zone it was made in.
+  readonly timeZone: string;
+  readonly clock: Clock;
+  readonly notifyThread?: ThreadKey;
+  readonly config: ScheduleConfig;
+  // Set by the Source's `start`: the same store the look writes. Absent before the entry starts, and a tool refuses then
+  // rather than inventing a second place to keep schedules.
+  store?: ExtensionStore;
+}
+
+/** The store the entry's two surfaces share, or a refusal that says why there is none. */
+export function storeOf(runtime: ScheduleRuntime): ExtensionStore {
+  if (runtime.store === undefined) throw new Error("the schedule entry is not running yet, so nothing can be scheduled");
+  return runtime.store;
+}
+
+// What the model reads before calling each tool lives in ../prompts/tools/ so it can be tuned as prose; it is this
+// extension's own asset, read once at load. One trailing newline is the file's, not the text's.
+const actionOf = (name: string): string => readFileSync(new URL(`../prompts/tools/${name}.md`, import.meta.url), "utf8").replace(/\n$/, "");
+const SET_ACTION = actionOf("schedule_set");
+const LIST_ACTION = actionOf("schedule_list");
+const CANCEL_ACTION = actionOf("schedule_cancel");
+
+const json = (data: unknown): { output: { type: "text"; text: string }[] } => ({ output: [{ type: "text", text: JSON.stringify(data) }] });
+
+const nowText = (runtime: ScheduleRuntime): string => formatTime(runtime.clock.now(), runtime.timeZone);
+
+// The next `count` slots of a schedule, in its own zone's wall clock: what a person checks before saying yes.
+function upcomingOf(item: ScheduleItem, count: number): string[] {
+  if (item.state !== "active") return [];
+  const rendered: string[] = [];
+  let slot: number | undefined = item.nextDueMs;
+  for (let step = 0; step < count && slot !== undefined; step += 1) {
+    rendered.push(formatTime(slot, item.zone === "" ? "UTC" : item.zone));
+    slot = nextDueAfter(item.rule, item.zone, slot);
+  }
+  return rendered;
+}
+
+// The name a person reads: theirs, else the brief's first line cut to the limit.
+function nameOf(name: string | undefined, brief: string, maxChars: number): string {
+  if (name !== undefined && name.trim() !== "") return name.trim().slice(0, maxChars);
+  const firstLine = brief.split("\n")[0] ?? brief;
+  return firstLine.trim().slice(0, Math.min(60, maxChars));
+}
+
+// The same rule and target the person already set: a second identical request is the same schedule, not a second one.
+function sameSchedule(item: ScheduleItem, rule: ScheduleItem["rule"], target: ScheduleTarget): boolean {
+  return item.state !== "ended" && JSON.stringify(item.rule) === JSON.stringify(rule) && JSON.stringify(item.target) === JSON.stringify(target);
+}
+
+function targetOf(ticketId: string | undefined): ScheduleTarget {
+  return ticketId === undefined || ticketId.trim() === "" ? { kind: "main" } : { kind: "ticket", ticketId: ticketId.trim() };
+}
+
+function refusal(reason: string, extra: Record<string, unknown> = {}) {
+  return json({ ok: false, reason, ...extra });
+}
+
+/** What a person reads when the entry already holds as many schedules as it may. */
+function full(state: ScheduleState, max: number): ReturnType<typeof refusal> | undefined {
+  const active = state.items.filter((item) => item.state !== "ended").length;
+  if (active < max) return undefined;
+  return refusal(`this entry already holds ${active} schedules, which is its limit (${max})`, { limit: max, current: active, shapes: [] });
+}
+
+/** The three tools Main calls (`schedule_set`, `schedule_list`, `schedule_cancel`), over the entry's own store. */
+export function scheduleTools(runtime: ScheduleRuntime): AgentAPI {
+  const config = runtime.config;
+  const set = defineTool({
+    name: `schedule_set_${runtime.entry}`,
+    description: `Create or change one schedule of the schedule entry "${runtime.entry}".
+
+${SET_ACTION}`,
+    parameters: obj({
+      when: opt(str({ minLength: 1, description: "The time in the person's words. Required when id is absent." })),
+      brief: opt(str({ minLength: 1, description: "One paragraph the fired Ticket or Main reads: what to do when the time comes. Required when id is absent." })),
+      ticketId: opt(str({ description: "The Ticket to wake. Omit to wake Main instead." })),
+      name: opt(str({ minLength: 1, description: `What the person calls it, up to ${config.nameMaxChars} characters. Default: the brief's first line.` })),
+      zone: opt(str({ minLength: 1, description: `The IANA zone the words are read in. Default: the deployment's zone (${runtime.timeZone}).` })),
+      id: opt(str({ minLength: 1, description: "An existing schedule to replace, pause or resume. An unknown id is refused." })),
+      state: opt(union([lit("active"), lit("paused")], { description: "With id: pause the schedule, or resume it from the next slot after now." })),
+    }),
+    async execute(args) {
+      const store = storeOf(runtime);
+      const now = runtime.clock.now();
+      const zone = args.zone ?? runtime.timeZone;
+      if (args.id !== undefined) {
+        let answer: unknown;
+        await commitScheduleState(store, (current) => {
+          const found = scheduleOf(current, args.id as string);
+          if (found === undefined) {
+            answer = refusal(`no schedule ${String(args.id)} exists`, { shapes: [] });
+            return current;
+          }
+          if (args.state === undefined && args.when === undefined && args.brief === undefined) {
+            answer = refusal("with id, set state (active or paused), or give when/brief to replace the rule", { shapes: SCHEDULE_SHAPES });
+            return current;
+          }
+          const parsed = args.when === undefined ? undefined : parseWhen(args.when, { now, zone, minIntervalMs: config.minIntervalMs, oneShotMaxLeadMs: config.maxLeadDays * 86_400_000 });
+          if (parsed !== undefined && !parsed.ok) {
+            answer = refusal(parsed.reason, { shapes: parsed.shapes });
+            return current;
+          }
+          const rule = parsed?.ok === true ? parsed.rule : found.rule;
+          const state = args.state ?? (found.state === "ended" ? "active" : found.state);
+          const nextDueMs =
+            parsed?.ok === true ? parsed.nextDueMs : found.state === "active" ? found.nextDueMs : nextSlotAfter(rule, found.zone, now);
+          // A state change drops the reasons that belonged to the old one: a resumed schedule is neither paused nor ended,
+          // and a store value may not carry an `undefined` key at all.
+          const { pauseReason: _paused, endReason: _ended, ...rest } = found;
+          const clean: ScheduleItem = {
+            ...rest,
+            ...(parsed?.ok === true ? { rule, request: args.when ?? found.request } : {}),
+            ...(args.brief === undefined ? {} : { brief: args.brief }),
+            ...(args.name === undefined ? {} : { name: nameOf(args.name, found.brief, config.nameMaxChars) }),
+            ...(args.ticketId === undefined ? {} : { target: targetOf(args.ticketId) }),
+            state,
+            ...(state === "paused" ? { pauseReason: "person" as const } : {}),
+            nextDueMs,
+            updatedAt: now,
+          };
+          answer = json({
+            id: clean.id,
+            name: clean.name,
+            rule: { kind: clean.rule.kind, text: describe(clean.rule), zone: clean.zone },
+            target: clean.target,
+            next: upcomingOf(clean, 3),
+            state: clean.state,
+            existing: false,
+          });
+          return withItem(current, clean);
+        });
+        return answer as { output: { type: "text"; text: string }[] };
+      }
+
+      if (args.when === undefined || args.brief === undefined) {
+        return refusal("a new schedule needs both `when` (the person's words for the time) and `brief` (what to do then)", { shapes: SCHEDULE_SHAPES });
+      }
+      if (args.brief.length > config.briefMaxChars) {
+        return refusal(`the brief is longer than ${config.briefMaxChars} characters`, { limit: config.briefMaxChars, shapes: [] });
+      }
+      const parsed = parseWhen(args.when, { now, zone, minIntervalMs: config.minIntervalMs, oneShotMaxLeadMs: config.maxLeadDays * 86_400_000 });
+      if (!parsed.ok) return refusal(parsed.reason, { shapes: parsed.shapes });
+      const target = targetOf(args.ticketId);
+
+      let answer: unknown;
+      await commitScheduleState(store, (current) => {
+        const over = full(current, config.maxSchedules);
+        if (over !== undefined) {
+          answer = over;
+          return current;
+        }
+        const twin = current.items.find((item) => sameSchedule(item, parsed.rule, target));
+        if (twin !== undefined) {
+          answer = json({
+            id: twin.id,
+            name: twin.name,
+            rule: { kind: twin.rule.kind, text: describe(twin.rule), zone: twin.zone },
+            target: twin.target,
+            next: upcomingOf(twin, 3),
+            state: twin.state,
+            existing: true,
+          });
+          return current;
+        }
+        const id = `s${current.seq + 1}`;
+        const item: ScheduleItem = {
+          id,
+          name: nameOf(args.name, args.brief as string, config.nameMaxChars),
+          request: args.when as string,
+          rule: parsed.rule,
+          zone,
+          brief: args.brief as string,
+          target,
+          state: "active",
+          nextDueMs: parsed.nextDueMs,
+          failures: 0,
+          createdAt: now,
+          updatedAt: now,
+        };
+        answer = json({
+          id,
+          name: item.name,
+          rule: { kind: item.rule.kind, text: describe(item.rule), zone: item.zone },
+          target: item.target,
+          next: upcomingOf(item, 3),
+          state: item.state,
+          existing: false,
+        });
+        return { ...withItem(current, item), seq: current.seq + 1 };
+      });
+      return answer as { output: { type: "text"; text: string }[] };
+    },
+  });
+
+  const list = defineTool({
+    name: `schedule_list_${runtime.entry}`,
+    description: `List the schedules of the schedule entry "${runtime.entry}".
+
+${LIST_ACTION}`,
+    parameters: obj({
+      include: opt(union([lit("active"), lit("all")], { description: "active only (the default), or every schedule including paused and ended ones." })),
+      limit: opt(int({ minimum: 1, maximum: 100, description: "How many to list. Default 20." })),
+    }),
+    async execute(args) {
+      const state = await readScheduleState(storeOf(runtime));
+      const include = args.include ?? "active";
+      const limit = args.limit ?? 20;
+      const chosen = state.items.filter((item) => include === "all" || item.state === "active").slice(0, limit);
+      return json({
+        now: nowText(runtime),
+        schedules: chosen.map((item) => ({
+          id: item.id,
+          name: item.name,
+          ruleText: `${describe(item.rule)} ${item.zone}`,
+          target: item.target,
+          state: item.state,
+          ...(item.pauseReason === undefined ? {} : { pauseReason: item.pauseReason }),
+          ...(item.endReason === undefined ? {} : { endReason: item.endReason }),
+          ...(item.state === "active" ? { next: upcomingOf(item, 1)[0] } : {}),
+          ...(item.lastResult === undefined
+            ? {}
+            : {
+                last: {
+                  at: formatTime(item.lastResult.atMs, item.zone),
+                  result: item.lastResult.kind,
+                  ...(item.lastResult.why === undefined ? {} : { why: item.lastResult.why }),
+                  missed: item.lastResult.missed,
+                  lateMs: item.lastResult.lateMs,
+                },
+              }),
+          consecutiveFailures: item.failures,
+        })),
+      });
+    },
+  });
+
+  const cancel = defineTool({
+    name: `schedule_cancel_${runtime.entry}`,
+    description: `Cancel one schedule of the schedule entry "${runtime.entry}" for good.
+
+${CANCEL_ACTION}`,
+    parameters: obj({ id: str({ minLength: 1, description: "The schedule to cancel, as schedule_list shows it." }) }),
+    async execute(args) {
+      let answer: unknown;
+      await commitScheduleState(storeOf(runtime), (current) => {
+        const found = scheduleOf(current, args.id);
+        if (found === undefined) {
+          answer = refusal(`no schedule ${args.id} exists`, { shapes: [] });
+          return current;
+        }
+        const ended: ScheduleItem = { ...found, state: "ended", endReason: "cancelled", updatedAt: runtime.clock.now() };
+        answer = json({
+          id: ended.id,
+          state: ended.state,
+          endReason: ended.endReason,
+          ...(ended.lastResult === undefined ? {} : { last: { at: formatTime(ended.lastResult.atMs, ended.zone), result: ended.lastResult.kind } }),
+        });
+        return withItem(current, ended);
+      });
+      return answer as { output: { type: "text"; text: string }[] };
+    },
+  });
+
+  return {
+    kind: "agent",
+    scope: "main",
+    durable: defineExtension({ name: `pivot.schedule.tools.${runtime.entry}`, tools: [set, list, cancel] }),
+  };
+}
+
+/** The first slot after `now` for a rule that is being resumed: nothing is caught up on a resume. */
+function nextSlotAfter(rule: ScheduleItem["rule"], zone: string, now: number): number {
+  if (rule.kind === "once") return rule.atMs;
+  const after = nextDueAfter(rule, zone, now - 1);
+  return after ?? now + DEFAULT_SCHEDULE_CONFIG.tickMs;
+}

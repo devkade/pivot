@@ -1,7 +1,7 @@
 import type { AssignmentProgress, ClaimStore, ExecutorConversation, ProgressOutcome } from "./executor.ts";
 import type { Report } from "./report.ts";
 import type { ThreadKey } from "./thread.ts";
-import type { SourceInstance } from "./trigger.ts";
+import type { SourceInstance, Trigger } from "./trigger.ts";
 
 export interface ExtensionCore {
   report(report: Report): Promise<void>;
@@ -27,8 +27,59 @@ export interface SourceCursors {
   seed(source: SourceInstance, threadKey: ThreadKey, after: string): Promise<void>;
 }
 
+/** A value an extension keeps under a key of its own: plain JSON, and the core writes it back unchanged. */
+export type ExtensionStateValue = { readonly [key: string]: unknown };
+
+/**
+ * Durable state for one entry (C1): the store is keyed by the entry the core handed the context to, so an extension can
+ * neither read nor write another entry's key. There is no scan: an extension that needs to find its records keeps the
+ * list of its keys in one of them. The rules a write must meet are one model (`store.ts`), which the core and the test
+ * double both use: a key of at most `STORE_KEY_MAX` characters, a plain JSON object as the value, and at most
+ * `STORE_MAX_BYTES` for one entry's keys together. A value the entry cannot hold is refused, never cut. A stored document
+ * written by a newer Pivot (a format above `STORE_FORMAT`) is refused too and left as it is, so an older release reads
+ * nothing it cannot vouch for instead of overwriting newer state.
+ */
+export interface ExtensionStore {
+  // What was committed under this key, or `undefined` when nothing ever was. A read never writes, so reading a key that
+  // was never committed leaves nothing behind.
+  read(key: string): Promise<ExtensionStateValue | undefined>;
+  // Atomically replaces the value under this key: `update` is given the current value (a copy it may change) and returns
+  // the next one. Two commits of one key are ordered and each sees the one before it. Rejects with a `StoreRefusal` whose
+  // `reason` says what broke the store's rules (`store.ts`): a bad key, a value JSON cannot carry, an entry over
+  // `STORE_MAX_BYTES`, or a stored document a newer Pivot wrote. A refusal stores nothing.
+  commit(key: string, update: (current: ExtensionStateValue | undefined) => ExtensionStateValue): Promise<ExtensionStateValue>;
+}
+
+/** Why the core did not hand a Trigger to the Ticket a Source asked for. */
+export type DeliveryRefusal =
+  // The ticketId names no Ticket.
+  | "unknown_ticket"
+  // A person stopped that Ticket, and a stopped Ticket never resumes.
+  | "stopped"
+  // The Ticket waits on a person's answer, so an automatic follow-up would pile up behind the question.
+  | "attention"
+  // This entry already handed this Ticket's period its limit of Triggers.
+  | "too_many"
+  // Pivot is closing, reopening, or the store failed. The same Trigger may be handed over again later.
+  | "unavailable";
+
+/** What the core did with a Trigger a Source handed to a Ticket: its own Thread took it, a Ticket that had ended came back for it, or it was refused. */
+export type SourceDelivery =
+  | { readonly kind: "delivered" }
+  | { readonly kind: "resumed" }
+  | { readonly kind: "refused"; readonly why: DeliveryRefusal };
+
 export interface SourceContext extends ExtensionContext {
   readonly cursors: SourceCursors;
+  // What this entry remembers between restarts, stored by the core (C1).
+  readonly store: ExtensionStore;
+  // Hands a Trigger to one Ticket's Executor (C2): the core records and deduplicates it by (entry, triggerId), delivers it
+  // in that Ticket's own Thread, resumes a Ticket that had ended, and refuses a stopped one (a person's Stop wins). The
+  // Trigger's `source` must name this entry. A Source never names a Ticket's Thread nor subscribes one to it: this is one
+  // message to work the Ticket already has, not a conversation the Ticket now answers. `attention` and `too_many` are
+  // decided in the commit that records the Trigger, so those refusals store nothing; `stopped`, `unknown_ticket` and
+  // `unavailable` can only be discovered when the hand-over runs, after that commit, and the Trigger then stays recorded.
+  deliver(ticketId: string, trigger: Trigger): Promise<SourceDelivery>;
 }
 
 // Outcome/question Reports plus meaningful progress reports. Liveness is read from conversation activity.

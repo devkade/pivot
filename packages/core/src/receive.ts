@@ -1,12 +1,13 @@
 import type { JsonObject, TaskId, Tx } from "@earendil-works/pi-durable";
 import type { Disposition, ReceiveOptions, ReceiveResult } from "./api.ts";
-import type { ImageRef, Trigger } from "@pivot/extension-api";
+import type { EntryId, ImageRef, Trigger } from "@pivot/extension-api";
+import { openQuestions } from "./attention.ts";
 import { attachmentDrafts, imageNotes, preparedAttachments, storeAttachments } from "./attachment.ts";
 import { attachableOf, candidateLines, candidatesIn, referencesOf, type Candidate, type Found } from "./candidates.ts";
 import { clearHeader as resetHeaderOf, resetEntry, triggerClearRequestId, triggerClearResult } from "./clear.ts";
 import { CTX } from "./ctx.ts";
 import { deliver, deliverLanded } from "./deliver.ts";
-import { type DispositionState, type ReplyState, ThreadDoc, threadChannelOf, TicketStateDoc, TriggerDoc, type TriggerState } from "./docs.ts";
+import { type DispositionState, type ReplyState, ThreadDoc, threadChannelOf, TicketStateDoc, type TicketStateValue, TriggerDoc, type TriggerState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { answerLine, clearedText, executorsLine, handoverNoticeText, replyLine } from "./messages.ts";
@@ -136,7 +137,7 @@ const HANDOVER_REASON = "the user typed straight into its Executor";
 // problem writing this notice must never read as the Ticket refusing it. A `type: "write"` entry settles without a run
 // (F2b), so Main is told who holds the Trigger without ever costing it a turn, and the requestId dedupes a notice a repeat
 // of the same Trigger would otherwise send twice. Its own entry kind, because the person did not say this to Main.
-async function submitNotice(rt: Runtime, trigger: Trigger, key: string, ticketId: string): Promise<void> {
+async function submitNotice(rt: Runtime, trigger: Trigger, key: string, ticketId: string, reason: string): Promise<void> {
   await rt.root.submit(
     {
       type: "write",
@@ -144,7 +145,7 @@ async function submitNotice(rt: Runtime, trigger: Trigger, key: string, ticketId
       entry: {
         kind: "pivot.user-input",
         data: { triggerRef: triggerRefOf(trigger.source, trigger.triggerId), threadKey: trigger.threadKeys[0], text: trigger.text },
-        model: [{ role: "user", content: handoverNoticeText(trigger, ticketId, HANDOVER_REASON), timestamp: rt.now() }],
+        model: [{ role: "user", content: handoverNoticeText(trigger, ticketId, reason), timestamp: rt.now() }],
       },
     },
     CTX,
@@ -153,19 +154,46 @@ async function submitNotice(rt: Runtime, trigger: Trigger, key: string, ticketId
 
 // Refuses a `deliverTo` hand-over this Ticket cannot take, inside the commit that would otherwise record it, before that
 // commit's first write: a Stopped Ticket never resumes, so recording a Disposition that names it would point at nobody.
-async function assertHandoverTarget(tx: Tx, ticketId: string): Promise<void> {
+// The open period's state comes back for the Limits below, and is undefined for an ended Ticket, which this hand-over
+// resumes (a resumed period starts counting from zero).
+async function assertHandoverTarget(tx: Tx, ticketId: string): Promise<TicketStateValue | undefined> {
   const latest = await findTicketIn(tx, ticketId);
   if (!latest) throw new CoreError("unknown_ticket", `receive: no Ticket ${ticketId}`);
   const ended = endedOf(latest);
   if (ended === "stopped") throw new CoreError("ticket_stopped", `receive: Ticket ${ticketId} was stopped and never resumes`);
   const state = ended === undefined ? await tx.doc(TicketStateDoc, latest.id as TaskId) : undefined;
   if (state?.stopping === true) throw new CoreError("ticket_stopped", `receive: Ticket ${ticketId} was stopped and never resumes`);
+  return state;
+}
+
+// C2's two limits, decided in the commit that records the Trigger so a refusal stores nothing at all. Both are a Source's:
+// a person's own message into a Ticket (the console's answer route, an `answers` delivery) is never counted or refused,
+// because a person always wins over an automatic follow-up.
+function countSourceDelivery(state: TicketStateValue, options: InternalReceiveOptions, ticketId: string): void {
+  const sourceDelivery = options.sourceDelivery;
+  if (sourceDelivery === undefined) return;
+  if (options.refuseWhenWaiting === true && state.result === null && openQuestions(state).length > 0) {
+    throw new CoreError("attention", `receive: Ticket ${ticketId} waits on a person's answer, so an automatic follow-up is refused`);
+  }
+  const used = state.sourceDeliveries?.[sourceDelivery.entry] ?? 0;
+  if (used >= sourceDelivery.max) {
+    throw new CoreError("too_many", `receive: this entry already handed Ticket ${ticketId} ${used} Triggers in this period; the limit is ${sourceDelivery.max}`);
+  }
+  state.sourceDeliveries = { ...(state.sourceDeliveries ?? {}), [sourceDelivery.entry]: used + 1 };
 }
 
 // Marks a Trigger a Watchdog raised (watchdogs.ts), so a reader of Main's conversation can tell a notice from a person
 // without guessing from the Source's name. A symbol key: no caller of the public `receive` can name it.
 export const FROM_WATCHDOG: unique symbol = Symbol("pivot.fromWatchdog");
-export type InternalReceiveOptions = ReceiveOptions & { readonly [FROM_WATCHDOG]?: true };
+export type InternalReceiveOptions = ReceiveOptions & {
+  readonly [FROM_WATCHDOG]?: true;
+  // C2: the entry an automatic hand-over is counted against, and the cap of one Ticket period's hand-overs from it.
+  readonly sourceDelivery?: { readonly entry: EntryId; readonly max: number };
+  // C2: refuse the hand-over when the Ticket waits on a person's answer (the source contract's `attention`).
+  readonly refuseWhenWaiting?: boolean;
+  // What Main's one line says this hand-over was: a person typing into the Executor unless a Source says otherwise.
+  readonly noticeReason?: string;
+};
 
 // The one word a person types to start Main's context over (clear.ts). Nobody else's Trigger is a command: a Watchdog's
 // notice and a hand-over to a Ticket are messages whatever they say. A leading space keeps it a message, which is how a
@@ -244,7 +272,10 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           const referenceThreads = [];
           for (const referenceKey of referenced) referenceThreads.push(await tx.doc(ThreadDoc, threadDocKeyOf(referenceKey), null));
 
-          if (deliverTo !== undefined) await assertHandoverTarget(tx, deliverTo);
+          if (deliverTo !== undefined) {
+            const open = await assertHandoverTarget(tx, deliverTo);
+            if (open !== undefined) countSourceDelivery(open, options, deliverTo);
+          }
 
           const primaryHasSubscriptions = (threads[0]?.subscriptions.length ?? 0) > 0;
           const filtered = deliverTo === undefined && !trigger.addressed && !primaryHasSubscriptions;
@@ -358,7 +389,13 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           if (landed === undefined) throw error;
           finalResult = { ...finalResult, delivery: landed };
         }
-        await submitNotice(rt, trigger, key, handoverTicketId);
+        try {
+          await submitNotice(rt, trigger, key, handoverTicketId, options.noticeReason ?? HANDOVER_REASON);
+        } catch (error) {
+          // The hand-over already landed: a notice Main could not take must not be reported to the Source as a refusal,
+          // which would say nothing was delivered when something was.
+          if (!(error instanceof CoreError)) rt.reportExtension(error);
+        }
       }
 
       span.setAttributes({ result: finalResult.result, disposition: finalResult.disposition.kind });

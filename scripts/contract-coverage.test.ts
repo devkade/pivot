@@ -5,12 +5,19 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ATTACH_POINTS } from "@pivot/extension-api";
+import { ATTACH_POINTS, threadKey } from "@pivot/extension-api";
 import { createFakeHostServices } from "@pivot/extension-api/testing";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const CONTRACT_TEST = join("test", "contract.test.ts");
 const contractName = (point: string): string => `run${point[0]!.toUpperCase()}${point.slice(1)}Contract`;
+// A `trigger` entry that is a Source and not a messenger runs `runSourceContract`: it has no posts to fake, and the
+// messenger suite would make it build a platform shell it does not have.
+const CONTRACT_FOR: Readonly<Record<string, readonly string[]>> = {
+  trigger: ["runTriggerContract", "runSourceContract"],
+};
+const runsPoint = (text: string, point: string): boolean =>
+  (CONTRACT_FOR[point] ?? [contractName(point)]).some((name) => text.includes(`${name}(`));
 
 interface Provided {
   readonly dir: string;
@@ -29,7 +36,7 @@ function missingCoverage(root: string, provided: readonly Provided[]): readonly 
       continue;
     }
     for (const point of points) {
-      if (!text.includes(`${contractName(point)}(`)) missing.push(`${dir}: ${CONTRACT_TEST} does not run ${contractName(point)}`);
+      if (!runsPoint(text, point)) missing.push(`${dir}: ${CONTRACT_TEST} does not run ${(CONTRACT_FOR[point] ?? [contractName(point)]).join(" or ")}`);
     }
   }
   return missing;
@@ -50,7 +57,10 @@ async function providedByWorkspace(): Promise<readonly Provided[]> {
     let apis: Record<string, unknown>;
     try {
       // A package that serves several tools takes the tool from its entry; this one entry is enough to see what it provides.
-      apis = definition.create({ tool: "read", ...(settings as object) }, createFakeHostServices({ entryId: `tool-read` }));
+      apis = definition.create(
+        { tool: "read", ...(settings as object) },
+        createFakeHostServices({ entryId: "tool-read", anyMessenger: { homeThread: () => threadKey("fake:home") } }),
+      );
     } catch (error) {
       // A package whose create needs a messenger by name (the watchdog, until structure 14) is not one this rule can
       // build with fake services; say so instead of failing on it.
