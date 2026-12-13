@@ -73,6 +73,9 @@ export function holdAnsweredReport(ctx: Context, view: View & { kind: "report" }
   const key = viewKey(view);
   const area = AREAS.find((each) => state.layout.areas[each].tabs.some((tab) => viewKey(tab) === key));
   if (area === undefined) return;
+  // A pinned tab is the person's own choice, and the guard that keeps it is in `areaTransition`. A send that lands after
+  // they left is closed by hand below, so it must not be the one path that closes a tab the guard would refuse.
+  if (state.layout.areas[area].tabs.find((tab) => viewKey(tab) === key)?.pinned === true) return;
   // The page shows it, or its own area does, so the person can still see the Report: its tab waits for them.
   if (sameView(state.view, view) || state.layout.areas[area].activeKey === key) {
     state.closeOnLeave.add(key);
@@ -96,7 +99,11 @@ function answeredReportsLeft({ state }: Context, layout: TabLayout, shown: View 
       state.closeOnLeave.delete(key);
       continue;
     }
-    if (key === shownKey || next.areas[area].tabs.find((tab) => viewKey(tab) === key)?.pinned === true) continue;
+    // The tab it lives in still shows it, so this layout change is no departure: a pane's width, a re-render, or another
+    // area's tab. A folded right area displays nothing, so a Report left in it is left.
+    const own = next.areas[area];
+    if (key === shownKey || (own.activeKey === key && !(area === "right" && next.rightCollapsed))) continue;
+    if (own.tabs.find((tab) => viewKey(tab) === key)?.pinned === true) continue;
     state.closeOnLeave.delete(key);
     next = areaTransition(next, { type: "close", key, explicit: true });
   }
