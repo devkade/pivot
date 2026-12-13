@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import { buildUntouched, createUpdatePanel, holdAt, type Runner, type UpdatePanel, type UpdateReply } from "../src/panels/update-apply.ts";
 import type { UpdateState } from "../src/panels/update-check.ts";
 
@@ -295,6 +296,80 @@ test("a release installation's press hands the work to the release tool, and not
   assert.deepEqual(await created.act({ kind: "apply" }), { result: "started", detail: "pivot-update.log" });
   assert.deepEqual(asked, ["pivot update"], "the release tool stages, verifies and activates the published release");
 });
+
+test("a refused release launch allows another apply", async () => {
+  const { clone } = world();
+  writeFileSync(join(clone, "pivot-release.json"), JSON.stringify({ format: 1, tag: "v0.4.3", oid: "a".repeat(40), commit: "b".repeat(40), sha256: "c".repeat(64) }));
+  let attempts = 0;
+  const one = createUpdatePanel({ root: clone, releaseUpdate: async () => ({ result: ++attempts === 1 ? "refused" : "started" }) });
+  assert.equal((await one.act({ kind: "apply" })).result, "refused");
+  assert.equal((await one.act({ kind: "apply" })).result, "started");
+  assert.equal(attempts, 2);
+});
+
+const running = { version: "0.4.3", commit: "a".repeat(40), startedAt: 0 };
+const afterWork = { kind: "restart", when: "after-work" } as const;
+
+test("a busy foreground host asks for a manual restart before promising a queue", async () => {
+  const one = createUpdatePanel({ root: world().clone, running, busy: async () => "busy" });
+  const answer = await one.act(afterWork);
+  assert.equal(answer.result, "refused");
+  assert.match(answer.detail ?? "", /직접|수동/);
+  assert.equal((await one.read()).prepare?.restart, undefined);
+});
+
+for (const scenario of ["requeue", "cancel during clear", "refused handoff"]) {
+  test(`after work restart handles ${scenario}`, async () => {
+    const wake = Promise.withResolvers<void>();
+    const clearing = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    let working = true;
+    let swaps = 0;
+    let held = false;
+    const one = createUpdatePanel({
+      root: world().clone,
+      running,
+      delay: () => wake.promise,
+      busy: async () => working ? "busy" : undefined,
+      swap: () => ++swaps > 1 || scenario !== "refused handoff",
+      hold: {
+        async set() { held = true; },
+        async clear() {
+          if (!working && scenario === "cancel during clear") {
+            working = true;
+            clearing.resolve();
+            await resume.promise;
+          }
+          held = false;
+        },
+      },
+    });
+    assert.equal((await one.act(afterWork)).result, "queued");
+    if (scenario === "requeue") {
+      assert.equal((await one.act({ kind: "cancel" })).result, "canceled");
+      assert.equal((await one.act(afterWork)).result, "queued");
+    }
+    working = false;
+    wake.resolve();
+    if (scenario === "cancel during clear") {
+      await clearing.promise;
+      assert.equal((await one.act({ kind: "cancel" })).result, "canceled");
+      resume.resolve();
+    }
+    await setImmediate();
+    assert.equal(swaps, scenario === "cancel during clear" ? 0 : 1);
+    if (scenario === "refused handoff") {
+      const state = await one.read();
+      assert.equal(state.prepare?.restart, undefined);
+      assert.match(state.prepare?.error ?? "", /재시작/);
+      assert.ok(held);
+      assert.equal((await one.act({ kind: "restart", when: "now" })).result, "restarting");
+      assert.equal((await one.read()).prepare?.error, undefined);
+      assert.equal(held, false);
+    }
+    await one.close();
+  });
+}
 
 test("a host clearing a queued restart leaves no marker behind", async () => {
   const { seed, clone } = world();
