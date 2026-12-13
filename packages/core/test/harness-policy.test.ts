@@ -88,6 +88,7 @@ test("Main computes the margin using the reading model's reserve and recent cont
   }, WINDOWED, 272_000)?.modelOverrides?.["p/m"]?.backgroundTokens;
   assert.equal(margin(10_000), 21_632);
   assert.equal(margin(230_000), 9_232);
+  assert.equal(margin(240_000), 0);
 });
 
 test("no setting starts background compaction at a conversation's first token", () => {
