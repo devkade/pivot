@@ -11,7 +11,7 @@ import { assignmentInput, builtinExecutorPrompt } from "../src/builtin-executor.
 import { SELF_CHECK_TEXT } from "../src/builtin-self-check.ts";
 import { languageName, languageOf } from "../src/language.ts";
 import { reportLanguageLine } from "../src/messages.ts";
-import { addedReportLanguage } from "../src/place.ts";
+import { addedReportLanguage, placeDelivered } from "../src/place.ts";
 import { makeBuiltinAdapter } from "./builtin-adapter.ts";
 import { call, consoleTrigger, mainThatAnswersInText, observedTelemetry, say, scripted, startPivot, withPivot, workDirEnv } from "./kit.ts";
 import { shield } from "./recovery-kit.ts";
@@ -99,11 +99,49 @@ test("a follow-up with images keeps its parts and gains no text part", async () 
 
 // The conversation's instructions gain the line once, and never a second time: a resumed period and a delivery both run
 // through the same place check (place.ts `addedReportLanguage`).
+const OLD_RULE =
+  "Write what the person reads from you (a Report's text, its questions and its progress reports) in the language the person wrote in; code, identifiers, commands, paths and quoted text stay as they are.";
+
 test("the language line is added to instructions that lack it and left alone when they have it", () => {
   assert.equal(addedReportLanguage(undefined, "ko"), KOREAN_LINE);
   assert.equal(addedReportLanguage("You are a Pivot Executor Session.", "ko"), `You are a Pivot Executor Session.\n\n${KOREAN_LINE}`);
   assert.equal(addedReportLanguage(`You are a Pivot Executor Session.\n\n${KOREAN_LINE}`, "ko"), undefined, "already there");
   assert.equal(addedReportLanguage("You are a Pivot Executor Session.", undefined), undefined, "a Ticket that names no language adds nothing");
+});
+
+// A conversation created before the line existed still holds the rule it replaced, and that rule sends a follow-up in
+// another language into that language. It is brought to the current rule in the same write that adds the line.
+test("a conversation with the rule this line replaced is brought to the current rule", () => {
+  const updated = addedReportLanguage(`You are a Pivot Executor Session.\n${OLD_RULE}\nWork toward the deliverable.`, "ko");
+  assert.ok(updated !== undefined);
+  assert.ok(!updated.includes(OLD_RULE), "the old rule is gone");
+  assert.match(updated, /\nWrite what the person reads from you \(a Report's text, its evidence/);
+  assert.ok(updated.includes(`\n\n${KOREAN_LINE}`), "and the Ticket's language is named once");
+  assert.match(updated, /\nWork toward the deliverable\.\n/);
+});
+
+// The delivery path of a Ticket that already works in its worktree: it gains the line without the host's git being asked
+// again, which is the case the start path never sees (an open period takes deliveries, not a start).
+test("a worktree Ticket opened before the line existed gains it on a delivery, without a worktree retry", async () => {
+  const agent = { cwd: "/work/t1/repo", instructions: `You are a Pivot Executor Session.\n${OLD_RULE}` };
+  const prepares: unknown[] = [];
+  const runtime = {
+    executors: { of: () => ({ extension: { agentProfile: () => ({ extensions: [], prompt: "role", workDir: "/work/t1" }) } }) },
+    options: { workspaces: { prepare: async (input: unknown) => { prepares.push(input); throw new Error("no git for a delivery"); } } },
+    harness: {
+      snapshot: async () => agent,
+      commit: async (body: (tx: unknown) => Promise<void>) => body({ doc: async () => agent }),
+    },
+  };
+  const input = { ticketId: "t1", brief: "work", base: 0, reportLanguage: "ko", workspace: { root: "/src/repo", branch: "pivot/t1" } };
+  await placeDelivered(runtime as never, input as never, 1 as never);
+  assert.deepEqual(prepares, [], "the conversation stays where it is");
+  assert.ok(!agent.instructions.includes(OLD_RULE), "the old rule is gone");
+  assert.ok(agent.instructions.includes(`\n\n${KOREAN_LINE}`), agent.instructions);
+  assert.match(agent.instructions, /\nWrite what the person reads from you \(a Report's text, its evidence/);
+  // A second delivery finds the line and writes nothing.
+  const again = addedReportLanguage(agent.instructions, "ko");
+  assert.equal(again, undefined);
 });
 
 // What the built-in Executor's conversation actually reads, system prompt included: `Scripted` keeps only the last
