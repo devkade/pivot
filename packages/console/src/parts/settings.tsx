@@ -55,7 +55,7 @@ export function SettingsPage({ shell }: { readonly shell: "phone" | "desktop" })
           ref={back}
           type="button"
           className="settings-back rounded-sm px-2 text-sm text-mute hover:bg-block hover:text-ink"
-          onClick={() => actions.setSettingsOpen(false)}
+          onClick={() => actions.setPage(undefined)}
         >
           ← 돌아가기
         </button>

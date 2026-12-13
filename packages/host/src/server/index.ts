@@ -15,6 +15,7 @@ import type { ModelsPanel } from "../panels/models-panel.ts";
 import { BOUNDS, parseRequest, statusOf, webhookRequest, type ApiError, type Request } from "./request.ts";
 import { openStream, type OpenStream } from "./stream.ts";
 import { mountWebhooks } from "./webhooks.ts";
+import type { UsagePanel } from "../panels/usage-panel.ts";
 import type { UpdateAction, UpdateReply } from "../panels/update-apply.ts";
 import type { UpdateState } from "../panels/update-check.ts";
 
@@ -55,6 +56,7 @@ export interface HostServerOptions {
   readonly roles?: ModelsPanel;
   // The Input view over the same file (input-panel.ts). Absent: GET/POST /api/input answer `unavailable`.
   readonly input?: InputPanel;
+  readonly usage?: UsagePanel;
   // What GET /api/update reports: this tree's stand against its update channel. Absent: the check is off, and the route
   // answers `unavailable`.
   readonly update?: () => Promise<UpdateState>;
@@ -164,6 +166,7 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
     ...(options.emit === undefined ? {} : { emit: options.emit }),
     ...(options.entries === undefined ? {} : { entries: options.entries }),
     ...(options.roles === undefined ? {} : { roles: options.roles }),
+    ...(options.usage === undefined ? {} : { usage: options.usage }),
     ...(options.input === undefined ? {} : { input: options.input }),
     ...(options.update === undefined ? {} : { update: options.update }),
     ...(options.updateAction === undefined ? {} : { updateAction: options.updateAction }),

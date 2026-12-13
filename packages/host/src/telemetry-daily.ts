@@ -6,7 +6,8 @@ import type { SqliteDatabase, SqliteExecutor } from "@earendil-works/chord/sqlit
 // that also marks it done, so a crash or a second process never leaves a half day or counts one twice.
 
 export const DAILY_TABLE = "telemetry_daily";
-const DONE_TABLE = "telemetry_daily_done";
+/** Marks UTC days whose summaries have replaced their raw intervals for reads. */
+export const DONE_TABLE = "telemetry_daily_done";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // The attributes a summary groups spans and metric series by; every other attribute is summed over. Ids (Ticket, trigger,

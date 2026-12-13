@@ -254,6 +254,12 @@ test("parseRequest: a message names its own mode, or `other` for the opposite of
   assert.equal(refused.ok === false ? refused.error.code : "accepted", "invalid_input");
 });
 
+test("usage is read-only and rejects unsupported windows", () => {
+  for (const days of ["0", "2", "31", "x"]) assert.equal(get(`/api/usage/models?days=${days}`).ok, false);
+  assert.equal(post("/api/usage/host", {}).ok, false);
+  assert.equal(post("/api/usage/models", {}).ok, false);
+});
+
 // The route table, as a table: every route a person has, in one place. The parser may be split across files, but this
 // list is what a reader checks against `WRITES` — a Record over every kind, so a new kind fails here until it has a row.
 // A split that drops a route, or lets a broader pattern shadow a narrower one, fails this test.
@@ -279,6 +285,8 @@ test("parseRequest: one row per route, and every kind in the union has one", () 
     ["GET", "/api/agent?conversation=main", undefined, "agent"],
     ["GET", "/api/models", undefined, "models"],
     ["POST", "/api/models", { role: "main", model: { provider: "p", model: "m" } }, "model"],
+    ["GET", "/api/usage/host", undefined, "host-usage"],
+    ["GET", "/api/usage/models?days=7", undefined, "model-usage"],
     ["GET", "/api/input", undefined, "input"],
     ["POST", "/api/input", { mode: "steer" }, "input-mode"],
     ["GET", "/api/jobs", undefined, "jobs"],

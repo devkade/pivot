@@ -45,6 +45,8 @@ export type Request =
       readonly thinkingLevel?: ThinkingLevel | null;
     }
   // How a person's own message reaches a turn that is already going, read from the settings file and written back to it.
+  | { readonly kind: "host-usage" }
+  | { readonly kind: "model-usage"; readonly days: 1 | 7 | 30 }
   | { readonly kind: "input" }
   | { readonly kind: "input-mode"; readonly mode: InputMode }
   | { readonly kind: "jobs" }
@@ -118,6 +120,8 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   agent: false,
   models: false,
   model: true,
+  "host-usage": false,
+  "model-usage": false,
   input: false,
   "input-mode": true,
   jobs: false,
@@ -162,6 +166,8 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   agent: "person",
   models: "person",
   model: "person",
+  "host-usage": "person",
+  "model-usage": "person",
   input: "person",
   "input-mode": "person",
   jobs: "person",

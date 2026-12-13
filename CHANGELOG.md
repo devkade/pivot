@@ -7,6 +7,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- The console sidebar now opens [Usage](docs/architecture/console-ui-names.md#usage-page). Host resources separates machine and Pivot process CPU and memory. AI models shows calls, tokens, cache reads and writes, and estimated cost by model and role.
+
 - A person's own message can join a turn that is already going instead of waiting for it: `input.mode` in the settings
   file is `queue` (wait for the run to end, the default and what every message did before) or `steer` (be read at that
   run's next tool boundary, so the words change the course of the run being watched), the Settings page's Input section
