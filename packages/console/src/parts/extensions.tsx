@@ -93,11 +93,16 @@ function ExtensionRow({ item, busy, change }: { readonly item: Entry; readonly b
   );
 }
 
-export function Extensions({ api, ref }: PanelSectionProps) {
+export function Extensions({ api, announce, ref }: PanelSectionProps) {
   const [items, setItems] = useState<readonly Entry[]>();
   const [feedback, setFeedback] = useState<{ id: string; message: string; failed: boolean }>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string>();
+
+  function reportChange(id: string, text: string, failed: boolean) {
+    setFeedback({ id, message: text, failed });
+    announce?.(`${id}: ${text}`);
+  }
 
   async function change(id: string, body: EntryChange) {
     setBusy(id);
@@ -110,10 +115,10 @@ export function Extensions({ api, ref }: PanelSectionProps) {
         body: JSON.stringify(body),
       });
       setItems((previous) => previous?.map((item) => (item.id === id ? result.entry : item)));
-      setFeedback({ id, message: APPLIED[result.applied] ?? result.applied, failed: false });
+      reportChange(id, APPLIED[result.applied] ?? result.applied, false);
       if (body.enabled !== undefined) await refresh();
     } catch (failure) {
-      setFeedback({ id, message: message(failure), failed: true });
+      reportChange(id, message(failure), true);
     }
     setBusy(undefined);
   }
@@ -138,12 +143,12 @@ export function Extensions({ api, ref }: PanelSectionProps) {
   return (
     <>
       <p className={panelStyles.lead}>시작할 때와 같은 검사를 거친 뒤 Settings 파일에 저장합니다. 새 프로세스가 시작되면 Main과 Executor에 적용됩니다.</p>
-      {error && <p role="alert" className={panelStyles.error}>{error}</p>}
+      {error && <p className={panelStyles.error}>{error}</p>}
       {items.map((item) => (
         <div key={item.id}>
           <ExtensionRow item={item} busy={busy !== undefined} change={change} />
           {feedback?.id === item.id && (
-            <p role={feedback.failed ? "alert" : "status"} className={feedback.failed ? panelStyles.error : panelStyles.note}>{item.id}: {feedback.message}</p>
+            <p className={feedback.failed ? panelStyles.error : panelStyles.note}>{item.id}: {feedback.message}</p>
           )}
         </div>
       ))}
