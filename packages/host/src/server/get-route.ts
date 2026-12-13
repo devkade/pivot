@@ -1,6 +1,7 @@
 // The GET routes, as one table: each row's path pattern and the request it builds, in the order the parser tries them,
 // so a narrower path comes before the broader one it could be read as (`/api/tickets/<id>/file` before
 // `/api/tickets/<id>`). A GET outside `/api/` is the page's own file and is not a row here: the parser answers it first.
+import { requestIdPattern } from "../update/request.ts";
 import type { TicketStatus } from "@pivot/core";
 import { BOUNDS, conversationOfString, pathId, RequestError } from "./request-fields.ts";
 import type { Request } from "./request-kind.ts";
@@ -65,7 +66,12 @@ const GET_ROUTES: readonly GetRoute[] = [
   },
   { pattern: /^\/api\/tickets\/([^/]+)$/, build: (match) => ({ kind: "ticket", ticketId: pathId(captured(match, 1), "Ticket") }) },
   { pattern: /^\/api\/access$/, build: () => ({ kind: "access" }) },
-  { pattern: /^\/api\/update$/, build: () => ({ kind: "update" }) },
+  { pattern: /^\/api\/update$/, build: (_, query) => {
+    const requestId = query.get("requestId");
+    if (requestId === null) return { kind: "update" };
+    if (!requestIdPattern.test(requestId)) throw new RequestError("invalid_input", "invalid requestId");
+    return { kind: "update", requestId };
+  } },
   { pattern: /^\/api\/usage\/host$/, build: () => ({ kind: "host-usage" }) },
   {
     pattern: /^\/api\/usage\/models$/,

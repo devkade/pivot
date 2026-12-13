@@ -13,6 +13,7 @@ import type { Dirent } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
+import type { DevRequest } from "../update/request.ts";
 import { installOwedNow, planUpdate, type PlanBlock, type UpdateNeed } from "../update/plan.ts";
 
 export { installOwedNow, type UpdateNeed } from "../update/plan.ts";
@@ -97,6 +98,9 @@ export interface UpdatePrepareState {
  * a tree that is neither, and `off` is the check switched off (`update.check: false`).
  */
 export interface UpdateState {
+  readonly devUpdate?: 2;
+  readonly activeInstalled?: boolean;
+  readonly request?: DevRequest;
   readonly kind: "checkout" | "release" | "none" | "off";
   /** The line this tree follows: `main` or `dev`. */
   readonly channel: UpdateChannel;
@@ -457,6 +461,7 @@ export function channelOf(kind: UpdateState["kind"], configured: "auto" | Update
 }
 
 interface UpdateOptions {
+  readonly localOnly?: boolean;
   /** The tree to read: a checkout, or an installed release. */
   readonly root: string;
   readonly now?: () => number;
@@ -476,7 +481,7 @@ interface UpdateOptions {
  * and names what would stop an apply (another branch, local changes, commits of its own). Everything that goes wrong
  * becomes a field, never a throw: a check that fails is a thing a person is told, not an error a route returns.
  */
-export async function readUpdateState({ root, now = Date.now, git = gitIn(root), channel = "auto", running, newest }: UpdateOptions): Promise<UpdateState> {
+export async function readUpdateState({ root, now = Date.now, git = gitIn(root), channel = "auto", running, newest, localOnly }: UpdateOptions): Promise<UpdateState> {
   const checkedAt = now();
   const nothing = { behind: 0, ahead: 0, commits: [], notes: [], needs: [], installOwed: false, buildOwed: false, checkedAt } as const;
   if (await releasePresent(root)) {
@@ -514,7 +519,7 @@ export async function readUpdateState({ root, now = Date.now, git = gitIn(root),
 
   const followed = channelOf("checkout", channel);
   const [installOwed, buildOwed] = await Promise.all([installOwedNow(root), buildOwedNow(root, git)]);
-  const fetched = await fetchIfDue(gitPaths.fetchHead, gitPaths.commonDir, git, checkedAt);
+  const fetched = localOnly ? { at: await mtimeOf(gitPaths.fetchHead), error: undefined } : await fetchIfDue(gitPaths.fetchHead, gitPaths.commonDir, git, checkedAt);
   const branch = await git("symbolic-ref", "--short", "-q", "HEAD")
     .then((name) => name.trim())
     .catch(() => "");

@@ -4,7 +4,7 @@
 // here until the phase settles.
 
 import type { UpdateInfo, UpdatePrepareInfo } from "../types.ts";
-import { refreshUpdate } from "./lists.ts";
+import { refreshUpdate, rememberUpdate } from "./lists.ts";
 import { type Context, message } from "./context.ts";
 import { announce } from "./connection.ts";
 
@@ -45,8 +45,8 @@ export const updateActions = (ctx: Context) => {
 
   async function run(body: Record<string, string>): Promise<void> {
     const asked = await ask(ctx, body);
-    if (asked === undefined) return;
-    announce(ctx, wordsOf(asked));
+    if (asked === undefined && !body.requestId) return;
+    if (asked) announce(ctx, asked.result === "started" && body.requestId ? "업데이트를 시작했습니다. 진행 중인 작업이 끝나면 적용합니다" : asked.result === "current" && asked.detail ? asked.detail : wordsOf(asked));
     await refreshUpdate(ctx);
     follow(ctx.state.update?.prepare);
   }
@@ -61,11 +61,17 @@ export const updateActions = (ctx: Context) => {
         announce(ctx, "업데이트 대상을 다시 확인하세요");
         return refreshUpdate(ctx);
       }
+      if (displayed.devUpdate === 2 && displayed.channel === "dev") {
+        const requestId = crypto.randomUUID();
+        rememberUpdate(requestId);
+        return run({ action: "dev-v2", base, target, requestId });
+      }
       return run({ action: "apply", base, target });
     },
     /** Restart now, or once the work a person asked to finish has ended (`after-work`). */
     restartUpdate: (when: "now" | "after-work") => run({ action: "restart", when }),
     /** Set a prepared update aside: the running process stays, and the tree keeps the code already pulled. */
-    cancelUpdate: () => run({ action: "cancel" }),
+    cancelUpdate: (requestId?: string) => run({ action: "cancel", ...(requestId && { requestId }) }),
+    checkDev: () => run({ action: "check-dev" }),
   };
 };

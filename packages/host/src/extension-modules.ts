@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { dirname, join, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type { LoadedEntry } from "./config.ts";
 import type { Composed } from "./compose.ts";
 
@@ -29,7 +29,7 @@ interface ExtensionModules {
   // changes only with the lockfile, which a swap applies.
   mark(specifier: string): void;
   // Makes the next import of a marked package load its code again; returns the new generation.
-  bump(): number;
+  bump(repo?: string, source?: string): number;
   rollback(): void;
   dependencies(repo: string): string;
 }
@@ -37,6 +37,16 @@ interface ExtensionModules {
 let generation = 0;
 let serial = 0;
 const roots = new Set<string>();
+const sources = new Map<string, { repo: string; source: string }>();
+
+// Keep the running host's package resolution and shared API instances. Only extension bytes change.
+function staged(url: URL): URL | undefined {
+  const entry = sources.get(url.searchParams.get("pivot-extension-generation") ?? "");
+  if (!entry || url.protocol !== "file:") return;
+  const path = fileURLToPath(url);
+  if (!path.startsWith(join(entry.repo, "extensions") + sep)) return;
+  return pathToFileURL(join(entry.source, path.slice(entry.repo.length)));
+}
 let installed = false;
 
 function packageRoot(file: string): string | undefined {
@@ -50,7 +60,18 @@ function install(): void {
   if (installed) return;
   installed = true;
   registerHooks({
+    load(url, context, next) {
+      return next(staged(new URL(url))?.href ?? url, context);
+    },
     resolve(specifier, context, next) {
+      if (context.parentURL && /^\.\.?\//.test(specifier)) {
+        const parent = new URL(context.parentURL);
+        if (staged(parent)) {
+          const child = new URL(specifier, parent);
+          child.search = parent.search;
+          if (staged(child)) return { url: child.href, shortCircuit: true };
+        }
+      }
       const resolved = next(specifier, context);
       if (generation === 0 || !resolved.url.startsWith("file:")) return resolved;
       const url = new URL(resolved.url);
@@ -84,9 +105,10 @@ export function extensionModules(resolve: (specifier: string) => string = (speci
       // Node resolves to real paths, so the root is kept as one too (a temp dir on macOS sits behind a symlink).
       if (root) roots.add(realpathSync(root));
     },
-    bump() {
+    bump(repo, source) {
       previous = generation;
       generation = ++serial;
+      if (repo && source) sources.set(String(generation), { repo: realpathSync(repo), source });
       return generation;
     },
     rollback() {

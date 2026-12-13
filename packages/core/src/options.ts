@@ -208,6 +208,8 @@ export interface RunningPivot {
   activate(): Promise<void>;
   /** Close admission synchronously, then wait for work already admitted. */
   drain(signal: AbortSignal): Promise<void>;
+  /** Read the work that a drain would wait for without closing admission. */
+  pendingWork(): Promise<Record<string, number>>;
   resume(): void;
   /** Count a host extension call through its last continuation on the same work barrier. */
   withExtension<T>(call: (core: Pick<ConsoleCore, "receive">) => Promise<T>): Promise<T>;

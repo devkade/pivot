@@ -39,6 +39,19 @@ const info = (over: Partial<UpdateInfo> = {}): UpdateInfo => ({
   ...over,
 });
 
+test("only the approved dev request can be deferred, and only before handover", () => {
+  const request = { requestId: crypto.randomUUID(), safe: "b".repeat(40), target: "a".repeat(40) };
+  const chip = (stage: "waiting" | "handover" | "failed") => updateChip(info({ devUpdate: 2, behind: 1,
+    request: { ...request, stage, waiting: "Ticket 2건" } }), NOW);
+  assert.equal(chip("waiting").cancelId, request.requestId);
+  assert.deepEqual(chip("waiting").actions, { apply: false, cancel: true, restartNow: false, restartAfterWork: false });
+  assert.ok(chip("waiting").progress?.includes("Ticket 2건"));
+  assert.equal(chip("handover").actions.cancel, false);
+  assert.equal(chip("handover").actions.apply, false);
+  assert.equal(chip("failed").actions.apply, true);
+  assert.equal(chip("failed").state, "failed");
+});
+
 for (const kind of ["checkout", "release"]) {
   test(`rollback to the read-only ${kind} API removes the chip and its actions`, async () => {
     const previous = { kind, checkedAt: NOW, behind: 0, ahead: 0, commits: [], notes: [], needs: [], installOwed: false, buildOwed: false };

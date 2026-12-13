@@ -15,6 +15,10 @@ type UpdateChipState = "current" | "behind" | "install" | "build" | "restart" | 
 
 /** The one word each state sorts under, and the words of the three versions. */
 export interface UpdateChip {
+  readonly dev?: boolean;
+  readonly check?: boolean;
+  readonly progress?: readonly string[];
+  readonly cancelId?: string;
   readonly state: UpdateChipState;
   /** The few words in the header. */
   readonly label: string;
@@ -183,7 +187,18 @@ function stateOf(info: UpdateInfo): UpdateChipState {
 
 /** Describe the next update decision and offer only actions that apply to the current checkout. */
 export function updateChip(info: UpdateInfo, now: number): UpdateChip {
-  const state = stateOf(info);
+  const dev = info.devUpdate === 2 && info.kind === "checkout" && info.channel === "dev";
+  const request = dev ? info.request : undefined;
+  const stages: Record<string, string> = {
+    checking: "검사 중", installing: "설치 중", building: "화면 빌드 중", waiting: "작업 종료 후 적용",
+    handover: "인계 중", verifying: "정상 작동 확인 중", complete: "서버 업데이트 완료", failed: "업데이트 실패", canceled: "적용 연기됨",
+  };
+  const active = request && !["complete", "failed", "canceled"].includes(request.stage);
+  const cancelable = request && ["checking", "installing", "building", "waiting"].includes(request.stage);
+  const checkoutDebt = info.activeInstalled && info.installOwed;
+  if (checkoutDebt) info = { ...info, installOwed: false };
+  const retry = !info.activeInstalled && (info.behind || info.installOwed || info.buildOwed) && request?.stage === "failed" && request.target === info.versions.newest?.commit && info.prepare?.phase === "idle";
+  const state = active ? "preparing" : retry ? "failed" : stateOf(info);
   const prepare = prepareOf(info, state, now);
   const newerRelease = tagNewer(info.versions.newest?.tag, info.versions.installed?.tag);
   const restartAsked = info.prepare?.restart !== undefined;
@@ -215,9 +230,19 @@ export function updateChip(info: UpdateInfo, now: number): UpdateChip {
   if (state === "prepared" && !restartAsked && !info.prepare?.error) heading = "준비 완료 · 적용하면 새 화면으로 전환됩니다";
   return {
     state,
-    label: labels[state],
+    ...(dev && { dev: true, check: !active && !pending && !restartAsked && state !== "preparing" && !canApply }),
+    ...(cancelable && { cancelId: request.requestId }),
+    ...(request && { progress: [
+      `대상 ${request.target.slice(0, 10)} · ${stages[request.stage]}`,
+      `마지막 안전 상태 ${request.safe.slice(0, 10)}${request.generation ? ` · 세대 ${request.generation}` : ""}`,
+      ...(active ? [cancelable ? "나중에를 눌러 취소할 수 있습니다" : "인계가 시작되어 취소할 수 없습니다"] : []),
+      ...(request.waiting && active ? [request.waiting] : []),
+      ...(request.failure ? [`실패 단계 ${stages[request.failure.stage]} · ${request.failure.recovery}`] : []),
+      ...(request.target !== info.versions.newest?.commit ? ["대상이 바뀌었습니다. 새 버전을 확인하고 다시 선택하세요"] : []),
+    ] }),
+    label: active ? stages[request.stage] ?? labels[state] : labels[state],
     attention: state !== "current",
-    heading,
+    heading: active ? "진행 중인 작업이 끝나면 자동으로 적용합니다" : heading,
     channel: info.kind === "release" ? "main · 게시된 릴리스" : info.kind === "checkout" ? `${info.channel} · origin/${info.channel}` : `${info.channel} · 확인 안 함`,
     versions: versionsOf(info),
     notes: info.notes,
@@ -225,6 +250,7 @@ export function updateChip(info: UpdateInfo, now: number): UpdateChip {
     needs: state === "prepared" && !info.behind ? [] : info.needs.map((need) => NEEDS[need] ?? need),
     owed: state === "prepared" ? [] : [
       ...(info.restartNeeded && restartWanted && !restartAsked ? [`실행 중인 코드가 checkout보다 오래됐습니다: 재시작하면 ${versionWords(info.versions.installed) ?? "이 checkout"}을 실행합니다`] : []),
+      ...(checkoutDebt ? ["실행본 설치 완료 · 개발 checkout은 별도 설치 필요"] : []),
       ...(info.installOwed ? ["설치가 필요합니다: pnpm-lock.yaml로 설치된 상태가 아닙니다"] : []),
       ...(info.buildOwed ? ["콘솔 빌드가 필요합니다: dist가 packages/console의 소스보다 오래됐습니다"] : []),
     ],
@@ -236,10 +262,10 @@ export function updateChip(info: UpdateInfo, now: number): UpdateChip {
     checked: [info.kind === "checkout" ? fetched : "", info.checkedAt ? `${ago(info.checkedAt, now)} 확인` : ""].filter((part) => part !== "").join(" · "),
     actions: {
       // A release installation's press runs `pivot update`, which is the only safe path onto a published release.
-      apply: info.kind === "release" ? newerRelease && state !== "preparing" : canApply,
-      restartNow: restartWanted && !restartAsked,
-      restartAfterWork: restartWanted && !restartAsked,
-      cancel: pending || restartAsked,
+      apply: info.kind === "release" ? newerRelease && state !== "preparing" : canApply || !!(dev && state === "prepared" && !restartAsked && !info.block),
+      restartNow: restartWanted && !restartAsked && !(dev && state === "prepared"),
+      restartAfterWork: restartWanted && !restartAsked && !(dev && state === "prepared"),
+      cancel: active ? !!cancelable : pending || restartAsked,
     },
   };
 }

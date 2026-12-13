@@ -14,7 +14,7 @@ interface Place {
 }
 
 /** One press the popover offers, named the way the host's action reads. */
-type UpdatePress = { readonly kind: "apply" } | { readonly kind: "restart"; readonly when: "now" | "after-work" } | { readonly kind: "cancel" };
+type UpdatePress = { readonly kind: "check" } | { readonly kind: "apply" } | { readonly kind: "restart"; readonly when: "now" | "after-work" } | { readonly kind: "cancel" };
 
 /**
  * The update chip: which channel this tree follows, how far behind it is, and what an update would need afterwards. The
@@ -54,7 +54,8 @@ export function Update() {
   const press = (action: UpdatePress): void => {
     if (action.kind === "apply") void actions.applyUpdate(info);
     else if (action.kind === "restart") void actions.restartUpdate(action.when);
-    else void actions.cancelUpdate();
+    else if (action.kind === "check") void actions.checkDev();
+    else void actions.cancelUpdate(chip.cancelId);
   };
   return (
     <details
@@ -95,7 +96,8 @@ export function UpdatePopover({ chip, place, onPress }: { readonly chip: ReturnT
   const prepared = chip.state === "prepared";
   const retry = chip.state === "failed" || chip.actions.cancel;
   const presses = [
-    ...(chip.actions.apply ? [{ key: "apply", label: retry ? "다시 시도" : "업데이트", title: "채널을 당겨오고, 필요한 의존성을 설치하고, 콘솔을 빌드합니다. 실행 중인 프로세스는 그대로 둡니다", run: { kind: "apply" } as const }] : []),
+    ...(chip.check ? [{ key: "check", label: "업데이트 확인", title: "origin/dev의 최신 버전을 확인합니다", run: { kind: "check" } as const }] : []),
+    ...(chip.actions.apply ? [{ key: "apply", label: chip.dev && prepared ? "준비한 업데이트 이어서 적용" : retry ? "다시 시도" : "업데이트", title: chip.dev ? "검사와 준비를 마치고 작업 종료 후 적용한 다음 정상 작동을 확인합니다" : "채널을 당겨오고, 필요한 의존성을 설치하고, 콘솔을 빌드합니다. 실행 중인 프로세스는 그대로 둡니다", run: { kind: "apply" } as const }] : []),
     ...(chip.actions.restartNow ? [{ key: "now", label: prepared ? "지금 적용" : "지금 재시작", title: "새 프로세스를 바로 시작합니다. 진행 중인 Main의 답변은 중단됩니다", run: { kind: "restart", when: "now" } as const }] : []),
     ...(chip.actions.restartAfterWork ? [{ key: "after", label: prepared ? "작업 종료 후 적용" : "작업 종료 후 재시작", title: "작업 중인 Ticket과 Main의 압축이 끝나면 재시작합니다", run: { kind: "restart", when: "after-work" } as const }] : []),
     ...(chip.actions.cancel ? [{ key: "cancel", label: "나중에", title: "준비된 업데이트를 그만두고 지금 코드로 계속 실행합니다", run: { kind: "cancel" } as const }] : []),
@@ -106,6 +108,7 @@ export function UpdatePopover({ chip, place, onPress }: { readonly chip: ReturnT
       style={place === undefined ? undefined : { top: `${place.top}px`, left: `${place.left}px`, width: `${place.width}px` }}
     >
       <span className="update-heading text-ink">{chip.heading}</span>
+      {chip.progress?.map((line) => <span key={line}>{line}</span>)}
       <span className="update-channel text-mute">{chip.channel}</span>
       {chip.versions.length === 0 ? null : (
         <ul className="update-versions m-0 grid list-none gap-1 pl-0 font-mono">

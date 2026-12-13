@@ -3,6 +3,7 @@
 // anything or builds a page; what they were asked to run is the evidence.
 
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, readFileSync, readdirSync, symlinkSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,9 +17,11 @@ import { startPivotHost } from "../src/assemble.ts";
 import { busy } from "../src/update/busy.ts";
 import { fauxModels, say, scripted } from "./kit.ts";
 import { PAGE_FILES } from "../src/console-page.ts";
+import { stageRoot } from "../src/update/journal.ts";
 import { checkCandidate, loadCandidate, publishVerified, verifiedPage } from "../src/update/stage.ts";
 import { createUpdatePanel, holdAt, type Runner, type UpdatePanel, type UpdateReply } from "../src/panels/update-apply.ts";
-import type { UpdateState } from "../src/panels/update-check.ts";
+import { gitIn, type UpdateState } from "../src/panels/update-check.ts";
+import { activateDev } from "../src/update/activate.ts";
 
 // This file runs in its own process, so the GIT_* variables a commit hook sets can be dropped once, here.
 for (const key of Object.keys(process.env)) if (key.startsWith("GIT_")) delete process.env[key];
@@ -39,6 +42,74 @@ function commit(cwd: string, subject: string, files: Readonly<Record<string, str
   git(cwd, "add", "--", ...Object.keys(files));
   git(cwd, "commit", "-qm", subject);
 }
+
+for (const cancel of [true, false]) test(`dev approval is pinned through reconnect and ${cancel ? "deferral" : "remote movement"}`, async () => {
+  const { root, clone, seed } = world();
+  const marker = join(root, "hold");
+  const devRoot = await stageRoot(marker);
+  const swaps: string[] = [];
+  let working = true;
+  const one = createUpdatePanel({ root: clone, devRoot, hold: holdAt(marker), everyMs: 20,
+    busy: async () => working ? "Ticket 2건" : undefined, swap(reason) { swaps.push(reason); return true; } });
+  const base = git(clone, "rev-parse", "HEAD");
+  commit(seed, "docs", { "README.md": "next" });
+  git(seed, "push", "origin", "dev");
+  assert.equal((await one.read()).behind, 0);
+  await one.act({ kind: "check-dev" });
+  const action = { kind: "dev-v2", requestId: randomUUID(), base, target: git(seed, "rev-parse", "HEAD") } as const;
+  assert.equal((await one.act(action)).result, "started");
+  assert.equal((await one.act(action)).result, "started");
+  assert.equal((await one.act({ ...action, requestId: randomUUID() })).result, "refused");
+  await waitUntil(async () => (await one.read(action.requestId)).request?.stage === "waiting", "approved job waits for work", { ms: 20000 });
+  assert.equal((await one.read()).request?.waiting, "Ticket 2건");
+  assert.equal((await one.act({ kind: "cancel", requestId: randomUUID() })).result, "refused");
+  if (cancel) await one.act({ kind: "cancel", requestId: action.requestId });
+  else {
+    commit(seed, "newer", { "README.md": "changed again" });
+    git(seed, "push", "origin", "dev");
+  }
+  working = false;
+  await waitUntil(async () => (await one.read()).request?.stage === (cancel ? "canceled" : "failed"), "intent ends without handover", { ms: 20000 });
+  assert.equal(git(clone, "rev-parse", "HEAD"), base);
+  assert.deepEqual(swaps, []);
+  assert.equal(existsSync(marker), false);
+  await one.close();
+});
+
+for (const race of [false, true]) test(`the checkout advances only after public verification, concurrent edit=${race}`, async () => {
+  const { root, clone, seed } = world();
+  const marker = join(root, "hold");
+  const devRoot = await stageRoot(marker);
+  const sent = Promise.withResolvers<string>();
+  const one = createUpdatePanel({ root: clone, devRoot, hold: holdAt(marker), busy: async () => undefined,
+    swap(reason) { sent.resolve(reason); return true; } });
+  const base = git(clone, "rev-parse", "HEAD");
+  commit(seed, "docs", { "README.md": "next" });
+  git(seed, "push", "origin", "dev");
+  await one.act({ kind: "check-dev" });
+  const target = git(seed, "rev-parse", "HEAD");
+  const requestId = randomUUID();
+  await one.act({ kind: "dev-v2", requestId, base, target });
+  const events: string[] = [];
+  const activate = activateDev({ git: gitIn(clone), root: devRoot, live: () => clone, paused: () => false,
+    exclusive: async () => {}, checks: async () => { throw new Error("docs need no build"); }, activated: () => events.push("switched"),
+    async advance(_, sha) { events.push("advance"); git(clone, "merge", "--ff-only", sha); } });
+  await activate(await sent.promise, async (gate, restart, reload) => {
+    events.push(`${restart}/${reload}/${git(clone, "rev-parse", "HEAD")}`);
+    await gate.publish?.(() => true);
+    await gate.verify?.();
+    events.push((await one.read(requestId)).request?.stage ?? "missing");
+    if (race) writeFileSync(join(clone, "README.md"), "user edit");
+    return { generation: 7, switched: false };
+  });
+  assert.deepEqual(events, [`false/false/${base}`, "verifying", ...(race ? [] : ["advance"])]);
+  assert.equal(git(clone, "rev-parse", "HEAD"), race ? base : target);
+  assert.equal(readFileSync(join(clone, "README.md"), "utf8"), race ? "user edit" : "next");
+  const result = (await one.read(requestId)).request;
+  assert.equal(result?.generation, 7);
+  assert.equal(result?.stage, race ? "failed" : "complete");
+  await one.close();
+});
 
 let counter = 0;
 /** A bare remote with a seed checkout pushing to it, and a clone that owes neither an install nor a build. */

@@ -30,22 +30,25 @@ export interface ProxyControl {
 type Stage = "preparing" | "draining" | "releasing" | "routing" | "active" | "restoring" | "restored" | "cancelled" | "failed";
 
 interface GateResult {
+  readonly source?: string;
+  readonly verify?: () => Promise<void>;
   readonly ok: boolean;
   readonly output: string;
   readonly api?: readonly [number, number];
-  readonly publish?: (stillCurrent: () => boolean) => Promise<void>;
+  readonly publish?: (stillCurrent: () => boolean, replacing?: boolean) => Promise<void>;
   readonly discard?: () => Promise<void>;
   readonly target?: string;
   readonly requestId?: string;
 }
 
 export interface SupervisorDeps {
-  spawn(start: ProcessStart, recovery?: boolean): ChildProcess;
+  spawn(start: ProcessStart, recovery?: boolean, source?: string): ChildProcess;
+  devUpdate?(reason: string, run: (gate: GateResult, restart: boolean, extensions: boolean) => Promise<{ generation: number; switched: boolean }>): Promise<void>;
   readonly handover?: {
     record(stage: Stage, generation: number, gate: GateResult, failure?: string): Promise<void>;
     readonly version?: string;
     compatible?(port: number | null, generation: number, api: readonly [number, number]): Promise<boolean>;
-    refresh?(): Promise<void>;
+    refresh?(source?: string): Promise<void>;
     probe(port: number | null, publicPath: boolean, recovery: boolean, generation: number): Promise<void>;
     readonly backup: string;
   };
@@ -149,9 +152,9 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
   }
 
   // A live launch has no previous database owner to wait for: `prepared` can send `go` directly.
-  function launch(role: "live" | "next", cause: ProcessStart["cause"], reason?: string, recovery = false): Running {
+  function launch(role: "live" | "next", cause: ProcessStart["cause"], reason?: string, recovery = false, source?: string): Running {
     generation += 1;
-    const child = deps.spawn({ generation, cause, ...(reason === undefined ? {} : { reason }) }, recovery || (role === "live" && recovered));
+    const child = deps.spawn({ generation, cause, ...(reason === undefined ? {} : { reason }) }, recovery || (role === "live" && recovered), source);
     const prepared = signal<boolean>();
     const released = signal<boolean>();
     const opened = signal<boolean>();
@@ -259,7 +262,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
   async function publish(gate: GateResult, candidate?: Running): Promise<boolean> {
     if (changeBlocked("publishing the page")) return false;
     try {
-      await gate.publish?.(() => !stopped && (!candidate || next === candidate));
+      await gate.publish?.(() => !stopped && (!candidate || next === candidate), !!candidate);
       return true;
     } catch (error) {
       deps.logError(`pivot-supervisor: page publication failed: ${String(error)}`);
@@ -289,7 +292,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     const record = (stage: Stage, active: number, failure?: string) => deps.handover?.record(stage, active, gate, failure);
     if (deps.handover) await record("preparing", old.generation);
     if (stopped || old !== running) return;
-    const candidate = launch("next", "swap", reason);
+    const candidate = launch("next", "swap", reason, false, gate.source);
     const prepared = await Promise.race([candidate.prepared, deps.delay(PREPARE_WAIT_MS).then(() => false)]);
     if (stopped) return;
     if (!prepared || next !== candidate) {
@@ -304,7 +307,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     const fail = async (reason: string) => {
       halted = true;
       waitingForChange = true;
-      const diagnostics = `${reason}. Handover stopped. Recovery files: ${deps.handover?.backup ?? "unknown"}`;
+      const diagnostics = `${reason}. Handover stopped. See the instance update journal.`;
       deps.logError(diagnostics);
       deps.proxy?.stall({ kind: "failed", diagnostics });
       await record("failed", old.generation, diagnostics);
@@ -353,6 +356,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       entry.child.send({ type: "go" });
       if (!await bounded(entry.opened)) throw new Error("candidate did not open");
       check();
+      if (!failure) await gate.verify?.();
       await deps.handover?.probe(entry.listenPort ?? null, false, !!failure, entry.generation);
       check();
       await record(failure ? "restoring" : "routing", entry.generation, failure);
@@ -404,6 +408,33 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
   // the gate must not ride in on a settings click. The settings file is already written either way, and the next swap
   // that passes applies it.
   async function requestedSwap(reason: string): Promise<void> {
+    if (reason.startsWith("dev-v2 ")) {
+      await deps.devUpdate?.(reason, async (gate, restart, extensions) => {
+        const entry = running;
+        const files = deps.handover;
+        if (!entry?.ready || !files || changeBlocked(reason) || deferred.size) throw new Error("update blocked");
+        let replace = restart || recovered || !!(gate.api && files.compatible && !await files.compatible(entry.listenPort ?? null, entry.generation, gate.api));
+        if (!replace && extensions) {
+          const reply = await reload(entry, gate.source);
+          if (reply.type !== "reload-result" || reply.outcome === "failed") throw new Error("extension reload failed");
+          replace = reply.outcome === "restart";
+        }
+        if (replace) {
+          await swap("approved dev update", gate);
+          if (!running || running === entry || recovered || halted || running.version !== gate.target) throw new Error("handover incomplete");
+          return { generation: running.generation, switched: true };
+        }
+        await files.record("preparing", entry.generation, gate);
+        if (entry !== running || !await publish(gate)) throw new Error("publication failed");
+        await gate.verify?.();
+        await files.refresh?.(extensions ? gate.source : undefined);
+        await files.probe(entry.listenPort ?? null, true, false, entry.generation);
+        if (entry !== running) throw new Error("generation changed");
+        await files.record("active", entry.generation, gate);
+        return { generation: entry.generation, switched: false };
+      });
+      return;
+    }
     if (changeBlocked(reason)) return;
     if (deferred.size || (await deps.installOwed?.())) {
       deps.logError(`pivot-supervisor: ${reason}, but checkout changes are still held`);
@@ -421,10 +452,10 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     }
   }
 
-  async function reload(entry: Running): Promise<ChildMessage> {
+  async function reload(entry: Running, source?: string): Promise<ChildMessage> {
     const id = ++reloadId;
     const answer = new Promise<ChildMessage>((resolve) => reloads.set(id, resolve));
-    entry.child.send({ type: "reload-extensions", id });
+    entry.child.send({ type: "reload-extensions", id, ...(source && { source }) });
     const result = await Promise.race([answer, deps.delay(RELOAD_WAIT_MS).then(() => undefined)]);
     reloads.delete(id);
     return result ?? { type: "reload-result", id, outcome: "restart", detail: `no answer in ${RELOAD_WAIT_MS} ms` };

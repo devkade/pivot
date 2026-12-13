@@ -1,4 +1,5 @@
-// A checkout press prepares a pinned, isolated tree. Only an explicit restart hands it to the supervisor.
+// Prepare a pinned checkout and hand it over only with explicit activation consent.
+import { failed, finished, readRequest, saveRequest, type DevRequest } from "../update/request.ts";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -26,7 +27,9 @@ export const IDLE_EVERY_MS = 15_000;
 export type UpdateAction =
   | { readonly kind: "apply"; readonly base?: string; readonly target?: string }
   | { readonly kind: "restart"; readonly when: "now" | "after-work" }
-  | { readonly kind: "cancel" };
+  | { readonly kind: "dev-v2"; readonly requestId: string; readonly base: string; readonly target: string }
+  | { readonly kind: "check-dev" }
+  | { readonly kind: "cancel"; readonly requestId?: string };
 
 /** What an action answered at once: the work itself reports through `prepare` on the next read. */
 export interface UpdateReply {
@@ -47,6 +50,8 @@ export type Runner = (command: string, args: readonly string[]) => Promise<{ rea
 
 /** What the panel reads and writes with: the tree, the channel, the commands, and the supervisor's two doors. */
 export interface UpdatePanelOptions {
+  readonly devRoot?: string;
+  readonly localOnly?: boolean;
   /** The tree an update writes: the checkout, or an installed release. */
   readonly root: string;
   /** `update.channel`: `auto` follows `dev` for a checkout and `main` for a release installation. */
@@ -75,7 +80,7 @@ export interface UpdatePanelOptions {
 
 /** The update chip's whole host side: what the tree is, and what a person's three actions do to it. */
 export interface UpdatePanel {
-  read(): Promise<UpdateState>;
+  read(requestId?: string): Promise<UpdateState>;
   act(action: UpdateAction): Promise<UpdateReply>;
   /** Ends a queued restart's waiting; a closing host calls this. */
   close(): Promise<void>;
@@ -153,7 +158,9 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
   const delay = options.delay ?? sleep;
   const log = options.log ?? (() => undefined);
   const everyMs = options.everyMs ?? IDLE_EVERY_MS;
+  const dev = options.devRoot;
   const watch = createUpdateWatch({
+    localOnly: !!dev || !!options.localOnly,
     root: options.root,
     now,
     ...(options.git === undefined ? {} : { git: options.git }),
@@ -182,10 +189,20 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
 
   const record = (state: UpdateState): UpdatePrepareState => prepare ?? { phase: "idle", channel: state.channel, did: [], at: 0 };
 
-  async function read(): Promise<UpdateState> {
+  async function read(requestId?: string): Promise<UpdateState> {
+    const latest = dev && await readRequest(dev);
+    const request = dev && requestId ? await readRequest(dev, requestId) : latest;
+    if (request && finished(request) && request.requestId !== lastSeen) {
+      lastSeen = request.requestId;
+      watch.forget();
+    }
     const state = await watch.read();
-    return { ...state, prepare: record(state) };
+    const supported = dev && state.kind === "checkout" && state.channel === "dev";
+    const current = latest && latest.stage === "complete" && latest.target === state.versions.installed?.commit && !state.block;
+    return { ...state, prepare: record(state), ...(supported && { devUpdate: 2 as const }), ...(request && { request }),
+      ...(current && { restartNeeded: false, buildOwed: false, activeInstalled: true }) };
   }
+  let lastSeen: string | undefined;
 
   const stale = (intent: number): boolean => closed || intent !== restartIntent;
   const manual = "supervisor 없이 실행 중인 경우 Pivot을 직접 재시작하세요";
@@ -235,11 +252,17 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     prepare = { ...ready, restart: { when, requestedAt: now(), ...(waitingFor === undefined ? {} : { waiting: waitingFor }) } };
   }
 
-  async function applyCheckout(state: UpdateState, base: string, target: string, intent: number): Promise<void> {
+  async function applyCheckout(state: UpdateState, base: string, target: string, intent: number, request?: DevRequest): Promise<void> {
     applying = true;
     approval = { base, target };
     const { channel } = state;
     prepare = { phase: "preparing", channel, at: now(), did: [] };
+    const progress = async (stage: DevRequest["stage"], waiting?: string) => {
+      if (!request || !dev || stale(intent)) return;
+      request = { requestId: request.requestId, base, target, at: request.at, safe: base, stage, ...(waiting && { waiting }) };
+      writing = saveRequest(dev, request);
+      await writing;
+    };
     let inactive: { root: string; id: string } | undefined;
     try {
       const ready = await withLease(git, now, async (check) => {
@@ -260,14 +283,16 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
         const did: UpdateNeed[] = [];
         if (state.installOwed || state.needs.includes("deps")) did.push("deps");
         if (state.buildOwed || state.needs.includes("console")) did.push("console");
-        const install = did.includes("deps") ? "manual" : state.needs.length || did.length ? "isolated" : "unchanged";
+        const install = request && (state.needs.length || did.length) ? "isolated" : did.includes("deps") ? "manual" : state.needs.length || did.length ? "isolated" : "unchanged";
         if (install !== "unchanged") {
+          await progress("installing");
           const installed = await run("pnpm", ["--dir", repo, "install", "--frozen-lockfile"]);
           if (!installed.ok) throw new Error(`pnpm install 실패\n${installed.output}`);
         }
         if (stale(intent)) return;
+        if (did.includes("console")) await progress("building");
         const page = did.includes("console") ? await verifiedPage(root, repo, target, options.build) : undefined;
-        const job: Candidate = { id, base, target, channel, install, ...(page && { page }) };
+        const job: Candidate = { id, base, target, channel, install, ...(request && { requestId: request.requestId }), ...(page && { page }) };
         await writeFile(join(dir, "candidate.json"), JSON.stringify(job), { flag: "wx" });
         await checkCandidate(root, job);
         await checkRange(git, job);
@@ -276,6 +301,33 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
         return { root, job, did };
       });
       if (ready && !stale(intent)) {
+        if (request && dev) {
+          await progress("checking");
+          while (!stale(intent)) {
+            const waiting = await options.busy?.();
+            if (stale(intent)) return;
+            if (waiting) {
+              if (request.waiting !== waiting) await progress("waiting", waiting);
+              await Promise.race([delay(everyMs), withdrawn.promise]);
+              continue;
+            }
+            await progress("checking");
+            await withLease(git, now, async (check) => {
+              await fetchOrigin(git, "dev");
+              await checkRange(git, ready.job);
+              await checkCandidate(dev, ready.job);
+              await check();
+            });
+            if (!await options.busy?.()) break;
+          }
+          if (stale(intent)) return;
+          transferring = true;
+          await progress("handover");
+          await changeMarker();
+          if (!options.swap?.(`dev-v2 ${request.requestId} ${ready.job.id} ${digest(JSON.stringify(ready.job))}`)) throw new Error("update unsupported");
+          inactive = undefined;
+          return;
+        }
         candidate = ready;
         inactive = undefined;
         prepare = { phase: "prepared", channel, from: base, to: target, did: ready.did, at: now() };
@@ -283,11 +335,19 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     } catch (error) {
       if (!stale(intent)) {
         await changeMarker().catch((failure) => log(messageOf(failure)));
+        if (request && dev) {
+          if (stale(intent)) return;
+          writing = saveRequest(dev, failed(request));
+          await writing;
+          log(`pivot: dev update failed at ${request.stage}`);
+          return;
+        }
         if (!stale(intent)) prepare = { phase: "failed", channel, at: now(), did: [], error: messageOf(error) };
         log(`pivot: the update to ${channel} failed: ${messageOf(error)}`);
       }
     } finally {
       if (inactive) await discard(inactive.root, inactive.id).catch((error) => log(messageOf(error)));
+      if (request) prepare = undefined;
       if (!candidate) approval = undefined;
       watch.forget();
       applying = false;
@@ -330,7 +390,36 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     return { result: "queued", detail: waiting };
   }
 
+  let withdrawn = Promise.withResolvers<void>();
+  let writing = Promise.resolve();
+  let transferring = false;
+  let task: Promise<void> | undefined;
+  let actions = Promise.resolve();
   async function act(action: UpdateAction): Promise<UpdateReply> {
+    const previous = dev && await readRequest(dev);
+    const refused: UpdateReply = { result: "refused", detail: "진행 중인 요청이나 업데이트 대상이 바뀌었습니다. 다시 확인하세요" };
+    if (action.kind === "dev-v2" && dev) {
+      const known = await readRequest(dev, action.requestId);
+      if (known) return known.base === action.base && known.target === action.target ? { result: "started" } : refused;
+    }
+    if (dev && previous && !finished(previous)) {
+      if (action.kind !== "cancel" || action.requestId !== previous.requestId || transferring || !task) return refused;
+      ++restartIntent;
+      withdrawn.resolve();
+      await changeMarker();
+      await writing;
+      await saveRequest(dev, { ...previous, stage: "canceled" });
+      return { result: "canceled" };
+    }
+    if (action.kind === "cancel" && action.requestId) return refused;
+    if (action.kind === "check-dev") {
+      if (!(await read()).devUpdate || applying || candidate) return refused;
+      try {
+        await withLease(git, now, () => fetchOrigin(git, "dev"));
+        watch.forget();
+        return { result: "current", detail: "origin/dev를 확인했습니다" };
+      } catch { return { result: "refused", detail: "origin/dev 확인 실패" }; }
+    }
     if (closed) return { result: "refused", detail: "the host is closing" };
     if (action.kind === "cancel") {
       restartIntent += 1;
@@ -357,6 +446,22 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       return reply;
     }
 
+    if (action.kind === "dev-v2") {
+      if (!dev || !state.devUpdate || !options.swap || applying || prepare?.restart || state.block || state.problem ||
+          action.base !== state.versions.installed?.commit || action.target !== state.versions.newest?.commit ||
+          (candidate && (candidate.job.base !== action.base || candidate.job.target !== action.target))) return refused;
+      if (candidate) {
+        await discard(candidate.root, candidate.job.id);
+        candidate = undefined;
+      }
+      const request: DevRequest = { requestId: action.requestId, base: action.base, target: action.target, at: now(), stage: "checking", safe: action.base };
+      await saveRequest(dev, request);
+      transferring = false;
+      withdrawn = Promise.withResolvers<void>();
+      task = applyCheckout(state, action.base, action.target, ++restartIntent, request);
+      void task.catch(() => log("pivot: dev update journal unavailable"));
+      return { result: "started" };
+    }
     if (approval) return action.base === approval.base && action.target === approval.target ? { result: "started" } : { result: "refused", detail: "다른 업데이트를 준비하고 있습니다" };
     if (stale(generation)) return { result: "canceled" };
     if (state.kind === "off") return { result: "refused", detail: "update.check가 꺼져 있습니다" };
@@ -382,9 +487,15 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
 
   return {
     read,
-    act,
+    act(action) {
+      if (!dev || (action.kind === "cancel" && !action.requestId && !task)) return act(action);
+      const reply = actions.then(() => act(action));
+      actions = reply.then(() => undefined, () => undefined);
+      return reply;
+    },
     async close() {
       closed = true;
+      withdrawn.resolve();
       restartIntent += 1;
       if (prepare?.restart?.when === "now") return;
       if (candidate) await discard(candidate.root, candidate.job.id);
