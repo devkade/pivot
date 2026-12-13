@@ -43,7 +43,7 @@ The choice is fixed at creation; a later model request needs a new Ticket.
 
 A model whose `contextWindow` in models.json is larger than what its provider accepts is not compacted in time; set the real window.
 
-Where background compaction starts is `runtime.compaction.backgroundPercent`: a percent of the context window of the model Main reads, so one setting keeps its meaning when Main moves to a model of another window. `backgroundTokens` names the same start as a count of tokens below the blocking threshold (`window - reserveTokens`), which cannot follow such a move, and a settings file names one or the other, never both. Whichever names it, a start that would fall at the first token of a conversation — a token count larger than the window holds, a percent at or past the blocking threshold — is resolved to the earliest point a compaction still frees something, the recent context a summary keeps verbatim (`harness-settings.ts`'s `mainCompactionOf`, `packages/core/test/harness-policy.test.ts`).
+Where background compaction starts is `runtime.compaction.backgroundPercent`: a percent of the context window of the model Main reads, so one setting keeps its meaning when Main moves to a model of another window. `backgroundTokens` names the same start as a count of tokens below the blocking threshold (`window - reserveTokens`), which cannot follow such a move, and a settings file names one or the other, never both. A percent at or beyond the blocking threshold disables background compaction. Earlier starts are bounded by the recent context a summary keeps verbatim (`harness-settings.ts`'s `mainCompactionOf`, `packages/core/test/harness-policy.test.ts`).
 
 ### Compacting on request
 

@@ -124,5 +124,7 @@ export function mainCompactionOf(policy: MainCompactionPolicy | undefined, model
   const given = (fields: Partial<CompactionPolicy> | undefined): Partial<CompactionPolicy> =>
     Object.fromEntries(Object.entries(fields ?? {}).filter(([, value]) => value !== undefined));
   const resolved = given(withBackgroundTokens(general, contextWindow));
-  return { ...resolved, modelOverrides: { ...modelOverrides, [key]: { ...resolved, ...given(modelOverrides?.[key]) } } };
+  const overrides = given(modelOverrides?.[key]);
+  const effective = withBackgroundTokens({ ...general, ...overrides }, contextWindow);
+  return { ...resolved, modelOverrides: { ...modelOverrides, [key]: { ...given(effective), ...overrides } } };
 }
