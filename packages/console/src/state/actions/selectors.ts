@@ -8,7 +8,30 @@ import type { Agent, CatalogueItem, ConversationState, Entry, InboxReportRef, St
 export const roleOfView = (view: View): "main" | "executor" => (view.kind === "main" ? "main" : "executor");
 
 export function sortedEntries(conversation: ConversationState): Entry[] {
-  return [...conversation.entries.values()].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id, undefined, { numeric: true }));
+  const entries = [...conversation.entries.values()].map((entry) => {
+    const at = entry.report?.receivedAt ?? entry.at;
+    return at === entry.at ? entry : { ...entry, at };
+  });
+  entries.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id, undefined, { numeric: true }));
+
+  // Sequence is local to a Ticket. Comparing by sequence for some pairs and id for others would be non-transitive.
+  // Reorder only the slots of that Ticket's tied Reports, leaving intervening messages in place.
+  const ties = new Map<string, { index: number; seq: number; entry: Entry }[]>();
+  entries.forEach((entry, index) => {
+    const { at, report } = entry;
+    if (report?.ticketId === undefined || report.seq === undefined) return;
+    if (entries[index - 1]?.at !== at && entries[index + 1]?.at !== at) return;
+    const key = `${at}:${report.ticketId}`;
+    const group = ties.get(key) ?? [];
+    group.push({ index, seq: report.seq, entry });
+    ties.set(key, group);
+  });
+  for (const group of ties.values()) {
+    const indices = group.map(({ index }) => index);
+    group.sort((a, b) => a.seq - b.seq);
+    group.forEach(({ entry }, i) => { entries[indices[i] as number] = entry; });
+  }
+  return entries;
 }
 
 export function conversationIn(state: State, view: View): ConversationState {
