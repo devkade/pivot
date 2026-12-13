@@ -124,6 +124,10 @@ export interface State {
   inboxGroupsCollapsed: boolean;
   inboxGroupOpen: Map<string, boolean>;
   readProgressTabs: Set<string>;
+  // The Report tabs a follow-up request reached Main from, keyed by viewKey: each one keeps the page it was sent from,
+  // so another instruction can follow, and closes once the page shows something else (frame.ts). Not kept: the saved
+  // layout is the tabs themselves, and a reload opens them as any other tab.
+  closeOnLeave: Set<string>;
   // The finished section: how many Tickets the core holds in it, whether more remain past those read, and how many
   // pages of it the person asked for ("더 보기"). The in-flight section is always read whole.
   finished: { total: number; more: boolean };
@@ -253,6 +257,7 @@ export function initialState(saved: SavedChoices = {}): State {
     inboxGroupsCollapsed: saved.inboxGroupsCollapsed === true,
     inboxGroupOpen: new Map(),
     readProgressTabs: new Set(),
+    closeOnLeave: new Set(),
     finished: { total: 0, more: false },
     finishedPages: 1,
     theme: saved.theme === "light" || saved.theme === "dark" ? saved.theme : "system",

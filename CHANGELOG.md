@@ -31,6 +31,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
   (`report-language.test.ts`).
 - The update chip's popover closes when a person clicks anywhere else on the page, or presses Escape, instead of only from
   its own summary; a click inside it still keeps it open (`packages/e2e/test/console/update.e2e.test.ts`).
+- A Report's follow-up request keeps the Report's own tab, so several instructions can follow from the same place
+  without the page moving, and that tab leaves by itself once the person opens another tab or another Report: only the
+  tab they left closes, the view they opened stays, and a request that landed after they had already moved on closes
+  the tab they left behind. A send that failed, a Report nobody sent from, the tab they are still on and a pinned tab
+  change nothing, and 확인함 still closes its Report on the press
+  (`packages/console/test/report-tab-close.test.ts`, `packages/e2e/test/console/report-tab-close.e2e.test.ts`).
 
 ## 0.4.3 — 2026-12-13
 
