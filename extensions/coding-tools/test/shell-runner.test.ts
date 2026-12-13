@@ -195,6 +195,22 @@ test("either role reports a nonzero exit as an error result", async () => {
   }
 });
 
+for (const backgroundSeconds of [5, 0]) {
+  test(`bash reports silent exits to the model (backgroundSeconds=${backgroundSeconds})`, async () => {
+    const failed = await runBash({ role: "main", args: { command: "exit 1" }, backgroundSeconds });
+    assert.equal(failed.isError, true);
+    assert.match(failed.text, /\(no output, exit 1\)/);
+
+    const blank = await runBash({ role: "executor", args: { command: "printf ' \\n' >&2; exit 42" }, backgroundSeconds });
+    assert.equal(blank.isError, true);
+    assert.match(blank.text, /\(no output, exit 42\)/);
+
+    const success = await runBash({ role: "main", args: { command: "true" }, backgroundSeconds });
+    assert.equal(success.isError, false);
+    assert.equal(success.text, "(no output)");
+  });
+}
+
 test("either role hands a command past the threshold to the core as a job, and the result says to stop waiting", async () => {
   for (const role of ["main", "executor"] as const) {
     opened.length = 0;
