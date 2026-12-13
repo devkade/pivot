@@ -52,6 +52,26 @@ async function notesAbout(pivot: Started, ticketId: string): Promise<{ text: str
   return page.items.filter((entry) => entry.kind === "system" && entry.text.includes(line));
 }
 
+test("a scheduled delivery still steers even when the person queues messages", TEST_OPTIONS, async () => {
+  const executor = profileExecutor({ submit: true });
+  const source = sourceHandingOver();
+  const modes: unknown[] = [];
+  const pivot = await startPivot({
+    main: mainForFollowUps(), exec: execForFollowUps(), inputMode: "queue", sources: [source.extension],
+    executor: { ...executor.extension, deliver: async (ticket, input, context, delivery) => {
+      modes.push(delivery.whenBusy);
+      await executor.extension.deliver(ticket, input, context, delivery);
+    } },
+  });
+  try {
+    const { ticketId } = await newTicket(pivot, () => executor.whenStarted(1));
+    assert.deepEqual(await source.context().deliver(ticketId, tick("scheduled")), { kind: "delivered" });
+    assert.deepEqual(modes, ["steer"]);
+  } finally {
+    await pivot.stop();
+  }
+});
+
 test("deliver: one Trigger reaches the named Ticket once, in its own Thread, and Main gets one line", TEST_OPTIONS, async () => {
   const main = mainForFollowUps();
   const exec = execForFollowUps();
