@@ -4,7 +4,7 @@ import { freemem, totalmem } from "node:os";
 import { bool, int, obj, opt, str, type Static } from "@earendil-works/pi-schema";
 import { definePivotExtensionDefinition, type Activity, type ExtensionAPIs, type ExtensionStore, type HealthEntry, type HostServices } from "@pivot/extension-api";
 import { desktop } from "./desktop.ts";
-import { broadcast, registration } from "./push.ts";
+import { broadcast, hasDevices, registration } from "./push.ts";
 
 const flag = (description: string, fallback = false) => opt(bool({ description, default: fallback }));
 const settingsSchema = obj({
@@ -32,6 +32,22 @@ const labels = {
   update: ["업데이트 가능", "새 버전을 설치할 수 있습니다."],
   resources: ["메모리 경고", "호스트의 메모리 사용량이 기준에 도달했습니다."],
 } as const;
+
+// 64 base64url prefixes × 128 recent tags × 25 JSON bytes fit in less than a quarter of the entry store.
+// Core suppresses duplicate Report and fault commits. Keep update checks independent of busy Ticket traffic.
+const CLAIMS_PER_BUCKET = 128;
+async function claim(store: ExtensionStore, tag: string, update: boolean): Promise<boolean> {
+  let first = false;
+  await store.commit(update ? "sent-updates" : `sent-${tag[0]}`, (old = {}) => {
+    // The initial format used one object property per tag. Compact that bucket on its next write.
+    if (old.version !== undefined && old.version !== 1) throw new Error("Unsupported delivery history");
+    const tags = old.version === 1 ? old.tags as string[] : Object.keys(old);
+    first = !tags.includes(tag);
+    if (first) tags.push(tag);
+    return { version: 1, tags: tags.slice(-CLAIMS_PER_BUCKET) };
+  });
+  return first;
+}
 
 function silent(quiet: string | undefined, services: HostServices): boolean {
   if (!quiet) return false;
@@ -67,13 +83,10 @@ export function notifications(settings: Settings, services: HostServices, send =
         async function deliver(event: Event) {
           const kind = event.kind === "faulted" ? "failed" : event.kind;
           if (!(settings[kind] ?? ["question", "blocked", "ready", "failed"].includes(kind))) return;
+          const browser = settings.browser !== false && await hasDevices(store);
+          if ((!browser && !settings.mac) || signal.aborted) return;
           const tag = createHash("sha256").update(JSON.stringify([event.kind, event.id])).digest("base64url").slice(0, 22);
-          let first = false;
-          // Claim before external I/O. A crash can lose a banner, never repeat one.
-          await store.commit(`sent-${tag[0]}`, (old = {}) => {
-            first = !Object.hasOwn(old, tag);
-            return first ? { ...old, [tag]: true } : old;
-          });
+          const first = await claim(store, tag, kind === "update");
           if (!first || signal.aborted || silent(settings.quiet, services)) return;
           const [label, body] = labels[event.kind];
           const displayId = "displayId" in event ? event.displayId : undefined;
@@ -81,7 +94,7 @@ export function notifications(settings: Settings, services: HostServices, send =
           const id = encodeURIComponent(event.ticketId ?? "");
           const path = !id ? "#/main" : (kind === "ready" || kind === "failed") && "seq" in event && event.seq ? `#/report/${id}/${event.seq}` : `#/ticket/${id}`;
           if (settings.mac) track("macOS", send.desktop(title, body, path, services.consolePort?.(), signal));
-          if (settings.browser !== false) track("browser", send.broadcast(store, JSON.stringify({ title, body, path, tag })));
+          if (browser) track("browser", send.broadcast(store, JSON.stringify({ title, body, path, tag })));
         }
         const unsubscribe = context.observe((event) => {
           if (event.version === 1 && Object.hasOwn(labels, event.kind)) track("activity", deliver(event));

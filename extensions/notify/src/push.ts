@@ -1,7 +1,7 @@
 // Web Push enrollment, encryption and disposal of expired subscriptions.
 import { ECDH } from "node:crypto";
 import webpush, { type PushSubscription } from "web-push";
-import type { ExtensionStore, WebhookAPI } from "@pivot/extension-api";
+import { STORE_MAX_BYTES, storeBytes, type ExtensionStore, type WebhookAPI } from "@pivot/extension-api";
 
 type Devices = {
   version: 1;
@@ -50,7 +50,10 @@ export function registration(current: () => ExtensionStore | undefined): Webhook
         await store.commit("devices", (value) => {
           const state = devices(value);
           state.subscriptions = state.subscriptions.filter((other) => other.endpoint !== item.endpoint);
-          if (request.query.remove !== "1") state.subscriptions.push(item);
+          if (request.query.remove !== "1") {
+            state.subscriptions.push(item);
+            if (storeBytes({ devices: state }) > STORE_MAX_BYTES / 2) throw new Error("Device storage full");
+          }
           return state;
         });
         return { status: 200 };
@@ -59,6 +62,12 @@ export function registration(current: () => ExtensionStore | undefined): Webhook
       }
     },
   }] };
+}
+
+/** No browser delivery claim is needed before the first registration. */
+export async function hasDevices(store: ExtensionStore): Promise<boolean> {
+  const value = await store.read("devices");
+  return value !== undefined && devices(value).subscriptions.length > 0;
 }
 
 /** Attempt each device independently and surface failures without including endpoints. */

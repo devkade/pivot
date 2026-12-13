@@ -23,13 +23,12 @@ test("committed reports reach one device adapter across reload and SQLite reopen
       return trigger ? call("create_ticket", { triggerRef: trigger.ref, brief: "check notifications" }) : say("");
     });
     const extensionSet = () => {
-      const triggerApi = notifications({}, createFakeHostServices(), {
-        async desktop() { assert.fail(); },
-        async broadcast(_store, message) {
-          const banner = JSON.parse(message);
-          paths.push(banner.path);
-          titles.push(banner.title);
+      const triggerApi = notifications({ mac: true, browser: false }, createFakeHostServices(), {
+        async desktop(title, _body, path) {
+          paths.push(path);
+          titles.push(title);
         },
+        async broadcast() { assert.fail(); },
       }).trigger!;
       const off = generation === "off";
       return {
