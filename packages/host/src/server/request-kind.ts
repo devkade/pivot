@@ -54,6 +54,8 @@ export type Request =
   | { readonly kind: "abort"; readonly target: "main" }
   // A person's `/clear`: Main's context starts over, and nothing durable is dropped (the console's /clear command).
   | { readonly kind: "clear"; readonly requestId: string }
+  // A person takes one of their own messages back while it still waits: Main's relay, or a Ticket's delivery.
+  | { readonly kind: "withdraw"; readonly ticketId?: string; readonly clientMessageId: string }
   | CompactionRequest
   // A person stops one Ticket for good: the core's `stop`, the call Main's stop_ticket makes.
   | { readonly kind: "stop-ticket"; readonly ticketId: string }
@@ -131,6 +133,7 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   deliver: true,
   answer: true,
   configure: true,
+  withdraw: true,
   webhook: true,
 };
 
@@ -174,5 +177,6 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   deliver: "person",
   answer: "person",
   configure: "person",
+  withdraw: "person",
   webhook: "push",
 };

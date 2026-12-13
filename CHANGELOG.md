@@ -7,6 +7,26 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- A person's own message can join a turn that is already going instead of waiting for it: `input.mode` in the settings
+  file is `queue` (wait for the run to end, the default and what every message did before) or `steer` (be read at that
+  run's next tool boundary, so the words change the course of the run being watched), the Settings page's Input section
+  writes the same key and applies it without a restart, and the choice reaches the Main Session and a Ticket's Executor
+  alike. A delivery to an Executor carries the mode in `Delivery.whenBusy` of the extension API, so an Executor that owns
+  a Durable conversation hands it to `submit` rather than deciding for the person
+  (`packages/core/test/input-mode.test.ts`, `packages/host/test/input-panel.test.ts`).
+- One message can take the other way than the setting: Option+Enter (Alt+Enter) in the composer sends that message with
+  the mode `input.mode` does not use, exactly as pi's Alt+Enter follows up instead of steering, and it works the same way
+  to Main and into a Ticket's Executor. The message's own mode is a field of the call (`mode`, `other` for the opposite),
+  so the composer shows Queue or Steering above the field until the conversation takes each message. The panel scrolls
+  after three messages. Use × to cancel one waiting message or the pencil to recall it beside the current draft. Both
+  actions wait for Main or the built-in Executor to confirm withdrawal (`packages/e2e/test/user/withdraw.e2e.test.ts`,
+  `packages/e2e/test/console/pending-input.e2e.test.ts`).
+
+### Changed
+
+- The `후속 요청 N` count on Main's head is gone: it counted follow-up requests this page sent from a Report's document,
+  which told a person nothing they could act on. Sending a follow-up from a Report, handling the Report, and Main's
+  conversation refreshing all work as before.
 - The header's update chip now updates a checkout by a person's own choice, in two steps. It follows one channel —
   `main` for an installed release, `dev` for a development checkout, or whichever `update.channel` names — and shows the
   channel's newest version, what is installed or checked out here, and the version the running process was started from,

@@ -24,40 +24,31 @@ function clearSendDestination(ctx: Context, view: View): void {
   }
 }
 
-/**
- * The person's own words in one entry, or `undefined` when the entry is the model's line, a tool's step or a Report: only
- * the person's message can take a waiting row.
- */
-function carriedWords(entry: Entry): string | undefined {
-  if (entry.kind === "assistant" || entry.kind === "tool_call" || entry.kind === "tool_result" || entry.report !== undefined) return undefined;
-  const text = entry.text ?? "";
-  return text === "" ? undefined : text;
+/** New hosts identify a message even when Steering overtakes identical Queue text. Older hosts sent just the words. */
+function carries(entry: Entry, input: { id: string; text: string }): boolean {
+  if (entry.triggerRef !== undefined) return entry.triggerRef === `user:${input.id}`;
+  if (entry.kind !== "user" && entry.kind !== "trigger") return false;
+  const text = entry.text;
+  return text === input.text || text?.endsWith(`\n\n${input.text}`) === true;
 }
 
-/**
- * Whether the entries the page holds beyond `held` already carry `text`: the conversation took the message while its send
- * was still out, so the row it would add now would never go. `held` is the entry ids the page had when the request left.
- */
-export function tookWords(conversation: ConversationState, text: string, held: ReadonlySet<string>): boolean {
+/** Checks for an entry that arrived ahead of its acknowledgement. */
+export function tookWords(conversation: ConversationState, input: { id: string; text: string }, held: ReadonlySet<string>): boolean {
   for (const entry of conversation.entries.values()) {
     if (held.has(entry.id)) continue;
-    if (carriedWords(entry)?.includes(text)) return true;
+    if (carries(entry, input)) return true;
   }
   return false;
 }
 
-/**
- * Drops the waiting rows whose message the conversation has now taken: an entry that is the person's own words carries
- * them, and the oldest row that matches goes, so two identical messages are cleared in the order they were sent.
- */
+/** A replayed entry must never clear a second row. */
 function takePending(conversation: ConversationState, entries: readonly Entry[]): boolean {
   const pending = conversation.pending;
   if (pending === undefined || pending.length === 0) return false;
   const taken = new Set<string>();
   for (const entry of entries) {
-    const text = carriedWords(entry);
-    if (text === undefined) continue;
-    const hit = pending.find((each) => !taken.has(each.id) && text.includes(each.text));
+    if (conversation.entries.has(entry.id)) continue;
+    const hit = pending.find((each) => !taken.has(each.id) && carries(entry, each));
     if (hit !== undefined) taken.add(hit.id);
   }
   if (taken.size === 0) return false;

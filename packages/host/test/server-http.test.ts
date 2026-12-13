@@ -62,6 +62,10 @@ function fakeCore(): ConsoleCore {
       jobCalls.push(`clear ${JSON.stringify(input)}`);
       return { result: "queued", at: 5_000 };
     },
+    withdraw: async (input: unknown) => {
+      jobCalls.push(`withdraw ${JSON.stringify(input)}`);
+      return { result: "withdrawn" };
+    },
     inbox: async (action: unknown) => {
       inboxCalls.push(action);
       return inboxAnswer;
@@ -687,6 +691,22 @@ test("POST /api/clear reaches the core, and needs an Origin like every write a p
     assert.equal(cleared.status, 200);
     assert.deepEqual(cleared.json(), { result: "queued", at: 5_000 }, "the core's answer, queued or cleared, reaches the page");
     assert.deepEqual(jobCalls, ['clear {"requestId":"c1"}']);
+  });
+});
+
+test("POST /api/withdraw reaches the core with the console's own source, for Main or for one Ticket", async () => {
+  jobCalls.length = 0;
+  await withServer({}, async (server) => {
+    const plain = { "content-type": "application/json" };
+    const body = JSON.stringify({ clientMessageId: "m2" });
+    assert.equal((await send(server.port, "/api/withdraw", { method: "POST", headers: loopback(server, plain), body })).status, 403, "a write with no Origin");
+    const origin = { ...plain, origin: `http://127.0.0.1:${server.port}` };
+    const main = await send(server.port, "/api/withdraw", { method: "POST", headers: loopback(server, origin), body });
+    assert.equal(main.status, 200);
+    assert.deepEqual(main.json(), { result: "withdrawn" }, "the core's answer reaches the page");
+    const ticket = await send(server.port, "/api/withdraw", { method: "POST", headers: loopback(server, origin), body: JSON.stringify({ ticketId: "T1", clientMessageId: "m3" }) });
+    assert.equal(ticket.status, 200);
+    assert.deepEqual(jobCalls, ['withdraw {"conversation":"main","source":{"entry":"user"},"triggerId":"m2"}', 'withdraw {"conversation":{"ticketId":"T1"},"source":{"entry":"user"},"triggerId":"m3"}']);
   });
 });
 

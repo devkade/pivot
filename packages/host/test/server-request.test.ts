@@ -73,6 +73,10 @@ test("parseRequest: the routes a person has, and the bounds on each", () => {
     assert.equal(refused.ok === false && refused.error.code, "invalid_input", JSON.stringify(body).slice(0, 60));
   }
   assert.equal(get("/api/clear").ok, false, "a clear is a POST");
+  assert.deepEqual(post("/api/withdraw", { ticketId: "t1", clientMessageId: "m1" }), { ok: true, request: { kind: "withdraw", ticketId: "t1", clientMessageId: "m1" } });
+  for (const body of [{}, { clientMessageId: "" }, { clientMessageId: "m", ticketId: "" }]) {
+    assert.equal(post("/api/withdraw", body).ok, false);
+  }
   assert.deepEqual(post("/api/tickets/t-1/stop", {}), { ok: true, request: { kind: "stop-ticket", ticketId: "t-1" } });
 
   assert.deepEqual(get("/api/compaction"), { ok: true, request: { kind: "compaction", conversation: "main" } }, "Main by default");
@@ -290,6 +294,7 @@ test("parseRequest: one row per route, and every kind in the union has one", () 
     ["POST", "/api/deliver", { ticketId: "t-1", text: "hi", clientMessageId: "m1" }, "deliver"],
     ["POST", "/api/answer", { ticketId: "t-1", answers: [{ questionId: "q1", text: "x" }], clientMessageId: "m1" }, "answer"],
     ["POST", "/api/agent", { conversation: "main" }, "configure"],
+    ["POST", "/api/withdraw", { clientMessageId: "m1" }, "withdraw"],
   ];
   const reached = new Set<string>();
   for (const [method, target, body, kind] of rows) {

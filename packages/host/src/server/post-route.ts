@@ -155,6 +155,14 @@ const POST_ROUTES: readonly PostRoute[] = [
     },
   },
   { pattern: /^\/api\/clear$/, build: (_match, _query, body) => ({ kind: "clear", requestId: textField(body, "requestId", BOUNDS.id) }) },
+  // A person takes a message back before the conversation places it: nothing is run, nothing is hidden.
+  {
+    pattern: /^\/api\/withdraw$/,
+    build: (_match, _query, body) => {
+      const ticketId = optionalTextField(body, "ticketId", BOUNDS.id);
+      return { kind: "withdraw", ...(ticketId === undefined ? {} : { ticketId }), clientMessageId: textField(body, "clientMessageId", BOUNDS.id) };
+    },
+  },
   {
     pattern: /^\/api\/say$/,
     build: (_match, _query, body) => {

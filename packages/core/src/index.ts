@@ -90,6 +90,8 @@ export type { FailedReceipt, PendingReceipt, PivotStatus, StatusOptions, ThreadL
 export type { BuiltinExecutorOptions, ExecutorEntryOptions, LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./runtime.ts";
 /** The settings file's `input.mode`, and one message's own pick of it: how a person's message reaches a running turn. */
 export type { InputChoice, InputMode } from "./input-mode.ts";
+/** Taking a person's message back before the conversation places it, and what the conversation answered. */
+export type { WithdrawInput, WithdrawResult } from "./api.ts";
 /** The three values a message's `mode` may name, in the order a surface offers them. */
 export { INPUT_CHOICES } from "./input-mode.ts";
 export type { TicketWorkspace, Workspaces, DoneChecks, DoneCheckResult } from "./options.ts";

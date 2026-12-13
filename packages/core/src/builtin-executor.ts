@@ -92,7 +92,7 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions, core: Bui
   // The loop running per Ticket and the conversation handle it drives. A reopen in the same process (the object survives)
   // hands a new handle: the old loop is cancelled and the loop re-walked on the new one.
   // A delivery's loop takes over the Ticket's entry (the newest run is the one to watch) and keeps the Assignment number.
-  type Entry = { readonly conversation: ExecutorConversation; readonly number: number; cancelled: boolean; readonly wake: AbortController };
+  type Entry = { run?: ExecutorRun; readonly conversation: ExecutorConversation; readonly number: number; cancelled: boolean; readonly wake: AbortController };
   const running = new Map<string, Entry>();
   const stopped = new Set<string>();
   const loops = new Set<Promise<void>>();
@@ -150,7 +150,7 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions, core: Bui
       // Same handle and same Assignment: already running. A higher number on the same handle is a Resume: a new Assignment.
       if (current?.conversation === conversation && current.number === number) return;
       if (current) cancel(current);
-      const entry = { conversation, number, cancelled: false, wake: new AbortController() };
+      const entry: Entry = { conversation, number, cancelled: false, wake: new AbortController() };
       running.set(ticketId, entry);
       stopped.delete(ticketId);
       const release = () => {
@@ -165,6 +165,7 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions, core: Bui
         // An Assignment whose own text carries the brief (a retry on another Executor does) needs no second copy.
         const briefLost = assignment.firstBrief !== undefined && !assignment.brief.includes(assignment.firstBrief) && !(await conversation.reads(assignment.firstBrief));
         run = await conversation.submit(assignmentInput(assignment, briefLost), `assign:${number}`);
+        entry.run = run;
       } catch (error) {
         release();
         throw error;
@@ -191,10 +192,16 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions, core: Bui
       // dedupes in the core across restarts, so a delivery driven twice is written once. The person's words go in exactly as
       // they arrived: the Ticket's language is a line of the conversation's instructions (place.ts `instructionsOf`), not a
       // sentence appended to every message.
-      const run = await conversation.submit(input, `deliver:${delivery.key}`, { whenBusy: delivery.whenBusy ?? "steer" });
+      const deliveryRun = await conversation.submit(input, `deliver:${delivery.key}`, { whenBusy: delivery.whenBusy ?? "steer" });
       const current = running.get(ticketId);
       if (current) cancel(current);
-      const entry = { conversation, number: current?.number ?? 0, cancelled: false, wake: new AbortController() };
+      // A withdrawn delivery never takes a turn. Keep watching the preceding run in that case, including when
+      // several deliveries are withdrawn in reverse order and the original Assignment still owes a Report.
+      const previous = current?.run;
+      const run = previous === undefined ? deliveryRun : {
+        outcome: deliveryRun.outcome.then((result) => result.status === "aborted" && !result.reported ? previous.outcome : result),
+      };
+      const entry = { conversation, run, number: current?.number ?? 0, cancelled: false, wake: new AbortController() };
       running.set(ticketId, entry);
       const loop = runSelfCheck({
         ticketId,

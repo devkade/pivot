@@ -1,6 +1,8 @@
 // The shapes the page reads from the host's API, as far as the page uses them. The host owns the real types; the page
 // is a browser bundle and imports none of them, so a field the page does not read is not listed.
 
+import type { Attachment } from "./attachments.ts";
+
 /**
  * The views a person can open: Main, All, one Ticket, the job list as a body tab, one accepted Report as its own
  * document, or a new tab (v29p's 새 탭, a few ways in to the Inbox and Main). A Report is named by its Ticket and its
@@ -117,6 +119,7 @@ export interface Usage {
 
 /** One conversation entry as `/api/history` and `/api/follow` serve it. `tag` and `role` are the page's own (the All view). */
 export interface Entry {
+  readonly triggerRef?: string;
   readonly id: string;
   readonly at: number;
   readonly kind: string;
@@ -359,6 +362,7 @@ export type MessageChoice = MessageMode | "other";
 
 /** A message this page sent that the conversation has not taken yet: the mode the host answered with, and its words. */
 export interface PendingInput {
+  readonly images?: readonly Attachment[];
   /** The id the page posted it under; unique per message, so two identical texts stay two rows. */
   readonly id: string;
   readonly text: string;

@@ -50,11 +50,12 @@ function renderEntry(entry: EntryRecord): ConversationEntry[] {
   const message = entry.model?.[0];
   const at = (message as { timestamp?: number } | undefined)?.timestamp ?? 0;
   const id = String(entry.id);
-  if (entry.kind === "pivot.trigger") {
-    const data = entry.data as { text?: unknown; images?: unknown } | undefined;
+  if (entry.kind === "pivot.trigger" || entry.kind === "pivot.delivery") {
+    const data = entry.data as { text?: unknown; images?: unknown; triggerRef?: unknown } | undefined;
+    const ref = typeof data?.triggerRef === "string" ? { triggerRef: data.triggerRef } : {};
     const text = typeof data?.text === "string" ? data.text : textOf(message);
     const images = imageRefsOf(data?.images);
-    return [{ id, at, kind: "trigger", text, ...(images === undefined ? {} : { images }) }];
+    return [{ id, at, kind: "trigger", text, ...ref, ...(images === undefined ? {} : { images }) }];
   }
   // The user's message went straight to a Ticket's Executor, not to Main: Main's own conversation holds only the notice, so it
   // reads as a note rather than as something a person said in a thread (pivot.trigger, above).

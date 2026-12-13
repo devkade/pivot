@@ -2,7 +2,7 @@ import { Fragment } from "react";
 import { conversationsOf } from "../state/actions/selectors.ts";
 import { useStore, useTick } from "../lib/hooks.ts";
 import { viewKey } from "../state/store.ts";
-import type { PendingInput, View, Working } from "../state/types.ts";
+import type { View, Working } from "../state/types.ts";
 
 function words(working: Working): string {
   switch (working.kind) {
@@ -19,35 +19,7 @@ function Spinner() {
   return <span aria-hidden="true" className="working-spinner inline-block size-3 shrink-0 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin-fast" />;
 }
 
-/** What one waiting message is waiting for, in the person's own terms. */
-function waitingWords(mode: PendingInput["mode"]): string {
-  switch (mode) {
-    case "queue": return "대기 중 · 지금 턴이 끝나면 처리";
-    case "steer": return "대기 중 · 다음 도구 경계에서 반영";
-    default: return "대기 중";
-  }
-}
-
-/** The first line of what was sent, so two waiting messages are told apart without unfolding anything. */
-function firstLine(text: string): string {
-  const [line = ""] = text.split("\n");
-  return line.length > 80 ? `${line.slice(0, 80)}…` : line;
-}
-
-/** The waiting rows of one conversation, oldest first: what each sent message is waiting for, and the start of its words. */
-export function PendingLines({ pending }: { readonly pending: readonly PendingInput[] }) {
-  return <>{pending.map((input) => <PendingLine key={input.id} input={input} />)}</>;
-}
-
-function PendingLine({ input }: { readonly input: PendingInput }) {
-  return <div className="conv-pending flex items-center gap-2 py-1 font-mono text-xs text-mute" data-mode={input.mode ?? "unknown"}>
-    <Spinner />
-    <span className="pending-state shrink-0">{waitingWords(input.mode)}</span>
-    <span className="pending-text min-w-0 truncate text-faint">{firstLine(input.text)}</span>
-  </div>;
-}
-
-/** The conversation's own line for a session's work, and for each message of the person's it has not taken yet. */
+/** The conversation's own line for a session's work: the waiting messages are the composer's dock (pending-dock.tsx). */
 export function WorkingIndicator({ view }: { readonly view: View }) {
   const { state } = useStore("conversation");
   const sentTo = state.conversations.get(viewKey(view))?.sentTo;
@@ -57,12 +29,8 @@ export function WorkingIndicator({ view }: { readonly view: View }) {
     const conversation = state.conversations.get(key);
     const working = conversation?.working;
     const label = key === viewKey(view) ? undefined : source.kind === "main" ? "Main" : source.kind === "ticket" ? state.tickets.find((ticket) => ticket.ticketId === source.id)?.displayId ?? "Ticket" : undefined;
-    const pending = conversation?.pending ?? [];
-    // One key per conversation: the rows of both lists belong to it, and a re-render must not renumber them.
-    return <Fragment key={key}>
-      <PendingLines pending={pending} />
-      {working === undefined ? null : <WorkingLine working={working} label={label} />}
-    </Fragment>;
+    // One key per conversation, so a re-render never renumbers what follows it.
+    return <Fragment key={key}>{working === undefined ? null : <WorkingLine working={working} label={label} />}</Fragment>;
   })}</>;
 }
 
