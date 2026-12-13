@@ -159,7 +159,7 @@ let host: PivotHost | undefined;
 // A new process from the supervisor: the same request the page's Extensions panel makes, through the gate a code change
 // passes. Without a supervisor nothing listens, and a person restarts Pivot themselves.
 function requestSwap(reason: string): boolean {
-  if (!supervised) return false;
+  if (!supervised || !process.connected) return false;
   log(`pivot: ${reason}; asking the supervisor for a new process`);
   send({ type: "swap-requested", reason });
   return true;
@@ -195,7 +195,7 @@ const updatePanel =
         running,
         run: runInCheckout,
         hold: updateHold,
-        swap: (reason) => requestSwap(reason),
+        ...(supervised ? { swap: requestSwap } : {}),
         busy: () => busy(),
         ...(releaseWatch === undefined ? {} : { newest: () => releaseWatch.read() }),
         ...(released ? { releaseUpdate: async () => launchReleaseUpdate({ paths: releasePathsOf({ log: join(LOG_DIR, "pivot-update.log") }) }) } : {}),

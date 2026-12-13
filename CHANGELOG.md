@@ -54,6 +54,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
   (`report-language.test.ts`).
 - The update chip's popover closes when a person clicks anywhere else on the page, or presses Escape, instead of only from
   its own summary; a click inside it still keeps it open (`packages/e2e/test/console/update.e2e.test.ts`).
+- Long checkout updates keep the clone locked. Canceling and requeuing a restart now honors the last choice,
+  refused launches and restarts can be retried, and a foreground host asks for a manual restart. An open Console
+  hides the update chip when a rollback restores the read-only API (#613, #610, #611, #612).
 - A Report's follow-up request keeps the Report's own tab, so several instructions can follow from the same place
   without the page moving, and that tab leaves by itself once the person opens another tab or another Report: only the
   tab they left closes, the view they opened stays, and a request that landed after they had already moved on closes
@@ -66,6 +69,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - The console keeps long pastes across reloads and warns when storage is full. Switching to a question answer keeps
   unsupported attachments in the draft. Image pastes share one message limit, show partial refusals, and leave only
   new pictures after a successful send (#551, #552, #553, #558, #559, #602).
+- The Extensions panel can list and save relative packages that load at startup (#593). `pivot prompts` shows
+  each role's skills even when the skills entry has a custom ID (#603).
 - Discord now retries a channel's first live message if Pivot could not accept it after a failed startup read.
   A pending retry of that read no longer blocks delivery or leaves the channel marked behind
   (`extensions/messenger/test/catch-up.test.ts`, #587).

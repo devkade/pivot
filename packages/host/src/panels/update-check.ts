@@ -10,7 +10,8 @@
 
 import { execFile } from "node:child_process";
 import type { Dirent } from "node:fs";
-import { open, readdir, readFile, rename, rm, stat, utimes } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, readdir, readFile, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 
 /** One `git fetch origin` per checkout per hour, however many Pivots run from it. */
@@ -287,52 +288,63 @@ export function addedBullets(diff: string, limit = NOTES): readonly string[] {
   return bullets.filter((bullet) => bullet !== "").slice(0, limit);
 }
 
-/**
- * Takes the clone-wide lock one writer holds at a time, so several Pivots on one clone fetch, or apply an update, one at
- * a time. A lock left by a process that died is moved aside (a rename, so two Pivots clearing it cannot delete a live
- * one); a lock a running process holds is not waited for, since the hourly gate makes the next read do the work anyway.
- */
-async function takeLock(path: string, now: number): Promise<boolean> {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      const handle = await open(path, "wx");
-      try {
-        await handle.writeFile(`${process.pid} ${now}\n`);
-      } finally {
-        await handle.close();
-      }
-      return true;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") return false;
-      const at = await mtimeOf(path);
-      if (at !== undefined && now - at < LOCK_STALE_MS) return false;
-      const aside = `${path}.${process.pid}`;
-      await rename(path, aside)
-        .then(() => rm(aside, { force: true }))
-        .catch(() => undefined);
-    }
-  }
-  return false;
-}
-
-/**
- * One checkout's writer: the fetch and an apply take it, and an apply keeps it fresh for as long as it runs, so the
- * stale rule still says something only about a writer that died. `taken: false` is not an error: another Pivot holds it.
- */
+/** A fetch and an apply share one writer per clone. */
 export interface UpdateLock {
   readonly taken: boolean;
-  /** Say the holder is alive, so a long install is not read as a lock left behind. */
-  refresh(): Promise<void>;
+  refresh(now?: number): Promise<void>;
   release(): Promise<void>;
 }
 
-/** The clone-wide lock a fetch and an apply both take; `taken` false means another writer holds it now. */
+// Publish a nonempty directory by rename. A second rename cannot replace it until the exact lease inside
+// is removed. Renewal renames that lease, so an expiry racing the heartbeat can only unlink the old name.
+async function removeLease(path: string, lease: string): Promise<void> {
+  await unlink(join(path, lease));
+  await rmdir(path).catch(() => undefined); // A new nonempty directory may already have replaced the empty one.
+}
+
+async function reclaimExpired(path: string, now: number): Promise<void> {
+  const current = await stat(path).catch(() => undefined);
+  if (!current) return;
+  if (current.isFile()) {
+    // Earlier releases wrote a regular file. unlink cannot remove a new directory.
+    if (now - current.mtimeMs >= LOCK_STALE_MS) await unlink(path);
+    return;
+  }
+  const [lease] = await readdir(path);
+  if (lease === undefined) return;
+  const stamp = /^(\d+)-[a-f0-9-]+$/.exec(lease)?.[1];
+  if (stamp !== undefined && now - Number(stamp) >= LOCK_STALE_MS) await removeLease(path, lease);
+}
+
+/** Try once to become the clone’s writer, reclaiming an expired lease if present. */
 export async function takeUpdateLock(path: string, now: number): Promise<UpdateLock> {
-  const taken = await takeLock(path, now);
+  let lease = `${now}-${randomUUID()}`;
+  const staging = `${path}.${lease}`;
+  try {
+    await reclaimExpired(path, now);
+    await mkdir(staging);
+    await writeFile(join(staging, lease), "");
+    await rename(staging, path);
+  } catch {
+    await rm(staging, { recursive: true, force: true }).catch(() => undefined);
+    return { taken: false, async refresh() {}, async release() {} };
+  }
+  // A final release waits for an in-flight heartbeat to publish its new name.
+  let pending = Promise.resolve();
   return {
-    taken,
-    refresh: () => (taken ? utimes(path, new Date(now), new Date(now)).catch(() => undefined) : Promise.resolve()),
-    release: () => (taken ? rm(path, { force: true }) : Promise.resolve()),
+    taken: true,
+    refresh(at = Date.now()) {
+      pending = pending.then(async () => {
+        const next = `${at}-${randomUUID()}`;
+        await rename(join(path, lease), join(path, next));
+        lease = next;
+      }).catch(() => undefined);
+      return pending;
+    },
+    release() {
+      pending = pending.then(() => removeLease(path, lease)).catch(() => undefined);
+      return pending;
+    },
   };
 }
 

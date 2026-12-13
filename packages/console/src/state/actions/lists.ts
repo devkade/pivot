@@ -93,7 +93,11 @@ export async function refreshUpdate(ctx: Context): Promise<void> {
     const info = await ctx.client.request<UpdateInfo>("/api/update");
     // The shape is checked here, at the boundary: the chip maps these lists as it draws, and an answer from another
     // version must leave no chip rather than throw inside a render.
-    if (typeof info?.kind !== "string" || typeof info.checkedAt !== "number" || !Array.isArray(info.commits) || !Array.isArray(info.notes) || !Array.isArray(info.needs)) {
+    if (
+      typeof info?.kind !== "string" || typeof info.checkedAt !== "number" ||
+      typeof info.versions !== "object" || info.versions === null || Array.isArray(info.versions) ||
+      !Array.isArray(info.commits) || !Array.isArray(info.notes) || !Array.isArray(info.needs)
+    ) {
       throw new Error("no update state");
     }
     ctx.state.update = info;

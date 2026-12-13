@@ -476,12 +476,11 @@ export async function readStatusSettings(path = configPath()): Promise<{ timeZon
 
 export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<LoadedConfig> {
   const path = options.path ?? configPath(options.env);
-  const importPackage = options.importPackage ?? ((specifier: string) => import(specifier));
   const root = await readValidatedRoot(path);
   const promptSource = promptSourceOf(root, path);
   // The host's own agent entries join the file's before anything is imported, so a settings file that names none still
   // gets today's tools and `enabled: false` on one of them is the way to drop one (agent-entries.ts).
-  const entries = await loadExtensionEntries(withDefaultAgentEntries(root.extensions), path, importPackage);
+  const entries = await loadExtensionEntries(withDefaultAgentEntries(root.extensions), path, options.importPackage);
   if (root.main?.replyGuard !== undefined) {
     throw new ConfigError(
       "invalid",
@@ -577,7 +576,7 @@ export async function loadExtensionEntries(
     >
   >,
   path: string,
-  importPackage: (specifier: string) => Promise<unknown>,
+  importPackage: (specifier: string) => Promise<unknown> = (specifier) => import(specifier),
 ): Promise<LoadedEntry[]> {
   const entries: LoadedEntry[] = [];
   for (const [entryId, entry] of Object.entries(extensions)) {

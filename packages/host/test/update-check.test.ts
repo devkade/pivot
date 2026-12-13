@@ -18,11 +18,43 @@ import {
   parseCounts,
   readUpdateState,
   runningVersion,
+  takeUpdateLock,
   type Git,
 } from "../src/panels/update-check.ts";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "pivot-update-")));
 after(() => rmSync(dir, { recursive: true, force: true }));
+
+test("a heartbeat keeps a long apply exclusive beyond the original expiry", async (t) => {
+  const path = join(dir, "long.lock");
+  const start = Date.now();
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  const writer = await takeUpdateLock(path, start);
+  assert.ok(writer.taken);
+  t.mock.timers.tick(590_000);
+  await writer.refresh();
+  t.mock.timers.tick(11_000);
+  assert.equal((await takeUpdateLock(path, Date.now())).taken, false);
+  await writer.release();
+});
+
+test("only one contender takes an expired lock and its predecessor cannot renew or release it", async () => {
+  const path = join(dir, "expired.lock");
+  const start = Date.now();
+  const old = await takeUpdateLock(path, start);
+  assert.ok(old.taken);
+  const at = start + 601_000;
+  const contenders = await Promise.all(Array.from({ length: 8 }, () => takeUpdateLock(path, at)));
+  assert.equal(contenders.filter((lock) => lock.taken).length, 1);
+  await old.refresh(at + 590_000);
+  assert.equal((await takeUpdateLock(path, at + 1)).taken, false);
+  await old.release();
+  assert.equal((await takeUpdateLock(path, at + 2)).taken, false);
+  const next = await takeUpdateLock(path, at + 601_000);
+  assert.ok(next.taken, "the former owner did not extend the replacement lease");
+  await Promise.all(contenders.map((lock) => lock.release()));
+  await next.release();
+});
 
 // Run from a git hook, GIT_DIR and its kin point at the repository being committed: every fixture command would then
 // commit into it. The fixtures run with none of them (this file runs in its own process).
