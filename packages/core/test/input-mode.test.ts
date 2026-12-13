@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
+import { entryId, threadKey, type Trigger, type WatchdogFactory } from "@pivot/extension-api";
 import { call, CONSOLE_SOURCE, consoleTrigger, deferred, parseTrigger, say, scripted, withPivot, withTimeout, type Last, type Scripted } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
@@ -102,6 +103,36 @@ test("one message can take the other mode than the setting, and the call says wh
   assert.equal(await modeOfOneMessage("other", "queue"), "steer", "Option+Enter is the opposite of the setting");
   assert.equal(await modeOfOneMessage("other", "steer"), "queue");
   assert.equal(await modeOfOneMessage("steer", "steer"), "steer", "naming the setting's own mode changes nothing");
+});
+
+test("a Watchdog's notice keeps its queue however input.mode steers", OPTIONS, async () => {
+  const { main, gate, started } = gatedMain();
+  // A Watchdog hands the core a notice the way it does in production: through its own receive, with no person behind it.
+  let notice: ((trigger: Trigger) => Promise<unknown>) | undefined;
+  const factory: WatchdogFactory = () => ({
+    kind: "watchdog",
+    name: "input-mode-watchdog",
+    start: async (receive) => {
+      notice = receive;
+      return { stop: async () => undefined };
+    },
+  });
+  await withPivot({ main, executor: createFakeExecutor(), inputMode: "steer", watchdogs: [factory] }, async ({ core }) => {
+    await withTimeout(
+      (async () => {
+        while (notice === undefined) await new Promise((resolve) => setTimeout(resolve, 5));
+      })(),
+      "the Watchdog to start",
+    );
+    await core.receive(consoleTrigger("first", "apple"));
+    await withTimeout(started.promise, "the first Main request");
+    await notice!({ source: { entry: entryId("input-mode-watchdog") }, triggerId: "w1", threadKeys: [threadKey("discord:home")], author: { id: "watchdog" }, text: "the build is late", addressed: true, receivedAt: Date.now(), raw: {} } as never);
+    gate.resolve();
+    await withTimeout(main.whenCalls(2), "the held run's second request");
+    assert.doesNotMatch(read(main.conversations[1] ?? []), /the build is late/, "an automatic notice is not placed at the boundary of the run that was going");
+    await withTimeout(main.whenCalls(3), "the notice's own run");
+    assert.match(read(main.conversations[2] ?? []), /the build is late/, "it waits for the next run, as it always has");
+  });
 });
 
 test("a delivery to a Ticket's Executor carries the person's mode", OPTIONS, async () => {
