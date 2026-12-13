@@ -24,6 +24,15 @@ test("deliver submits under deliver:<key> with whenBusy steer", async () => {
   ]);
 });
 
+test("deliver queues when the core marks the handoff followUp, and still joins by default", async () => {
+  const { adapter, base } = harness();
+  adapter.driver.script("t1", [ready]);
+  await adapter.extension.deliver("t1", "wait your turn", base, { key: "trigger:queued", whenBusy: "followUp" });
+  await adapter.driver.settle();
+  const submissions = adapter.conversationFor("t1").submissions;
+  assert.equal(submissions[0]?.whenBusy, "followUp", "the person's `input.mode` reaches the conversation's submit");
+});
+
 test("deliver preserves image parts and never adds a text part to them", async () => {
   const { adapter, base } = harness();
   adapter.driver.script("t1", [{ state: "idle", text: "noted" }]);

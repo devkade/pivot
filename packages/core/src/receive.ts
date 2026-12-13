@@ -9,6 +9,7 @@ import { CTX } from "./ctx.ts";
 import { deliver, deliverLanded } from "./deliver.ts";
 import { type DispositionState, type ReplyState, ThreadDoc, threadChannelOf, TicketStateDoc, type TicketStateValue, TriggerDoc, type TriggerState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
+import { whenBusyOf } from "./input-mode.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { answerLine, clearedText, executorsLine, handoverNoticeText, replyLine } from "./messages.ts";
 import { reply as sendReply } from "./reply.ts";
@@ -346,7 +347,8 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
               { type: "text", text: relayText(trigger, candidates, canAttach, channel !== undefined, executorsCard(rt), images) },
             ],
             requestId: `relay:${key}`,
-            whenBusy: "followUp", onAbort: "keep",
+            // The person's own message: `input.mode` decides whether it joins a Main run that is still going.
+            whenBusy: whenBusyOf(rt.options.inputMode), onAbort: "keep",
             entry: {
               kind: "pivot.trigger",
               data: relayData(trigger, channel !== undefined, options[FROM_WATCHDOG] === true, images),

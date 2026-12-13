@@ -26,7 +26,7 @@ import { pivotExtension as codingTools } from "@pivot/coding-tools";
 import { createPivotCore, type IdentityResolution } from "../src/index.ts";
 import { ticketIdFrom } from "../src/slug.ts";
 import { canonicalTestId, observeTicket, shownTestId } from "./ticket-alias-kit.ts";
-import type { BuiltinExecutorOptions, DoneChecks, PivotCoreOptions, PivotEvent, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
+import type { BuiltinExecutorOptions, DoneChecks, InputMode, PivotCoreOptions, PivotEvent, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
 
 export const ctx = BACKGROUND_CONTEXT;
 // The entry id the kit gives the single `executor` extension of a StartConfig.
@@ -358,6 +358,8 @@ export interface StartConfig {
   readonly timeZone?: string;
   // `config.json` `reportLanguage`; absent: each Ticket reads its language off the message that opened it.
   readonly reportLanguage?: string;
+  // `config.json` `input.mode`; absent: "queue", what every test asserted before the setting existed.
+  readonly inputMode?: InputMode;
   // Prompt layers, appended after the core text; absent: unchanged, byte for byte.
   readonly mainPromptSuffix?: string;
   readonly executorPromptSuffix?: string;
@@ -462,6 +464,7 @@ export async function startPivot(config: StartConfig) {
     ...(config.restartLimit === undefined ? {} : { restartLimit: config.restartLimit }),
     ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }),
     ...(config.reportLanguage === undefined ? {} : { reportLanguage: config.reportLanguage }),
+    ...(config.inputMode === undefined ? {} : { inputMode: config.inputMode }),
     ...(config.watchdogs ? { watchdogs: config.watchdogs } : {}),
     ...(config.onWatchdogError ? { onWatchdogError: config.onWatchdogError } : {}),
     ...(config.compaction === undefined ? {} : { compaction: config.compaction }),
