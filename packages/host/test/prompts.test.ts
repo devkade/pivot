@@ -32,7 +32,7 @@ test("prompts lists each role's own skills alias when the default is off", async
   const extensions = {
     skills: { package: pkg, enabled: false, settings: {} },
     first: { package: pkg, provides: ["agent"], settings: { scope: "main", paths: [home], include: ["alpha"] } },
-    second: { package: pkg, settings: { paths: [home], include: ["beta"] } },
+    second: { package: "../../../extensions/agent-skills/src/index.ts", settings: { paths: [home], include: ["beta"] } },
   };
   await writeFile(path, JSON.stringify({ version: 1, instance: "test", models: { main: model, executor: model }, extensions }));
   const output = execFileSync(process.execPath, [join(import.meta.dirname, "../src/cli/prompts-cli.ts")], {
@@ -40,10 +40,10 @@ test("prompts lists each role's own skills alias when the default is off", async
   });
   assert.match(output, /when that role holds read or bash/);
   const [, main, executor] = output.split(/== (?:main|executor) skills ==/);
-  assert.match(main!, /alpha/);
-  assert.doesNotMatch(main!, /beta/);
-  assert.match(executor!, /beta/);
-  assert.doesNotMatch(executor!, /alpha/);
+  assert.match(main!, /^alpha /m);
+  assert.doesNotMatch(main!, /^beta /m);
+  assert.match(executor!, /^beta /m);
+  assert.doesNotMatch(executor!, /^alpha /m);
 });
 
 const facts = { instance: "dev", stateDir: "/bot/state", workRoot: "/agent/tickets", mainModel: "prov/main-1", executorModel: "prov/exec-1" };
