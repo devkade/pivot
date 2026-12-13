@@ -38,6 +38,13 @@ test("prepareImage decodes, upscales tiny images and caps the long edge before s
   assert.deepEqual(size(narrow.data), { width: 800, height: 400 });
 });
 
+test("an in-bounds noisy PNG keeps every byte through intake", async () => {
+  const original = png(320, 240, true);
+  const result = await prepareImage(original, processor, DEFAULT_IMAGE_LIMITS);
+  assert.equal(result.mimeType, "image/png");
+  assert.equal(result.data, Buffer.from(original).toString("base64"));
+});
+
 test("prepareImage refuses SVG, corrupt and over-limit uploads instead of falling back", async () => {
   const corrupt = png(400, 400).slice(0, 40);
   for (const bytes of [new TextEncoder().encode("<svg/>"), corrupt, new Uint8Array(IMAGE_UPLOAD_MAX_BYTES + 1), png(1, 20)]) {

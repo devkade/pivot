@@ -121,6 +121,28 @@ test("Main does not resend a mixed refusal when there is nothing to compact", OP
   });
 });
 
+test("a reconnect during Durable backoff receives the same wait window and adds no attempt", OPTIONS, async () => {
+  const main = scripted((_last, index) => index === 0 ? fauxAssistantMessage([], { stopReason: "error", errorMessage: STREAM_FAILURE }) : say("done"));
+  await withPivot({ main, messengerless: true, builtin: { workRoot: "unused", agentHome: "unused" } }, async ({ core, probe }) => {
+    const waiting = deferred<string>();
+    const first = await core.watchEntries({ conversation: "main" }, () => {}, undefined, undefined, (activity) => {
+      if (activity?.kind === "waiting") waiting.resolve(activity.name);
+    });
+    await core.receive(consoleTrigger("backoff", "hello"));
+    const name = await waiting.promise;
+    await first.stop();
+    assert.match(name, /^모델 재시도 \(\d{2}:\d{2}:\d{2}–\d{2}:\d{2}:\d{2}\)$/);
+    const seen: (string | undefined)[] = [];
+    const again = await core.watchEntries({ conversation: "main", after: "0" }, () => {}, undefined, undefined, (activity) => {
+      seen.push(activity?.kind === "waiting" ? activity.name : activity?.kind);
+    });
+    assert.deepEqual(seen, [name]);
+    await probe.mainIdle();
+    await again.stop();
+    assert.equal(main.calls.length, 2);
+  });
+});
+
 test("a stream failure alone lets Durable retry without compaction", OPTIONS, async () => {
   await inTempDir(async (dir) => {
     const telemetry = observedTelemetry();

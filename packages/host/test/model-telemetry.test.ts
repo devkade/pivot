@@ -281,10 +281,13 @@ test("a runtime that already opens a request span is left alone, so a request is
   models.setProvider(faux.provider);
   faux.setResponses([{ ...fauxAssistantMessage("hi", { responseId: "resp-3" }), usage }]);
   assert.equal(withRequestTelemetry(models, "9.9.9"), models);
+  const choice = { provider: "faux-main", model: "m1" };
+  const host = await buildModels({ path: "settings.json", models: { main: choice, executor: choice } }, models);
+  assert.equal(host.models, models);
   const telemetry = new InMemoryTelemetryContext();
   const model = faux.getModel("m1")!;
 
-  await telemetry.startSpan({ name: "pi.durable.phase" }, (phase: TelemetrySpan) => withRequestTelemetry(models, "9.9.9").streamSimple(model, context, { telemetry: phase }).result());
+  await telemetry.startSpan({ name: "pi.durable.phase" }, (phase: TelemetrySpan) => host.models.streamSimple(model, context, { telemetry: phase }).result());
   const requests = await settledSpans(telemetry, REQUEST_SPAN, 1);
   assert.equal(requests.length, 1, "pi-ai's own span, once");
   assert.equal(measurementsNamed(telemetry, "pi.ai.tokens").length, 4, "pi-ai's own counters, once");

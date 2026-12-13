@@ -1,7 +1,7 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { AssistantEntry, CompactionEntry, LiveDoc, ResetEntry, SystemEntry, ToolResultEntry, UserEntry } from "@earendil-works/pi-durable";
 import type { Conversation, Cursor, EntryId, EntryQuery, EntryRecord, LiveState } from "@earendil-works/pi-durable";
-import type { BlockEvent, ImageRef } from "@pivot/extension-api";
+import { formatTime, type BlockEvent, type ImageRef } from "@pivot/extension-api";
 import type { ConversationActivity, ConversationEntry, ConversationRef, EntriesPage, EntriesQuery, EntryKind, EntryWatch, PartialAnswer, WatchEntriesInput } from "./api.ts";import { BlockStream, outputSnapshotOf } from "./block-stream.ts";
 import { partialAnswerOf, samePartialAnswer } from "./partial-answer.ts";
 import { conversationOf, validConversationRef } from "./conversations.ts";
@@ -196,13 +196,21 @@ async function entriesAround(conversation: Conversation, query: Omit<EntryQuery,
   return items;
 }
 
-export function conversationActivityOf(live: LiveState | undefined): ConversationActivity | undefined {
+function waitName(name: string, retry: { from?: number; at?: number } | undefined, timeZone?: string): string {
+  // Older snapshots may predate the start of the backoff. Never restart the clock on reconnect.
+  if (retry?.from === undefined || retry.at === undefined) return name;
+  const clock = (ms: number) => formatTime(ms, timeZone).slice(11, 19);
+  return `${name} (${clock(retry.from)}–${clock(retry.at)})`;
+}
+
+export function conversationActivityOf(live: LiveState | undefined, timeZone?: string): ConversationActivity | undefined {
   if (live?.run === undefined) return undefined;
   const id = String(live.run.taskId);
   const tool = live.tools?.find((slot) => slot.status !== "done" && slot.status !== "pending");
   if (live.run.afterRun !== undefined) return { kind: "waiting", id, name: "후처리" };
-  if (live.compactions?.some((task) => task.blocking)) return { kind: "waiting", id, name: "대화 압축" };
-  if (live.generation?.retry !== undefined) return { kind: "waiting", id, name: "모델 재시도" };
+  const compaction = live.compactions?.find((task) => task.blocking);
+  if (compaction) return { kind: "waiting", id, name: waitName("대화 압축", compaction.retry, timeZone) };
+  if (live.generation?.retry) return { kind: "waiting", id, name: waitName("모델 재시도", live.generation.retry, timeZone) };
   if (tool !== undefined) return { kind: tool.status === "waiting" || tool.status === "sleeping" ? "waiting" : "tool", id: String(tool.taskId ?? tool.callId), name: tool.name };
   return { kind: "model", id };
 }
@@ -241,7 +249,7 @@ export async function watchEntries(
   let lastActivity: string | undefined;
   const deliverActivity = (live: LiveState | undefined): void => {
     if (activityListener === undefined) return;
-    const activity = conversationActivityOf(live);
+    const activity = conversationActivityOf(live, rt.timeZone);
     // A fast failed run can start and end between watch deliveries. Its terminal task still changes the idle frame.
     const signature = JSON.stringify([activity ?? null, live?.runFailure?.taskId]);
     if (signature === lastActivity) return;

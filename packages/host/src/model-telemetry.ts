@@ -1,4 +1,4 @@
-import { lazyStream, type Api, type AssistantMessage, type AssistantMessageEventStream, type Context, type DeferredHandle, type LazyStreamObserver, type Model, type Models } from "@earendil-works/pi-ai";
+import { AI_TELEMETRY_SCHEMA, lazyStream, type Api, type AssistantMessage, type AssistantMessageEventStream, type Context, type DeferredHandle, type LazyStreamObserver, type Model, type Models } from "@earendil-works/pi-ai";
 import { VERSION } from "@earendil-works/pi-coding-agent";
 import { requestLabelsOf } from "@pivot/core";
 import { NOOP_TELEMETRY_CONTEXT, NOOP_TELEMETRY_METRICS, type SpanAttributes, type TelemetryMetrics, type TelemetrySpan } from "@earendil-works/pi-telemetry";
@@ -18,13 +18,8 @@ export const POLL_SPAN = "pi.ai.poll";
 // real `ModelRuntime` and fails on an upgrade that changes this answer, which is when this list (or the wrapper) goes.
 const UNOBSERVED_RUNTIMES: readonly string[] = ["1.10.0"];
 
-// The units and descriptions pi-ai's `AI_TELEMETRY_SCHEMA` gives these instruments, so a dashboard reads one shape.
-const INSTRUMENT = {
-  duration: { description: "Logical request or poll duration.", unit: "ms" },
-  firstChunk: { description: "Time to the first normalized stream event.", unit: "ms" },
-  tokens: { description: "Reported model token usage; pending and deferred polls are excluded.", unit: "token" },
-  cost: { description: "Reported model cost; pending and deferred polls are excluded.", unit: "USD" },
-} as const;
+// Settings validation can pass the already adapted runtime back through buildModels.
+const observed = new WeakSet<Models>();
 
 interface RequestOptions {
   readonly telemetry?: TelemetrySpan;
@@ -58,10 +53,10 @@ function observation(call: RequestCall): { readonly observer: LazyStreamObserver
   const telemetry = call.telemetry ?? NOOP_TELEMETRY_CONTEXT;
   const metrics: TelemetryMetrics = telemetry.metrics ?? NOOP_TELEMETRY_METRICS;
   const { identity, labels } = identityOf(call);
-  const duration = metrics.histogram("pi.ai.request.duration", INSTRUMENT.duration);
-  const firstChunk = metrics.histogram("pi.ai.first_chunk.duration", INSTRUMENT.firstChunk);
-  const tokens = metrics.counter("pi.ai.tokens", INSTRUMENT.tokens);
-  const cost = metrics.counter("pi.ai.cost", INSTRUMENT.cost);
+  const duration = metrics.histogram("pi.ai.request.duration", AI_TELEMETRY_SCHEMA.metrics["pi.ai.request.duration"]);
+  const firstChunk = metrics.histogram("pi.ai.first_chunk.duration", AI_TELEMETRY_SCHEMA.metrics["pi.ai.first_chunk.duration"]);
+  const tokens = metrics.counter("pi.ai.tokens", AI_TELEMETRY_SCHEMA.metrics["pi.ai.tokens"]);
+  const cost = metrics.counter("pi.ai.cost", AI_TELEMETRY_SCHEMA.metrics["pi.ai.cost"]);
   let span: TelemetrySpan | undefined;
   let first = true;
   let finish = (): void => {};
@@ -149,8 +144,8 @@ async function observedResult(call: RequestCall, run: () => Promise<AssistantMes
 // `getModel`/`getAuth`/`getProviders` and `cancelDeferred` (which pi-ai does not span), goes to the target untouched.
 // `version` is a value so a test can pin both sides of the guard without an upgrade.
 export function withRequestTelemetry(models: Models, version: string = VERSION): Models {
-  if (!UNOBSERVED_RUNTIMES.includes(version)) return models;
-  return new Proxy(models, {
+  if (!UNOBSERVED_RUNTIMES.includes(version) || observed.has(models)) return models;
+  const wrapped = new Proxy(models, {
     get(target, property) {
       const call = (model: Model<Api>, options: RequestOptions | undefined, poll: boolean): RequestCall => ({
         model,
@@ -184,4 +179,6 @@ export function withRequestTelemetry(models: Models, version: string = VERSION):
       }
     },
   });
+  observed.add(wrapped);
+  return wrapped;
 }

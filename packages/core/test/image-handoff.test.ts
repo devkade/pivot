@@ -7,6 +7,7 @@ import type { Message } from "@earendil-works/pi-ai";
 import type { DocumentId, Storage, StorageWrite } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { imageRefOf, inputText, type ExecutorExtension, type ExecutorInput } from "@pivot/extension-api";
+import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
 import { imageDimensions } from "@pivot/extension-api";
 import { profileExecutor, shield } from "./recovery-kit.ts";
 import { assignmentInput } from "../src/builtin-executor.ts";
@@ -200,7 +201,11 @@ test("narrower limits fit start and live delivery against the lane's model, not 
     delivered.push(input);
     await executor.extension.deliver(ticketId, input, context, delivery);
   } };
-  await withPivot({ main: scripted(() => say("ok")), executor: extension, messengerless: true }, async ({ core, models, probe, pivot }) => {
+  const processor = await createNodePiImages();
+  let fits = 0;
+  await withPivot({ main: scripted(() => say("ok")), executor: extension, messengerless: true, executorImages: {
+    prepare(...args) { fits++; return processor.prepare(...args); },
+  } }, async ({ core, models, probe, pivot }) => {
     const provider = models.getProvider("faux-exec");
     assert.ok(provider);
     models.setProvider({ ...provider, getModels: () => provider.getModels().map((model) => model.id !== "exec-1" ? model : ({ ...model, inputLimits: { images: { resize: { maxWidth: 8, maxHeight: 8 } } } })) });
@@ -222,5 +227,6 @@ test("narrower limits fit start and live delivery against the lane's model, not 
     assert.ok(picture?.type === "image");
     assert.deepEqual(imageDimensions(Buffer.from(picture.data, "base64"), "image/png"), { width: 8, height: 6 });
     assert.ok(inputText(live).includes("image re-fitted to Executor model limits"));
+    assert.equal(fits, 2, "the same Host processor fits each delivery once across reconfiguration");
   });
 });

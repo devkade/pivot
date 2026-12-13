@@ -8,6 +8,16 @@ import { attachmentOf } from "./attachment.ts";
 import type { Runtime } from "./runtime-context.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
+// Standalone Core and hosts with image intake disabled still have to fit an existing attachment on replay.
+let fallback: ReturnType<typeof createNodePiImages> | undefined;
+function fallbackImages() {
+  fallback ??= createNodePiImages().catch((error) => {
+    fallback = undefined;
+    throw error;
+  });
+  return fallback;
+}
+
 /** Rebuild only at the Executor boundary: routing state never holds image bytes. Missing attachments do not lose text. */
 export async function executorInput(rt: Runtime, ticket: TicketInput, text: string, refs: readonly ImageRef[] | undefined, lane?: ConversationId): Promise<ExecutorInput> {
   if (refs === undefined || refs.length === 0) return text;
@@ -16,7 +26,6 @@ export async function executorInput(rt: Runtime, ticket: TicketInput, text: stri
   const selected = (lane === undefined ? undefined : (await rt.harness.snapshot(AgentDoc, lane, CTX))?.model) ?? executor?.model;
   const model = selected === undefined ? undefined : models.getModel(selected.provider, selected.modelId);
   const limits = imageLimits(model);
-  let processor: Awaited<ReturnType<typeof createNodePiImages>> | undefined;
   const images: ExecutorImage[] = [];
   const notes: string[] = [];
   for (const ref of refs) {
@@ -27,8 +36,8 @@ export async function executorInput(rt: Runtime, ticket: TicketInput, text: stri
     }
     if (stored.width > limits.maxWidth || stored.height > limits.maxHeight || stored.base64Length > limits.maxBytes) {
       // Only an Executor with narrower limits needs another decode. The shared original remains unchanged.
-      processor ??= await createNodePiImages();
-      const fitted = await fitImage(new Uint8Array(Buffer.from(stored.data, "base64")), stored.mimeType, limits, processor);
+      const processor = rt.options.executorImages ?? await fallbackImages();
+      const fitted = await fitImage(Buffer.from(stored.data, "base64"), stored.mimeType, limits, processor);
       if (fitted.kind === "omitted") notes.push(`(image omitted, ref ${ref.ref}: ${fitted.note})`);
       else {
         images.push(fitted.image);

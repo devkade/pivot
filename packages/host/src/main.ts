@@ -239,6 +239,7 @@ let effective: Live | undefined;
 const prepared = await preparePivotHost({
   openStorage: () => openSqliteStorage(STORAGE_PATH),
   ...models,
+  ...(images && { executorImages: images }),
   get telemetry() { return telemetry.context; },
   extensions: composed.extensions,
   executors: composed.executors,
