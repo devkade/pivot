@@ -63,6 +63,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 - The Extensions panel can list and save relative packages that load at startup (#593). `pivot prompts` shows
   each role's skills even when the skills entry has a custom ID (#603).
+- Discord now retries a channel's first live message if Pivot could not accept it after a failed startup read.
+  A pending retry of that read no longer blocks delivery or leaves the channel marked behind
+  (`extensions/messenger/test/catch-up.test.ts`, #587).
 
 ## 0.4.3 — 2026-12-13
 
