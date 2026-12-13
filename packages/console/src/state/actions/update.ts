@@ -3,7 +3,7 @@
 // press that installs dependencies and builds the page keeps the page responsive; a press that takes minutes is polled
 // here until the phase settles.
 
-import type { UpdatePrepareInfo } from "../types.ts";
+import type { UpdateInfo, UpdatePrepareInfo } from "../types.ts";
 import { refreshUpdate } from "./lists.ts";
 import { type Context, message } from "./context.ts";
 import { announce } from "./connection.ts";
@@ -53,7 +53,16 @@ export const updateActions = (ctx: Context) => {
 
   return {
     /** Pull the channel, install what the lock needs and build the page: one press, and nothing runs without it. */
-    applyUpdate: () => run({ action: "apply" }),
+    applyUpdate: (displayed: UpdateInfo) => {
+      if (displayed.kind !== "checkout") return run({ action: "apply" });
+      const base = displayed.versions.installed?.commit;
+      const target = displayed.versions.newest?.commit;
+      if (!base || !target) {
+        announce(ctx, "업데이트 대상을 다시 확인하세요");
+        return refreshUpdate(ctx);
+      }
+      return run({ action: "apply", base, target });
+    },
     /** Restart now, or once the work a person asked to finish has ended (`after-work`). */
     restartUpdate: (when: "now" | "after-work") => run({ action: "restart", when }),
     /** Set a prepared update aside: the running process stays, and the tree keeps the code already pulled. */

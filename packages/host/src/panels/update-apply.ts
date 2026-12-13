@@ -35,7 +35,7 @@ export const IDLE_EVERY_MS = 15_000;
 
 /** What a person asked the update chip to do. */
 export type UpdateAction =
-  | { readonly kind: "apply" }
+  | { readonly kind: "apply"; readonly base?: string; readonly target?: string }
   | { readonly kind: "restart"; readonly when: "now" | "after-work" }
   | { readonly kind: "cancel" };
 
@@ -193,11 +193,8 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
 
   const record = (state: UpdateState): UpdatePrepareState => prepare ?? { phase: "idle", channel: state.channel, did: [], at: 0 };
 
-  // A cache expiry during the press must not approve a newer commit than the panel last showed.
-  let shown: string | undefined;
   async function read(): Promise<UpdateState> {
     const state = await watch.read();
-    shown = state.versions.newest?.commit;
     return { ...state, prepare: record(state) };
   }
 
@@ -352,8 +349,7 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       return { result: "canceled" };
     }
     const generation = restartIntent;
-    const approved = shown;
-    const state = await watch.read();
+    const state = await read();
     if (action.kind === "restart") {
       if (stale(generation)) return { result: "canceled" };
       if (prepare?.phase !== "prepared" && !state.restartNeeded) return { result: "refused", detail: "재시작할 업데이트가 없습니다" };
@@ -380,7 +376,9 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     if (state.kind !== "checkout") return { result: "refused", detail: "이 트리에서는 업데이트할 수 없습니다" };
     if (state.block !== undefined) return { result: "refused", detail: BLOCK_TEXT[state.block] };
     if (state.problem !== undefined) return { result: "refused", detail: state.detail ?? "origin과 비교하지 못했습니다" };
-    if (approved && approved !== state.versions.newest?.commit) return { result: "refused", detail: "원격 대상이 바뀌었습니다. 업데이트를 다시 확인하세요" };
+    if (!action.base || !action.target || action.base !== state.versions.installed?.commit || action.target !== state.versions.newest?.commit) {
+      return { result: "refused", detail: "화면에 표시한 업데이트 범위가 현재 checkout과 일치하지 않습니다. 새로고침 후 다시 확인하세요" };
+    }
     if (state.behind === 0 && !state.installOwed && !state.buildOwed) return { result: "current" };
     void applyCheckout(state);
     return { result: "started" };

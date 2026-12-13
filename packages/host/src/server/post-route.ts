@@ -92,7 +92,15 @@ function answersField(args: Args): readonly { readonly questionId: string; reado
 // The update chip's actions: `apply` pulls, installs and builds; `restart` activates what that prepared; `cancel` sets a
 // prepared update aside. Nothing else is accepted, so a route can never start work an action did not name.
 function updateActionField(args: Args): UpdateAction {
-  if (args.action === "apply") return { kind: "apply" };
+  if (args.action === "apply") {
+    // Release installations have no checkout range. The panel requires both commits on a checkout.
+    if (args.base === undefined && args.target === undefined) return { kind: "apply" };
+    const base = textField(args, "base", BOUNDS.id);
+    const target = textField(args, "target", BOUNDS.id);
+    const commit = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+    if (!commit.test(base) || !commit.test(target)) throw new RequestError("invalid_input", "base and target must be full commit IDs");
+    return { kind: "apply", base, target };
+  }
   if (args.action === "cancel") return { kind: "cancel" };
   if (args.action === "restart") {
     const when = args.when ?? "now";

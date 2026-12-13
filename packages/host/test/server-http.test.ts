@@ -766,9 +766,13 @@ test("POST /api/update hands one action to the host, and refuses a body it canno
     async (server) => {
       const post = (body: unknown, headers: Record<string, string> = {}) =>
         send(server.port, "/api/update", { method: "POST", headers: loopback(server, { ...origin, ...headers }), body: JSON.stringify(body) });
-      const applied = (await post({ action: "apply" }, { origin: `http://127.0.0.1:${server.port}` })).json() as { result: string };
+      const range = { base: "a".repeat(40), target: "b".repeat(40) };
+      const headers = { origin: `http://127.0.0.1:${server.port}` };
+      const applied = (await post({ action: "apply", ...range }, headers)).json() as { result: string };
       assert.equal(applied.result, "started");
-      assert.deepEqual(asked, [{ kind: "apply" }], "the page's word becomes the action, and nothing else does");
+      assert.deepEqual(asked, [{ kind: "apply", ...range }]);
+      assert.equal((await post({ action: "apply", base: range.base }, headers)).status, 400);
+      assert.equal((await post({ action: "apply", ...range, target: "origin/dev" }, headers)).status, 400);
       await post({ action: "restart", when: "after-work" }, { origin: `http://127.0.0.1:${server.port}` });
       assert.deepEqual(asked[1], { kind: "restart", when: "after-work" });
       await post({ action: "restart" }, { origin: `http://127.0.0.1:${server.port}` });
