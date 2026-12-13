@@ -9,7 +9,7 @@ import { stateLabel } from "../tools.ts";
 import type { Attachment } from "../attachments.ts";
 import { withPastes } from "../pastes.ts";
 import type { Caret, Entry, InboxReportRef, MessageChoice, MessageMode, Page, PendingInput, ScrollPosition, View } from "../types.ts";
-import { addEntries } from "./follow.ts";
+import { addEntries, tookWords } from "./follow.ts";
 import { announce } from "./connection.ts";
 import { message, setError, type Context } from "./context.ts";
 import { refreshTickets } from "./lists.ts";
@@ -72,9 +72,14 @@ async function post(
 /** The most messages a conversation says are waiting at once; older ones still reach it, they just stop being listed. */
 const PENDING_MAX = 20;
 
-/** Records that a message this page sent has not reached `destination`'s conversation yet. */
-async function awaitPending(ctx: Context, destination: View, input: PendingInput): Promise<void> {
+/**
+ * Records that a message this page sent has not reached `destination`'s conversation yet. The conversation may have taken
+ * it while the request was out (its entry streams from the same host), in which case `held` names nothing and no row is
+ * added: a row added after its own entry arrived would never be cleared.
+ */
+async function awaitPending(ctx: Context, destination: View, input: PendingInput, held: ReadonlySet<string>): Promise<void> {
   const conversation = conversationIn(ctx.state, destination);
+  if (tookWords(conversation, input.text, held)) return;
   conversation.pending = [...(conversation.pending ?? []).filter((each) => each.id !== input.id), input].slice(-PENDING_MAX);
   ctx.store.emit("conversation", viewKey(destination));
 }
@@ -159,11 +164,13 @@ async function send(ctx: Context, view: View, text: string, options: { readonly 
       ? previous.slice(0, separator)
       : ctx.randomId();
     if (toExecutor) storage.setItem(retryKey, `${clientMessageId}\n${sent}`);
+    // The entries the page held when the request left: an entry newer than these that carries this message is its own.
+    const held = new Set(conversation.entries.keys());
     const answered = await post(ctx, view, sent, clientMessageId, toExecutor ? { executor: true } : { executor: false, report: reportRef }, attached, options.mode);
     const resumed = answered.resumed;
     // What this message is still waiting for: the row stays until the conversation takes its entry (`follow.ts`), so an
     // acknowledged-but-not-yet-read message says so, in the mode the host answered with.
-    if (answered.accepted) awaitPending(ctx, destination, { id: clientMessageId, text: sent, ...(answered.inputMode === undefined ? {} : { mode: answered.inputMode }), at: ctx.now() });
+    if (answered.accepted) awaitPending(ctx, destination, { id: clientMessageId, text: sent, ...(answered.inputMode === undefined ? {} : { mode: answered.inputMode }), at: ctx.now() }, held);
     // The pictures and pastes that went with the message leave the composer; one pasted while the request was out stays.
     clearAttachments(ctx, key, attached);
     clearPastes(ctx, key, pastes);
