@@ -17,6 +17,7 @@ export interface ScheduleOptions {
   readonly onEvent?: (event: ScheduleEvent) => void;
   // What the entry's other surface needs: the store this Source is given, so the tools write what the look reads.
   readonly onStart?: (store: SourceContext["store"]) => void;
+  readonly onStop?: () => void;
 }
 
 /** The schedule Source: a `trigger` entry with one look at a time and the health that look leaves. */
@@ -44,7 +45,6 @@ export function createSchedule(options: ScheduleOptions): Schedule {
   const mark: { lastSweepAtMs?: number } = {};
 
   async function look(target: Receive, given: SourceContext): Promise<SweepSummary> {
-    if (stopped) return { status: "done", due: 0, fired: 0 };
     if (inFlight !== undefined) return inFlight;
     const run = (async () => {
       const summary = await sweepDue(
@@ -80,7 +80,7 @@ export function createSchedule(options: ScheduleOptions): Schedule {
   return {
     name: "schedule",
     async start(target: Receive, given: SourceContext): Promise<ExtensionHandle> {
-      if (receive !== undefined) throw new Error("the schedule Source was already started");
+      if (stopped || receive !== undefined) throw new Error("the schedule Source was already started");
       if (config.notifyThread === undefined) {
         // A fire must carry a Thread a person can reply to, so an entry without `notify` cannot run at all.
         throw new Error("schedule: settings.notify must name a messenger whose home thread receives the fires");
@@ -94,6 +94,9 @@ export function createSchedule(options: ScheduleOptions): Schedule {
       return {
         async stop() {
           stopped = true;
+          receive = undefined;
+          context = undefined;
+          options.onStop?.();
           timer?.cancel();
           timer = undefined;
           await inFlight;
@@ -101,6 +104,7 @@ export function createSchedule(options: ScheduleOptions): Schedule {
       };
     },
     sweep() {
+      if (stopped) return Promise.resolve({ status: "done", due: 0, fired: 0 });
       if (receive === undefined || context === undefined) return Promise.reject(new Error("the schedule Source is not started"));
       return look(receive, context);
     },

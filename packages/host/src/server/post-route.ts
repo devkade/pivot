@@ -2,6 +2,7 @@
 // The rows that carry an id in the path come before the plain ones, and the body's fields are read here rather than in
 // the parser, so what a route accepts is what its row says.
 import { INPUT_CHOICES, type InboxReportRef, type InputChoice, type InputMode } from "@pivot/core";
+import { isEntryId } from "@pivot/extension-api";
 import { INPUT_MODES, THINKING_LEVELS } from "../config.ts";
 import type { ModelChoice } from "../config.ts";
 import { ROLES, type Role } from "../panels/models-panel.ts";
@@ -136,12 +137,15 @@ const POST_ROUTES: readonly PostRoute[] = [
     build: (match, _query, body) => {
       const id = pathId(captured(match, 1), "entry");
       if (id.length > BOUNDS.id) throw new RequestError("invalid_input", `the entry id must be at most ${BOUNDS.id} characters`);
+      if (Object.keys(body).some((key) => !["enabled", "scope", "notify"].includes(key))) throw new RequestError("invalid_input", "only enabled, scope and notify can be changed here");
       const enabled = body.enabled;
       if (enabled !== undefined && typeof enabled !== "boolean") throw new RequestError("invalid_input", "enabled must be true or false");
       const scope = body.scope;
       if (scope !== undefined && !(SCOPES as readonly unknown[]).includes(scope)) throw new RequestError("invalid_input", `scope must be one of ${SCOPES.join(", ")}`);
       if (enabled === undefined && scope === undefined) throw new RequestError("invalid_input", "say enabled, scope or both");
-      return { kind: "entry", id, ...(enabled === undefined ? {} : { enabled }), ...(scope === undefined ? {} : { scope: scope as Scope }) };
+      const notify = body.notify;
+      if (notify !== undefined && (typeof notify !== "string" || !isEntryId(notify) || enabled !== true)) throw new RequestError("invalid_input", "notify requires an entry id and enabled true");
+      return { kind: "entry", id, ...(enabled === undefined ? {} : { enabled }), ...(scope === undefined ? {} : { scope: scope as Scope }), ...(notify === undefined ? {} : { notify }) };
     },
   },
   { pattern: /^\/api\/jobs\/([^/]+)\/kill$/, build: (match) => ({ kind: "kill-job", jobId: boundedPathId(captured(match, 1), "job") }) },

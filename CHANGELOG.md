@@ -8,6 +8,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 ### Added
 
 - The console sidebar now opens [Usage](docs/architecture/console-ui-names.md#usage-page). Host resources separates machine and Pivot process CPU and memory. AI models shows calls, tokens, cache reads and writes, and estimated cost by model and role.
+- Settings → Extensions lists bundled packages before setup. Messenger shows its setup command. Schedule and Watchdog
+  start off and can use an enabled messenger for notifications. After the next host start, the `schedule` entry gives
+  Main `schedule_set`, `schedule_list` and `schedule_cancel` without the former `_schedule` suffix. Other entry IDs
+  keep their suffixes. Switching Schedule off keeps its saved schedules.
 
 - A person's own message can join a turn that is already going instead of waiting for it: `input.mode` in the settings
   file is `queue` (wait for the run to end, the default and what every message did before) or `steer` (be read at that

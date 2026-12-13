@@ -1,13 +1,11 @@
-// The page's Extensions panel (`.scratch/agent-entries/issues/04`): it lists the settings file's extension entries and
-// switches two things on one of them, `enabled` and the `scope` an agent entry serves. Nothing else in the file is the
-// panel's to edit, so a slip on the page can only turn an entry off or move it between roles, never break a setting.
+// The Extensions panel edits enabled and scope. First activation can also bind a bundled entry to a channel.
 //
 // A change is checked by the same loader a boot runs, on a copy of the file, before the file itself is touched, and is
 // written through the one settings writer the Models view shares (settings-file.ts). The running process
 // keeps what it composed: which bundle an agent entry joins is fixed when Pivot opens, so the change applies through a
 // new process (the supervisor's swap), and the panel says so instead of pretending it is live.
 import { compile } from "@earendil-works/pi-schema";
-import { DEFAULT_AGENT_ENTRIES, withDefaultAgentEntries } from "../agent-entries.ts";
+import { BUNDLED_ENTRIES, DEFAULT_AGENT_ENTRIES, packageIdentity, withDefaultAgentEntries } from "../agent-entries.ts";
 import { loadExtensionEntries } from "../config.ts";
 import { SettingsRefused, type SettingsFile } from "../settings-file.ts";
 
@@ -26,12 +24,15 @@ interface EntryRow {
   readonly scopes: readonly Scope[];
   // True when the settings file names no such entry and the host supplies it (agent-entries.ts).
   readonly builtin: boolean;
+  readonly setup?: "messenger" | "notify";
+  readonly channels?: readonly string[];
 }
 
-/** The two things the panel may change on one entry: whether it is enabled, and the scope it serves. */
+/** Only a new notification source takes a channel id. Existing settings survive every toggle. */
 export interface EntryChange {
   readonly enabled?: boolean;
   readonly scope?: Scope;
+  readonly notify?: string;
 }
 
 // `swapping`: the supervisor was asked for a new process (it still runs its gate and honours deploy's pause marker). `restart`: no supervisor runs this process; the change waits
@@ -65,7 +66,7 @@ interface EntriesPanelDeps {
   readonly importPackage?: (specifier: string) => Promise<unknown>;
 }
 
-type RawEntry = { package: string; settings?: unknown; enabled?: boolean } & Record<string, unknown>;
+type RawEntry = { package: string; settings: unknown; enabled?: boolean } & Record<string, unknown>;
 type RawRoot = { extensions?: Record<string, RawEntry> } & Record<string, unknown>;
 
 const isScope = (value: unknown): value is Scope => typeof value === "string" && (SCOPES as readonly string[]).includes(value);
@@ -81,9 +82,9 @@ export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
 
   async function rows(root: RawRoot): Promise<EntryRow[]> {
     const configured = root.extensions ?? {};
-    const merged = withDefaultAgentEntries(configured as Record<string, { package: string; settings: unknown }>) as Record<string, RawEntry>;
-    const loaded = await loadExtensionEntries(merged as never, file.path, deps.importPackage);
-    return loaded.map((entry) => {
+    const merged = withDefaultAgentEntries(configured);
+    const loaded = await loadExtensionEntries(merged, file.path, deps.importPackage);
+    const result: EntryRow[] = loaded.map((entry) => {
       const schema = entry.definition.settingsSchema as { properties?: Record<string, { default?: unknown } | undefined> };
       const settings = (entry.settings ?? {}) as Record<string, unknown>;
       const validate = compile(entry.definition.settingsSchema);
@@ -97,6 +98,18 @@ export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
         builtin: configured[entry.entryId] === undefined && DEFAULT_AGENT_ENTRIES[entry.entryId] !== undefined,
       };
     });
+    const packages = new Set(loaded.map((entry) => packageIdentity(entry.packageName)));
+    const messenger = packageIdentity(BUNDLED_ENTRIES.messenger.package);
+    const channels = loaded
+      .filter((entry) => entry.enabled !== false && (entry.provides?.includes("channel") ?? (packageIdentity(entry.packageName) === messenger)))
+      .map((entry) => entry.entryId);
+    for (const [base, item] of Object.entries(BUNDLED_ENTRIES)) {
+      if (!("setup" in item) || packages.has(packageIdentity(item.package))) continue;
+      let id = base;
+      for (let suffix = 2; Object.hasOwn(merged, id); suffix++) id = `${base}-${suffix}`;
+      result.push({ id, ...item, enabled: false, builtin: true, scopes: [], ...(item.setup === "notify" ? { channels } : {}) });
+    }
+    return result;
   }
 
   async function change(id: string, request: EntryChange): Promise<{ entry: EntryRow; applied: Applied }> {
@@ -109,7 +122,18 @@ export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
     if (request.scope !== undefined && !before.scopes.includes(request.scope)) {
       throw new EntryChangeError("invalid_input", `${id} takes no scope ${request.scope}${before.scopes.length === 0 ? " (it has no scope setting)" : ""}`);
     }
-    const current: RawEntry = root.extensions?.[id] ?? { ...(DEFAULT_AGENT_ENTRIES[id] as RawEntry) };
+    if (request.notify !== undefined && (before.setup !== "notify" || request.enabled !== true)) {
+      throw new EntryChangeError("invalid_input", "notify is only accepted when setting up a new notification source");
+    }
+    let current = root.extensions?.[id] ?? DEFAULT_AGENT_ENTRIES[id];
+    if (current === undefined) {
+      if (request.enabled !== true) return { entry: before, applied: "unchanged" };
+      if (before.setup === "messenger") throw new EntryChangeError("invalid_input", "run messenger setup first");
+      const channels = before.channels ?? [];
+      const notify = request.notify ?? (channels.length === 1 ? channels[0] : undefined);
+      if (notify === undefined || !channels.includes(notify)) throw new EntryChangeError("invalid_input", "select an enabled messenger channel");
+      current = { package: before.package, settings: { notify } };
+    }
     const next: RawEntry = { ...current };
     if (request.enabled === true) delete next.enabled;
     if (request.enabled === false) next.enabled = false;

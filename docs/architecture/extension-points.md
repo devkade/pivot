@@ -5,6 +5,45 @@ A contract is what the core hands an extension at an attach point, and the attac
 contract, because the second plugin then needs the core changed to fit. These rules hold for a new attach point or
 contract and for a change to one, and [REVIEW.md](../../REVIEW.md) rule R-24 asks for them on a pull request.
 
+## Extension development checklist
+
+For each new feature, first check whether existing Pi APIs and a Pivot extension can deliver it. If Core or Host must
+change, explain why and specify the smallest public contract the extension needs. Keep state consistency, authorization,
+transactions, deduplication and recovery in Core. Host and Supervisor own authentication, database access and process
+replacement. Expose only the public operations the extension requires.
+
+Use this checklist when adding or changing an extension. The contract rules below also apply when it needs a new attach point.
+
+- [ ] State the job, entry IDs, attach points, Main and Executor scopes, permissions and default activation. Reuse Pi and
+  Pivot APIs. Keep the implementation, state and cleanup in the extension.
+- [ ] For a bundled package, add its workspace dependency to `packages/host/package.json`, refresh the lockfile and
+  register it in `packages/host/src/agent-entries.ts`. Only default agent entries start without configuration. Offer
+  optional packages in Settings → Extensions without importing packages supplied by the browser. Check the package
+  export and prompt assets from both the development host and a fresh frozen install of the release archive.
+- [ ] Give `settingsSchema` required fields, descriptions, constraints and defaults that agree with runtime behavior.
+  Add enable and disable controls with an editor or setup instructions. Refer to stored credentials by ID. Keep secrets
+  out of responses, errors, logs and examples. Validate the candidate through load, composition and bundle checks before
+  publishing it. Show errors and when a saved change takes effect.
+- [ ] Preserve configured IDs, aliases, explicit disablement, scopes, custom packages, settings and stored data. Test
+  missing and invalid settings, round trips, duplicate contributions and an upgrade with existing data. Verify the
+  desktop and phone views. Run the host's `entries-panel` and `bundled-entries` tests and the extension's contracts.
+- [ ] Exercise startup, reload, disable and re-enable. Stop listeners and timers, release tool access, and check that a
+  second start does each job once. Surface failures in health and in the relevant UI. Document activation, verification
+  and any lifecycle exceptions or untested paths in the change.
+
+### Bundled entries
+
+Coding tools default to both roles and skills to the Executor. Each tool can be switched off separately. Messenger,
+Schedule and Watchdog require configuration. For Discord, register a bot in the credential store, then run
+`pnpm --filter @pivot/host run setup messenger --package @pivot/extension-messenger` and select a server and channel.
+Use the entry ID shown in Settings if `messenger` is already taken.
+
+In Settings → Extensions, choose an enabled messenger for Schedule or Watchdog and switch the entry on. A single
+eligible channel is preselected. In a hand-edited file, put the channel before its consumers and set `settings.notify`
+to its entry ID. The supervisor requests a new process on save. An unsupervised host applies the change at next start.
+Verify that Main can call `schedule_list` and the Executor has no schedule tools. Alternate IDs append `_<id>` to each
+tool name. Disable Schedule before disabling its channel. Re-enable the same entry to use its existing schedules.
+
 ## Written for the job, never for its first consumer
 
 Name a contract for the work it carries (a view, a trigger, a channel, a prompt section) and give it the shape several

@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { DESKTOP, PHONE, launchBrowser, openConsole, startConsole } from "./page.ts";
+
+for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
+  test(`Extensions at ${name} width: setup guidance, channel selection, refusal and saved activation`, async () => {
+    const server = await startConsole({ tickets: [], entries: { main: [] } });
+    const browser = await launchBrowser();
+    const { context, page } = await openConsole(browser, `${server.url}#/main`, viewport);
+    const sent: unknown[] = [];
+    const missing = { builtin: true, enabled: false, scopes: [] };
+    const schedule = { ...missing, id: "schedule", package: "@pivot/extension-schedule" };
+    let saved = false;
+    try {
+      await page.route(/\/api\/entries$/, (route) => route.fulfill({ json: { items: [
+        { ...missing, id: "messenger", package: "@pivot/extension-messenger", setup: "messenger" },
+        { ...missing, id: "watchdog", package: "@pivot/extension-watchdog", setup: "notify", channels: [] },
+        saved ? { ...schedule, enabled: true } : { ...schedule, setup: "notify", channels: ["chat", "office"] },
+      ] } }));
+      await page.route(/\/api\/entries\/schedule$/, (route) => {
+        sent.push(route.request().postDataJSON());
+        if (sent.length === 1) return route.fulfill({ status: 400, json: { error: { code: "invalid_input", message: "select an enabled messenger channel" } } });
+        saved = true;
+        return route.fulfill({ json: { entry: { ...schedule, enabled: true }, applied: "restart" } });
+      });
+      await page.keyboard.press("Control+Comma");
+      const section = page.locator('[aria-labelledby="settings-extensions"]');
+      const toggle = section.getByLabel("schedule 켜기");
+      await toggle.waitFor();
+      assert.ok(await section.getByLabel("messenger 켜기").isDisabled());
+      assert.ok(await section.getByLabel("watchdog 켜기").isDisabled());
+      assert.match((await section.textContent()) ?? "", /setup messenger/);
+      assert.ok(await toggle.isDisabled());
+      await section.getByLabel("schedule 알림 대상").selectOption("office");
+      await toggle.click();
+      await section.locator(".ext-error").waitFor();
+      assert.equal(await toggle.isChecked(), false);
+      await toggle.click();
+      await section.locator(".ext-note").waitFor();
+      assert.match((await section.textContent()) ?? "", /다음 시작 시/);
+      assert.equal(await toggle.isChecked(), true);
+      assert.deepEqual(sent, Array(2).fill({ enabled: true, notify: "office" }));
+      assert.ok(await section.evaluate((node) => node.scrollWidth <= node.clientWidth));
+    } finally {
+      await context.close();
+      await browser.close();
+      await server.close();
+    }
+  });
+}

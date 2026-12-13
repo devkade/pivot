@@ -30,6 +30,7 @@
     "@pivot/core": "workspace:*",
     "@pivot/extension-api": "workspace:*",
     "@pivot/extension-messenger": "workspace:*",
+    "@pivot/extension-schedule": "workspace:*",
     "@pivot/extension-watchdog": "workspace:*"
   },
   "devDependencies": {

@@ -312,6 +312,9 @@ importers:
       '@pivot/extension-messenger':
         specifier: workspace:*
         version: link:../../extensions/messenger
+      '@pivot/extension-schedule':
+        specifier: workspace:*
+        version: link:../../extensions/schedule
       '@pivot/extension-watchdog':
         specifier: workspace:*
         version: link:../../extensions/watchdog

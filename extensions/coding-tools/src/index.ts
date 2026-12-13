@@ -40,6 +40,7 @@ const codingToolSettings = obj({
   ),
   scope: opt(
     oneOf(["main", "executor", "both"] as const, {
+      default: "both",
       description: "Which role gets the tool: main, executor, or both. Default both; the tool behaves the same in either, only its working directory differs.",
     }),
   ),

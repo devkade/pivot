@@ -186,7 +186,7 @@ test("status says what the settings ask of the tailnet, and whose it is to publi
   );
 });
 
-test("parseRequest: the Extensions panel reads every entry and changes one entry's enabled and scope, nothing else", () => {
+test("parseRequest: the Extensions panel accepts enabled, scope and a channel id on activation", () => {
   assert.deepEqual(get("/api/entries"), { ok: true, request: { kind: "entries" } });
   assert.deepEqual(post("/api/entries/tool-codemode", { scope: "executor" }), { ok: true, request: { kind: "entry", id: "tool-codemode", scope: "executor" } });
   assert.deepEqual(post("/api/entries/room", { enabled: false }), { ok: true, request: { kind: "entry", id: "room", enabled: false } });
@@ -197,6 +197,11 @@ test("parseRequest: the Extensions panel reads every entry and changes one entry
   assert.equal(refused({}), "invalid_input", "a change that says nothing");
   assert.equal(refused({ enabled: "no" }), "invalid_input");
   assert.equal(refused({ scope: "everyone" }), "invalid_input");
+  assert.equal(refused({ enabled: true, package: "another-package" }), "invalid_input");
+  assert.equal(refused({ enabled: true, settings: { notify: "chat" } }), "invalid_input");
+  assert.equal(refused({ enabled: false, notify: "chat" }), "invalid_input");
+  assert.equal(refused({ enabled: true, notify: "../path" }), "invalid_input");
+  assert.deepEqual(post("/api/entries/schedule", { enabled: true, notify: "chat" }), { ok: true, request: { kind: "entry", id: "schedule", enabled: true, notify: "chat" } });
   assert.equal(refused({ settings: { room: "r2" } }), "invalid_input", "any other setting is not the panel's to change");
   assert.equal(get("/api/entries/room").ok, false, "one entry is read from the list, not its own route");
 });

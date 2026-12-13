@@ -95,9 +95,10 @@ function full(state: ScheduleState, max: number): ReturnType<typeof refusal> | u
 
 /** The three tools Main calls (`schedule_set`, `schedule_list`, `schedule_cancel`), over the entry's own store. */
 export function scheduleTools(runtime: ScheduleRuntime): AgentAPI {
+  const suffix = runtime.entry === "schedule" ? "" : `_${runtime.entry}`;
   const config = runtime.config;
   const set = defineTool({
-    name: `schedule_set_${runtime.entry}`,
+    name: `schedule_set${suffix}`,
     description: `Create or change one schedule of the schedule entry "${runtime.entry}".
 
 ${SET_ACTION}`,
@@ -224,7 +225,7 @@ ${SET_ACTION}`,
   });
 
   const list = defineTool({
-    name: `schedule_list_${runtime.entry}`,
+    name: `schedule_list${suffix}`,
     description: `List the schedules of the schedule entry "${runtime.entry}".
 
 ${LIST_ACTION}`,
@@ -266,7 +267,7 @@ ${LIST_ACTION}`,
   });
 
   const cancel = defineTool({
-    name: `schedule_cancel_${runtime.entry}`,
+    name: `schedule_cancel${suffix}`,
     description: `Cancel one schedule of the schedule entry "${runtime.entry}" for good.
 
 ${CANCEL_ACTION}`,
