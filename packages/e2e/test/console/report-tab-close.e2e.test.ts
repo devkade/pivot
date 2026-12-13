@@ -40,6 +40,27 @@ async function followUp(page: Page, seq: number, text: string): Promise<void> {
   await page.waitForFunction((selector) => (document.querySelector(selector) as HTMLTextAreaElement).value === "", input);
 }
 
+test("canceling or editing a queued reply keeps its Report in the Inbox", async () => {
+  const server = await startConsole(fixture);
+  const { context, page } = await openConsole(browser, `${server.url}#/report/T1/2`, DESKTOP);
+  try {
+    await page.route("**/api/say", (route) => route.fulfill({ json: { result: "accepted", inputMode: "queue" } }));
+    await page.route("**/api/withdraw", (route) => route.fulfill({ json: { result: "withdrawn" } }));
+    await page.waitForSelector(".report-body");
+    for (const action of ["cancel", "edit"]) {
+      await followUp(page, 2, action);
+      const row = page.locator(".report-page .pending-row");
+      await row.locator(`.pending-${action}`).click({ timeout: 5000 });
+      await row.waitFor({ state: "detached" });
+      assert.equal(await page.locator(".report-flag").textContent(), "작업자 완료 보고");
+      assert.equal(await page.locator('.inbox-report[data-inbox-report="T1"]').count(), 1);
+    }
+  } finally {
+    await context.close();
+    await server.close();
+  }
+});
+
 test("a follow-up keeps its Report's tab until the person opens another one, and then only that tab closes", async () => {
   const server = await startConsole(fixture);
   const { context, page } = await openConsole(browser, `${server.url}#/report/T1/1`, DESKTOP);

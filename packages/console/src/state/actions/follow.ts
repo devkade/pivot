@@ -49,7 +49,10 @@ function takePending(conversation: ConversationState, entries: readonly Entry[])
   for (const entry of entries) {
     if (conversation.entries.has(entry.id)) continue;
     const hit = pending.find((each) => !taken.has(each.id) && carries(entry, each));
-    if (hit !== undefined) taken.add(hit.id);
+    if (hit !== undefined) {
+      taken.add(hit.id);
+      hit.onTaken?.();
+    }
   }
   if (taken.size === 0) return false;
   const left = pending.filter((each) => !taken.has(each.id));

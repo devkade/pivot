@@ -73,6 +73,16 @@ for (const action of ["cancelPending", "editPending"] as const) {
   });
 }
 
+test("Main taking the queued reply handles its Report once", async () => {
+  const { actions, handles, history } = consoleOf(() => ({ status: 200, body: { result: "accepted", inputMode: "queue" } }));
+  actions.open(REPORT);
+  assert.ok(await actions.send(REPORT, "follow up"));
+  assert.deepEqual(handles, []);
+  history.push({ id: "entry", kind: "user", triggerRef: "user:m-1", text: "follow up", at: 101 });
+  await actions.loadOlder(MAIN);
+  assert.deepEqual(handles, ["/api/inbox/T1/handle"]);
+});
+
 test("a follow-up keeps the Report's own tab, and opening another tab closes only the one it left", async () => {
   const { store, actions } = consoleOf();
   actions.open(REPORT);
