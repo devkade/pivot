@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { test } from "node:test";
-import { appendPrompt, MAIN_PROMPT, workDirText } from "../src/messages.ts";
+import { appendPrompt, MAIN_PROMPT, reportLanguageLine, workDirText } from "../src/messages.ts";
 import { builtinExecutorPrompt } from "../src/builtin-executor.ts";
 import { ticketIdOf } from "../src/ids.ts";
 import { CONSOLE_SOURCE, consoleTrigger, mainThatAnswersInText, withPivot, workDirEnv } from "./kit.ts";
@@ -38,7 +38,11 @@ test("with no suffix configured, Main's stored prompt is unchanged byte for byte
       await core.receive(consoleTrigger("m1", "please write hello.txt"));
       await probe.mainIdle();
       assert.equal(await probe.mainPrompt(), MAIN_PROMPT);
-      assert.equal(await probe.executorPrompt(ticketId), `${builtinExecutorPrompt()}\n\n${workDirText(join(builtin.workRoot, ticketId))}`);
+      // An English request names English, so the Executor's prompt carries the Ticket's one language line.
+      assert.equal(
+        await probe.executorPrompt(ticketId),
+        `${builtinExecutorPrompt()}\n\n${reportLanguageLine("en")}\n\n${workDirText(join(builtin.workRoot, ticketId))}`,
+      );
     });
   });
 });
@@ -57,7 +61,7 @@ test("mainPromptSuffix and executorPromptSuffix are appended after the core text
         assert.equal(await probe.mainPrompt(), `${MAIN_PROMPT}\n\n${mainSuffix}`);
         assert.equal(
           await probe.executorPrompt(ticketId),
-          `${builtinExecutorPrompt()}\n\n${workDirText(join(builtin.workRoot, ticketId))}\n\n${executorSuffix}`,
+          `${builtinExecutorPrompt()}\n\n${reportLanguageLine("en")}\n\n${workDirText(join(builtin.workRoot, ticketId))}\n\n${executorSuffix}`,
         );
       },
     );
