@@ -385,11 +385,14 @@ test("a restart keeps the Ticket's language for the next message", OPTIONS, asyn
     try {
       await second.core.receive(consoleTrigger("k2", FOLLOW_UP), { deliverTo: ticketId });
       await resumedExec.model.whenCalls(1);
+      // The settings file names no `input.mode`, so the follow-up queues: it waits for the resumed run and starts the one
+      // after it.
+      await resumedExec.model.whenCalls(2);
     } finally {
       await second.stop();
     }
-    const request = resumedExec.requests[0];
-    assert.ok(request, "the Executor was asked after the restart");
+    const request = resumedExec.requests.find((each) => userTextsOf(each).some((text) => text.includes(FOLLOW_UP)));
+    assert.ok(request, "the follow-up arrived, in the run it started");
     assert.equal(countOf(promptOf(request), KOREAN_LINE), 1, "the language came back from durable state");
     assert.ok(userTextsOf(request).some((text) => text.includes(FOLLOW_UP)), "the follow-up arrived");
     for (const text of userTextsOf(request)) assert.ok(!text.includes(LINE_MARK), "with no line riding on it");

@@ -238,8 +238,10 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
   validate(trigger);
   const deliverTo = options.deliverTo;
   // One mode for this message, resolved once: `other` is the opposite of the setting as it stands now, and the same mode
-  // rides with a hand-over to a Ticket, so a person's one press means one thing on both surfaces.
-  const inputMode = modeFor(options.inputMode, rt.options.inputMode);
+  // rides with a hand-over to a Ticket, so a person's one press means one thing on both surfaces. A Watchdog's notice is
+  // no person's message, so it keeps the queue it always had whatever `input.mode` says: a setting about the person's own
+  // typing never changes what an automatic notice does to a run that is going.
+  const inputMode = options[FROM_WATCHDOG] === true ? "queue" : modeFor(options.inputMode, rt.options.inputMode);
   // Before the commit and before anything is stored: an image the core cannot vouch for is refused whole, so no entry
   // ever holds one that would fail every later request. A repeat of a Trigger already received re-checks its images
   // here, so only a limit tightened between versions can turn a retry from `duplicate` into `invalid_input`.
