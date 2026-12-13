@@ -12,7 +12,7 @@
 // restart keeps the choice instead of reverting to a value the file held before.
 import type { LiveSettings } from "@pivot/core";
 import { compile } from "@earendil-works/pi-schema";
-import { modelsSchema, THINKING_LEVELS, type InputConfig, type ModelChoice, type ModelsConfig } from "../config.ts";
+import { modelChoice, modelsSchema, THINKING_LEVELS, type BuiltinExecutorConfig, type InputConfig, type ModelChoice, type ModelsConfig } from "../config.ts";
 import { DEFAULT_THINKING_LEVEL } from "../models.ts";
 import { liveOf } from "../reload.ts";
 import { SettingsRefused, type SettingsFile } from "../settings-file.ts";
@@ -34,6 +34,7 @@ export interface RoleRow {
   // Explicit role default. The Executor inherits the shared level when its own key is absent.
   readonly thinkingLevel?: ThinkingLevel;
   readonly inheritedThinkingLevel?: ThinkingLevel;
+  readonly builtinModel?: ModelChoice;
   readonly builtinThinkingLevel?: ThinkingLevel;
   // The one place the choice lives. Named so the page can say a restart reads the same value back.
   readonly source: "settings";
@@ -106,6 +107,7 @@ function validate(role: unknown, change: unknown): void {
 export function createModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
   const file = deps.settings;
   const schema = compile(modelsSchema);
+  const modelSchema = compile(modelChoice);
 
   const readRoot = async (): Promise<RawRoot> => (await file.read()) as RawRoot;
 
@@ -125,7 +127,7 @@ export function createModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
       const running = role === "main" ? live?.mainModel : live?.executorModel;
       return running !== undefined && running.provider === model.provider && running.modelId === model.model;
     };
-    const builtinThinking = (root.executors as { builtin?: { thinking?: ThinkingLevel } } | undefined)?.builtin?.thinking;
+    const builtin = (root.executors as { builtin?: BuiltinExecutorConfig } | undefined)?.builtin;
     return ROLES.map((role) => {
       const model = models[role]!;
       const thinkingLevel = role === "main" ? models.thinkingLevel : models.executor?.thinkingLevel;
@@ -133,7 +135,11 @@ export function createModelsPanel(deps: ModelsPanelDeps): ModelsPanel {
         role,
         model: { provider: model.provider, model: model.model },
         ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
-        ...(role === "executor" ? { inheritedThinkingLevel: models.thinkingLevel ?? DEFAULT_THINKING_LEVEL, ...(builtinThinking === undefined ? {} : { builtinThinkingLevel: builtinThinking }) } : {}),
+        ...(role === "executor" ? {
+          inheritedThinkingLevel: models.thinkingLevel ?? DEFAULT_THINKING_LEVEL,
+          ...(modelSchema.check(builtin?.model) ? { builtinModel: builtin?.model } : {}),
+          ...(builtin?.thinking === undefined ? {} : { builtinThinkingLevel: builtin.thinking }),
+        } : {}),
         source: "settings" as const,
         path: file.path,
         inEffect: inEffect(role, model),

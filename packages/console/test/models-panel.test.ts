@@ -91,6 +91,17 @@ test("the built-in model offers High while the Executor default stays selected (
   assert.deepEqual(sent, [{ role: "executor", change: { thinkingLevel: "high" } }]);
 });
 
+test("a built-in thinking override leaves the level picker on the role default", () => {
+  const box = draw(createElement(models.ModelsView, {
+    roles: [{ ...ROLES[1]!, builtinModel: ROLES[0]!.model, builtinThinkingLevel: "medium" }],
+    catalogue: CATALOGUE.map((item) => ({ ...item, cost: { input: 0, output: 0 } })),
+    note: "", error: "", busy: false, send: async () => undefined,
+  }));
+  const level = tagged(box, "model-select")[1]!;
+  assert.deepEqual(walk(level).filter((node) => node.tagName === "option").map((node) => node.props.value), ["", "off", "high"]);
+  assert.match(box.textContent, /executors.builtin.thinking.*중간/);
+});
+
 test("an unsupported explicit Executor level is shown honestly but cannot be selected", () => {
   const box = draw(createElement(models.ModelsView, {
     roles: [{ ...ROLES[1]!, thinkingLevel: "max", inheritedThinkingLevel: "medium" }],
