@@ -55,7 +55,7 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
       ...(report.interview === undefined ? { reportBody: questions.map((question) => question.text ?? "").join("\n\n") || "이 보고는 Main 대화에서 볼 수 있습니다." } : {}) }
     : buildRows([entry]).rows[0];
   const flag = isHandled && !asking ? <span className={cx(CHIP, "text-ok [box-shadow:inset_0_0_0_1px_var(--soft)]")}>처리됨</span>
-    : asking ? <span className={WARN_CHIP}>답변 필요</span>
+    : asking ? <span className={WARN_CHIP} data-report-kind="question">답변 필요</span>
     : report === undefined ? null
     // The document says whose report it is as well as how it ended (`작업자 완료 보고`); the word itself is built from the
     // same place the chip and the Inbox row read, so the three cannot drift apart (#556, `reportKindLabel`).
