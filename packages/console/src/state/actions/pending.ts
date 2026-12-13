@@ -6,7 +6,8 @@ import { message as messageOf, type Context } from "./context.ts";
 import { announce } from "./connection.ts";
 import { conversationIn } from "./selectors.ts";
 import { draftKey } from "./saved.ts";
-import { imageLabel, IMAGES_MAX, nextLabel } from "../attachments.ts";
+import { encodedSize } from "./attachments.ts";
+import { imageLabel, IMAGES_MAX, MESSAGE_MAX_BASE64, nextLabel } from "../attachments.ts";
 import type { PendingInput, View } from "../types.ts";
 import { viewKey } from "../store.ts";
 
@@ -81,11 +82,25 @@ export function pendingActions(ctx: Context) {
     async editPending(destination: View, id: string, composer = destination): Promise<boolean> {
       const key = viewKey(composer);
       const row = conversationIn(state, destination).pending?.find((item) => item.id === id);
-      if ((row?.images?.length ?? 0) + (state.attachments.get(key)?.length ?? 0) > IMAGES_MAX) {
-        announce(ctx, "이미지는 한 메시지에 4개까지 첨부할 수 있습니다. 초안의 이미지를 먼저 정리해 주세요");
+      const kept = state.attachments.get(key) ?? [];
+      const reserved = ctx.recalling.get(key) ?? { count: 0, bytes: 0 };
+      const count = row?.images?.length ?? 0;
+      const bytes = encodedSize(row?.images ?? []);
+      if (count + reserved.count + kept.length > IMAGES_MAX || bytes + reserved.bytes + encodedSize(kept) > MESSAGE_MAX_BASE64) {
+        announce(ctx, "이미지 개수나 용량을 초과합니다. 초안의 이미지를 먼저 정리해 주세요");
         return false;
       }
-      const outcome = await take(destination, id);
+      reserved.count += count;
+      reserved.bytes += bytes;
+      ctx.recalling.set(key, reserved);
+      let outcome: Awaited<ReturnType<typeof take>>;
+      try {
+        outcome = await take(destination, id);
+      } finally {
+        reserved.count -= count;
+        reserved.bytes -= bytes;
+        if (!reserved.count) ctx.recalling.delete(key);
+      }
       if (!outcome) return false;
       if (outcome.answer !== "withdrawn") {
         announce(ctx, outcome.answer === "error" ? `${WHY.error}: ${outcome.reason ?? ""}` : WHY[outcome.answer]);

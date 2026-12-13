@@ -105,10 +105,11 @@ test("overlapping recalls reserve draft capacity before withdrawing either row",
   }
   actions.addAttachments(MAIN, [image]);
   const edits = pendingOf(store, MAIN).map((row) => actions.editPending(MAIN, row.id));
+  assert.equal(actions.addAttachments(MAIN, [image, image]).length, 1);
   assert.deepEqual(await Promise.all(edits), [true, false]);
   assert.equal(calls.filter((call) => call.path === "/api/withdraw").length, 1);
   assert.equal(pendingOf(store, MAIN).length, 1);
-  assert.equal(store.state.attachments.get(viewKey(MAIN))?.length, 3);
+  assert.equal(store.state.attachments.get(viewKey(MAIN))?.length, 4);
 });
 
 test("recall preserves images on both drafts and a double click restores the message once", async () => {
