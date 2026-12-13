@@ -151,6 +151,23 @@ test("an apply pulls, installs what the lock needs, builds the page and leaves t
   assert.equal((await one.panel.read()).behind, 0);
 });
 
+test("a newer origin tip during preparation is not the commit the person approved", async () => {
+  const { seed, clone } = world();
+  commit(seed, "approved", { "docs/one.md": "one" });
+  git(seed, "push", "-q", "origin", "dev");
+  const one = panel(clone);
+  const before = git(clone, "rev-parse", "HEAD");
+  assert.equal((await one.panel.read()).behind, 1);
+  commit(seed, "later", { "docs/two.md": "two" });
+  git(seed, "push", "-q", "origin", "dev");
+  assert.equal((await one.panel.act({ kind: "apply" })).result, "started");
+  const state = await settled(one.panel);
+  assert.equal(state.prepare?.phase, "failed");
+  assert.equal(git(clone, "rev-parse", "HEAD"), before);
+  assert.equal(state.behind, 2);
+  assert.equal(existsSync(one.hold), false);
+});
+
 test("a press on a checkout that owes nothing answers current and runs no command", async () => {
   const { clone } = world();
   const one = panel(clone);
