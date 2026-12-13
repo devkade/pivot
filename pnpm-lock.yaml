@@ -123,6 +123,12 @@ importers:
         specifier: 3.6.4
         version: 3.6.4
 
+  extensions/reply-policy:
+    dependencies:
+      '@pivot/extension-api':
+        specifier: workspace:*
+        version: link:../../packages/extension-api
+
   extensions/schedule:
     dependencies:
       '@earendil-works/chord':
@@ -349,6 +355,9 @@ importers:
       '@pivot/extension-watchdog':
         specifier: workspace:*
         version: link:../../extensions/watchdog
+      '@pivot/reply-policy':
+        specifier: workspace:*
+        version: link:../../extensions/reply-policy
     devDependencies:
       fast-check:
         specifier: 4.11.0

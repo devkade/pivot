@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import type { FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
+import { REPLY_POLICY_NAME, type AgentAPI } from "@pivot/extension-api";
 import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
 import type { FailpointName } from "../src/failpoints.ts";
 import type { PivotEvent } from "../src/events.ts";
@@ -14,7 +15,7 @@ import { crashAt, fell, shield } from "./recovery-kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
 const STEER = /^\[pivot\] You have sent the same tool calls with the same arguments/;
-const STOPPED = /^\[pivot\] Your last run repeated the same tool calls and ended without answering/;
+const STOPPED = /^\[pivot\] call the reply tool; text you write here is not delivered/;
 // A scripted Main gives up after this many repeated calls, so a run the loop stop does not end still ends.
 const GIVE_UP = 12;
 const READ = ["read_tickets", {}] as const;
@@ -357,9 +358,17 @@ for (const reopenedWith of [0, 5]) {
     assert.equal(first.reads(), 4);
 
     const second = repeatingMain();
-    const reopened = await startPivot({ main: second.main, executor: createFakeExecutor(), messenger, storage: shield(base), mainLoopRounds: reopenedWith });
+    const summaries: unknown[] = [];
+    const mainAgent: AgentAPI["durable"] = { name: REPLY_POLICY_NAME, replyPolicy: (summary) => {
+      summaries.push(summary);
+      return "call the reply tool; text you write here is not delivered";
+    } };
+    const reopened = await startPivot({ main: second.main, executor: createFakeExecutor(), messenger, storage: shield(base), mainLoopRounds: reopenedWith,
+      ...(reopenedWith === 0 ? {} : { mainAgent }),
+    });
     try {
       await withTimeout(reopened.probe.mainIdle(), "the recovered run to end");
+      assert.deepEqual(summaries, reopenedWith === 0 ? [] : [{ ending: "loop", unanswered: 1 }]);
       assert.equal(second.reads(), 0, "the run ended without another request to repeat");
       assert.equal(second.main.calls.filter((each) => STOPPED.test(each.text)).length, 1, "one follow-up");
       assert.deepEqual(sentTo(messenger.sent), [[messenger.channel, "2 open tickets"]]);

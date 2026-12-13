@@ -49,9 +49,6 @@ call the reply tool; text you write here is not delivered
 ## loop-steer
 You have sent the same tool calls with the same arguments for the number of rounds below, with no new input in between. A report, a job's result or a person's message reaches you only after this run ends, so repeating a call to wait for one holds it back. If you owe someone an answer, send it now with the reply tool; otherwise stop calling these tools. If you send the same calls for as many rounds again, Pivot ends this run.
 
-## loop-stopped
-Your last run repeated the same tool calls and ended without answering anyone in the threads below. Send your answer with the reply tool now. If no answer is needed, end your turn with no text.
-
 ## instructions-updated
 Your instructions were just replaced. The new instance context quoted below holds from now on, even where your earlier replies in this conversation followed the old instructions.
 
@@ -63,6 +60,3 @@ Do not work in the repository's own checkout instead: report blocked with this r
 
 ## work-dir
 Put every file this Ticket creates in this directory, under a relative path. An absolute path or one that reaches outside it is wrong even where nothing refuses it. This holds for files the Ticket makes for itself; a file the work names elsewhere, such as one in a repository, a worktree or a config, is read and changed where it is.
-
-## reply-nudge
-Your last message was not delivered: text you write in this conversation reaches no one. Send your answer with the reply tool now. If no answer is needed, end your turn with no text.

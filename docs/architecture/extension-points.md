@@ -31,6 +31,19 @@ Use this checklist when adding or changing an extension. The contract rules belo
   second start does each job once. Surface failures in health and in the relevant UI. Document activation, verification
   and any lifecycle exceptions or untested paths in the change.
 
+### Main reply policy
+
+The bundled `reply-policy` agent (`@pivot/reply-policy`) runs on Main by default. It has no settings, tools, storage,
+listeners or Executor access. Settings → Extensions can disable or re-enable it on the next Host start. A compatible
+code reload changes the wording for the next run. Main pins the callback on its first request. A recovered run
+uses the installed policy if it has no pending callback in memory.
+
+`defineReplyPolicy` passes a frozen ending (text or loop) and a count of outstanding threads. Return one line of at
+most 512 characters or undefined to decline. If the entry is absent, throws or returns invalid text, Core reuses the
+reply-channel instruction. Only Core chooses destinations, deduplicates follow-ups and settles the run. The policy
+cannot turn a prior reminder into a new obligation. Verify with the reply-policy, reply-nudge, 140-loop-stop and
+extension-reload tests.
+
 ### Bundled entries
 
 [Device notifications](#device-notifications) use the `notifications` entry, initially off. Schedule and Watchdog keep their messenger destination in `settings.notify`.

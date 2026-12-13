@@ -17,7 +17,7 @@
 //
 // A run the loop touched may still owe a person an answer: a terminating round settles its inputs `done` on the last tool
 // round, not on a reply, and a run that stops with no text after the steer is skipped by the reply nudge. `afterRun`
-// queues one follow-up naming the threads such a run owes (reply-nudge.ts `askForOwedReplies`), keyed by its answer entry.
+// queues one follow-up naming the threads such a run owes (reply-nudge.ts), keyed by its answer entry.
 // It reads only what the run wrote, the stop marker the ending task appends or the steer, never the current count: the
 // settle hook is installed with the task, so a restart with the loop stop off or with another count still settles a run
 // the old setting ended. Only detection (`afterTools`) is gated on the count.
@@ -29,7 +29,6 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { AssistantEntry, defineTask, GenerationTask, hook, hookTask } from "@earendil-works/pi-durable";
 import type { AfterToolsDecision, EntryId, EntryRecord, HookApi, HookRegistration, RunSummary } from "@earendil-works/pi-durable";
 import { loopSteerText } from "./messages.ts";
-import { askForOwedReplies } from "./reply-nudge.ts";
 import type { Runtime } from "./runtime-context.ts";
 
 /** The entry kind of the steer, so the walk back over a run tells it from an input that ends the count. */
@@ -90,31 +89,11 @@ export function createLoopStopHook(task: LoopStopTask, rounds: number): HookRegi
   });
 }
 
-/** Main's settle hook, installed whatever the count: a run the loop stop ended, or one that stopped silent after its steer, is asked once for the replies it owes. */
-export function createLoopSettleHook(runtimeOf: () => Runtime): HookRegistration {
-  return hook(GenerationTask, {
-    async afterRun(run: RunSummary, api: HookApi, context: Context) {
-      const rt = runtimeOf();
-      try {
-        if (await loopLeftUnanswered(api, run, context)) await askForOwedReplies(rt, api, run, "loop-stopped", context);
-      } catch (error) {
-        rt.reportExtension(error);
-      }
-      return undefined;
-    },
-  });
-}
-
 /** The entry kind of the stop marker: the terminating round's assistant entry, appended by the task that asked for it. */
 const LOOP_STOP_ENTRY = "pivot.loop-stop";
 
-// A terminating round ended by the loop stop (its marker names this answer), or an answer with no text in a run that was
-// steered. A non-empty answer is the reply nudge's; any other terminating round is not the loop stop's.
-async function loopLeftUnanswered(api: HookApi, run: RunSummary, context: Context): Promise<boolean> {
-  if (run.reason === "answer") {
-    const answer = (await api.entry(run.answer, context))?.model?.find((each): each is AssistantMessage => each.role === "assistant");
-    if (answer === undefined || answer.content.some((part) => part.type === "text" && part.text.trim() !== "")) return false;
-  }
+/** Check a terminating round for its stop marker or a silent answer for a preceding steer. */
+export async function loopLeftUnanswered(api: HookApi, run: RunSummary, context: Context): Promise<boolean> {
   // The marker follows the round's results, past `run.last`; the steer is inside the run.
   const query = run.reason === "terminate" ? { minEntryId: run.answer } : { minEntryId: run.first, maxEntryId: run.last };
   let cursor: Parameters<HookApi["entries"]>[2];

@@ -7,11 +7,12 @@ import { pathToFileURL } from "node:url";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { obj } from "@earendil-works/pi-schema";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { entryId, type SourceContext, type TriggerAPI, type WebhookAPI } from "@pivot/extension-api";
+import { defineReplyPolicy, REPLY_POLICY_NAME, type ReplyPolicy, entryId, type SourceContext, type TriggerAPI, type WebhookAPI } from "@pivot/extension-api";
 import { createSchedule, commitScheduleState, fireIdOf, readScheduleState } from "@pivot/extension-schedule";
 import { createManualClock, NOTIFY_THREAD } from "@pivot/extension-schedule/testing";
 import { defineAgentFacet, definePivotExtensionFacet } from "@pivot/extension-api/chord";
-import { createFakeExecutor, createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
+import { suggestReply } from "@pivot/reply-policy";
+import { createFakeHostServices, createFakeExecutor, createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import { ReloadNeedsRestart, startPivotHost, type HostConfig } from "../src/assemble.ts";
 import { extensionModules } from "../src/extension-modules.ts";
 import { call, deferred, fauxModels, parseTrigger, say, scripted, send, withTimeout } from "./kit.ts";
@@ -65,6 +66,46 @@ test("reloadExtensions: the new messenger object takes the next post", OPTIONS, 
     await withTimeout(created.promise, "a Ticket from the post after the reload");
     assert.equal(second.openedThreads.length, 1, "the reloaded messenger opened the Ticket's thread");
   } finally {
+    await host.close();
+  }
+});
+
+test("a reply policy reload leaves one final reply per run and changes only the next reminder", OPTIONS, async () => {
+  const { config, messenger } = setup();
+  const started = deferred();
+  const release = deferred();
+  const main = scripted((last) => {
+    const threadKey = last.text.split("\nthreads: ")[1];
+    if (threadKey) return call("reply", { threadKey, text: "Delivered" });
+    return say(parseTrigger(last.text) ? "Undelivered" : "");
+  });
+  const models = fauxModels({ ...main, async factory(...args) {
+    started.resolve();
+    await release.promise;
+    return main.factory(...args);
+  } });
+  const install = (target: FakeMessenger, policy: ReplyPolicy) => {
+    const agent = defineReplyPolicy(policy).create({}, createFakeHostServices({ entryId: "reply-policy" })).agent!;
+    const base = set(config, target);
+    return { ...base, extensions: [...base.extensions, { name: "policy", facet: defineAgentFacet(agent.durable) }] };
+  };
+  const host = await startPivotHost({ ...config, ...models, ...install(messenger, suggestReply), mainExtensions: [REPLY_POLICY_NAME] });
+  try {
+    await messenger.emit({ text: "first" });
+    await withTimeout(started.promise, "first request");
+    const next = messenger.restart();
+    const reload = host.reloadExtensions(install(next, () => "New reminder"));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    release.resolve();
+    await reload;
+    assert.match(main.calls[1]!.text, /^\[pivot\] Your last message was not delivered/);
+    await next.emit({ text: "second" });
+    await main.whenCalls(6);
+    await host.current()!.drain(AbortSignal.timeout(5_000));
+    assert.equal(main.calls[4]!.text, `[pivot] New reminder\nthreads: ${next.channel}`);
+    assert.deepEqual(next.sent.map(({ threadKey, text }) => [threadKey, text]), [[next.channel, "Delivered"], [next.channel, "Delivered"]]);
+  } finally {
+    release.resolve();
     await host.close();
   }
 });

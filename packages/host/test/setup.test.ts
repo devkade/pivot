@@ -86,6 +86,7 @@ describe("host setup", () => {
       ["tool-edit", "@pivot/coding-tools", { scope: "both" }],
       ["tool-codemode", "@pivot/coding-tools", { scope: "both" }],
       ["skills", "@pivot/agent-skills", {}],
+      ["reply-policy", "@pivot/reply-policy", {}],
     ]);
     const written = JSON.parse(await readFile(p.configPath, "utf8"));
     assert.equal(written.$schema, "./config.schema.json");
