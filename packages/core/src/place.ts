@@ -7,7 +7,7 @@ import { profilePrompt, type ExecutorAgentProfile } from "@pivot/extension-api";
 import { assignmentOf } from "./assignment.ts";
 import { CTX } from "./ctx.ts";
 import { TicketRecordDoc } from "./docs.ts";
-import { appendPrompt, replaceWorkspaceFailed, workDirText, workspaceFailedText, workspaceText } from "./messages.ts";
+import { appendPrompt, replaceWorkspaceFailed, reportLanguageLine, workDirText, workspaceFailedText, workspaceText } from "./messages.ts";
 import type { Runtime } from "./runtime-context.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
@@ -32,14 +32,36 @@ export async function startOf(runtime: Runtime, input: TicketInput, profile: Exe
   }
 }
 
-// The prompt of a conversation that starts at `start`: the role's text, this Ticket's directory (the worktree when it has
-// one), the workspace's line, the host's suffix, and the repository's own rules last, the way a project's rules sit below
-// the instance's.
-export function instructionsOf(runtime: Runtime, profile: ExecutorAgentProfile, start: Start): string {
+// The prompt of a conversation that starts at `start`: the role's text, this Ticket's language, this Ticket's directory
+// (the worktree when it has one), the workspace's line, the host's suffix, and the repository's own rules last, the way a
+// project's rules sit below the instance's. The language is one line here, in the text every model call reads and no
+// compaction takes away, rather than a sentence repeated on every Assignment and delivery (messages.ts
+// `reportLanguageLine`).
+export function instructionsOf(runtime: Runtime, profile: ExecutorAgentProfile, start: Start, reportLanguage?: string): string {
+  const role = withReportLanguage(profilePrompt(profile), reportLanguage);
   return appendPrompt(
-    appendPrompt(appendPrompt(appendPrompt(profilePrompt(profile), workDirText(start.cwd)), start.line), runtime.options.executorPromptSuffix),
+    appendPrompt(appendPrompt(appendPrompt(role, workDirText(start.cwd)), start.line), runtime.options.executorPromptSuffix),
     start.context,
   );
+}
+
+// `text` with the Ticket's language line, or `text` itself when the Ticket names no language (an older record, or a
+// message too short to tell): then the prompt is byte for byte what it was before the language existed.
+function withReportLanguage(text: string, reportLanguage: string | undefined): string {
+  return reportLanguage === undefined ? text : appendPrompt(text, reportLanguageLine(reportLanguage));
+}
+
+/**
+ * The line a conversation's instructions gain, or undefined when they already say it (or the Ticket names no language). A
+ * period resumed after the line was introduced, and a Ticket opened before it existed, both add it once this way, so an
+ * upgrade does not leave Reports drifting back to the brief's language.
+ */
+export function addedReportLanguage(instructions: string | undefined, reportLanguage: string | undefined): string | undefined {
+  if (reportLanguage === undefined) return undefined;
+  const line = reportLanguageLine(reportLanguage);
+  const current = instructions ?? "";
+  if (current.includes(line)) return undefined;
+  return current === "" ? line : appendPrompt(current, line);
 }
 
 // What a conversation that already exists has to change to be where this period's workspace puts it: the worktree and the
@@ -62,27 +84,38 @@ export async function placementOf(
   signal: AbortSignal = NOT_ABORTED,
 ): Promise<Placement> {
   const start = await startOf(runtime, input, profile, signal);
-  if (lane === null || input.workspace === undefined) return { start };
+  if (lane === null) return { start };
   const agent = await runtime.harness.snapshot(AgentDoc, lane, CTX);
-  if (agent?.cwd !== start.cwd) return { start, change: { cwd: start.cwd, instructions: instructionsOf(runtime, profile, start) } };
-  const current = agent.instructions ?? "";
+  const language = addedReportLanguage(agent?.instructions, input.reportLanguage);
+  // A Ticket with no workspace stays where it is; only the language line can be missing from its instructions.
+  if (input.workspace === undefined) return language === undefined ? { start } : { start, change: { instructions: language } };
+  if (agent?.cwd !== start.cwd) return { start, change: { cwd: start.cwd, instructions: instructionsOf(runtime, profile, start, input.reportLanguage) } };
+  const current = language ?? agent.instructions ?? "";
   const swapped =
     start.failed === true && start.line !== undefined && !current.includes(start.line)
       ? replaceWorkspaceFailed(current, profile.workDir, input.workspace.root, start.line)
       : undefined;
-  return swapped === undefined ? { start } : { start, change: { instructions: swapped } };
+  const changed = swapped ?? language;
+  return changed === undefined ? { start } : { start, change: { instructions: changed } };
 }
 
 // The failure line sends the Executor to a `blocked` Report, and a blocked Report leaves its period open: the person's next
 // message is a delivery into that period, so no start phase runs again to make the worktree. The card promises that message
 // makes it and moves the Executor there (`workspace-failed`), so the delivery is where that happens. Only a conversation a
-// failed start left in the Ticket's own directory is tried, so a message to a Ticket working in its worktree runs no git.
+// failed start left in the Ticket's own directory is tried, so a message to a Ticket working in its worktree runs no git;
+// the language line is checked wherever the conversation is, one string comparison, so a Ticket opened before the line
+// existed gains it with its first message either way.
 export async function placeDelivered(runtime: Runtime, input: TicketInput, lane: ConversationId): Promise<void> {
-  if (input.workspace === undefined || runtime.options.workspaces === undefined) return;
   const profile = runtime.executors.of(input)?.extension.agentProfile?.(assignmentOf(input));
   if (profile === undefined) return;
   const agent = await runtime.harness.snapshot(AgentDoc, lane, CTX);
-  if (agent === undefined || agent.cwd !== profile.workDir) return;
+  if (agent === undefined) return;
+  if (input.workspace === undefined || runtime.options.workspaces === undefined) {
+    const instructions = addedReportLanguage(agent.instructions, input.reportLanguage);
+    if (instructions !== undefined) await runtime.harness.commit(async (tx) => { await configure(tx, lane, { instructions }); }, CTX);
+    return;
+  }
+  if (agent.cwd !== profile.workDir) return;
   const { change } = await placementOf(runtime, input, lane, profile);
   if (change === undefined) return;
   await runtime.harness.commit(async (tx) => {

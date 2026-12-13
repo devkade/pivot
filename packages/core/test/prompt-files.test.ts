@@ -58,7 +58,13 @@ const PINNED = {
   // every earlier line of both files is left byte for byte.
   // Replace start/step heartbeats and separate notes with one meaningful progress report, then drop the executor guidance
   // the tool description already carries: composed prompt is 2,722 characters.
-  executor: "aadbcc2cdb780d4f6ab350b191dfac029b963338e7cc60a1d417182877c9fec1",
+  // The language sentence now says where the language comes from rather than "the language the person wrote in", which
+  // the brief beside it (Main's writing) could contradict: the `Report language:` line of this Ticket's prompt, or the
+  // person's own messages when it carries none. Its coverage gains a Report's evidence, its progress notes and raw
+  // command output. It is the one place the instruction is written: the per-Ticket line is only the language's name
+  // (messages.ts `reportLanguageLine`). executor.md grows from 1,375 to 1,524 characters (+24 words) and the composed
+  // prompt reaches 2,873 characters; the lines around it are left byte for byte.
+  executor: "bdcc34fb739e64fbe8671e1d514468b459994ae292ee8feadf6b58ff8dd01a70",
   selfCheck: "08cb41e2ab9a956543be23fe3eb01d60341ae51f66d880ff6f195a0229dd1e25",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
   // The continue a run the Host cut off (turn_limit, model_error) gets; written with the turn-cap fix (ticket 4d1a98966bb7e16e).
