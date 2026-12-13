@@ -260,6 +260,12 @@ test("a checkout whose git cannot be read is still a checkout, and says it could
   assert.match(state.detail ?? "", /not a git repository/);
 });
 
+test("a dev branch without its origin tracking ref cannot be updated", async () => {
+  const { clone } = world();
+  git(clone, "branch", "--unset-upstream");
+  assert.equal((await readUpdateState({ root: clone })).block, "not-tracking");
+});
+
 test("a detached HEAD, and a branch that is not the channel's, each say what stops an update", async () => {
   const { clone } = world();
   git(clone, "checkout", "-q", "--detach");
@@ -296,6 +302,7 @@ test("a fetch that cannot reach origin keeps the last fetch's counts and carries
   git(clone, "remote", "set-url", "origin", join(clone, "없는-원격"));
   const state = await readUpdateState({ root: clone });
   assert.equal(state.problem, undefined, "the refs its last fetch wrote still describe the branch");
+  assert.equal(state.block, "git-failed");
   assert.match(state.fetchError ?? "", /없는-원격/, "the message a person reads instead of a silent zero");
 });
 
@@ -345,7 +352,9 @@ test("the parsers read git's own words, and the layers name what an update needs
     [["packages/core/src/api.ts"], ["restart"]],
     [["packages/host/src/main.ts"], ["restart"]],
     [["packages/extension-api/src/text.ts"], ["restart"]],
-    [["extensions/messenger/src/index.ts"], ["restart"]],
+    [["extensions/messenger/src/index.ts"], ["reload"]],
+    [["packages/console/src/app.tsx", "extensions/x/src/index.ts"], ["console", "reload"]],
+    [["packages/console/test/ui.ts", "extensions/x/test/a.ts", "packages/core/src/a.test.ts", "packages/e2e/src/world.ts"], []],
     [["docs/examples/pnpm-lock.yaml"], []],
     [["scripts/fixture/pnpm-workspace.yaml"], []],
     [["docs/environments.md", "CHANGELOG.md", "README.md"], []],

@@ -141,6 +141,21 @@ test("classifyChange: extension code reloads, the rest of what the host runs swa
   for (const [path, kind] of Object.entries(cases)) assert.equal(classifyChange(path), kind, path);
 });
 
+test("Console changes share one gate with extension changes and never request a child for UI alone", async () => {
+  const h = harness();
+  h.supervisor.start();
+  h.children[0]!.open(5001);
+  h.supervisor.changed("packages/console/src/app.tsx");
+  await h.flush();
+  assert.equal(h.children.length, 1);
+  assert.equal(h.children[0]!.sent.length, 0);
+  h.supervisor.changed("packages/console/src/app.tsx");
+  h.supervisor.changed("extensions/messenger/src/rest.ts");
+  await h.supervisor.idle();
+  assert.equal(h.gates(), 2);
+  assert.deepEqual(h.children[0]!.sent.map((message) => message.type), ["reload-extensions"]);
+});
+
 test("a change to the supervisor's own code logs that a supervisor restart applies it, once per batch; a core change elsewhere does not", async () => {
   const h = harness();
   h.supervisor.start();
@@ -148,10 +163,8 @@ test("a change to the supervisor's own code logs that a supervisor restart appli
   h.supervisor.changed("packages/host/src/supervisor.ts");
   h.supervisor.changed("packages/host/src/proxy.ts");
   await h.flush();
-  h.children[1]!.prepare(5002);
-  await h.flush();
-  h.children[1]!.open(5002);
-  await h.supervisor.idle();
+  assert.equal(h.children.length, 1);
+  assert.equal(h.gates(), 0);
   const ownCodeLines = h.lines.filter((line) => line.includes("its own code changed"));
   assert.equal(ownCodeLines.length, 1, "one line for the whole batch, not one per file");
   assert.ok(ownCodeLines[0]!.includes("launchctl kickstart -k"));
