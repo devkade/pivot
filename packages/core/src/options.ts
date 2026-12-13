@@ -209,10 +209,12 @@ export interface RunningPivot {
   /** Close admission synchronously, then wait for work already admitted. */
   drain(signal: AbortSignal): Promise<void>;
   resume(): void;
+  /** Count a host extension call through its last continuation on the same work barrier. */
+  withExtension<T>(call: (core: Pick<ConsoleCore, "receive">) => Promise<T>): Promise<T>;
   readonly closed: Promise<{ kind: "closed" } | { kind: "failed"; error: unknown }>;
   close(): Promise<void>;
   // After an extension hot reload: stops every messenger and Watchdog this open started, then starts the messengers from
   // the extension table as it is now and the Watchdogs from `watchdogs` (absent: the factories it started with). The
   // Harness, Main and running Tickets are untouched; an Executor is looked up in the table at each use already.
-  restartSources(input?: { readonly watchdogs?: readonly WatchdogFactory[] }): Promise<void>;
+  restartSources(input?: { readonly watchdogs?: readonly WatchdogFactory[]; readonly install?: () => Promise<void> }): Promise<void>;
 }

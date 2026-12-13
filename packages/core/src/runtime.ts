@@ -360,14 +360,15 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     const observers = new Set<(event: Activity) => void>();
     const handles: ExtensionHandle[] = [];
     let closeError: unknown;
-    const stopHandles = async (): Promise<void> => {
+    const stopHandles = async (reloading = false): Promise<void> => {
       for (const handle of handles.splice(0)) {
         try {
           await handle.stop();
         } catch (error) {
-          if (work.state === "sealed") closeError ??= error;
+          if (reloading || work.state === "sealed") closeError ??= error || new Error("Source cleanup failed");
         }
       }
+      if (reloading && closeError) throw closeError;
     };
     let extensionsStopped: Promise<void> | undefined;
     const stopExtensions = (): Promise<void> => {
@@ -389,7 +390,8 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       return end.kind === "closed" ? ({ kind: "closed" } as const) : ({ kind: "failed", error: end.error } as const);
     });
 
-    const contextFor = (name: string): SourceContext => ({
+    // During a sealed reload only the starting source may read its store and seed cursors.
+    const contextFor = (name: string, access: typeof guarded): SourceContext => ({
       observe(listener) {
         observers.add(listener);
         return () => observers.delete(listener);
@@ -402,20 +404,20 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       },
       cursors: {
         list: (source) =>
-          guarded(async () => {
+          access(async () => {
             if (source.entry !== name) throw new CoreError("invalid_input", `cursors: the source ${source.entry} is not the entry ${name}`);
             return (await listCursors(runtime, source)).map((cursor) => ({ threadKey: makeThreadKey(cursor.threadKey), after: cursor.after }));
           }),
         seed: (source, threadKey, after) =>
-          guarded(async () => {
+          access(async () => {
             if (source.entry !== name) throw new CoreError("invalid_input", `cursors: the source ${source.entry} is not the entry ${name}`);
             await seedCursor(runtime, source, threadKey, after);
           }),
       },
       // The entry is this context's own name, never an argument: an extension cannot name another entry's store.
       store: {
-        read: (key) => guarded(() => readExtensionState(runtime, name as EntryId, key)),
-        commit: (key, update) => guarded(() => commitExtensionState(runtime, name as EntryId, key, update)),
+        read: (key) => access(() => readExtensionState(runtime, name as EntryId, key)),
+        commit: (key, update) => access(() => commitExtensionState(runtime, name as EntryId, key, update)),
       },
       deliver: (ticketId, trigger) => admit(() => deliverFromSource(runtime, name as EntryId, ticketId, trigger)),
     });
@@ -425,10 +427,15 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       for (const name of options.messengers) {
         const trigger = runtime.trigger(name);
         if (!trigger) continue;
-        const handle = await trigger.start(async (trigger: Trigger) => {
-          await api.receive(trigger);
-        }, contextFor(name));
-        if (handle) handles.push(handle);
+        let starting = work.state === "sealed";
+        try {
+          const handle = await trigger.start(async (trigger: Trigger) => {
+            await api.receive(trigger);
+          }, contextFor(name, (body) => guarded(body, starting)));
+          if (handle) handles.push(handle);
+        } finally {
+          starting = false;
+        }
       }
     }
 
@@ -468,11 +475,12 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
 
     // Reloads run one at a time; close waits for the one in flight, so no handle it starts outlives the session.
     let restarting: Promise<void> = Promise.resolve();
-    const restartSources = (input: { readonly watchdogs?: readonly WatchdogFactory[] } = {}): Promise<void> => {
+    const restartSources: RunningPivot["restartSources"] = (input = {}) => {
       const run = restarting.then(async () => {
         if (flags.closing || flags.ended) throw new CoreError("unavailable", "Pivot is closing");
         await watchdogs.stop();
-        await stopHandles();
+        await stopHandles(true);
+        await input.install?.();
         await startMessengers();
         // The session ended while they started: its own stop has already run, so stop what this reload started.
         if (flags.ended) {
@@ -481,6 +489,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         }
         if (input.watchdogs) options.watchdogs = input.watchdogs;
         watchdogs = watchdogsFrom(options.watchdogs ?? []);
+        if (input.install) await watchdogs.ready();
       });
       restarting = run.catch(() => undefined);
       return run;
@@ -491,6 +500,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       core: api,
       activate,
       drain,
+      withExtension: (call) => admit(() => call(continuation)),
       resume() {
         if (work.state === "draining" || work.state === "sealed") work.state = "open";
       },

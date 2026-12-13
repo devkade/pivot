@@ -46,8 +46,8 @@ export function createApi(
   harness: Harness,
   work: WorkBarrier,
 ) {
-  async function guarded<T>(body: () => Promise<T>): Promise<T> {
-    if (flags.closing || work.state === "sealed") throw new CoreError("unavailable", "Pivot is closing");
+  async function guarded<T>(body: () => Promise<T>, startingSource = false): Promise<T> {
+    if (flags.closing || (work.state === "sealed" && !startingSource)) throw new CoreError("unavailable", "Pivot is closing");
     work.count++;
     work.revision++;
     try {
