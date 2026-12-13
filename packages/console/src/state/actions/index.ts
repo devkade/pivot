@@ -9,7 +9,7 @@ import { agentActions } from "./agent.ts";
 import { attachmentActions } from "./attachments.ts";
 import { pasteActions } from "./pastes.ts";
 import { answerActions } from "./answer.ts";
-import { baselineBuild, refreshBuild } from "./build.ts";
+import { baselineBuild, hasTransientWork, refreshBuild } from "./build.ts";
 import { compactionActions } from "./compaction.ts";
 import { announce, setConnected } from "./connection.ts";
 import { type ActionDeps, type Context, createContext } from "./context.ts";
@@ -69,6 +69,7 @@ function serverActions(ctx: Context) {
     baselineBuild: () => baselineBuild(ctx),
     /** Reload the page when the host serves a new build of it (`build.ts`). */
     refreshBuild: () => refreshBuild(ctx),
+    hasTransientWork: () => hasTransientWork(ctx),
     refreshAccess: () => refreshAccess(ctx),
     refreshUpdate: () => refreshUpdate(ctx),
     loadTicket: (view: View & { kind: "ticket" }) => loadTicket(ctx, view),

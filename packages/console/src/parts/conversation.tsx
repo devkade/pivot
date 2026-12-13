@@ -199,6 +199,11 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
     }
   }
 
+  useStoreEvent("snapshot", () => {
+    const scroller = scrollerRef.current;
+    const rows = rowsRef.current;
+    if (scroller && rows && scroller.clientHeight > 0) actions.rememberScroll(mountedView, anchorOf(scroller, rows));
+  });
   useStoreEvent("sent", (sentKey) => {
     if (sentKey !== undefined && (sentKey === key || conversations.includes(sentKey))) jumpToBottom();
   });
@@ -217,6 +222,8 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
       const { position, scrollTop, width } = reading.current;
       const unmeasured = scroller.clientWidth === width && scroller.scrollTop !== scrollTop;
       if (!restored.current) {
+        // On a fresh document the rows arrive after the first measurement. Let place() wait for them.
+        if (store.state.scroll.has(key) && scroller.scrollHeight <= scroller.clientHeight) return;
         restored.current = true;
         const saved = store.state.scroll.get(key);
         store.state.scroll.delete(key);

@@ -1,11 +1,28 @@
 import type { Console } from "./lib/console.tsx";
+import { resumeSnapshot } from "./state/actions/saved.ts";
 import { formatRoute, hashFollower, parseRoute } from "./state/route.ts";
 
 const HEALTH_EVERY_MS = 30_000;
 // The update chip: the page asks once a minute, and the host counts again at most every five, so a poll is one request.
 const UPDATE_EVERY_MS = 60_000;
 
-export async function boot({ store, actions }: Console): Promise<void> {
+function savePlace(store: Console["store"]): boolean {
+  store.emit("snapshot");
+  try {
+    history.replaceState({ ...history.state, resume: resumeSnapshot(store.state, location.hash) }, "");
+    return true;
+  } catch {
+    // An entry too large for the browser or a throttled write leaves the running page intact.
+    return false;
+  }
+}
+
+/** An automatic replacement needs a successful checkpoint before navigation starts. */
+export function reloadConsole(store: Console["store"]): void {
+  if (savePlace(store)) location.reload();
+}
+
+export async function boot({ store, actions }: Console, resume?: ReturnType<typeof resumeSnapshot>): Promise<void> {
   const { state } = store;
   // First, before any read that can wait: the bundle this page loaded is what a rebuild is measured against.
   await actions.baselineBuild();
@@ -83,6 +100,27 @@ export async function boot({ store, actions }: Console): Promise<void> {
   // Any other entry — a reload of a page with tabs, or a link someone followed — opens what it names.
   const nothingOpen = state.layout.areas.center.tabs.length === 0 && state.layout.areas.right.tabs.length === 0;
   if (named !== undefined && !(emptiedAtLoad && nothingOpen)) actions.open(await actions.resolve(named), "center");
+  if (resume) {
+    state.caret = resume.caret;
+    state.scroll = resume.scroll;
+    state.targets = resume.targets;
+    state.answerTargets = resume.answerTargets;
+    state.answerChoices = resume.answerChoices;
+    state.updateOpen = resume.updateOpen;
+    state.drawer = resume.drawer;
+    state.leftView = resume.leftView;
+    state.sidebarHidden = resume.sidebarHidden;
+  }
+  window.addEventListener("compositionstart", () => { state.composing = true; });
+  window.addEventListener("compositionend", () => { state.composing = false; });
+  window.addEventListener("beforeunload", (event) => {
+    if (actions.hasTransientWork()) {
+      event.preventDefault();
+      event.returnValue = true;
+    } else if (!history.state?.resume && location.hash === formatRoute(state.view)) {
+      savePlace(store);
+    }
+  });
   writeRoute(false);
   store.on("view", () => writeRoute(true));
   store.on("tabs", markEmpty);

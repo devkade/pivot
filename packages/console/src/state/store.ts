@@ -91,6 +91,10 @@ export interface State {
   // question shows another label for the same key, and only a choice from the version on screen may be sent.
   answerChoices: Map<string, { readonly key: string; readonly label: string; readonly seq?: number }>;
   sending: Set<string>;
+  readingImages: number;
+  composing: boolean;
+  unsavedDrafts: Map<string, string | null>;
+  updateOpen: boolean;
   errors: Map<string, string>;
   agents: Map<string, Agent>;
   // GET /api/tickets/<id> per Ticket id, read for a Ticket the list's page does not hold and for an ended Ticket's
@@ -240,6 +244,10 @@ export function initialState(saved: SavedChoices = {}): State {
     answerTargets: new Map(),
     answerChoices: new Map(),
     sending: new Set(),
+    readingImages: 0,
+    composing: false,
+    unsavedDrafts: new Map(),
+    updateOpen: false,
     errors: new Map(),
     agents: new Map(),
     ticketViews: new Map(),
@@ -295,7 +303,7 @@ export function initialState(saved: SavedChoices = {}): State {
  * `echo` (viewKey).
  */
 export type Topic =
-  | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access" | "update"
+  | "snapshot" | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access" | "update"
   | "agent" | "composer" | "sent" | "compose" | "picker" | "settings" | "theme" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "jobs" | "inbox-list" | "inbox-shown" | "inbox-marks" | "report-focus" | "visit" | "sheet" | "picture" | "status" | "main-news" | "echo";
 
 export interface Store {

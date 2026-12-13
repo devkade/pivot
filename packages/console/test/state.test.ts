@@ -996,6 +996,33 @@ test("a build check that cannot read the page keeps the page, and a send holds t
   assert.equal(reloads.count, 1, "the next check reloads once the send is over");
 });
 
+test("a failed draft write survives a remount and holds the update until a successful edit", async () => {
+  const stored = new Map<string, string>();
+  const { actions, reloads, store } = harness(() => ({ status: 200, body: null, etag: '"next"' }), undefined, stored, () => "old");
+  await actions.baselineBuild();
+  await actions.refreshBuild();
+  actions.setDraft(MAIN, "old");
+  const set = stored.set;
+  stored.set = () => { throw new Error("full"); };
+  actions.setDraft(MAIN, "keep me");
+  assert.equal(actions.draftOf(MAIN), "keep me");
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0);
+  stored.set = set;
+  actions.setDraft(MAIN, "keep me too");
+  store.state.composing = true;
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0);
+  store.state.composing = false;
+  store.state.readingImages++;
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0);
+  store.state.readingImages--;
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 1);
+  assert.equal(stored.get("pivot.draft.main"), "keep me too");
+});
+
 test("a confirmed build waits for pictures and long pastes even in a background composer", async () => {
   const { actions, reloads } = harness(() => ({ status: 200, body: null, etag: '"next"' }), undefined, undefined, () => "old");
   await actions.baselineBuild();

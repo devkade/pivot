@@ -305,6 +305,7 @@ export interface UpdateInfo {
 
 /** A caret kept while a composer is away: where it was, and whether it had focus. */
 export interface Caret {
+  readonly revision: number;
   readonly start: number;
   readonly end: number;
   readonly focused: boolean;
