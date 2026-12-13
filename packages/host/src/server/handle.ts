@@ -279,7 +279,8 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
     case "entry": {
       if (deps.entries === undefined) throw new RequestError("unavailable", "this server has no settings file to change");
       try {
-        return json(await deps.entries.set(request.id, { ...(request.enabled === undefined ? {} : { enabled: request.enabled }), ...(request.scope === undefined ? {} : { scope: request.scope }) }));
+        const { id, kind: _kind, ...change } = request;
+        return json(await deps.entries.set(id, change));
       } catch (error) {
         if (error instanceof EntryChangeError) throw new RequestError(error.code, error.message);
         throw error;

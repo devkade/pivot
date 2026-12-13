@@ -7,7 +7,7 @@ import { scheduleEventLogger } from "./log.ts";
 import { createSchedule } from "./schedule.ts";
 import { scheduleTools, type ScheduleRuntime } from "./tools.ts";
 
-const positive = (description: string, fallback: number) => opt(int({ minimum: 1, description: `${description} Default ${fallback}.` }));
+const positive = (description: string, fallback: number) => opt(int({ minimum: 1, default: fallback, description: `${description} Default ${fallback}.` }));
 
 /** The settings schema: what a deployment may set, with the defaults and the meaning of each in its description. */
 export const scheduleSettings = obj({
@@ -59,6 +59,9 @@ export function scheduleFromSettings(
     // The tools write the same store this Source was given, so a schedule made in Main's conversation is one the look sees.
     onStart: (store) => {
       runtime.store = store;
+    },
+    onStop: () => {
+      delete runtime.store;
     },
   });
 }

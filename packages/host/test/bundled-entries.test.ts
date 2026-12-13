@@ -1,0 +1,151 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { createManualClock, sourceRecorder } from "@pivot/extension-schedule/testing";
+import { agentBundles } from "../src/agent-entries.ts";
+import { startPivotHost } from "../src/assemble.ts";
+import { openSqliteStorage } from "../src/storage.ts";
+import { call, fauxModels, say, scripted, send } from "./kit.ts";
+import { composeFromConfig } from "../src/compose.ts";
+import { loadPivotConfig } from "../src/config.ts";
+import { createEntriesPanel, EntryChangeError } from "../src/panels/entries-panel.ts";
+import { createSettingsFile } from "../src/settings-file.ts";
+
+const room = { package: "@pivot/extension-messenger", settings: { botId: "private-bot", guildId: "1", channelId: "100" } };
+const schedule = "@pivot/extension-schedule";
+
+async function fixture(t: TestContext, extensions: Record<string, unknown>) {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-bundled-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, "config.json");
+  const model = { provider: "test", model: "test" };
+  await writeFile(path, JSON.stringify({ version: 1, instance: "test", models: { main: model, executor: model }, extensions }));
+  const clock = createManualClock(Date.UTC(2026, 1, 1));
+  const boot = async (candidate = path) => composeFromConfig({ config: await loadPivotConfig({ path: candidate }), agentDir: dir, clock });
+  const panel = createEntriesPanel({
+    settings: createSettingsFile({ path, backupDir: join(dir, "backups") }),
+    validate: async (candidate) => void agentBundles((await boot(candidate)).agents),
+    apply: () => "restart",
+  });
+  return { dir, panel, clock, boot, saved: async () => JSON.parse(await readFile(path, "utf8")).extensions };
+}
+
+test("first activation binds a messenger, restart installs only Main's three tools and stopping releases the store and timer", async (t) => {
+  const { panel, clock, boot, saved } = await fixture(t, { chat: room });
+  const recorder = sourceRecorder();
+  const start = async () => {
+    const { agents, triggers } = await boot();
+    const agent = agents.get("schedule")!;
+    assert.ok(agentBundles(agents).main.includes(agent.durable.name));
+    assert.ok(!agentBundles(agents).executor.includes(agent.durable.name));
+    const tools = agent.durable.tools ?? [];
+    assert.deepEqual(tools.map((tool) => tool.name), ["schedule_set", "schedule_list", "schedule_cancel"]);
+    const handle = await triggers.get("schedule")!.start(recorder.receive, recorder.context);
+    assert.ok(handle);
+    assert.equal(clock.pending(), 1);
+    const call = async (name: string, args: Record<string, unknown> = {}) => {
+      const tool = tools.find((candidate) => candidate.name === name)!;
+      const result = await tool.execute(args as never, {} as never, BACKGROUND_CONTEXT) as { output: { text: string }[] };
+      return JSON.parse(result.output[0]!.text);
+    };
+    return { call, handle };
+  };
+  assert.equal((await boot()).triggers.has("schedule"), false);
+  assert.ok(!JSON.stringify(await panel.list()).includes("private-bot"));
+  assert.equal((await panel.set("schedule", { enabled: true })).applied, "restart");
+  assert.deepEqual(await saved(), { chat: room, schedule: { package: schedule, settings: { notify: "chat" } } });
+  const first = await start();
+  assert.equal((await first.call("schedule_set", { when: "in 30m", brief: "check" })).id, "s1");
+  await assert.rejects(panel.set("chat", { enabled: false }), EntryChangeError);
+  await panel.set("schedule", { enabled: false });
+  await first.handle.stop();
+  assert.equal(clock.pending(), 0);
+  await assert.rejects(first.call("schedule_list"), /not running/);
+  const off = await boot();
+  assert.equal(off.agents.has("schedule"), false);
+  assert.equal(off.triggers.has("schedule"), false);
+  await panel.set("schedule", { enabled: true });
+  const second = await start();
+  assert.equal((await second.call("schedule_list")).schedules[0].id, "s1");
+  assert.equal((await second.call("schedule_cancel", { id: "s1" })).endReason, "cancelled");
+  assert.deepEqual((await second.call("schedule_list")).schedules, []);
+  await second.handle.stop();
+  assert.equal(clock.pending(), 0);
+});
+
+test("Main can use Schedule across host restarts and source reload with the same SQLite store", { timeout: 30_000 }, async (t) => {
+  // A channel alone supplies a real home thread without opening a network listener.
+  const { dir, panel, boot, clock } = await fixture(t, { chat: { ...room, provides: ["channel"] } });
+  await panel.set("schedule", { enabled: true, notify: "chat" });
+  for (const [name, args] of [["schedule_set", { when: "in 30m", brief: "check" }], ["schedule_list", {}], ["schedule_cancel", { id: "s1" }]] as const) {
+    const set = await boot();
+    const bundles = agentBundles(set.agents);
+    const main = scripted((last) => last.role === "toolResult" ? say("done") : call(name, args));
+    const host = await startPivotHost({
+      ...fauxModels(main),
+      openStorage: () => openSqliteStorage(join(dir, "state.sqlite")),
+      extensions: set.extensions,
+      messengers: set.messengers,
+      mainExtensions: bundles.main,
+      builtinExecutor: { ...set.builtinExecutor, agentExtensions: bundles.executor },
+      server: { identity: { instance: "test", home: dir, defaultHome: false }, door: { kind: "loopback", port: 0 } },
+    });
+    try {
+      if (name === "schedule_list") await host.reloadExtensions(await boot());
+      assert.equal(clock.pending(), 1);
+      const port = host.serverPort!;
+      const origin = `http://127.0.0.1:${port}`;
+      const response = await send(port, "/api/say", {
+        method: "POST", headers: { host: `127.0.0.1:${port}`, origin, "content-type": "application/json" },
+        body: JSON.stringify({ text: name, clientMessageId: name }),
+      });
+      assert.ok(response.status < 300, response.text);
+      await main.whenCalls(2);
+      const answer = JSON.parse(main.calls[1]!.text);
+      if (name === "schedule_list") assert.deepEqual(answer.schedules.map((item: { id: string }) => item.id), ["s1"]);
+      else assert.equal(answer.id, "s1");
+      if (name === "schedule_cancel") assert.equal(answer.endReason, "cancelled");
+    } finally {
+      await host.close();
+    }
+    assert.equal(clock.pending(), 0);
+  }
+});
+
+test("choose between enabled channels without replacing a custom id or accepting an arbitrary package", async (t) => {
+  const extensions = { schedule: room, other: room, off: { ...room, enabled: false }, source: { ...room, provides: ["trigger"] } };
+  const { panel, saved } = await fixture(t, extensions);
+  const row = (await panel.list()).find((entry) => entry.package === schedule)!;
+  assert.equal(row.id, "schedule-2");
+  assert.deepEqual(row.channels, ["schedule", "other"]);
+  await assert.rejects(panel.set(row.id, { enabled: true }), EntryChangeError);
+  await assert.rejects(panel.set(row.id, { enabled: true, notify: "off" }), EntryChangeError);
+  await assert.rejects(panel.set("external", { enabled: true }), EntryChangeError);
+  assert.deepEqual(await saved(), extensions);
+  await panel.set(row.id, { enabled: true, notify: "other" });
+  await panel.set("watchdog", { enabled: true, notify: "schedule" });
+  assert.deepEqual((await saved())[row.id], { package: schedule, settings: { notify: "other" } });
+  assert.deepEqual((await saved()).schedule, room);
+  assert.equal((await saved()).watchdog.settings.notify, "schedule");
+  assert.equal((await panel.list()).filter((entry) => entry.package === schedule).length, 1);
+});
+
+test("configured aliases, scopes, custom settings and disablement win over bundled entries", async (t) => {
+  const extensions = {
+    chat: room,
+    reminders: { package: "../../../extensions/schedule/src/index.ts", settings: { notify: "chat", tickMs: 12345 }, enabled: false },
+    library: { package: "@pivot/agent-skills", settings: { scope: "main" } },
+    shell: { package: "@pivot/coding-tools", settings: { tool: "bash", scope: "executor" } },
+  };
+  const { panel, saved, boot } = await fixture(t, extensions);
+  const rows = await panel.list();
+  assert.deepEqual(rows.filter((row) => ["skills", "tool-bash", "schedule", "messenger"].includes(row.id)), []);
+  assert.equal(rows.find((row) => row.id === "reminders")?.enabled, false);
+  await panel.set("reminders", { enabled: true });
+  assert.deepEqual((await boot()).agents.get("reminders")?.durable.tools?.map((tool) => tool.name), ["schedule_set_reminders", "schedule_list_reminders", "schedule_cancel_reminders"]);
+  await panel.set("reminders", { enabled: false });
+  assert.deepEqual(await saved(), extensions);
+});
