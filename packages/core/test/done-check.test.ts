@@ -52,12 +52,13 @@ const failed: DoneCheckResult = { exitCode: 1, output: "12 tests, 1 failing: exp
 // person's request is.
 async function startedTicket(config: Omit<StartConfig, "main" | "executor" | "messengerless">, doneWhen: string | undefined) {
   const starts = { count: 0 };
-  const pivot = await startPivot({ main: mainThatAnswersInText(), executor: quietExecutor(starts), messengerless: true, ...config });
+  const main = mainThatAnswersInText();
+  const pivot = await startPivot({ main, executor: quietExecutor(starts), messengerless: true, ...config });
   await pivot.core.receive(consoleTrigger("m1", "work"));
   const ticketId = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
   await pivot.core.createTicket({ source: CONSOLE_SOURCE, triggerId: "m1", brief: "work", ...(doneWhen === undefined ? {} : { doneWhen }) });
   await waitUntil(() => starts.count > 0, "the Ticket's Assignment to start");
-  return { pivot, ticketId };
+  return { pivot, ticketId, starts, main };
 }
 
 test("the gate measures the ticket's command, refuses the failing report, then accepts the passing one with Pivot's own line", OPTIONS, async () => {
@@ -89,7 +90,7 @@ test("the gate measures the ticket's command, refuses the failing report, then a
 });
 
 test("after the last refusal the next ready report is accepted with the failure attached, so a person is never blocked", OPTIONS, async () => {
-  const { runner } = scripted([failed]);
+  const { runner, calls } = scripted([failed, failed, failed, failed, { ...failed, output: "fifth failure" }, passed]);
   const { pivot, ticketId } = await startedTicket({ doneChecks: runner }, "pnpm test");
   try {
     for (let round = 1; round <= MAX_DONE_CHECK_REFUSALS; round += 1) {
@@ -102,11 +103,97 @@ test("after the last refusal the next ready report is accepted with the failure 
     assert.equal(accepted.stage, "completed");
     const view = await pivot.core.read({ kind: "ticket", ticketId });
     assert.match(view?.outcome?.evidence ?? "", /\[done-when\] `pnpm test` failed: exited 1/);
-    assert.match(view?.outcome?.evidence ?? "", /1 failing/);
+    assert.equal(calls.length, 5);
+    assert.match(view?.outcome?.evidence ?? "", /fifth failure/);
   } finally {
     await pivot.stop();
   }
 });
+
+test("invalid ready reports never measure or cache a check", OPTIONS, async () => {
+  const { runner, calls } = scripted([passed]);
+  const { pivot, ticketId } = await startedTicket({ doneChecks: runner }, "check");
+  const ready = { ticketId, state: "ready", text: "done" } as const;
+  const body = [{ kind: "markdown", text: "details" }] as const;
+  const diagnostic = "```mermaid\nbad input\n```";
+  try {
+    for (const invalid of [
+      { body, parts: { how: "duplicate" } },
+      { text: diagnostic },
+      { body: [{ kind: "markdown", text: diagnostic }] as const },
+      { parts: { how: diagnostic } },
+      { picture: { type: "pele", source: "bad input" } as const },
+      { body, evidence: "x".repeat(65536) },
+    ]) {
+      await assert.rejects(pivot.core.report({ ...ready, ...invalid }), { code: "invalid_input" });
+      assert.equal(calls.length, 0);
+    }
+    const result = await pivot.core.report({ ...ready, body, evidence: diagnostic });
+    assert.equal(result.result, "accepted");
+    assert.equal(calls.length, 1);
+    assert.ok((await pivot.core.read({ kind: "ticket", ticketId }))?.outcome?.evidence?.startsWith(diagnostic));
+  } finally {
+    await pivot.stop();
+  }
+});
+
+for (const phase of ["during check", "before commit"] as const) {
+  test(`a new assignment ${phase} ignores the old ready report`, OPTIONS, async () => {
+    const reached = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const hold = async () => {
+      reached.resolve();
+      await release.promise;
+    };
+    const { pivot, ticketId, starts } = await startedTicket({
+      doneChecks: { async run() {
+        if (phase === "during check") await hold();
+        return phase === "during check" ? failed : passed;
+      } },
+      testHooks: { async failpoint(name, hit) {
+        if (phase === "before commit" && name === "report.before-commit" && hit === 1) await hold();
+      } },
+    }, "check");
+    try {
+      const pending = pivot.core.report({ ticketId, state: "ready", text: "old result" });
+      await reached.promise;
+      await pivot.core.report({ ticketId, state: "failed", text: "end first period" });
+      await pivot.core.receive(consoleTrigger("m2", "resume"), { deliverTo: ticketId });
+      await waitUntil(() => starts.count === 2, "the new Assignment to start");
+      release.resolve();
+      assert.deepEqual(await pending, { result: "ignored", stage: "open" });
+      const view = await pivot.core.read({ kind: "ticket", ticketId });
+      assert.equal(view?.stage, "open");
+      assert.equal(view?.outcome, undefined);
+    } finally {
+      release.resolve();
+      await pivot.stop();
+    }
+  });
+}
+
+for (const gated of [true, false]) {
+  test(`Main sees the evidence source with doneWhen ${gated ? "enabled" : "absent"}`, OPTIONS, async () => {
+    const { runner } = scripted([passed]);
+    const { pivot, ticketId, main } = await startedTicket({ doneChecks: runner }, gated ? "check" : undefined);
+    try {
+      const evidence = gated ? undefined : "```mermaid\nbad input\n```";
+      await pivot.core.report({ ticketId, state: "ready", text: "done", evidence });
+      const relay = () => main.calls.find((call) => call.text?.includes("verification:"))?.text;
+      await waitUntil(() => relay() !== undefined, "Main to receive the ready report");
+      if (gated) {
+        assert.match(relay() ?? "", /passed: exited 0 .*measured by Pivot/);
+        assert.doesNotMatch(relay() ?? "", /Executor evidence only/);
+        assert.match(relay() ?? "", /no independent review/);
+      } else {
+        assert.match(relay() ?? "", /Executor evidence only/);
+        assert.equal((await pivot.core.read({ kind: "ticket", ticketId }))?.outcome?.evidence, evidence);
+      }
+    } finally {
+      await pivot.stop();
+    }
+  });
+}
 
 test("a run stopped at its time limit is a failure that says so", OPTIONS, async () => {
   const { runner } = scripted([{ exitCode: 124, output: "", timedOut: true }]);
