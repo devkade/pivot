@@ -353,6 +353,16 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
     case "clear":
       return json(await need().clearMain({ requestId: request.requestId }));
 
+    case "withdraw":
+      // The console's own Triggers only: the route a person's message came in on, by the id it was sent under.
+      return json(
+        await need().withdraw({
+          conversation: request.ticketId === undefined ? "main" : { ticketId: request.ticketId },
+          source: { entry: SOURCE_EXTENSION },
+          triggerId: request.clientMessageId,
+        }),
+      );
+
     case "compaction":
     case "compact":
     case "abort-compaction":

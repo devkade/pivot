@@ -119,8 +119,8 @@ test("a waiting row goes when the conversation takes the message, one row at a t
   await actions.send(MAIN, "same words", { mode: "other" });
   await actions.send(MAIN, "same words", { mode: "other" });
   assert.equal(pendingOf(store.state, MAIN).length, 2);
-  stream.push([{ id: `${++id}`, at: 2, kind: "user", text: "[trigger x] new message in thread t\n\nsame words" }]);
-  assert.equal(pendingOf(store.state, MAIN).length, 1, "the oldest matching row goes, not both");
+  stream.push([{ id: `${++id}`, at: 2, kind: "user", triggerRef: "user:m-2", text: "same words" }]);
+  assert.deepEqual(pendingOf(store.state, MAIN).map((row) => row.id), ["m-1"], "Steering overtook identical Queue text");
   stream.push([{ id: `${++id}`, at: 3, kind: "user", text: "[trigger y] new message in thread t\n\nsame words" }]);
   assert.deepEqual(pendingOf(store.state, MAIN), [], "the last one goes with the second entry");
   release();

@@ -343,7 +343,8 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           const disposition: DispositionState = { kind: "main-session", candidates: candidates.map((candidate) => candidate.ticketId), started: [], delivered: [] };
           doc.disposition = disposition;
           route.setAttributes({ disposition: "main-session", candidates: candidates.length });
-          await rt.root.admit(tx, {
+          // The id this message was admitted as, kept on the Trigger so a person can take it back while it is still queued.
+          doc.mainSubmissionId = Number(await rt.root.admit(tx, {
             type: "input",
             // The image itself goes into the entry, before the text that names it: Main reads the picture, and the bytes
             // are what Durable stores, so the context (and its prompt cache) never changes under a later request.
@@ -358,7 +359,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
               kind: "pivot.trigger",
               data: relayData(trigger, channel !== undefined, options[FROM_WATCHDOG] === true, images),
             },
-          });
+          }));
           return { result: "accepted", disposition: toDisposition(disposition), inputMode };
         });
       }, CTX);

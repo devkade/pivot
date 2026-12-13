@@ -69,18 +69,15 @@ async function post(
   return { resumed: delivered?.delivery === "resumed", accepted: delivered?.result !== "duplicate", ...(delivered?.inputMode === undefined ? {} : { inputMode: delivered.inputMode }) };
 }
 
-/** The most messages a conversation says are waiting at once; older ones still reach it, they just stop being listed. */
-const PENDING_MAX = 20;
-
 /**
  * Records that a message this page sent has not reached `destination`'s conversation yet. The conversation may have taken
  * it while the request was out (its entry streams from the same host), in which case `held` names nothing and no row is
  * added: a row added after its own entry arrived would never be cleared.
  */
-async function awaitPending(ctx: Context, destination: View, input: PendingInput, held: ReadonlySet<string>): Promise<void> {
+function awaitPending(ctx: Context, destination: View, input: PendingInput, held: ReadonlySet<string>): void {
   const conversation = conversationIn(ctx.state, destination);
-  if (tookWords(conversation, input.text, held)) return;
-  conversation.pending = [...(conversation.pending ?? []).filter((each) => each.id !== input.id), input].slice(-PENDING_MAX);
+  if (tookWords(conversation, input, held)) return;
+  conversation.pending = [...(conversation.pending ?? []).filter((each) => each.id !== input.id), input];
   ctx.store.emit("conversation", viewKey(destination));
 }
 
@@ -170,7 +167,8 @@ async function send(ctx: Context, view: View, text: string, options: { readonly 
     const resumed = answered.resumed;
     // What this message is still waiting for: the row stays until the conversation takes its entry (`follow.ts`), so an
     // acknowledged-but-not-yet-read message says so, in the mode the host answered with.
-    if (answered.accepted) awaitPending(ctx, destination, { id: clientMessageId, text: sent, ...(answered.inputMode === undefined ? {} : { mode: answered.inputMode }), at: ctx.now() }, held);
+    // A resumed Ticket starts an Assignment immediately. It has no waiting delivery to withdraw.
+    if (answered.accepted && !resumed) awaitPending(ctx, destination, { id: clientMessageId, text: sent, ...(attached.length ? { images: attached } : {}), ...(answered.inputMode === undefined ? {} : { mode: answered.inputMode }), at: ctx.now() }, held);
     // The pictures and pastes that went with the message leave the composer; one pasted while the request was out stays.
     clearAttachments(ctx, key, attached);
     clearPastes(ctx, key, pastes);

@@ -13,6 +13,7 @@ import { readImages } from "../lib/images.ts";
 import type { Agent, CatalogueItem, MessageChoice, OpenPicker, View } from "../state/types.ts";
 import { useCommandMenu } from "./command-menu.tsx";
 import { Icon } from "./icons.tsx";
+import { PendingDock } from "./pending-dock.tsx";
 import { answeringQuestion, stagedChoice } from "../state/actions/answer.ts";
 import { isOtherModeSendKey } from "./shortcuts.ts";
 import { shortcutKeys } from "../state/shortcuts.ts";
@@ -52,6 +53,14 @@ function useDraft(view: View, key: string, actions: Actions, state: State) {
     if (sentKey !== key || !input.current) return;
     input.current.value = actions.draftOf(view);
     autosize(input.current);
+  });
+
+  // A waiting message came back to this composer (the dock's pencil): it is the draft now, and the field takes the focus.
+  useStoreEvent("compose", (composeKey) => {
+    if (composeKey !== key || !input.current) return;
+    input.current.value = actions.draftOf(view);
+    autosize(input.current);
+    input.current.focus();
   });
 
   useLayoutEffect(() => {
@@ -498,6 +507,7 @@ export function Composer({ view }: { readonly view: View }) {
         await submit();
       }}
     >
+      <PendingDock view={view} />
       <Destination view={view} inputId={inputId} input={input} actions={actions} state={state} submit={submit} />
     </form>
   );

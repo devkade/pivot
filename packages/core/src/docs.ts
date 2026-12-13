@@ -52,6 +52,13 @@ export type TriggerState = {
   delivered: { ticketId: string; result: "delivered" | "resumed"; attached: boolean; at?: number; answers?: string[]; context?: string; pointsAt?: string }[];
   // The receive span's propagation carrier, for the answer's send-span link (#1). Absent without propagation, on old rows.
   trace?: Record<string, string>;
+  // The submission this Trigger's message was admitted as in Main's conversation, so a person can take a message back while
+  // it is still queued (`withdraw.ts`). Absent on records written before this field, on a message Main never took, and on a
+  // Trigger that went to a Ticket instead.
+  mainSubmissionId?: number;
+  // The person withdrew the message before Main placed it. A retry (a reconnect catching up, a duplicate call) must not
+  // admit it again, so the admission reads this first.
+  withdrawn?: true;
 };
 
 export const TriggerDoc = defineDocFamily<TriggerState, null>({
@@ -370,7 +377,7 @@ export type TicketStateValue = {
   // `context`/`pointsAt` are Main's additions, kept beside the rendered `text` so a reader can tell them apart.
   // `whenBusy` is how a person's message reaches a run that is still going (`input.mode`), kept here so Recovery drives
   // a crash's missed delivery the way the person sent it; absent on a job's end, which carries no person's choice.
-  deliveries: { key: string; threadKey: string; text: string; images?: ImageState[]; at: number; answers?: string[]; context?: string; pointsAt?: string; whenBusy?: "steer" | "followUp" }[];
+  deliveries: { key: string; threadKey: string; text: string; images?: ImageState[]; at: number; answers?: string[]; context?: string; pointsAt?: string; whenBusy?: "steer" | "followUp"; submissionId?: number; cancelled?: true }[];
   // reportSeq at the first submission of each submissionKey: "did this run report?" is reportSeq > submissions[key].
   submissions: Record<string, number>;
   // Set by the intent commit of a stop (S6) and never cleared: nothing new reaches the Executor or Main for this period.

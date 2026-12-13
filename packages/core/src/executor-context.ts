@@ -6,7 +6,7 @@ import type { AssignmentProgress, ExecutorContext, ExecutorInput, ExecutorRun, P
 import type { ProgressResult } from "./api.ts";
 import { createFileClaimStore } from "./claim-store.ts";
 import { CTX } from "./ctx.ts";
-import { TicketStateDoc, type StoredReport } from "./docs.ts";
+import { TicketStateDoc, TriggerDoc, type StoredReport } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { endedOf, findTicketIn, isEnded } from "./ticket-lookup.ts";
@@ -132,10 +132,22 @@ export async function submitToExecutor(
   const recorded = await recordSubmission(rt, ticketId, key);
   if (recorded === "stopped") return { outcome: Promise.resolve({ status: "aborted", reported: false }) };
   const openAtSubmit = recorded === "open";
+  const deliveryKey = key.startsWith("deliver:trigger:") ? key.slice("deliver:".length) : undefined;
+  const trigger = deliveryKey && await rt.harness.snapshot(TriggerDoc, deliveryKey.slice("trigger:".length), CTX);
+  const entry = trigger ? { kind: "pivot.delivery", data: { triggerRef: `${trigger.source.entry}:${trigger.triggerId}` } } : undefined;
   const submission = await conversation.submit(
-    { type: "input", content: input, requestId: `exec:${ticketId}:${key}`, whenBusy: options?.whenBusy ?? "followUp" },
+    { type: "input", content: input, ...(entry ? { entry } : {}), requestId: `exec:${ticketId}:${key}`, whenBusy: options?.whenBusy ?? "followUp" },
     CTX,
   );
+  if (deliveryKey) {
+    await rt.harness.commit(async (tx) => {
+      const record = await findTicketIn(tx, ticketId);
+      if (!record) return;
+      const state = await tx.doc(TicketStateDoc, record.id);
+      const delivery = state.deliveries.find((item) => item.key === deliveryKey);
+      if (delivery) delivery.submissionId = submission.id;
+    }, CTX);
+  }
   await rt.failpoint("exec.after-submit");
   return { outcome: outcomeOf(rt, ticketId, key, openAtSubmit, () => submission.wait(CTX)) };
 }

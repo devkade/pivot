@@ -46,6 +46,10 @@ const PATHS = {
   check: "M20 6L9 17l-5-5",
   "arrow-up": "M5 12l7-7 7 7M12 19V5",
   warn: "M21.7 18l-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3zM12 9v4M12 17h.01",
+  // A waiting message's own mode: queue waits for the turn to end (a clock), steer joins it at its tool boundary (an arrow
+  // bending into a line).
+  clock: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3.5 2",
+  steer: "M4 4v6a5 5 0 0 0 5 5h11M16 11l4 4-4 4",
 } as const;
 
 export type IconName = keyof typeof PATHS;

@@ -16,6 +16,7 @@ import { type ActionDeps, type Context, createContext } from "./context.ts";
 import { conversationActions, memoryActions } from "./conversation.ts";
 import { followOne, reopenFollows, watch } from "./follow.ts";
 import { frameActions, uiActions } from "./frame.ts";
+import { pendingActions } from "./pending.ts";
 import { inboxActions } from "./inbox.ts";
 import { loadTicket, refreshAccess, refreshHealth, refreshInbox, refreshTickets, refreshUpdate, showMoreFinished } from "./lists.ts";
 import { updateActions } from "./update.ts";
@@ -88,6 +89,7 @@ export function createActions(deps: ActionDeps) {
     ...inboxActions(ctx),
     ...uiActions(ctx),
     ...conversationActions(ctx),
+    ...pendingActions(ctx),
     ...memoryActions(ctx),
     ...answerActions(ctx),
     ...attachmentActions(ctx),

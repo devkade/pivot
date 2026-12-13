@@ -118,7 +118,7 @@ export async function driveDeliveries(rt: Runtime, ticketId: string, period?: Ta
   const state = await rt.harness.snapshot(TicketStateDoc, open.taskId as TaskId, CTX);
   if (state?.stopping === true || state?.holdsSession === false) return;
   const ledger = state?.deliveries ?? [];
-  const pending = ledger.filter((entry) => !rt.driven.has(`${open.taskId}:${entry.key}`));
+  const pending = ledger.filter((entry) => !entry.cancelled && !rt.driven.has(`${open.taskId}:${entry.key}`));
   // A pending entry reaches the Executor from wherever it is, and two paths deliver one: the caller that just recorded it,
   // and Recovery replaying a delivery a crash left. Both come through here, so the place is tried once before any of them,
   // never per caller. The failure line sends the Executor to a `blocked` Report, which keeps the period open and so keeps
