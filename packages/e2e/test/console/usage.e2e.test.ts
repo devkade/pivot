@@ -8,7 +8,8 @@ import { DESKTOP, PHONE, launchBrowser, openConsole, startConsole } from "./page
 
 test("Usage reads the host and recorded model metrics from both sidebar layouts", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "pivot-usage-"));
-  const telemetry = await openTelemetry(join(directory, "telemetry.sqlite"));
+  const path = join(directory, "telemetry.sqlite");
+  let telemetry = await openTelemetry(path);
   t.after(async () => {
     await telemetry.close();
     await rm(directory, { recursive: true, force: true });
@@ -25,7 +26,9 @@ test("Usage reads the host and recorded model metrics from both sidebar layouts"
       if (role === "main") metrics.counter("pi.ai.cost", { unit: "USD" }).add(0.042, labels);
     }
   }
-  await telemetry.context.flush();
+  // flush() skips the current ten-second interval. Close the writer so the first page read sees all three calls.
+  await telemetry.close();
+  telemetry = await openTelemetry(path);
   const server = await startConsole({ tickets: [], entries: { main: [] }, usage: telemetry.usage });
   t.after(() => server.close());
   const browser = await launchBrowser();
