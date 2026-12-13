@@ -996,6 +996,24 @@ test("a build check that cannot read the page keeps the page, and a send holds t
   assert.equal(reloads.count, 1, "the next check reloads once the send is over");
 });
 
+test("a confirmed build waits for pictures and long pastes even in a background composer", async () => {
+  const { actions, reloads } = harness(() => ({ status: 200, body: null, etag: '"next"' }), undefined, undefined, () => "old");
+  await actions.baselineBuild();
+  await actions.refreshBuild();
+  const checking = actions.refreshBuild();
+  const view = ticket("T1");
+  actions.addAttachments(view, [{ name: "draft", mimeType: "image/png", data: "YQ==" }]);
+  await checking;
+  assert.equal(reloads.count, 0, "an image added during the read keeps the page");
+  actions.removeAttachment(view, "m-1");
+  assert.ok(actions.addPaste(view, "line\n".repeat(500)));
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0);
+  actions.removePaste(view, "m-1");
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 1);
+});
+
 test("a send that starts while the check is in flight keeps the page, and the confirmed build waits for it", async () => {
   let tag = "bundle-a";
   const { actions, store, reloads } = harness((call) => (call.path === "/app.js" ? { status: 200, body: null, etag: `"${tag}"` } : undefined), undefined, undefined, () => "bundle-a");
