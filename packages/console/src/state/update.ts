@@ -15,6 +15,7 @@ type UpdateChipState = "current" | "behind" | "install" | "build" | "restart" | 
 
 /** The one word each state sorts under, and the words of the three versions. */
 export interface UpdateChip {
+  readonly release?: boolean;
   readonly dev?: boolean;
   readonly check?: boolean;
   readonly progress?: readonly string[];
@@ -117,7 +118,7 @@ function headingOf(info: UpdateInfo): string {
     const newest = info.versions.newest;
     if (newest === undefined) return `${installed} 릴리스입니다. 게시된 릴리스를 확인하지 못했습니다 (pivot check)`;
     return tagNewer(newest.tag, info.versions.installed?.tag)
-      ? `${installed} 릴리스이고 main 채널에 ${versionWords(newest)}가 게시되어 있습니다. 외부 런처로 적용하면 서비스와 supervisor가 재시작됩니다`
+      ? `main 채널에 ${versionWords(newest)}가 게시되어 있습니다.${info.releaseBlocked || !newest.pin ? "" : " 적용하면 LaunchAgent 서비스와 supervisor가 재시작됩니다."}`
       : `${installed} 릴리스가 main 채널의 최신입니다`;
   }
   if (info.problem !== undefined) return PROBLEMS[info.problem] ?? "origin과 비교하지 않았습니다";
@@ -148,6 +149,7 @@ function prepareOf(info: UpdateInfo, state: UpdateChipState, now: number): Updat
     const did = prepare.did.map((need) => DONE[need] ?? need);
     return { phase: prepare.phase, lines: [`업데이트가 실패했습니다: ${prepare.error ?? "이유를 읽지 못했습니다"}`, ...(did.length === 0 ? [] : [`이미 끝난 단계: ${did.join(", ")}`])] };
   }
+  if (prepare.phase === "preparing" && info.kind === "release") return { phase: prepare.phase, lines: ["게시된 릴리스를 검증하고 서비스를 전환하고 있습니다"] };
   if (prepare.phase === "preparing") return { phase: prepare.phase, lines: ["동기화, 의존성 설치, 콘솔 빌드를 진행하고 있습니다"] };
   const asked = prepare.restart;
   if (asked !== undefined) {
@@ -198,7 +200,8 @@ export function updateChip(info: UpdateInfo, now: number): UpdateChip {
   const checkoutDebt = info.activeInstalled && info.installOwed;
   if (checkoutDebt) info = { ...info, installOwed: false };
   const retry = !info.activeInstalled && (info.behind || info.installOwed || info.buildOwed) && request?.stage === "failed" && request.target === info.versions.newest?.commit && info.prepare?.phase === "idle";
-  const state = active ? "preparing" : retry ? "failed" : stateOf(info);
+  const result = info.releaseResult;
+  const state = result?.stage === "failed" ? "failed" : active ? "preparing" : retry ? "failed" : stateOf(info);
   const prepare = prepareOf(info, state, now);
   const newerRelease = tagNewer(info.versions.newest?.tag, info.versions.installed?.tag);
   const restartAsked = info.prepare?.restart !== undefined;
@@ -232,6 +235,10 @@ export function updateChip(info: UpdateInfo, now: number): UpdateChip {
     state,
     ...(dev && { dev: true, check: !active && !pending && !restartAsked && state !== "preparing" && !canApply }),
     ...(cancelable && { cancelId: request.requestId }),
+    ...(info.kind === "release" && { release: true, progress: [
+      ...(result ? [`${result.tag ?? "릴리스"} · ${result.stage === "complete" ? "업데이트 완료" : result.stage === "running" ? "업데이트 중" : "업데이트 실패"}`, ...(result.detail ? [result.detail] : [])] : []),
+      ...(info.releaseBlocked ? [info.releaseBlocked] : newerRelease && !info.versions.newest?.pin ? ["이 Host에서는 릴리스를 고정할 수 없습니다. 터미널에서 pivot update를 사용하세요."] : newerRelease ? ["화면과 확장을 따로 적용해도 안전한지 확인할 수 없어 전체 설치를 전환합니다. 진행 중인 작업이 중단될 수 있습니다.", "단방향 DB 변경은 열린 Ticket이 없어야 하며 터미널에서 별도로 동의해야 합니다."] : []),
+    ] }),
     ...(request && { progress: [
       `대상 ${request.target.slice(0, 10)} · ${stages[request.stage]}`,
       `마지막 안전 상태 ${request.safe.slice(0, 10)}${request.generation ? ` · 세대 ${request.generation}` : ""}`,
@@ -262,7 +269,7 @@ export function updateChip(info: UpdateInfo, now: number): UpdateChip {
     checked: [info.kind === "checkout" ? fetched : "", info.checkedAt ? `${ago(info.checkedAt, now)} 확인` : ""].filter((part) => part !== "").join(" · "),
     actions: {
       // A release installation's press runs `pivot update`, which is the only safe path onto a published release.
-      apply: info.kind === "release" ? newerRelease && state !== "preparing" : canApply || !!(dev && state === "prepared" && !restartAsked && !info.block),
+      apply: info.kind === "release" ? newerRelease && !!info.versions.newest?.pin && !info.releaseBlocked && !info.restartNeeded && state !== "preparing" : canApply || !!(dev && state === "prepared" && !restartAsked && !info.block),
       restartNow: restartWanted && !restartAsked && !(dev && state === "prepared"),
       restartAfterWork: restartWanted && !restartAsked && !(dev && state === "prepared"),
       cancel: active ? !!cancelable : pending || restartAsked,

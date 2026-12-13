@@ -9,7 +9,7 @@ tag="${3:-}"
 expected_oid="${4:-}"
 expected_commit="${5:-}"
 fail() { printf 'deploy: %s\n' "$*" >&2; exit 1; }
-[[ $# == 5 && ( "$mode" == install || "$mode" == update ) && "$root" == /* && "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ && "$expected_oid" =~ ^[0-9a-f]{40}$ && "$expected_commit" =~ ^[0-9a-f]{40}$ ]] || fail 'invalid activation arguments'
+[[ $# == 6 && "$6" =~ ^[0-9a-f]{64}$ && ( "$mode" == install || "$mode" == update ) && "$root" == /* && "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ && "$expected_oid" =~ ^[0-9a-f]{40}$ && "$expected_commit" =~ ^[0-9a-f]{40}$ ]] || fail 'invalid activation arguments'
 [[ -z "${PIVOT_HOME:-}${PIVOT_CONFIG:-}" ]] || fail 'unset PIVOT_HOME and PIVOT_CONFIG'
 label="${PIVOT_LAUNCH_AGENT_LABEL:?}"
 [[ "$label" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || fail 'invalid LaunchAgent label'
@@ -31,9 +31,9 @@ entry="packages/host/src/supervisor-cli.ts"
 cd "$release"
 "$node" --input-type=module -e '
   import { readFileSync } from "node:fs";
-  const { format, tag, oid, commit } = JSON.parse(readFileSync("pivot-release.json", "utf8"));
-  if (format !== 1 || [tag, oid, commit].some((value, i) => value !== process.argv[i + 1])) process.exit(1);
-' "$tag" "$expected_oid" "$expected_commit" || fail 'staged release no longer matches the selected tag object and commit'
+  const { format, tag, oid, commit, sha256 } = JSON.parse(readFileSync("pivot-release.json", "utf8"));
+  if (format !== 1 || [tag, oid, commit, sha256].some((value, i) => value !== process.argv[i + 1])) process.exit(1);
+' "$tag" "$expected_oid" "$expected_commit" "$6" || fail 'staged release no longer matches the selected tag object and commit'
 [[ -f "$config" && ! -L "$config" ]] || fail 'config.json must be a regular file'
 open_timeout="${PIVOT_DEPLOY_OPEN_TIMEOUT:-60}"
 [[ "$open_timeout" =~ ^[1-9][0-9]*$ ]] || fail 'invalid readiness timeout'
@@ -127,6 +127,7 @@ fi
 
 for (( attempt=0; attempt<open_timeout; attempt++ )); do
   if [[ -f "$log" ]] && grep -q 'pivot: open (attempt' <<< "$(tail -c +"$((start_bytes + 1))" "$log")"; then
+    [[ "$(readlink "$current")" == "releases/$tag" && "$(<"$root/.install-lock/ready")" == "$tag $expected_commit" ]] || fail 'running release did not confirm the selected tag and commit'
     recovery finish
     if [[ -n "$previous" ]]; then switch_link "$previous" "$retained" retain; fi
     committed=1

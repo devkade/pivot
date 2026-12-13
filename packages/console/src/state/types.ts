@@ -254,6 +254,7 @@ export interface Access {
 
 /** One version a tree records: `package.json`'s, a release tag, and the commit it was built from. */
 export interface UpdateVersionInfo {
+  readonly pin?: string;
   readonly version?: string;
   readonly commit?: string;
   readonly tag?: string;
@@ -280,6 +281,8 @@ export interface UpdatePrepareInfo {
  * the code the running process loads.
  */
 export interface UpdateInfo {
+  readonly releaseBlocked?: string;
+  readonly releaseResult?: { readonly tag?: string; readonly stage: "running" | "complete" | "failed"; readonly detail?: string };
   readonly devUpdate?: 2;
   readonly activeInstalled?: boolean;
   readonly request?: {

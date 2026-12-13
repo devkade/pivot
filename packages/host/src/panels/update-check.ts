@@ -52,11 +52,21 @@ export interface UpdateCommit {
   readonly subject: string;
 }
 
+/** Last update recorded by the external installation lock owner. */
+export interface ReleaseResult {
+  readonly tag?: string;
+  readonly stage: "running" | "complete" | "failed";
+  readonly at: number;
+  readonly detail?: string;
+}
+
 /**
  * One version this tree has, in the words its own files carry: `package.json`'s version for a checkout, a release tag for
  * an installation, and the commit either was built from when it records one.
  */
 export interface UpdateVersion {
+  /** The launcher binds this selection to the current installation and both published assets. */
+  readonly pin?: string;
   /** `package.json`'s `version`, or the release tag without its `v`. */
   readonly version?: string;
   /** The full commit id the files were built from. */
@@ -98,6 +108,8 @@ export interface UpdatePrepareState {
  * a tree that is neither, and `off` is the check switched off (`update.check: false`).
  */
 export interface UpdateState {
+  readonly releaseResult?: ReleaseResult;
+  readonly releaseBlocked?: string;
   readonly devUpdate?: 2;
   readonly activeInstalled?: boolean;
   readonly request?: DevRequest;
@@ -456,8 +468,8 @@ async function versionAt(git: Git, ref: string): Promise<string | undefined> {
 
 /** Which channel a tree follows: a release installation ships from `main`, a checkout follows its configured channel. */
 export function channelOf(kind: UpdateState["kind"], configured: "auto" | UpdateChannel = "auto"): UpdateChannel {
-  if (configured !== "auto") return configured;
-  return kind === "release" ? "main" : "dev";
+  if (kind === "release") return "main";
+  return configured === "auto" ? "dev" : configured;
 }
 
 interface UpdateOptions {
@@ -486,12 +498,17 @@ export async function readUpdateState({ root, now = Date.now, git = gitIn(root),
   const nothing = { behind: 0, ahead: 0, commits: [], notes: [], needs: [], installOwed: false, buildOwed: false, checkedAt } as const;
   if (await releasePresent(root)) {
     const release = await installedRelease(root);
-    const remote = await newest?.().catch(() => undefined);
+    let fetchError: string | undefined;
+    const remote = await newest?.().catch((error: unknown) => {
+      fetchError = error instanceof Error ? error.message : String(error);
+      return undefined;
+    });
     const runningRelease = running?.commit ?? running?.tag;
     const installedHere = release?.commit ?? release?.tag;
     return {
       ...nothing,
       kind: "release",
+      ...(fetchError && { fetchError }),
       channel: channelOf("release", channel),
       versions: { ...(release === undefined ? {} : { installed: release }), ...(running === undefined ? {} : { running }), ...(remote === undefined ? {} : { newest: remote }) },
       restartNeeded: runningRelease !== undefined && installedHere !== undefined && runningRelease !== installedHere,

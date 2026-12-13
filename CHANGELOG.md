@@ -7,6 +7,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- On an installed copy, Update applies the displayed published release and warns before restarting the service. The Console and `pivot update --result` show the same outcome after restart.
 - In a supervised dev checkout, one Update press prepares the displayed commit, waits for work to finish and verifies the active generation. Choose Later before handover to cancel. Reopening the Console shows the same request and any recovery result.
 
 - Settings → Extensions offers optional [device notifications](docs/architecture/extension-points.md#device-notifications) for questions, blocked work, completed Reports and failures. Register browsers individually or enable banners on the host Mac. Schedules, available updates and memory warnings are opt-in.

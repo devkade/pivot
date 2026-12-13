@@ -46,7 +46,8 @@ export const updateActions = (ctx: Context) => {
   async function run(body: Record<string, string>): Promise<void> {
     const asked = await ask(ctx, body);
     if (asked === undefined && !body.requestId) return;
-    if (asked) announce(ctx, asked.result === "started" && body.requestId ? "업데이트를 시작했습니다. 진행 중인 작업이 끝나면 적용합니다" : asked.result === "current" && asked.detail ? asked.detail : wordsOf(asked));
+    if (asked?.result === "started" && body.action === "release-v1") announce(ctx, "게시된 릴리스 검증 후 서비스를 재시작합니다");
+    else if (asked) announce(ctx, asked.result === "started" && body.requestId ? "업데이트를 시작했습니다. 진행 중인 작업이 끝나면 적용합니다" : asked.result === "current" && asked.detail ? asked.detail : wordsOf(asked));
     await refreshUpdate(ctx);
     follow(ctx.state.update?.prepare);
   }
@@ -54,7 +55,10 @@ export const updateActions = (ctx: Context) => {
   return {
     /** Pull the channel, install what the lock needs and build the page: one press, and nothing runs without it. */
     applyUpdate: (displayed: UpdateInfo) => {
-      if (displayed.kind !== "checkout") return run({ action: "apply" });
+      if (displayed.kind === "release") {
+        const pin = displayed.versions.newest?.pin;
+        return pin && !displayed.releaseBlocked ? run({ action: "release-v1", pin }) : refreshUpdate(ctx);
+      }
       const base = displayed.versions.installed?.commit;
       const target = displayed.versions.newest?.commit;
       if (!base || !target) {

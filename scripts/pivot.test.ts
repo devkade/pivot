@@ -15,6 +15,7 @@ const archive = "pivot-runtime.tar.gz";
 const metadata = "pivot-release.json";
 
 interface Sandbox {
+  env: NodeJS.ProcessEnv;
   home: string;
   install: string;
   current: string;
@@ -98,7 +99,7 @@ function sandbox(t: TestContext): Sandbox {
       database.close();
     }
   }
-  return { home, install, current, config, plist, label, loaded, repo, published, run, git, pivot, serviceCalls, shim, rows, publish, configure };
+  return { env, home, install, current, config, plist, label, loaded, repo, published, run, git, pivot, serviceCalls, shim, rows, publish, configure };
 }
 
 function seedRuntime(f: Sandbox) {
@@ -152,7 +153,7 @@ if [ "$1" = api ]; then
   for dir in "$PUBLISHED"/*; do [ -d "$dir" ] && basename "$dir"; done
 else
   test "$1 $2" = 'release download'
-  tag="$3"; shift 3
+  tag="$3"; if [ "$8" = --output ]; then cat "$PUBLISHED/$tag/${metadata}"; exit; fi; shift 3
   while [ "$1" != --dir ]; do shift; done
   cp "$PUBLISHED/$tag/${archive}" "$PUBLISHED/$tag/${metadata}" "$2/"
 fi`);
@@ -175,13 +176,24 @@ log="$HOME/.pivot/bot/state/logs/pivot.out.log"
 mkdir -p "$(dirname "$log")"
 # The old service has no artifact marker. It remains startable after a failed cutover.
 if [ ! -f "$working/packages/host/src/behavior" ]; then exit; fi
+if [ "$(cat "$working/packages/host/src/behavior")" = wrong-tag ]; then
+  echo "v0.0.1 stale" > "$PIVOT_INSTALL_DIR/.install-lock/ready"
+  echo 'pivot: open (attempt 1)' >> "$log"
+  exit
+fi
 if [ "$(cat "$working/packages/host/src/behavior")" = never-open ] || [ "$(readlink "$working")" = "releases/\${FAIL_BOOT_TAG:-}" ]; then
   node --input-type=module -e 'import { DatabaseSync } from "node:sqlite"; for (const path of [process.env.DB, process.env.TELEMETRY_DB]) new DatabaseSync(path).prepare("insert into events values(?)").run("failed-release-write");'
   echo starting >> "$log"
 else
   node --input-type=module -e 'import { join } from "node:path"; import { pathToFileURL } from "node:url";
     const root = process.argv[1]; const {beginOpen} = await import(pathToFileURL(join(root, "packages/host/src/update/recovery.ts")));
-    beginOpen(join(process.env.HOME, ".pivot/bot/state"), root, true)?.();' "$working"
+    const resume = beginOpen(join(process.env.HOME, ".pivot/bot/state"), root, true);
+    if (resume) {
+      const {readFileSync,writeFileSync} = await import("node:fs");
+      const {tag,commit} = JSON.parse(readFileSync(join(root, "pivot-release.json")));
+      writeFileSync(join(process.env.PIVOT_INSTALL_DIR, ".install-lock/ready"), tag + " " + commit);
+      resume();
+    }' "$working"
   echo 'pivot: open (attempt 1)' >> "$log"
 fi`);
   // Use the system plist parser on macOS; the fixture emits a deterministic XML template.
@@ -353,6 +365,47 @@ test("install pins a published artifact and resumes at its tag after model or co
   assert.equal(readFileSync(f.loaded, "utf8").trim(), f.current);
   assert.deepEqual(f.rows(), ["before"]);
   assert.match(f.pivot(["install"]).stderr, /already exists/);
+});
+
+test("a Console pin survives a newer publication and both readers see the lock owner's result", async (t) => {
+  const f = fixture(t);
+  installFirst(f);
+  const tag = "v0.11.0";
+  f.publish(tag);
+  const { pin } = JSON.parse(f.pivot(["check", "--json"]).stdout);
+  f.publish("v0.12.0");
+  const update = ["update", tag, "--pin", pin];
+  const before = f.serviceCalls();
+  const path = join(f.published, tag, metadata);
+  const original = readFileSync(path);
+  writeFileSync(path, Buffer.concat([original, Buffer.from(" ")]));
+  assert.match(f.pivot(update).stderr, /selected release/);
+  assert.equal(f.serviceCalls(), before);
+  const read = () => JSON.parse(f.pivot(["update", "--result"]).stdout);
+  const failure = read();
+  assert.equal(failure.stage, "failed");
+  const lock = join(f.install, ".install-lock");
+  mkdirSync(lock);
+  assert.match(f.pivot(update).stderr, /transaction holds/);
+  assert.deepEqual(read(), failure);
+  rmSync(lock, { recursive: true });
+  writeFileSync(path, original);
+  const { releaseResult, launchReleaseUpdate } = await import("@pivot/host");
+  const state = join(f.home, ".pivot/bot/state");
+  const log = join(state, "pivot-update.log");
+  const reply = await launchReleaseUpdate({ launcher: join(dirname(f.home), "bin/pivot"), log }, tag, pin, f.env);
+  assert.equal(reply.result, "started", readFileSync(log, "utf8"));
+  const { setTimeout: delay } = await import("node:timers/promises");
+  const deadline = Date.now() + 20_000;
+  let result = await releaseResult(state);
+  while (result?.stage === "running" && Date.now() < deadline) {
+    await delay(50);
+    result = await releaseResult(state);
+  }
+  assert.equal(result?.stage, "complete", readFileSync(log, "utf8"));
+  assert.equal(readlinkSync(f.current), `releases/${tag}`, readFileSync(log, "utf8"));
+  assert.deepEqual(result, read());
+  assert.equal(result?.tag, tag);
 });
 
 test("preview is read-only and update keeps the previous release; an explicit lightweight tag also works", (t) => {
@@ -551,6 +604,7 @@ test("a tag moved during download is rejected before the install, settings migra
   f.publish(tag);
   f.shim("gh", `
 if [ "$1" = api ]; then echo ${tag}; exit; fi
+if [ "$8" = --output ]; then cat "$PUBLISHED/$3/${metadata}"; exit; fi
 new="$PUBLISHED/moved"
 mkdir -p "$new"
 git -C "$REMOTE" tag -f "$3" v0.9.0 >&2
@@ -610,6 +664,17 @@ test("update refuses a mismatched LaunchAgent and a staged identity that differs
   assert.equal(moved.status, 1);
   assert.match(moved.stderr, /no longer matches the selected tag object and commit/);
   assert.equal(f.serviceCalls(), before);
+});
+
+test("an open log with the wrong running identity restores the old release", (t) => {
+  const f = fixture(t);
+  installFirst(f);
+  f.publish("v0.11.0", "wrong-tag");
+  const failed = f.pivot(["update"]);
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /did not confirm the selected tag[\s\S]*rollback completed/);
+  assert.equal(readlinkSync(f.current), "releases/v0.10.0");
+  assert.equal(JSON.parse(f.pivot(["update", "--result"]).stdout).stage, "failed");
 });
 
 test("a config failure restarts the old release and a readiness failure also restores SQLite", (t) => {

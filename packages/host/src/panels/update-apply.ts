@@ -1,4 +1,5 @@
 // Prepare a pinned checkout and hand it over only with explicit activation consent.
+import { availableUpdateId } from "./update-release.ts";
 import { failed, finished, readRequest, saveRequest, type DevRequest } from "../update/request.ts";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -12,6 +13,7 @@ import {
   fetchOrigin,
   gitIn,
   type Git,
+  type ReleaseResult,
   type UpdateBlock,
   type UpdateChannel,
   type UpdateNeed,
@@ -25,6 +27,7 @@ export const IDLE_EVERY_MS = 15_000;
 
 /** What a person asked the update chip to do. */
 export type UpdateAction =
+  | { readonly kind: "release-v1"; readonly pin: string }
   | { readonly kind: "apply"; readonly base?: string; readonly target?: string }
   | { readonly kind: "restart"; readonly when: "now" | "after-work" }
   | { readonly kind: "dev-v2"; readonly requestId: string; readonly base: string; readonly target: string }
@@ -71,7 +74,8 @@ export interface UpdatePanelOptions {
   readonly busy?: () => Promise<string | undefined>;
   /** The newest published release, and the release tool's own update, for an installation. */
   readonly newest?: () => Promise<UpdateVersion | undefined>;
-  readonly releaseUpdate?: () => Promise<UpdateReply>;
+  readonly releaseUpdate?: (tag: string, pin: string) => Promise<UpdateReply>;
+  readonly releaseResult?: () => Promise<ReleaseResult | undefined>;
   /** How often a queued restart asks whether the work ended. */
   readonly everyMs?: number;
   readonly delay?: (ms: number) => Promise<void>;
@@ -197,6 +201,12 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       watch.forget();
     }
     const state = await watch.read();
+    if (state.kind === "release") {
+      const result = await options.releaseResult?.();
+      const blocked = options.releaseUpdate ? undefined : "자동 전환에는 현재 프로토콜을 지원하는 supervisor와 외부 런처가 필요합니다. 터미널에서 서비스를 확인하세요.";
+      return { ...state, releaseBlocked: blocked, releaseResult: result,
+        prepare: result?.stage === "running" ? { phase: "preparing", channel: "main", at: result.at, did: [] } : record(state) };
+    }
     const supported = dev && state.kind === "checkout" && state.channel === "dev";
     const current = latest && latest.stage === "complete" && latest.target === state.versions.installed?.commit && !state.block;
     return { ...state, prepare: record(state), ...(supported && { devUpdate: 2 as const }), ...(request && { request }),
@@ -433,6 +443,13 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     }
     const generation = restartIntent;
     const state = await read();
+    if (action.kind === "release-v1") {
+      const tag = availableUpdateId(state);
+      if (state.kind !== "release" || !tag || !options.releaseUpdate || state.restartNeeded || stale(generation) ||
+          !action.pin || action.pin !== state.versions.newest?.pin) return refused;
+      return options.releaseUpdate(tag, action.pin).catch((error: unknown): UpdateReply => ({ result: "refused", detail: messageOf(error) }));
+    }
+    if (state.kind === "release") return refused;
     if (action.kind === "restart") {
       if (stale(generation)) return { result: "canceled" };
       if (prepare?.phase === "preparing" || (prepare?.phase !== "prepared" && !state.restartNeeded)) return { result: "refused", detail: "재시작할 업데이트가 없습니다" };
@@ -466,14 +483,6 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     if (stale(generation)) return { result: "canceled" };
     if (state.kind === "off") return { result: "refused", detail: "update.check가 꺼져 있습니다" };
     if (applying || prepare?.phase === "preparing") return { result: "refused", detail: "이미 업데이트를 준비하고 있습니다" };
-    if (state.kind === "release") {
-      if (options.releaseUpdate === undefined) return { result: "refused", detail: `릴리스 업데이트를 시작할 수 없습니다. ${manual}` };
-      prepare = { phase: "preparing", channel: state.channel, at: now(), did: [] };
-      const attempt = prepare;
-      const reply = await options.releaseUpdate().catch((error: unknown): UpdateReply => ({ result: "refused", detail: messageOf(error) }));
-      if (reply.result === "refused" && prepare === attempt) prepare = undefined;
-      return reply;
-    }
     if (state.kind !== "checkout") return { result: "refused", detail: "이 트리에서는 업데이트할 수 없습니다" };
     if (state.block !== undefined) return { result: "refused", detail: BLOCK_TEXT[state.block] };
     if (state.problem !== undefined) return { result: "refused", detail: state.detail ?? "origin과 비교하지 못했습니다" };

@@ -443,26 +443,31 @@ test("a release installation's press hands the work to the release tool, and not
   const asked: string[] = [];
   const created = createUpdatePanel({
     root: clone,
-    newest: async () => ({ version: "0.4.5", tag: "v0.4.5" }),
-    releaseUpdate: async () => {
-      asked.push("pivot update");
+    newest: async () => ({ version: "0.4.5", tag: "v0.4.5", pin: "chosen" }),
+    releaseUpdate: async (tag, pin) => {
+      asked.push(tag, pin);
       return { result: "started", detail: "pivot-update.log" };
     },
   });
   const state = await created.read();
   assert.equal(state.kind, "release");
   assert.equal(state.versions.newest?.tag, "v0.4.5");
-  assert.deepEqual(await created.act({ kind: "apply" }), { result: "started", detail: "pivot-update.log" });
-  assert.deepEqual(asked, ["pivot update"], "the release tool stages, verifies and activates the published release");
+  assert.equal((await created.act({ kind: "apply" })).result, "refused");
+  assert.equal((await created.act({ kind: "release-v1", pin: "stale" })).result, "refused");
+  assert.deepEqual(await created.act({ kind: "release-v1", pin: "chosen" }), { result: "started", detail: "pivot-update.log" });
+  assert.deepEqual(asked, ["v0.4.5", "chosen"], "the release tool stages, verifies and activates the published release");
 });
 
 test("a refused release launch allows another apply", async () => {
   const { clone } = world();
   writeFileSync(join(clone, "pivot-release.json"), JSON.stringify({ format: 1, tag: "v0.4.3", oid: "a".repeat(40), commit: "b".repeat(40), sha256: "c".repeat(64) }));
   let attempts = 0;
-  const one = createUpdatePanel({ root: clone, releaseUpdate: async () => ({ result: ++attempts === 1 ? "refused" : "started" }) });
-  assert.equal((await one.act({ kind: "apply" })).result, "refused");
-  assert.equal((await one.act({ kind: "apply" })).result, "started");
+  const one = createUpdatePanel({ root: clone, channel: "dev", newest: async () => ({ tag: "v0.4.5", pin: "chosen" }),
+    releaseUpdate: async () => ({ result: ++attempts === 1 ? "refused" : "started" }) });
+  assert.equal((await one.read()).channel, "main");
+  const press = { kind: "release-v1", pin: "chosen" } as const;
+  assert.equal((await one.act(press)).result, "refused");
+  assert.equal((await one.act(press)).result, "started");
   assert.equal(attempts, 2);
 });
 

@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { fileURLToPath } from "node:url";
 import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
@@ -25,6 +25,7 @@ import { createModelsPanel } from "./panels/models-panel.ts";
 import { createSettingsFile } from "./settings-file.ts";
 import { AGENT_DIR, BOT_DIR, LOG_DIR, PID_PATH, paths, STATE_DIR, STORAGE_PATH, UPDATE_HOLD_PATH, ticketWorkRoot } from "./paths.ts";
 import { claimHome, openSqliteStorage, requireCurrentSchema } from "./storage.ts";
+import { probeGeneration } from "./supervisor-handover.ts";
 import { beginOpen } from "./update/recovery.ts";
 import { serverIdentityOf } from "./server/identity.ts";
 import { extensionContract, extensionModules } from "./extension-modules.ts";
@@ -37,7 +38,7 @@ import { stageRoot } from "./update/journal.ts";
 import { busy } from "./update/busy.ts";
 import { installedRelease, runningVersion } from "./panels/update-check.ts";
 import { createUpdatePanel, holdAt, type UpdateAction } from "./panels/update-apply.ts";
-import { availableUpdateId, createReleaseWatch, launchReleaseUpdate, releasePathsOf } from "./panels/update-release.ts";
+import { availableUpdateId, createReleaseWatch, launchReleaseUpdate, releasePathsOf, releaseResult } from "./panels/update-release.ts";
 import { eventCounter } from "./event-metrics.ts";
 import { openTelemetry, type HostTelemetry } from "./telemetry.ts";
 
@@ -119,10 +120,6 @@ const runInCheckout = (command: string, args: readonly string[]): Promise<{ read
       done({ ok: error === null, output: `${stdout}${stderr}`.trimEnd() }),
     );
   });
-// `gh` is not on the PATH a service gets either; the two usual install places are read by path first.
-const ghBin = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"].find((path) => existsSync(path)) ?? "gh";
-const ghRunner = (_command: string, args: readonly string[]): Promise<{ readonly ok: boolean; readonly output: string }> =>
-  runInCheckout(ghBin, args);
 const compose = (from: LoadedConfig): Composed =>
   composeFromConfig({
     config: from,
@@ -203,7 +200,8 @@ const updateHold = holdAt(UPDATE_HOLD_PATH);
 if (config.update.check && !standby) await updateHold.clear();
 // A release installation's `main` channel is the published release set; a checkout has no `gh` read to make.
 const released = (await installedRelease(REPO)) !== undefined;
-const releaseWatch = released ? createReleaseWatch({ gh: ghRunner }) : undefined;
+const releasePaths = releasePathsOf({ log: join(LOG_DIR, "pivot-update.log") });
+const releaseWatch = released ? createReleaseWatch({ run: runInCheckout, launcher: releasePaths.launcher, root: resolve(REPO) }) : undefined;
 const checkout = canSwap && !released ? process.env.PIVOT_DEV_CHECKOUT : undefined;
 const updatePanel =
   config.update.check
@@ -223,8 +221,8 @@ const updatePanel =
           const names: Record<string, string> = { tickets: "Ticket", jobs: "비동기 작업", compactions: "압축", tasks: "응답·도구", calls: "호출", writes: "저장", sources: "전달" };
           return Object.entries(counts).filter(([, n]) => n > 0).map(([key, n]) => `${names[key]} ${n}건`).join(" · ") || undefined;
         },
-        ...(releaseWatch === undefined ? {} : { newest: () => releaseWatch.read() }),
-        ...(released && canSwap ? { releaseUpdate: async () => launchReleaseUpdate({ paths: releasePathsOf({ log: join(LOG_DIR, "pivot-update.log") }) }) } : {}),
+        ...(releaseWatch === undefined ? {} : { newest: () => releaseWatch.read(), releaseResult: () => releaseResult(STATE_DIR) }),
+        ...(released && canSwap && !process.env.PIVOT_HOME && !process.env.PIVOT_CONFIG ? { releaseUpdate: (tag, pin) => launchReleaseUpdate(releasePaths, tag, pin, updateEnv) } : {}),
         log,
       })
     : undefined;
@@ -520,6 +518,9 @@ if (standby || resume) {
   await current.core.read({ kind: "tickets", limit: 1 });
   await current.core.read({ kind: "health" });
   if (resume) {
+    if (!start || !running.tag || !running.commit) throw new Error("missing supervised release identity");
+    if (listenPort !== null) await probeGeneration(listenPort, publicPort ?? listenPort, start.generation, REPO);
+    await writeFile(join(REPO, "../../.install-lock/ready"), [running.tag, running.commit].join(" "), { flag: "wx" });
     resume();
     await current.activate();
     activated = true;
