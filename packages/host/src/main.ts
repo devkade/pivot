@@ -248,7 +248,8 @@ const prepared = await preparePivotHost({
           access: () => (authority === undefined ? { state: "off" } : { state: "ready", url: `https://${authority.dns}:${authority.port}`, allow: authority.allow }),
           ...(updatePanel === undefined ? {} : { update: () => updatePanel.read(), updateAction: (action: UpdateAction) => updatePanel.act(action) }),
           webhooks: composed.webhooks,
-          usage: telemetry.usage,
+          // The server binds during preparation. Resolve the usage panel only when a request arrives after handover.
+          usage: { host: () => telemetry.usage.host(), models: (days) => telemetry.usage.models(days) },
           staticDir: STATIC_DIR,
           ticketFileRoot: ticketWorkRoot(AGENT_DIR),
           // The page's Extensions panel edits this settings file. A change is checked the way this boot checked the

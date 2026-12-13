@@ -16,7 +16,7 @@ function fixture(t: TestContext) {
   for (const dir of [state, pi, join(home, "agent")]) mkdirSync(dir, { recursive: true });
   const choice = { provider: "fixture", model: "local" };
   const config = join(home, "bot", "config.json");
-  writeFileSync(config, JSON.stringify({ version: 1, instance: "sample", models: { main: choice, executor: choice }, extensions: {}, server: { enabled: false } }));
+  writeFileSync(config, JSON.stringify({ version: 1, instance: "sample", models: { main: choice, executor: choice }, extensions: {}, server: { enabled: true } }));
   writeFileSync(join(pi, "models.json"), JSON.stringify({ providers: { fixture: { api: "openai-completions", baseUrl: "http://127.0.0.1:1", apiKey: "fixture-key", models: [{ id: "local" }] } } }));
   const path = join(state, "pivot.sqlite");
   const db = new DatabaseSync(path);
