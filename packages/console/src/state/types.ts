@@ -249,9 +249,36 @@ export interface Access {
   readonly identity?: { readonly instance?: string; readonly home?: string; readonly defaultHome?: boolean };
 }
 
-/** `GET /api/update`: this checkout's stand against its origin, as the host counts it (update-check.ts there). */
+/** One version a tree records: `package.json`'s, a release tag, and the commit it was built from. */
+export interface UpdateVersionInfo {
+  readonly version?: string;
+  readonly commit?: string;
+  readonly tag?: string;
+  /** Only the running version carries when its process started. */
+  readonly startedAt?: number;
+}
+
+/** The update this process applied and waits to activate (update-apply.ts): what it did, and the restart it waits for. */
+export interface UpdatePrepareInfo {
+  /** `restarting`: nothing was prepared by this process, and only a restart of the code on disk was requested. */
+  readonly phase: "idle" | "preparing" | "prepared" | "restarting" | "failed";
+  readonly channel: "main" | "dev";
+  readonly from?: string;
+  readonly to?: string;
+  readonly did: readonly string[];
+  readonly at: number;
+  readonly error?: string;
+  readonly restart?: { readonly when: "now" | "after-work"; readonly requestedAt: number; readonly waiting?: string };
+}
+
+/**
+ * `GET /api/update`: this tree's stand against its update channel, as the host counts it (update-check.ts there). The
+ * three versions are what a person has to tell apart: the channel's newest, what is installed or checked out here, and
+ * the code the running process loads.
+ */
 export interface UpdateInfo {
   readonly kind: "checkout" | "release" | "none" | "off";
+  readonly channel: "main" | "dev";
   readonly branch?: string;
   readonly behind: number;
   readonly ahead: number;
@@ -260,11 +287,17 @@ export interface UpdateInfo {
   readonly needs: readonly string[];
   readonly installOwed: boolean;
   readonly buildOwed: boolean;
+  readonly versions: { readonly newest?: UpdateVersionInfo; readonly installed?: UpdateVersionInfo; readonly running?: UpdateVersionInfo };
+  /** The code on disk is newer than the process that runs it: an update is not what this needs, a restart is. */
+  readonly restartNeeded: boolean;
+  /** Why an update cannot run here now: another branch, local changes, commits of its own, no channel. */
+  readonly block?: "detached" | "other-branch" | "dirty" | "diverged" | "no-channel" | "git-failed";
   readonly fetchedAt?: number;
   readonly checkedAt: number;
-  readonly problem?: "detached" | "no-upstream" | "git-failed";
+  readonly problem?: "detached" | "no-upstream" | "no-channel" | "git-failed";
   readonly fetchError?: string;
   readonly detail?: string;
+  readonly prepare?: UpdatePrepareInfo;
 }
 
 /** A caret kept while a composer is away: where it was, and whether it had focus. */

@@ -12,6 +12,7 @@ const MINUTE = 60_000;
 
 const state = (over: Partial<UpdateState> = {}): UpdateState => ({
   kind: "checkout",
+  channel: "dev",
   branch: "dev",
   behind: 0,
   ahead: 0,
@@ -20,6 +21,12 @@ const state = (over: Partial<UpdateState> = {}): UpdateState => ({
   needs: [],
   installOwed: false,
   buildOwed: false,
+  versions: {
+    installed: { version: "0.4.3", commit: "a".repeat(40) },
+    newest: { version: "0.4.4", commit: "b".repeat(40) },
+    running: { version: "0.4.3", commit: "a".repeat(40), startedAt: NOW - 30 * MINUTE },
+  },
+  restartNeeded: false,
   fetchedAt: NOW - 20 * MINUTE,
   checkedAt: NOW - 3 * MINUTE,
   ...over,
@@ -234,3 +241,34 @@ for (const [viewport, rules] of [
     });
   }
 }
+
+/** Whether the chip's popover is open, as the disclosure's own state: a closed `details` hides what it holds. */
+const opened = (page: Page) => page.$eval("details.update", (node) => (node as HTMLDetailsElement).open);
+const settled = (page: Page, open: boolean) => page.waitForFunction((wanted) => (document.querySelector("details.update") as HTMLDetailsElement | null)?.open === wanted, open);
+
+test("desktop: the popover closes when a person clicks anywhere else, and the chip opens it again", async () => {
+  const { page, close } = await withChip(BEHIND, DESKTOP);
+  try {
+    await page.waitForSelector(".update-summary");
+    await openPopover(page, ".tabbar");
+    assert.equal(await opened(page), true);
+
+    // A click inside is not a dismissal: a person reading the commit list keeps it open.
+    await page.click(".update-commits li");
+    assert.equal(await opened(page), true, "a click inside the popover leaves it open");
+
+    // A click anywhere else on the page closes it, as a menu does: nothing has to be clicked twice to put it away.
+    await page.click(".statusbar .conn-text");
+    await settled(page, false);
+    assert.equal(await page.isVisible(".update-summary"), true, "the chip is still there, saying what it said");
+    assert.equal(await chip(page), "새 커밋 3개");
+
+    // The same chip opens it again, and Escape closes it too.
+    await openPopover(page, ".tabbar");
+    assert.equal(await opened(page), true, "the chip reopens it");
+    await page.keyboard.press("Escape");
+    await settled(page, false);
+  } finally {
+    await close();
+  }
+});

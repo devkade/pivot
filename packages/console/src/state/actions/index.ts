@@ -18,6 +18,7 @@ import { followOne, reopenFollows, watch } from "./follow.ts";
 import { frameActions, uiActions } from "./frame.ts";
 import { inboxActions } from "./inbox.ts";
 import { loadTicket, refreshAccess, refreshHealth, refreshInbox, refreshTickets, refreshUpdate, showMoreFinished } from "./lists.ts";
+import { updateActions } from "./update.ts";
 
 export { savedChoices } from "./saved.ts";
 export { cardsFor, conversationsOf, currentCatalogueModel, destinationOf, entriesOfView, overridesFor, partialsOfView, reportEntry, reportRefOf, sortedEntries, ticketOf, titleOf } from "./selectors.ts";
@@ -93,6 +94,7 @@ export function createActions(deps: ActionDeps) {
     ...pasteActions(ctx),
     ...agentActions(ctx),
     ...compactionActions(ctx),
+    ...updateActions(ctx),
   };
 }
 

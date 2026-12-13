@@ -17,6 +17,7 @@ const MINUTE = 60_000;
 
 const info = (over: Partial<UpdateInfo> = {}): UpdateInfo => ({
   kind: "checkout",
+  channel: "dev",
   branch: "dev",
   behind: 0,
   ahead: 0,
@@ -25,6 +26,13 @@ const info = (over: Partial<UpdateInfo> = {}): UpdateInfo => ({
   needs: [],
   installOwed: false,
   buildOwed: false,
+  versions: {
+    installed: { version: "0.4.3", commit: "a".repeat(40) },
+    newest: { version: "0.4.3", commit: "a".repeat(40) },
+    running: { version: "0.4.3", commit: "a".repeat(40), startedAt: NOW - 40 * MINUTE },
+  },
+  restartNeeded: false,
+  prepare: { phase: "idle", channel: "dev", did: [], at: NOW - 10 * MINUTE },
   fetchedAt: NOW - 20 * MINUTE,
   checkedAt: NOW - 2 * MINUTE,
   ...over,
@@ -110,16 +118,24 @@ test("commits only here make the heading say it is not a fast-forward", () => {
   assert.equal(updateChip(info({ ahead: 4 }), NOW).heading, "dev에 origin/dev가 모르는 커밋이 4개 있습니다");
 });
 
-test("a release, a detached checkout and a branch with no counterpart each say why nothing is compared", () => {
-  const release = updateChip(info({ kind: "release" }), NOW);
-  assert.equal(release.heading, "설치된 릴리스입니다. `pivot check`가 새 릴리스를 확인합니다");
-  assert.equal(release.checked, "2분 전 확인", "a release has no fetch of its own to report");
-  assert.equal(release.state, "release", "an installed release is its own stand, not a checkout that matches its origin");
-  assert.equal(release.label, "릴리스 · 확인 안 함", "the chip names the release and says nothing compared it");
-  assert.equal(release.attention, true, "an unchecked release is not drawn as the quiet 최신");
+test("a release, an unread channel and a git that failed each say why nothing is compared", () => {
+  // A release installation's own words: the installed tag, and the published release when it was read.
+  const blind = updateChip(info({ kind: "release", versions: { installed: { tag: "v0.4.3", version: "0.4.3" } } }), NOW);
+  assert.equal(blind.heading, "v0.4.3 릴리스입니다. 게시된 릴리스를 확인하지 못했습니다 (pivot check)");
+  assert.equal(blind.checked, "2분 전 확인", "a release has no fetch of its own to report");
+  assert.equal(blind.state, "release", "an installed release is its own stand, not a checkout that matches its origin");
+  assert.equal(blind.attention, true, "an installation that could not be compared is not drawn as the quiet 최신");
+  const newer = updateChip(info({ kind: "release", versions: { installed: { tag: "v0.4.3", version: "0.4.3" }, newest: { tag: "v0.4.5", version: "0.4.5" } } }), NOW);
+  assert.equal(newer.label, "새 릴리스");
+  assert.equal(newer.channel, "main · 게시된 릴리스");
+  assert.match(newer.heading, /main 채널에 v0\.4\.5가 게시되어 있습니다/);
+  assert.equal(newer.actions.apply, true, "the only press a release installation offers runs the release tool");
+  const same = updateChip(info({ kind: "release", versions: { installed: { tag: "v0.4.5", version: "0.4.5" }, newest: { tag: "v0.4.5", version: "0.4.5" } } }), NOW);
+  assert.equal(same.actions.apply, false, "a release installation on the newest release offers no press");
   for (const [problem, heading] of [
     ["detached", "브랜치에 있지 않아 origin과 비교하지 않았습니다"],
     ["no-upstream", "이 브랜치의 짝이 origin에 없어 비교하지 않았습니다"],
+    ["no-channel", "대상 채널의 원격 브랜치가 없어 비교하지 않았습니다"],
     ["git-failed", "git을 읽지 못해 origin과 비교하지 않았습니다"],
   ] as const) {
     const chip = updateChip(info({ branch: "work", problem }), NOW);
@@ -127,6 +143,83 @@ test("a release, a detached checkout and a branch with no counterpart each say w
     assert.equal(chip.state, "unknown", "nothing was compared, so the chip does not claim the checkout is current");
     assert.equal(chip.label, "확인 못 함");
     assert.equal(chip.attention, true);
+  }
+});
+
+test("the channel, and the three versions, are what a person reads to tell a restart from an update", () => {
+  const chip = updateChip(info({}), NOW);
+  assert.equal(chip.channel, "dev · origin/dev", "which line this tree follows");
+  assert.deepEqual(chip.versions, ["원격 최신 v0.4.3 (aaaaaaa) (origin/dev)", "이 checkout v0.4.3 (aaaaaaa)", "실행 중 v0.4.3 (aaaaaaa)"]);
+  assert.equal(chip.actions.apply, false, "nothing behind and nothing owed: no press is offered");
+
+  // Behind: the update press is offered, and says nothing about restarting anything.
+  const behind = updateChip(info({ behind: 2, versions: { installed: { version: "0.4.3", commit: "a".repeat(40) }, newest: { version: "0.4.5", commit: "b".repeat(40) } } }), NOW);
+  assert.equal(behind.actions.apply, true);
+  assert.deepEqual([behind.actions.restartNow, behind.actions.restartAfterWork], [false, false], "activation is not part of the pull");
+
+  // The checkout is current, and this process still runs older code: a restart, not an update, and said so.
+  const stale = updateChip(
+    info({
+      restartNeeded: true,
+      versions: { installed: { version: "0.4.5", commit: "b".repeat(40) }, newest: { version: "0.4.5", commit: "b".repeat(40) }, running: { version: "0.4.3", commit: "a".repeat(40), startedAt: NOW - 40 * MINUTE } },
+    }),
+    NOW,
+  );
+  assert.equal(stale.state, "restart");
+  assert.equal(stale.label, "재시작 필요");
+  assert.match(stale.owed[0] ?? "", /^실행 중인 코드가 checkout보다 오래됐습니다: 재시작하면 v0\.4\.5 \(bbbbbbb\)/);
+  assert.equal(stale.actions.apply, false, "there is nothing to pull");
+  assert.equal(stale.actions.restartNow, true, "and the person chooses when");
+  assert.equal(stale.actions.restartAfterWork, true);
+});
+
+test("a prepared update reports what ran, and offers the restart now, after the work, or not at all", () => {
+  const prepared = updateChip(
+    info({
+      behind: 0,
+      prepare: { phase: "prepared", channel: "dev", from: "a".repeat(40), to: "b".repeat(40), did: ["deps", "console"], at: NOW - MINUTE },
+    }),
+    NOW,
+  );
+  assert.equal(prepared.state, "prepared");
+  assert.equal(prepared.label, "업데이트 준비됨");
+  assert.deepEqual(prepared.prepare?.lines, ["새 코드를 준비했습니다: aaaaaaa..bbbbbbb", "한 일: pnpm install --frozen-lockfile, 콘솔 빌드"]);
+  assert.deepEqual(prepared.actions, { apply: false, restartNow: true, restartAfterWork: true, cancel: true });
+
+  const queued = updateChip(
+    info({ prepare: { phase: "prepared", channel: "dev", did: [], at: NOW - MINUTE, restart: { when: "after-work", requestedAt: NOW, waiting: "작업 중인 Ticket 1개" } } }),
+    NOW,
+  );
+  assert.match(queued.prepare?.lines.join(" ") ?? "", /작업이 끝나면 재시작합니다 \(작업 중인 Ticket 1개\)/);
+  assert.equal(queued.actions.cancel, true, "a queued restart can be set aside");
+
+  const stuck = updateChip(
+    info({ prepare: { phase: "prepared", channel: "dev", did: [], at: NOW - 10 * MINUTE, restart: { when: "now", requestedAt: NOW - 5 * MINUTE } } }),
+    NOW,
+  );
+  assert.match(stuck.prepare?.lines.join(" ") ?? "", /프로세스가 아직 바뀌지 않았습니다/);
+
+  const failed = updateChip(info({ prepare: { phase: "failed", channel: "dev", did: [], at: NOW, error: "pnpm install 실패\nERR_PNPM_OUTDATED_LOCKFILE" } }), NOW);
+  assert.equal(failed.state, "failed");
+  assert.equal(failed.label, "업데이트 실패");
+  assert.match(failed.prepare?.lines[0] ?? "", /^업데이트가 실패했습니다: pnpm install 실패/);
+  assert.equal(failed.actions.apply, true, "a failed update is retried, not stuck");
+  assert.equal(failed.actions.restartNow, false, "and never by restarting a tree whose install failed");
+
+  const preparing = updateChip(info({ prepare: { phase: "preparing", channel: "dev", did: [], at: NOW } }), NOW);
+  assert.equal(preparing.label, "업데이트 중");
+  assert.equal(preparing.actions.apply, false, "one press at a time");
+});
+
+test("a tree another branch or local changes hold back says so, and offers no press", () => {
+  for (const [block, words] of [
+    ["other-branch", "이 checkout은 대상 채널의 브랜치가 아니어서 업데이트하지 않습니다"],
+    ["dirty", "커밋하지 않은 변경이 있어 업데이트할 수 없습니다. 커밋하거나 정리한 뒤 다시 시도하세요"],
+    ["diverged", "이 checkout에만 있는 커밋이 있어 fast-forward가 아닙니다"],
+  ] as const) {
+    const chip = updateChip(info({ behind: 2, block }), NOW);
+    assert.equal(chip.block, words);
+    assert.equal(chip.actions.apply, false, `${block}: a pull nobody asked for is not a button`);
   }
 });
 
