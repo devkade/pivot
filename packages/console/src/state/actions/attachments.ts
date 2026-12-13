@@ -20,11 +20,12 @@ function addAttachments(ctx: Context, view: View, images: readonly ReadImage[]):
   const { state, store } = ctx;
   const key = viewKey(view);
   const kept = state.attachments.get(key) ?? [];
-  const room = IMAGES_MAX - kept.length;
+  const reserved = ctx.recalling.get(key);
+  const room = IMAGES_MAX - kept.length - (reserved?.count ?? 0);
   if (room <= 0) return [];
   const added: Attachment[] = [];
   let label = nextLabel(kept, ctx.storage.getItem(draftKey(view)) ?? "");
-  let remaining = MESSAGE_MAX_BASE64 - encodedSize(kept);
+  let remaining = MESSAGE_MAX_BASE64 - encodedSize(kept) - (reserved?.bytes ?? 0);
   for (const image of images) {
     if (added.length === room) break;
     if (image.data.length > remaining) continue;

@@ -36,6 +36,7 @@ export interface Holder {
 export interface Context {
   readonly store: Store;
   readonly state: State;
+  readonly recalling: Map<string, { count: number; bytes: number }>;
   readonly client: Client;
   readonly storage: ActionDeps["storage"];
   readonly setTimeout: ActionDeps["setTimeout"];
@@ -57,6 +58,7 @@ export function createContext(deps: ActionDeps): Context {
   return {
     store: deps.store,
     state: deps.store.state,
+    recalling: new Map(),
     client: deps.client,
     storage: deps.storage,
     setTimeout: deps.setTimeout,
