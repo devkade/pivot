@@ -14,8 +14,31 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 
 const BUSY_TIMEOUT_MS = 5_000;
 
+/** A kernel-held lock survives PID marker loss and disappears on process exit. */
+export function claimHome(botDir: string): () => void {
+  const db = new DatabaseSync(join(dirname(botDir), ".pivot-owner.sqlite"), { timeout: 0 });
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    return () => db.close();
+  } catch (error) {
+    db.close();
+    throw new Error("another process owns this Pivot home", { cause: error });
+  }
+}
+
 export function openSqliteStorage(path: string): Promise<Storage> {
   return openNodeSqliteStorage(path);
+}
+
+/** A replacement can only use the existing schema. An ordinary start owns any upgrade. */
+export function requireCurrentSchema(path: string): void {
+  const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_TIMEOUT_MS });
+  try {
+    const row = db.prepare("SELECT version FROM durable_schema WHERE singleton=1").get();
+    if (row?.version !== CURRENT_SQLITE_SCHEMA_VERSION) throw new Error("database schema changed, manual restart required");
+  } finally {
+    db.close();
+  }
 }
 
 // Inspect without a Durable open: that open would already have applied the migrations.

@@ -10,6 +10,7 @@ import { logRotationOf, rotateLog } from "./log-rotate.ts";
 import { CONFIG_PATH, LOG_DIR, SUPERVISOR_PAUSE_PATH, UPDATE_HOLD_PATH } from "./paths.ts";
 import { createPortProxy, type PortProxy } from "./proxy.ts";
 import type { ChildProcess } from "./supervisor-child.ts";
+import { handoverFiles } from "./supervisor-handover.ts";
 import { createSupervisor } from "./supervisor.ts";
 import { isChildMessage, PROCESS_START_ENV, type ProcessStart } from "./supervisor-protocol.ts";
 import { logStamp } from "./log-stamp.ts";
@@ -107,14 +108,17 @@ const tailnet: TailnetKeeper | undefined =
         onReady: () => supervisor.requestSwap("the tailnet is up"),
       });
 
-function spawnMain(start: ProcessStart): ChildProcess {
+let files: Awaited<ReturnType<typeof handoverFiles>> | undefined;
+function spawnMain(start: ProcessStart, recovery = false): ChildProcess {
   // The public port is the supervisor's; a generation binds a loopback port of its own that only the proxy connects to.
-  const child = fork(MAIN, [], {
-    cwd: REPO,
+  const backup = recovery ? files?.backup : undefined;
+  const child = fork(backup ? join(backup, "packages/host/src/main.ts") : MAIN, [], {
+    cwd: backup ?? REPO,
     stdio: ["ignore", "inherit", "inherit", "ipc"],
     env: {
       ...process.env,
       [PROCESS_START_ENV]: JSON.stringify(start),
+      ...(backup && { PIVOT_RECOVERY_ROOT: backup }),
       ...(proxy === undefined
         ? {}
         : {
@@ -192,7 +196,7 @@ async function gate(build = true, reason = "") {
       });
     }
     return {
-      ok: true, output: "",
+      ok: true, output: "", target, ...(job && { requestId: job.id }),
       ...(cleanup && { discard: cleanup }),
       async publish(stillCurrent: () => boolean) {
         await withLease(git, Date.now, async (assertOwner) => {
@@ -217,6 +221,26 @@ async function gate(build = true, reason = "") {
 
 const supervisor = createSupervisor({
   spawn: spawnMain,
+  ...(installed ? {} : { handover: {
+    get backup() { return files?.backup ?? UPDATE_HOLD_PATH; },
+    get version() { return files?.version ?? ""; },
+    async refresh() {
+      try {
+        await files?.refresh?.();
+      } catch (error) {
+        files = undefined;
+        throw error;
+      }
+    },
+    async record(...args) {
+      if (!files) throw new Error("no saved generation");
+      await files.record(...args);
+    },
+    async probe(...args) {
+      if (!files) throw new Error("no saved generation");
+      await files.probe(...args);
+    },
+  } }),
   ...(proxy === undefined ? {} : { proxy }),
   gate,
   ...(installed ? {} : { installOwed: () => installOwedNow(REPO) }),
@@ -251,6 +275,7 @@ async function shutdown(signal: string): Promise<void> {
   await supervisor.stop();
   await tailnet?.close();
   await proxy?.close();
+  await files?.close().catch((error) => console.error(stamp(String(error))));
   process.exit(0);
 }
 stopNow = (signal) => void shutdown(signal);
@@ -293,5 +318,12 @@ else {
       console.error(stamp(`pivot-supervisor: the console page did not build: ${String(error)}`));
     }
   }
-  supervisor.start();
+  if (!installed && !stopping) {
+    try {
+      files = await handoverFiles(REPO, await stageRoot(UPDATE_HOLD_PATH), await head(), proxy?.port);
+    } catch (error) {
+      console.error(stamp(`pivot-supervisor: handover disabled, cannot preserve the running tree: ${String(error)}`));
+    }
+  }
+  if (!stopping) supervisor.start();
 }

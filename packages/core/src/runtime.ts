@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { defineFacet, keyedEntries, type Facet, type Principal } from "@earendil-works/chord";
 import { copyJson } from "@earendil-works/chord/json";
@@ -43,7 +44,9 @@ import { builtinExecutorExtensions, createBuiltinExecutor } from "./builtin-exec
 import { checkExecutorOptions, createExecutorSet } from "./executors.ts";
 import type { TicketInput } from "./ticket-types.ts";
 import { createCoreExtensions } from "./tools.ts";
-import { createApi } from "./core-api.ts";
+import { read } from "./read.ts";
+import { CompactionIndexDoc, JobIndexDoc } from "./docs.ts";
+import { createApi, type WorkBarrier } from "./core-api.ts";
 
 export type { BuiltinExecutorOptions, ExecutorEntryOptions, LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 
@@ -175,7 +178,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     }
   }
 
-  async function open(input: { storage: Storage; registry: RegistryReader }): Promise<RunningPivot> {
+  async function open(input: { storage: Storage; registry: RegistryReader; standby?: boolean }): Promise<RunningPivot> {
     const table = shared.table;
     if (!table) {
       throw new Error("The Pivot extension table is not composed yet: read host.registry(PivotExtensions) before opening the core");
@@ -321,17 +324,48 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         return ticketId;
       },
     };
-    const { api, guarded } = createApi(runtime, flags, harness);
+    const work: WorkBarrier = { state: "standby", count: 0, revision: 0 };
+    const { api, guarded, admit } = createApi(runtime, flags, harness, work);
+
+    async function drain(signal: AbortSignal): Promise<void> {
+      if (work.state !== "open") throw new CoreError("unavailable", "Pivot is not open");
+      work.state = "draining";
+      while (work.state === "draining") {
+        signal.throwIfAborted();
+        if (flags.ended || flags.closing) throw new CoreError("unavailable", "Pivot is closing");
+        if (!work.count && !tails.size) {
+          const revision = work.revision;
+          const tickets = await read(runtime, { kind: "tickets", where: { status: ["working"] }, limit: 1 });
+          const jobs = await harness.snapshot(JobIndexDoc, CTX);
+          const compactions = await harness.snapshot(CompactionIndexDoc, CTX);
+          const graph = await harness.watchTaskGraph(CTX);
+          // An open period parked on its settle signal can survive a restart. Its turns,
+          // model calls, tools, compactions and detached jobs have their own live tasks.
+          const busy = Object.values(graph.value.tasks).some(({ kind, state }) =>
+            !(kind === "pivot.ticket" && state.status === "sleeping" && state.phase === "settle"));
+          await graph.stop();
+          signal.throwIfAborted();
+          const active = busy || tickets.items.length || jobs?.running.length || compactions?.pending.length || handles.some((handle) => handle.pending);
+          if (!active && !work.count && !tails.size && revision === work.revision && work.state === "draining") {
+            work.state = "sealed";
+            return;
+          }
+        }
+        await delay(50, undefined, { signal });
+      }
+      throw new CoreError("unavailable", "Drain cancelled");
+    }
 
     shared.current = runtime;
     const observers = new Set<(event: Activity) => void>();
     const handles: ExtensionHandle[] = [];
+    let closeError: unknown;
     const stopHandles = async (): Promise<void> => {
       for (const handle of handles.splice(0)) {
         try {
           await handle.stop();
-        } catch {
-          // an extension that cannot stop must not keep Pivot from closing, nor a reload from starting its successor
+        } catch (error) {
+          if (work.state === "sealed") closeError ??= error;
         }
       }
     };
@@ -383,7 +417,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         read: (key) => guarded(() => readExtensionState(runtime, name as EntryId, key)),
         commit: (key, update) => guarded(() => commitExtensionState(runtime, name as EntryId, key, update)),
       },
-      deliver: (ticketId, trigger) => guarded(() => deliverFromSource(runtime, name as EntryId, ticketId, trigger)),
+      deliver: (ticketId, trigger) => admit(() => deliverFromSource(runtime, name as EntryId, ticketId, trigger)),
     });
 
     // Starts each configured messenger from the extension table as it is now: at open, and again after an extension reload.
@@ -399,7 +433,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     }
 
     options.testHooks?.onOpen?.(createProbe(runtime));
-    try {
+    async function start(): Promise<void> {
       // Recovery owns periods already in settle. Start phases resumed below own their own handoff.
       const recoveryRecords = await harness.commit((tx) => allTicketsIn(tx), CTX);
       harness.resume();
@@ -409,9 +443,18 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       await recoverCompactions(runtime);
       // P6: before any Trigger can start new work, kill a pane the dead generation left alive.
       await reconcileExecutors(runtime, runtime.reportExtension);
+      work.state = "open";
       await startMessengers();
       sweeper = startOutboxSweeper(runtime);
       await noticeFaulted(runtime);
+      watchdogs = watchdogsFrom(options.watchdogs ?? []);
+    }
+    let activation: Promise<void> | undefined;
+    const activate = () => (activation ??= start());
+    const watchdogsFrom = (factories: readonly WatchdogFactory[]) => startWatchdogs({ core: api, closed: ended, factories, onError: options.onWatchdogError ?? runtime.reportExtension });
+    let watchdogs = watchdogsFrom([]);
+    try {
+      if (!input.standby) await activate();
     } catch (error) {
       await stopSweeper();
       await stopExtensions();
@@ -419,8 +462,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       await ended;
       throw error;
     }
-    const watchdogsFrom = (factories: readonly WatchdogFactory[]) => startWatchdogs({ core: api, closed: ended, factories, onError: options.onWatchdogError ?? runtime.reportExtension });
-    let watchdogs = watchdogsFrom(options.watchdogs ?? []);
+
     // The Watchdogs stop on `ended` and `closed` waits for that stop, so neither waits on the other. It reads `watchdogs` after flags.ended is set, when a reload no longer replaces it.
     const closed = closeWithWatchdogs(ended, () => watchdogs);
 
@@ -447,6 +489,11 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     let closing: Promise<void> | undefined;
     return {
       core: api,
+      activate,
+      drain,
+      resume() {
+        if (work.state === "draining" || work.state === "sealed") work.state = "open";
+      },
       closed,
       restartSources,
       close() {
@@ -458,9 +505,12 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
           try {
             await harness.close(CTX);
           } catch (error) {
-            if (!flags.ended) throw error;
+            if (!flags.ended || work.state === "sealed") throw error;
           }
           await closeWatchdogs(closed, watchdogs);
+          const end = await closed;
+          if (work.state === "sealed" && end.kind === "failed") throw end.error;
+          if (closeError) throw closeError;
         })();
         return closing;
       },

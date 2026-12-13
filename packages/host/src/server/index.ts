@@ -33,6 +33,8 @@ export interface HostServerOptions {
   readonly ticketFileRoot?: string;
   // Read at every request: Pivot reopens after a failed session, and this server outlives one open.
   readonly core: () => ConsoleCore | undefined;
+  readonly generation?: number;
+  readonly accepting?: () => boolean;
   readonly models: () => Models;
   readonly identity: ServerIdentity;
   // Where requests may arrive from, and what a person's Host header must name. A loopback door with port 0 learns the
@@ -271,6 +273,11 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
         const url = new URL(req.url ?? "/", "http://localhost");
         const admission = admit(headersOf(req), door);
         if (admission.kind === "refused") return void sendError(res, { code: "forbidden", message: admission.why });
+        if (options.generation !== undefined) res.setHeader("x-pivot-generation", String(options.generation));
+        if (options.accepting && !options.accepting() && !(req.method === "GET" && (url.pathname === "/api/health" || assetOf(url.pathname.slice(1))))) {
+          res.setHeader("retry-after", "1");
+          return void sendError(res, { code: "unavailable", message: "Pivot is handing over. Retry shortly." });
+        }
         const request = await requestOf(req, res, url);
         if (request === undefined) return;
         const refusal = allowed(request, admission);
