@@ -22,16 +22,19 @@ type Answer = { status: number; body: unknown } | undefined;
 /** The actions over a fresh state, with the server answering `say` the way the test tells it to. */
 function consoleOf(say: () => Answer | Promise<Answer> = () => SENT) {
   const stored = new Map<string, string>();
+  const handles: string[] = [];
+  const history: { id: string; kind: string; triggerRef: string; text: string; at: number }[] = [];
   const client = createClient({
     fetch: (async (url: URL) => {
-      const answer = url.pathname === "/api/say"
+      if (url.pathname.endsWith("/handle")) handles.push(url.pathname);
+      const answer = url.pathname === "/api/withdraw" ? { status: 200, body: { result: "withdrawn" } } : url.pathname === "/api/say"
         ? await say()
         : url.pathname.startsWith("/api/inbox/")
           ? { status: 200, body: { mark: null, asOf: 1 } }
           : url.pathname === "/api/tickets"
             ? { status: 200, body: { items: [readyTicket], counts: {} } }
             : url.pathname === "/api/history"
-              ? { status: 200, body: { items: [], next: undefined } }
+              ? { status: 200, body: { items: history, next: undefined } }
               : SENT;
       return { ok: (answer?.status ?? 200) < 400, status: answer?.status ?? 200, json: async () => answer?.body, headers: { get: () => null } };
     }) as never,
@@ -47,7 +50,7 @@ function consoleOf(say: () => Answer | Promise<Answer> = () => SENT) {
     setTimeout: () => undefined,
     randomId: () => "m-1",
   });
-  return { store, actions, stored };
+  return { store, actions, stored, handles, history };
 }
 
 /** The views one area holds, by key, in their order. */
@@ -58,6 +61,16 @@ function heldSay() {
   let release: (answer: Answer) => void = () => undefined;
   const answer = new Promise<Answer>((resolve) => void (release = resolve));
   return { say: () => answer, release: (value: Answer) => release(value) };
+}
+
+for (const action of ["cancelPending", "editPending"] as const) {
+  test(`${action} leaves a queued follow-up unhandled`, async () => {
+    const { actions, handles } = consoleOf(() => ({ status: 200, body: { result: "accepted", inputMode: "queue" } }));
+    actions.open(REPORT);
+    assert.ok(await actions.send(REPORT, "follow up"));
+    assert.ok(await actions[action](MAIN, "m-1"));
+    assert.deepEqual(handles, []);
+  });
 }
 
 test("a follow-up keeps the Report's own tab, and opening another tab closes only the one it left", async () => {
