@@ -31,6 +31,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- Checkout updates prepare the approved commit and dependencies separately. Restart reuses the verified Console build.
+  Canceling preparation leaves the running checkout alone. Dependency changes require a manual update.
 - Checkout updates stop if the selected channel moves after the check or the branch no longer tracks it. The dev
   watcher keeps the host running for Console edits and waits for a matching install after lockfile changes. Schema,
   supervisor, protocol and unrecognized changes need manual review.

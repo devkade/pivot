@@ -206,6 +206,16 @@ test("the channel, and the three versions, are what a person reads to tell a res
   assert.equal(stale.actions.restartAfterWork, true);
 });
 
+test("an isolated update offers restart only for the prepared base and remote target", () => {
+  const from = "a".repeat(40);
+  const to = "b".repeat(40);
+  const prepare = { phase: "prepared", channel: "dev", from, to, did: ["console"], at: NOW } as const;
+  const versions = { installed: { commit: from }, newest: { commit: to } };
+  const staged = info({ prepare, versions, behind: 1, buildOwed: true });
+  assert.equal(updateChip(staged, NOW).actions.restartNow, true);
+  assert.equal(updateChip({ ...staged, versions: { ...versions, newest: { commit: "c".repeat(40) } } }, NOW).actions.restartNow, false);
+});
+
 test("an incomplete or changed checkout cannot use a previous build as proof of readiness", () => {
   const prepare = { phase: "prepared", channel: "dev", to: "a".repeat(40), did: ["console"], at: NOW } as const;
   const unknown = updateChip(info({ prepare, versions: {} }), NOW);

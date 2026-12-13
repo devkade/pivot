@@ -1,24 +1,15 @@
-// The update a person asked for: the pull, the install and the page's build, and then the restart as its own step.
-// Nothing here runs on its own. Read-only counting lives in update-check.ts; this module writes only after an action,
-// holds the supervisor's pause marker while it does so (a pull changes the files the supervisor watches, and a swap
-// nobody chose is not an update), and never restarts anything except by the supervisor's own swap request.
-//
-// The two steps are separate on purpose: `apply` makes the tree current and leaves the running process alone, and
-// `restart` is what activates it — now, once the running work ends, or not at all.
-
+// A checkout press prepares a pinned, isolated tree. Only an explicit restart hands it to the supervisor.
 import { execFile } from "node:child_process";
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
-import { discardPage, stagePage } from "../console-page.ts";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { digest, type stagePage } from "../console-page.ts";
+import { begin, discard, owned, stageRoot, withLease } from "../update/journal.ts";
+import { checkCandidate, checkRange, verifiedPage, type Candidate } from "../update/stage.ts";
 import {
-  buildOwedNow,
-  tracksChannel,
   createUpdateWatch,
   fetchOrigin,
-  installOwedNow,
   gitIn,
-  takeUpdateLock,
-  updateLockPath,
   type Git,
   type UpdateBlock,
   type UpdateChannel,
@@ -28,8 +19,6 @@ import {
   type UpdateVersion,
 } from "./update-check.ts";
 
-/** How often a running apply says it is alive, so a long install is not read as a lock left behind. */
-const LOCK_REFRESH_MS = 30_000;
 /** How often a queued restart looks again for the work it waits for: a slow clock, since a Ticket can run for hours. */
 export const IDLE_EVERY_MS = 15_000;
 
@@ -48,24 +37,9 @@ export interface UpdateReply {
 
 /** The marker that keeps the supervisor from applying a change it did not choose. */
 export interface UpdateHold {
+  readonly path?: string;
   set(reason: string): Promise<void>;
   clear(): Promise<void>;
-}
-
-/**
- * Build the page into a directory of its own and throw it away. What a press owes is a proven build, not a new page: the
- * live `dist` stays the one the running host serves, so a second tab or a refresh before the restart cannot load the new
- * console in front of the old API. The restart's own gate builds and publishes the page it is about to serve.
- */
-export async function buildUntouched(
-  root: string,
-  stage: (repo: string) => Promise<{ readonly ok: boolean; readonly dir?: string; readonly output: string }> = stagePage,
-  discard: (staged: string) => Promise<void> = discardPage,
-): Promise<{ readonly ok: boolean; readonly output: string }> {
-  const built = await stage(root);
-  if (!built.ok || built.dir === undefined) return { ok: false, output: built.output };
-  await discard(built.dir);
-  return { ok: true, output: built.output };
 }
 
 /** One command run in the checkout; stdout and stderr, and whether it succeeded. */
@@ -81,10 +55,9 @@ export interface UpdatePanelOptions {
   readonly running?: UpdateVersion & { readonly startedAt: number };
   readonly now?: () => number;
   readonly git?: Git;
-  /** Runs the install in the checkout. The default is `execFile` with the checkout as its directory. */
+  /** pnpm receives the candidate directory explicitly. */
   readonly run?: Runner;
-  /** Builds the page without putting it live. The default is console-page.ts's staged build, discarded afterwards. */
-  readonly build?: () => Promise<{ readonly ok: boolean; readonly output: string }>;
+  readonly build?: typeof stagePage;
   /** The supervisor's pause marker. Absent: no supervisor watches this tree, so there is nothing to hold off. */
   readonly hold?: UpdateHold;
   /** Asks the supervisor for a new process; `false` when it did not take the request. Absent: no supervisor. */
@@ -140,12 +113,29 @@ function runnerIn(root: string): Runner {
  * update aside. A boot clears it, since a marker from a process that is gone belongs to no waiting choice.
  */
 export function holdAt(path: string): UpdateHold {
+  const token = `${process.pid} ${randomUUID()} `;
   return {
+    path,
     async set(reason: string) {
       await mkdir(dirname(path), { recursive: true });
-      await writeFile(path, `${process.pid} ${reason}\n`);
+      await writeFile(path, `${token}${reason}\n`);
     },
-    clear: () => rm(path, { force: true }),
+    async clear() {
+      const current = await readFile(path, "utf8").catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+      });
+      if (!current) return;
+      const pid = Number(current.split(" ")[0]);
+      if (pid > 0 && !current.startsWith(token)) {
+        try {
+          process.kill(pid, 0);
+          return;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+        }
+      }
+      await rm(path, { force: true });
+    },
   };
 }
 
@@ -159,7 +149,7 @@ const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(do
 export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
   const now = options.now ?? Date.now;
   const run = options.run ?? runnerIn(options.root);
-  const build = options.build ?? (() => buildUntouched(options.root));
+  const hold = options.hold?.path;
   const delay = options.delay ?? sleep;
   const log = options.log ?? (() => undefined);
   const everyMs = options.everyMs ?? IDLE_EVERY_MS;
@@ -171,15 +161,14 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     ...(options.running === undefined ? {} : { running: options.running }),
     ...(options.newest === undefined ? {} : { newest: options.newest }),
   });
-  // The git an apply writes with: a plain read only counts, while an apply fetches past the hour and merges.
+  // Only the supervisor can advance the checkout, after the explicit restart.
   const git = options.git ?? gitIn(options.root);
 
   let prepare: UpdatePrepareState | undefined;
   let applying = false;
   let closed = false;
-  // Once an apply has moved the tree, this process owes it an activation: the marker stays for every later failure too, so
-  // a retry that fails before it touches anything cannot unlock a checkout the running generation is already behind.
-  let moved = false;
+  let candidate: { root: string; job: Candidate } | undefined;
+  let approval: { base: string; target: string } | undefined;
   // Every cancel and every new request replaces the queued intent, so a waiter that wakes up late cannot act on an
   // instruction a person has already taken back.
   let restartIntent = 0;
@@ -205,6 +194,16 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     if (!options.swap) return { result: "refused", detail: manual };
     let detail = `재시작 요청이 거절됐습니다. ${manual}`;
     try {
+      if (candidate) {
+        const { root, job } = candidate;
+        await withLease(git, now, async (check) => {
+          await fetchOrigin(git, channel);
+          await checkCandidate(root, job);
+          await checkRange(git, job);
+          await check();
+        });
+        if (stale(intent)) return { result: "canceled" };
+      }
       await changeMarker();
       if (stale(intent)) return { result: "canceled" };
       if (options.swap(reasonOf())) {
@@ -216,7 +215,7 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       detail = `재시작 요청에 실패했습니다: ${messageOf(error)}`;
     }
     if (stale(intent)) return { result: "canceled" };
-    if (prepare?.restart) {
+    if (prepare && (prepare.restart || candidate)) {
       const { restart, ...base } = prepare;
       prepare = { ...base, error: detail };
     }
@@ -236,75 +235,67 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     prepare = { ...ready, restart: { when, requestedAt: now(), ...(waitingFor === undefined ? {} : { waiting: waitingFor }) } };
   }
 
-  async function applyCheckout(state: UpdateState): Promise<void> {
+  async function applyCheckout(state: UpdateState, base: string, target: string, intent: number): Promise<void> {
     applying = true;
-    prepare = { phase: "preparing", channel: state.channel, at: now(), did: [] };
-    let lock: Awaited<ReturnType<typeof takeUpdateLock>> | undefined;
-    let beat: NodeJS.Timeout | undefined;
+    approval = { base, target };
+    const { channel } = state;
+    prepare = { phase: "preparing", channel, at: now(), did: [] };
+    let inactive: { root: string; id: string } | undefined;
     try {
-      const common = (await git("rev-parse", "--path-format=absolute", "--git-common-dir")).trim();
-      lock = await takeUpdateLock(updateLockPath(common), now());
-      if (!lock.taken) throw new Error("다른 Pivot이 같은 checkout을 만지고 있습니다. 잠시 뒤 다시 시도하세요");
-      beat = setInterval(() => void lock?.refresh(now()), LOCK_REFRESH_MS);
-      beat.unref();
-      // The marker goes down before anything writes: the supervisor watches this tree, and the pull's own files are not a
-      // change a person chose to apply.
-      await changeMarker(`an update to ${state.channel} is being prepared`);
-
-      const approved = state.versions.newest?.commit;
-      await fetchOrigin(git, state.channel);
-      const tip = (await git("rev-parse", "--verify", `refs/remotes/origin/${state.channel}`)).trim();
-      if (!approved || tip !== approved) throw new Error("원격 대상이 바뀌었습니다. 업데이트를 다시 확인하세요");
-      // The plan is valid only for the same two immutable endpoints that the check compared.
-      const from = (await git("rev-parse", "HEAD")).trim();
-      if (from !== state.versions.installed?.commit) throw new Error("checkout이 바뀌었습니다. 업데이트를 다시 확인하세요");
-      const branch = (await git("symbolic-ref", "--short", "-q", "HEAD").catch(() => "")).trim();
-      if (branch !== state.channel) throw new Error(branch === "" ? BLOCK_TEXT.detached : BLOCK_TEXT["other-branch"]);
-      if (!(await tracksChannel(git, state.channel))) throw new Error(BLOCK_TEXT["not-tracking"]);
-      if ((await git("status", "--porcelain", "--untracked-files=normal")).trim()) throw new Error(BLOCK_TEXT.dirty);
-      const did: UpdateNeed[] = state.needs.filter((need) => need === "deps" || need === "console");
-      if (from !== approved) {
-        await git("merge", "--ff-only", approved);
-        moved = true;
+      const ready = await withLease(git, now, async (check) => {
+        if (stale(intent)) return;
+        await changeMarker(`an update to ${channel} is being prepared`);
+        await fetchOrigin(git, channel);
+        await checkRange(git, { base, target, channel });
+        await check();
+        if (stale(intent)) return;
+        const gitDir = (await git("rev-parse", "--absolute-git-dir")).trim();
+        const root = await stageRoot(hold ?? join(gitDir, "update.hold"));
+        const id = await begin(root);
+        inactive = { root, id };
+        const dir = await owned(root, id);
+        const repo = join(dir, "repo");
+        await git("clone", "--quiet", "--local", "--no-hardlinks", "--no-checkout", "--", options.root, repo);
+        await gitIn(repo)("checkout", "--quiet", "--detach", target);
+        const did: UpdateNeed[] = [];
+        if (state.installOwed || state.needs.includes("deps")) did.push("deps");
+        if (state.buildOwed || state.needs.includes("console")) did.push("console");
+        const install = did.includes("deps") ? "manual" : state.needs.length || did.length ? "isolated" : "unchanged";
+        if (install !== "unchanged") {
+          const installed = await run("pnpm", ["--dir", repo, "install", "--frozen-lockfile"]);
+          if (!installed.ok) throw new Error(`pnpm install 실패\n${installed.output}`);
+        }
+        if (stale(intent)) return;
+        const page = did.includes("console") ? await verifiedPage(root, repo, target, options.build) : undefined;
+        const job: Candidate = { id, base, target, channel, install, ...(page && { page }) };
+        await writeFile(join(dir, "candidate.json"), JSON.stringify(job), { flag: "wx" });
+        await checkCandidate(root, job);
+        await checkRange(git, job);
+        await check();
+        if (stale(intent)) return;
+        return { root, job, did };
+      });
+      if (ready && !stale(intent)) {
+        candidate = ready;
+        inactive = undefined;
+        prepare = { phase: "prepared", channel, from: base, to: target, did: ready.did, at: now() };
       }
-      // The install and the page's build are owed by what changed, and by what this tree already owed: both facts are read
-      // again from the tree after the pull, so an update that pulled and then failed at the install finishes the install on
-      // its next press instead of finding nothing behind and stopping.
-      if (did.includes("deps") || (await installOwedNow(options.root))) {
-        const installed = await run("pnpm", ["install", "--frozen-lockfile"]);
-        if (!installed.ok) throw new Error(`pnpm install 실패\n${installed.output}`);
-        if (!did.includes("deps")) did.push("deps");
-      }
-      if (did.includes("console") || (await buildOwedNow(options.root, git))) {
-        const built = await build();
-        if (!built.ok) throw new Error(`콘솔 빌드 실패\n${built.output}`);
-        if (!did.includes("console")) did.push("console");
-      }
-      const to = (await git("rev-parse", "HEAD")).trim();
-      const untouched = to === from && did.length === 0;
-      prepare = untouched ? { phase: "idle", channel: state.channel, did: [], at: now() } : { phase: "prepared", channel: state.channel, from, to, did, at: now() };
-      // Nothing moved and nothing ran: there is no prepared update for the marker to hold anything back for.
-      if (untouched) await changeMarker();
-      log(`pivot: update to ${state.channel} ${to === from ? "changed nothing" : `moved ${from.slice(0, 7)}..${to.slice(0, 7)}`}`);
     } catch (error) {
-      // A tree that never moved owes nothing to the running process, so nothing has to be held back; one that moved keeps
-      // the marker until a person restarts or sets the update aside, so the supervisor cannot swap it in behind them.
-      if (!moved) await changeMarker();
-      prepare = { phase: "failed", channel: state.channel, at: now(), did: [], error: messageOf(error) };
-      log(`pivot: the update to ${state.channel} failed: ${messageOf(error)}`);
+      if (!stale(intent)) {
+        await changeMarker().catch((failure) => log(messageOf(failure)));
+        if (!stale(intent)) prepare = { phase: "failed", channel, at: now(), did: [], error: messageOf(error) };
+        log(`pivot: the update to ${channel} failed: ${messageOf(error)}`);
+      }
     } finally {
+      if (inactive) await discard(inactive.root, inactive.id).catch((error) => log(messageOf(error)));
+      if (!candidate) approval = undefined;
       watch.forget();
-      if (beat !== undefined) clearInterval(beat);
-      await lock?.release();
       applying = false;
     }
   }
 
-  /** The swap the supervisor is asked for: what was installed, or code on disk this process never loaded. */
   function reasonOf(): string {
-    return prepare?.phase === "prepared" && prepare.from !== undefined && prepare.to !== undefined
-      ? `the update ${prepare.from.slice(0, 7)}..${prepare.to.slice(0, 7)} was installed`
-      : "the code on disk changed since this process started";
+    return candidate ? `update ${candidate.job.id} ${digest(JSON.stringify(candidate.job))}` : "the code on disk changed since this process started";
   }
 
   /**
@@ -344,15 +335,19 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     if (action.kind === "cancel") {
       restartIntent += 1;
       prepare = undefined;
-      moved = false;
+      const old = candidate;
+      candidate = undefined;
+      approval = undefined;
       await changeMarker();
+      if (old) await discard(old.root, old.job.id);
       return { result: "canceled" };
     }
     const generation = restartIntent;
     const state = await read();
     if (action.kind === "restart") {
       if (stale(generation)) return { result: "canceled" };
-      if (prepare?.phase !== "prepared" && !state.restartNeeded) return { result: "refused", detail: "재시작할 업데이트가 없습니다" };
+      if (prepare?.phase === "preparing" || (prepare?.phase !== "prepared" && !state.restartNeeded)) return { result: "refused", detail: "재시작할 업데이트가 없습니다" };
+      if (candidate?.job.install === "manual") return { result: "refused", detail: "의존성 변경은 수동 업데이트가 필요합니다" };
       if (prepare?.restart?.when === "now") return { result: "restarting" };
       if (!options.swap) return { result: "refused", detail: manual };
       const intent = ++restartIntent;
@@ -362,7 +357,8 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       return reply;
     }
 
-    // apply
+    if (approval) return action.base === approval.base && action.target === approval.target ? { result: "started" } : { result: "refused", detail: "다른 업데이트를 준비하고 있습니다" };
+    if (stale(generation)) return { result: "canceled" };
     if (state.kind === "off") return { result: "refused", detail: "update.check가 꺼져 있습니다" };
     if (applying || prepare?.phase === "preparing") return { result: "refused", detail: "이미 업데이트를 준비하고 있습니다" };
     if (state.kind === "release") {
@@ -380,7 +376,7 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       return { result: "refused", detail: "화면에 표시한 업데이트 범위가 현재 checkout과 일치하지 않습니다. 새로고침 후 다시 확인하세요" };
     }
     if (state.behind === 0 && !state.installOwed && !state.buildOwed) return { result: "current" };
-    void applyCheckout(state);
+    void applyCheckout(state, action.base, action.target, ++restartIntent);
     return { result: "started" };
   }
 
@@ -390,9 +386,9 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     async close() {
       closed = true;
       restartIntent += 1;
-      // A queued restart that never ran must not outlive the process that queued it: the next boot starts on what is on
-      // disk, and the marker would only keep the supervisor from applying anything.
-      if (prepare?.restart?.when === "after-work") await changeMarker();
+      if (prepare?.restart?.when === "now") return;
+      if (candidate) await discard(candidate.root, candidate.job.id);
+      if (prepare?.restart || candidate || applying) await changeMarker();
     },
   };
 }

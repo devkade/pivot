@@ -168,7 +168,8 @@ function stateOf(info: UpdateInfo): UpdateChipState {
     const installed = info.versions.installed?.commit;
     if (target.channel !== info.channel || info.block === "dirty" || info.block === "other-branch" || info.block === "detached") return "changed";
     if (!installed) return "unknown";
-    if (target.to !== undefined && target.to !== installed) return "changed";
+    const isolated = target.from === installed && target.to === info.versions.newest?.commit && !info.block && !info.problem;
+    if (target.to !== undefined && target.to !== installed && !isolated) return "changed";
     // Preparation builds in isolation. The live dist can still be old until the chosen restart.
     if (!info.installOwed && (!info.buildOwed || (target.to && target.did.includes("console")))) return "prepared";
   }
