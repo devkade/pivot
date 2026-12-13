@@ -23,6 +23,21 @@ after(async () => {
 
 const field = (page: Page) => page.locator('.composer[data-view="main"] .composer-input');
 
+test("a manual reload keeps this tab's workspace when a second tab saved its own", async () => {
+  const { page, context } = await openConsole(browser, `${server.url}#/main`, PHONE);
+  try {
+    const other = await context.newPage();
+    await other.goto(`${server.url}#/ticket/T1`);
+    await other.locator('.composer[data-view="ticket:T1"]').waitFor();
+    await page.reload();
+    await field(page).waitFor();
+    assert.equal(await page.locator('.tabbar [data-view="ticket:T1"]').count(), 0);
+    assert.equal(await other.locator('.composer[data-view="ticket:T1"]').count(), 1);
+  } finally {
+    await context.close();
+  }
+});
+
 test("a confirmed update waits for the picture and its send, then reloads without replay", async () => {
   const { page, context } = await openConsole(browser, `${server.url}#/main`, PHONE);
   const release = Promise.withResolvers<void>();
