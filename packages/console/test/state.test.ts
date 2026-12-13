@@ -1023,6 +1023,23 @@ test("a failed draft write survives a remount and holds the update until a succe
   assert.equal(stored.get("pivot.draft.main"), "keep me too");
 });
 
+test("an acknowledged queue row can still be cancelled before a confirmed update replaces the page", async () => {
+  const { actions, reloads, calls } = harness(({ path }) => {
+    if (path === "/app.js") return { status: 200, body: null, etag: '"next"' };
+    if (path === "/api/withdraw") return { status: 200, body: { result: "withdrawn" } };
+    return { status: 200, body: { result: "accepted", inputMode: "queue" } };
+  }, undefined, undefined, () => "old");
+  await actions.baselineBuild();
+  await actions.refreshBuild();
+  assert.ok(await actions.send(MAIN, "later", { mode: "queue" }));
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0, "keep the withdrawal controls until placement or cancellation");
+  assert.ok(await actions.cancelPending(MAIN, "m-1"));
+  assert.deepEqual(calls.at(-1)?.body, { clientMessageId: "m-1" });
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 1);
+});
+
 test("a confirmed build waits for pictures and long pastes even in a background composer", async () => {
   const { actions, reloads } = harness(() => ({ status: 200, body: null, etag: '"next"' }), undefined, undefined, () => "old");
   await actions.baselineBuild();

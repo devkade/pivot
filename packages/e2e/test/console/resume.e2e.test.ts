@@ -72,6 +72,14 @@ test("a confirmed update waits for the picture and its send, then reloads withou
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     release.resolve();
     await page.locator(".composer-attachment").waitFor({ state: "detached" });
+    const pending = page.locator(".pending-row");
+    await pending.waitFor();
+    const confirmed = page.waitForResponse("**/app.js");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await (await confirmed).finished();
+    await pending.locator(".pending-cancel").waitFor();
+    server.push("main", [{ id: "placed", at: Date.now(), kind: "user", text: "see this [Image #1]" }]);
+    await pending.waitFor({ state: "detached" });
     const loaded = page.waitForEvent("load");
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await loaded;
