@@ -258,7 +258,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       openingTask: tasks.Opening,
       failpoint: createFailpoint(options.testHooks),
       get api() {
-        return api;
+        return continuation;
       },
       driven: new Set<string>(),
       started: new Set<number>(),
@@ -325,7 +325,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       },
     };
     const work: WorkBarrier = { state: "standby", count: 0, revision: 0 };
-    const { api, guarded, admit } = createApi(runtime, flags, harness, work);
+    const { api, continuation, guarded, admit } = createApi(runtime, flags, harness, work);
 
     async function drain(signal: AbortSignal): Promise<void> {
       if (work.state !== "open") throw new CoreError("unavailable", "Pivot is not open");
@@ -436,6 +436,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     async function start(): Promise<void> {
       // Recovery owns periods already in settle. Start phases resumed below own their own handoff.
       const recoveryRecords = await harness.commit((tx) => allTicketsIn(tx), CTX);
+      work.state = "open";
       harness.resume();
       await runtime.failpoint("recovery.before-assignments");
       await recoverAssignments(runtime, recoveryRecords.map((snapshot) => snapshot.record));
@@ -443,7 +444,6 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       await recoverCompactions(runtime);
       // P6: before any Trigger can start new work, kill a pane the dead generation left alive.
       await reconcileExecutors(runtime, runtime.reportExtension);
-      work.state = "open";
       await startMessengers();
       sweeper = startOutboxSweeper(runtime);
       await noticeFaulted(runtime);

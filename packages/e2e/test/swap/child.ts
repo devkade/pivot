@@ -11,7 +11,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { isSupervisorMessage, preparePivotHost, type ChildMessage, type PivotHost } from "@pivot/host";
 import { fauxModels, say, scripted } from "../kit.ts";
 
-const { values } = parseArgs({ options: { dir: { type: "string" }, name: { type: "string" }, "fail-prepare": { type: "boolean" } } });
+const { values } = parseArgs({ options: { dir: { type: "string" }, name: { type: "string" }, "fail-prepare": { type: "boolean" }, standby: { type: "boolean" } } });
 const dir = values.dir!;
 const name = values.name ?? "generation";
 const send = (message: ChildMessage): void => void (process.send && process.connected && process.send(message));
@@ -48,6 +48,19 @@ const told = new Promise<void>((resolve) => (go = resolve));
 process.on("message", (message: unknown) => {
   if (!isSupervisorMessage(message)) return;
   if (message.type === "go") return go();
+  if (message.type === "drain") {
+    const { id } = message;
+    void host!.current()!.drain(AbortSignal.timeout(30000)).then(
+      () => send({ type: "drained", id }),
+      () => send({ type: "drain-failed", id }),
+    );
+    return;
+  }
+  if (message.type === "resume") return host?.current()?.resume();
+  if (message.type === "activate") {
+    void host!.current()!.activate().then(() => send({ type: "activated" }));
+    return;
+  }
   if (message.type !== "release") return;
   void (async () => {
     await host?.close();
@@ -67,6 +80,6 @@ process.once("SIGTERM", () => void close());
 process.once("SIGINT", () => void close());
 
 await told;
-host = await prepared.go();
+host = await prepared.go(values.standby === true);
 send({ type: "ready", listenPort: prepared.serverPort ?? null });
 await host.done;
