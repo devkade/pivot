@@ -129,7 +129,7 @@ test("the default entries give Main and the Executor the same tools, and keep th
   assert.deepEqual(bundle.sections, BEFORE.sections, "the same prompt sections, in the same order");
   // Main gets the same coding tools (agent-entries 02) but not the skills list: the skills entry serves the Executor
   // unless its settings name another scope, so Main's prompt does not carry one line per skill on every request.
-  assert.deepEqual(bundle.main, ["pivot.tool.bash", "pivot.tool.read", "pivot.tool.write", "pivot.tool.edit", "codemode"]);
+  assert.deepEqual(bundle.main, ["pivot.tool.bash", "pivot.tool.read", "pivot.tool.write", "pivot.tool.edit", "codemode", "pivot.reply-policy"]);
   assert.equal(sha256(builtinExecutorPrompt()), BEFORE.promptSha256, "the Executor prompt is unchanged");
   assert.deepEqual(
     bundle.profile.filter((name) => !name.startsWith("pivot.tool.")),
@@ -137,6 +137,16 @@ test("the default entries give Main and the Executor the same tools, and keep th
     "beyond the tool entries, the profile gained codemode and the skills entry, nothing else",
   );
   assert.deepEqual(bundle.profile, ["pivot.tool.bash", "pivot.tool.read", "pivot.tool.write", "pivot.tool.edit", "codemode", "pivot.skills", ...BEFORE.profile]);
+});
+
+test("a reply policy alias replaces the default even when disabled and accepts no settings", async () => {
+  const entry = { package: "@pivot/reply-policy", settings: {} };
+  for (const enabled of [true, false, true]) {
+    const bundle = await executorBundle(await deployment({ reminders: { ...entry, enabled } }));
+    assert.deepEqual(bundle.main.filter((name) => name === "pivot.reply-policy"), enabled ? ["pivot.reply-policy"] : []);
+    assert.ok(!bundle.profile.includes("pivot.reply-policy"));
+  }
+  await assert.rejects(executorBundle(await deployment({ reminders: { ...entry, settings: { scope: "both" } } })), /reminders/);
 });
 
 test("the Discord entry contributes its history tool to Main through composition", async () => {

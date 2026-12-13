@@ -3,6 +3,7 @@
 // rest on: one scope, names contributed once, and a tool package named after its tool (structure 13's answer).
 import assert from "node:assert/strict";
 import { createRegistry } from "@earendil-works/pi-durable";
+import { REPLY_POLICY_NAME } from "../reply-policy.ts";
 import type { AgentAPI } from "../agent-api.ts";
 import { registerContract, type ContractCase } from "./contract.ts";
 
@@ -60,7 +61,14 @@ export function agentContractCases(makeAdapter: MakeAgentAdapter): readonly Cont
           assert.equal(typeof durable.name, "string");
           assert.ok(durable.name.trim() !== "", "a bundle the host selects by name needs one");
           const contributions = (durable.tools ?? []).length + (durable.sections ?? []).length + (durable.tasks ?? []).length + (durable.hooks ?? []).length;
-          assert.ok(contributions > 0, `${durable.name} contributes nothing to its bundle`);
+          if (durable.replyPolicy !== undefined) {
+            assert.equal(typeof durable.replyPolicy, "function");
+            assert.equal(durable.name, REPLY_POLICY_NAME);
+            assert.equal(extension.scope, "main");
+            assert.equal(contributions, 0, "the reply policy needs no other capabilities");
+          } else {
+            assert.ok(contributions > 0, `${durable.name} contributes nothing to its bundle`);
+          }
           const registry = createRegistry();
           registry.install(durable);
           const snapshot = registry.snapshot();

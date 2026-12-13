@@ -1,10 +1,12 @@
 import type { Context } from "@earendil-works/chord/context";
 import type { Message } from "@earendil-works/pi-ai";
-import { GenerationTask, hook, type HookApi, type HookRegistration, type RunSummary } from "@earendil-works/pi-durable";
+import { GenerationTask, LiveDoc, hook, type HookApi, type HookRegistration, type RunSummary } from "@earendil-works/pi-durable";
+import type { ReplyPolicy, ReplySummary } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
 import { ThreadDoc, TicketThreadsDoc } from "./docs.ts";
 import { threadDocKeyOf } from "./ids.ts";
-import { loopStoppedText, replyNudgeText } from "./messages.ts";
+import { loopLeftUnanswered } from "./loop-stop.ts";
+import { replyReminder } from "./messages.ts";
 import { REPLY_NUDGE_ENTRY, replyRoute, ticketReplyOf, triggerRefIn } from "./reply-threads.ts";
 import type { Runtime } from "./runtime-context.ts";
 
@@ -120,36 +122,38 @@ async function readRun(api: HookApi, run: RunSummary, context: Context) {
   return { owed, nudged, replied, restrictReply };
 }
 
-async function settleRun(rt: Runtime, api: HookApi, run: RunSummary, context: Context): Promise<void> {
-  const answer = (await api.entry(run.answer, context))?.model?.find((message) => message.role === "assistant");
-  if (answer === undefined || textOf(answer).trim() === "") return;
-  await askForOwedReplies(rt, api, run, "text-lost", context);
+function reminder(rt: Runtime, policy: ReplyPolicy | undefined, ending: ReplySummary["ending"], threads: readonly string[]): string | undefined {
+  if (!policy) return replyReminder(undefined, threads);
+  try {
+    const text = policy(Object.freeze({ ending, unanswered: threads.length }));
+    if (text === undefined) return undefined;
+    if (typeof text === "string" && text.length <= 512 && text.trim() && !/[\r\n]/.test(text)) return replyReminder(text, threads);
+    throw new Error("Invalid reply policy suggestion");
+  } catch (error) {
+    rt.reportExtension(error);
+    return replyReminder(undefined, threads);
+  }
 }
 
-// Why a run's owed answers are asked for again: it ended in text no one received, or the loop stop ended it (loop-stop.ts).
-// Each has its card and its requestId prefix; the entry kind is the same, so either one counts as the run's one nudge.
-const ASKS = {
-  "text-lost": { text: replyNudgeText, key: "reply-nudge" },
-  "loop-stopped": { text: loopStoppedText, key: "loop-stopped" },
-} as const;
-
-/**
- * Queues one input asking Main to answer the threads `run` still owes a reply in, keyed by the run's answer so a hook that
- * runs again after a crash queues nothing twice; reports a lost answer an earlier nudge in the run asked for.
- */
-export async function askForOwedReplies(rt: Runtime, api: HookApi, run: RunSummary, ask: keyof typeof ASKS, context: Context): Promise<void> {
+async function settleRun(rt: Runtime, api: HookApi, run: RunSummary, context: Context, policy: ReplyPolicy | undefined, enabled: boolean): Promise<void> {
+  const answer = run.reason === "answer" ? (await api.entry(run.answer, context))?.model?.find((message) => message.role === "assistant") : undefined;
+  if (run.reason === "answer" && !answer) return;
+  const loop = !answer || textOf(answer).trim() === "";
+  if (loop && !(await loopLeftUnanswered(api, run, context))) return;
+  if (!loop && !enabled) return;
   const { owed: obligations, nudged, replied, restrictReply } = await readRun(api, run, context);
   // Newly owed answers come from this run's inputs and openings, not from the earlier nudge.
   const lost = [...new Set(nudged.filter((item) => !answered(item, replied)).map(({ thread }) => thread))];
   if (lost.length > 0) rt.emit({ kind: "answer-not-sent", threadKeys: lost });
   const threadKeys = [...new Set(obligations.map(({ thread }) => thread))];
-  if (threadKeys.length === 0) return;
+  const content = reminder(rt, policy, loop ? "loop" : "text", threadKeys);
+  if (threadKeys.length === 0 || content === undefined) return;
   rt.emit({ kind: "reply-nudged", threadKeys });
   await rt.root.submit(
     {
       type: "input",
-      content: ASKS[ask].text(threadKeys),
-      requestId: `${ASKS[ask].key}:${run.answer}`,
+      content,
+      requestId: `${loop ? "loop-stopped" : "reply-nudge"}:${run.answer}`,
       whenBusy: "followUp",
       onAbort: "keep",
       entry: { kind: REPLY_NUDGE_ENTRY, data: { threadKeys, restrictReply, replyThreads: [...new Set(obligations.flatMap(({ alternatives }) => alternatives))], obligations } },
@@ -158,13 +162,23 @@ export async function askForOwedReplies(rt: Runtime, api: HookApi, run: RunSumma
   );
 }
 
-export function createReplyNudgeHook(runtimeOf: () => Runtime): HookRegistration {
+// Durable hands a run to a new generation task between tool rounds. Its first entry stays fixed.
+// Main has one active run, so even an abort without afterRun retains at most one callback.
+/** Pin the policy per Main run and settle either kind of reminder after the answer commits. */
+export function createReplyNudgeHook(runtimeOf: () => Runtime, enabled = true): HookRegistration {
+  let pin: { first: RunSummary["first"]; policy: ReplyPolicy | undefined } | undefined;
   return hook(GenerationTask, {
+    async beforeRequest(_request, api, context) {
+      const first = (await api.snapshot(LiveDoc, api.conversationId, context))?.run?.first;
+      if (first !== undefined && first !== pin?.first) pin = { first, policy: runtimeOf().replyPolicy };
+      return undefined;
+    },
     async afterRun(run: RunSummary, api: HookApi, context: Context) {
-      if (run.reason !== "answer") return undefined;
       const rt = runtimeOf();
+      const policy = pin?.first === run.first ? pin.policy : rt.replyPolicy;
+      pin = undefined;
       try {
-        await settleRun(rt, api, run, context);
+        await settleRun(rt, api, run, context, policy, enabled);
       } catch (error) {
         rt.reportExtension(error);
       }
