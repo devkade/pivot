@@ -37,9 +37,9 @@ const endedStage = (state: EndingState): TicketStage => (state === "ready" ? "co
 
 type ReportInput = Report;
 
-/** Every Markdown surface of a Report that the page draws: its summary, its evidence, the parts' prose and its prose blocks. */
-function reportProse(text: string, evidence: string | undefined, parts: ReportParts | undefined, body: readonly ReportBlock[] | undefined): readonly string[] {
-  const prose = [text, ...(evidence === undefined ? [] : [evidence])];
+/** Evidence is literal text. Only Markdown surfaces can draw a diagram fence. */
+function reportProse(text: string, parts: ReportParts | undefined, body: readonly ReportBlock[] | undefined): readonly string[] {
+  const prose = [text];
   if (parts?.how !== undefined) prose.push(parts.how);
   if (parts?.differences !== undefined) prose.push(parts.differences);
   for (const block of body ?? []) if (block.kind === "markdown") prose.push(block.text);
@@ -57,13 +57,6 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     throw new CoreError("invalid_input", "report: ticketId, a known state and text are required");
   }
   checkReportFields(input);
-  // The Ticket's done-when check, before anything is recorded: a ready Report is measured first, and one the check refused
-  // ends here with nothing written, so the session can fix the cause in the same run. A Ticket with no `doneWhen` never
-  // reaches the runner and its evidence is exactly what it sent.
-  const doneCheck = input.state === "ready" ? await runDoneCheck(rt, input.ticketId) : ({ kind: "none" } as const);
-  if (doneCheck.kind === "refused") return { result: "refused", stage: "open", check: doneCheck.check };
-  const gateLine = doneCheck.kind === "accepted" ? doneCheck.line : undefined;
-  const evidence = gateLine === undefined ? (input.evidence ?? null) : input.evidence === undefined || input.evidence === "" ? gateLine : `${input.evidence}\n\n${gateLine}`;
   const normalized = input.picture === undefined ? undefined : checkReportPicture(input.picture);
   const parts = input.parts === undefined ? undefined : checkReportParts(input.parts, normalized);
   // A Report says its body once: the ordered blocks of a new Report, or the older fixed-order parts that carry one
@@ -74,7 +67,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   }
   // The page draws a closed `mermaid` fence in a Report's prose as a diagram too, so a fence nothing could draw is
   // refused for the same reason a picture's source is: the reader would otherwise get the same note and the same text.
-  for (const prose of reportProse(input.text, input.evidence, parts, body)) {
+  for (const prose of reportProse(input.text, parts, body)) {
     const problem = diagramFenceProblem(prose);
     if (problem !== undefined) throw new CoreError("invalid_input", `report: ${problem}`);
   }
@@ -85,6 +78,24 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   // The validated picture is JSON by construction; only its `readonly` arrays keep it out of the document's JsonObject.
   const picture = normalized === undefined ? undefined : (normalized as unknown as JsonObject);
   const ending = endingOf(input.state);
+
+  function lower(seq: number, evidence: string | null) {
+    if (parts === undefined && body === undefined && interview === undefined) return undefined;
+    const surface = tryLowerReportSurface({ ticketId: input.ticketId, seq, text: input.text, evidence, parts, body, picture: normalized });
+    if (surface === undefined && (parts !== undefined || body !== undefined)) {
+      throw new CoreError("invalid_input", "report: the body or parts do not fit a stored surface (64 KiB and 2,000 nodes); shorten the summary, evidence or picture");
+    }
+    return surface;
+  }
+
+  // Check the submitted surface before running a command. The final sequence and measured evidence can change its size.
+  const doneCheck = input.state === "ready" ? await runDoneCheck(rt, input.ticketId, (seq) => lower(seq, input.evidence ?? null)) : undefined;
+  if (doneCheck?.kind === "refused") return { result: "refused", stage: "open", check: doneCheck.check };
+  const gateLine = doneCheck?.kind === "accepted" ? doneCheck.line : undefined;
+  const evidence = gateLine === undefined ? (input.evidence ?? null) : input.evidence ? `${input.evidence}\n\n${gateLine}` : gateLine;
+  const verification = gateLine === undefined
+    ? `no independent check; ${input.evidence?.trim() ? "Executor evidence only" : "no evidence supplied"}`
+    : `Pivot measured the done-when command only; ${input.evidence?.trim() ? "additional Executor evidence" : "no Executor evidence"}; no independent review of the work`;
 
   await rt.failpoint("report.before-commit");
   const committed = await rt.harness.commit(async (tx): Promise<Committed> => {
@@ -102,7 +113,9 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     if (checkpoint?.phase !== "settle") return { kind: "ignored", stage: "open" };
     const settle = record.id as number;
     const recorded = state.result;
+    if (doneCheck && doneCheck.taskId !== record.id) return { kind: "ignored", stage: stageOf(record, recorded) };
     if (recorded !== null) return { kind: "ignored", stage: endedStage(recorded.state ?? "ready"), settle };
+    if (doneCheck?.kind === "stale") return { kind: "ignored", stage: "open" };
     const latest = state.latestReport;
     const now = rt.now();
     const limited = input.state === "progress" && !input.question?.trim() && interview === undefined;
@@ -117,13 +130,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     // whose surface cannot fit them is stored without one and draws as text. Explicit parts are the new write
     // contract: if they cannot be stored as a surface, the call is refused before the Ticket state changes so the
     // Executor can shorten the content in the same call (design #4.5).
-    const lowered =
-      parts === undefined && body === undefined && interview === undefined
-        ? undefined
-        : tryLowerReportSurface({ ticketId: input.ticketId, seq, text: input.text, evidence, parts, body, picture: normalized });
-    if (lowered === undefined && (parts !== undefined || body !== undefined)) {
-      throw new CoreError("invalid_input", "report: the body or parts do not fit a stored surface (64 KiB and 2,000 nodes); shorten the summary, evidence or picture");
-    }
+    const lowered = lower(seq, evidence);
     const surface = lowered === undefined ? undefined : surfaceJson(lowered);
     const effect = applyReport(state, checked, seq, now);
     await setReportSeq(tx, input.ticketId, seq);
@@ -212,7 +219,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
         `[report ticket ${await shownIn(tx, input.ticketId)}] state: ${input.state}; ${answerHow(startThread, hasChannel)}`,
         input.text,
         ...(evidence === null ? [] : [`evidence: ${evidence}`]),
-        ...(input.state === "ready" ? [`verification: no independent check; ${evidence?.trim() ? "Executor evidence only" : "no evidence supplied"}`] : []),
+        ...(input.state === "ready" ? [`verification: ${verification}`] : []),
         ...questionLines,
         `status: ${statusOf(undefined, state)}`,
         `title: ${shortTitle(ticket.title, ticket.brief)}`,

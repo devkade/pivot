@@ -93,7 +93,7 @@ test("the gate measures the ticket's command, refuses the failing report, then a
 
 test("after the last refusal the next ready report is accepted with the failure attached, so a person is never blocked", OPTIONS, async () => {
   const { runner, calls } = scripted([failed, failed, failed, failed, { ...failed, output: "fifth failure" }, passed]);
-  const { pivot, ticketId } = await startedTicket({ doneChecks: runner }, "pnpm test");
+  const { pivot, ticketId, main } = await startedTicket({ doneChecks: runner }, "pnpm test");
   try {
     for (let round = 1; round <= MAX_DONE_CHECK_REFUSALS; round += 1) {
       const refused = await pivot.core.report({ ticketId, state: "ready", text: `try ${round}` });
@@ -107,6 +107,10 @@ test("after the last refusal the next ready report is accepted with the failure 
     assert.match(view?.outcome?.evidence ?? "", /\[done-when\] `pnpm test` failed: exited 1/);
     assert.equal(calls.length, 5);
     assert.match(view?.outcome?.evidence ?? "", /fifth failure/);
+    await waitUntil(() => main.calls.some((call) => call.text.includes("verification:")), "Main to receive the last failure");
+    const relay = main.calls.at(-1)!.text;
+    assert.match(relay, /failed: exited 1 .*measured by Pivot/);
+    assert.match(relay, /no Executor evidence; no independent review/);
   } finally {
     await pivot.stop();
   }

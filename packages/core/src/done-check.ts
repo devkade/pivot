@@ -24,8 +24,9 @@ export const DONE_WHEN_MAX_CHARS = 500;
 
 /** What one gate call decided: nothing to measure, an evidence line, or a refusal with what it measured. */
 export type DoneCheckOutcome =
-  | { readonly kind: "none" }
-  | { readonly kind: "accepted"; readonly line: string }
+  | { readonly kind: "stale"; readonly taskId?: TaskId }
+  | { readonly kind: "none"; readonly taskId: TaskId }
+  | { readonly kind: "accepted"; readonly taskId: TaskId; readonly line: string }
   | { readonly kind: "refused"; readonly check: RefusedDoneCheck };
 
 /** The fields a refused ready Report hands back, which the report tool turns into the session's feedback. */
@@ -67,46 +68,53 @@ export function doneCheckRefusalText(check: RefusedDoneCheck): string {
   return `done_check_failed: the ticket's done-when check refused this ready report (round ${check.round} of ${check.maxRounds}) because \`${check.command}\` ${why}. Fix the cause and report ready again. ${after}\n${output}`;
 }
 
-/** Reads what the gate needs and, when a check is due, runs it and records the result: an accepted Report gets a line, a refused one its fields. */
-export async function runDoneCheck(rt: Runtime, ticketId: string): Promise<DoneCheckOutcome> {
-  const runner: DoneChecks | undefined = rt.options.doneChecks;
-  if (runner === undefined) return { kind: "none" };
+// Submissions that overlap in one period share a measurement, including the last allowed run.
+const running = new WeakMap<Runtime, Map<TaskId, Promise<DoneCheckOutcome>>>();
+
+/** Validate the submission before spending a round, then bind the outcome to this period through the Report commit. */
+export async function runDoneCheck(rt: Runtime, ticketId: string, validate: (seq: number) => void): Promise<DoneCheckOutcome> {
+  const runner = rt.options.doneChecks;
 
   const due = await rt.harness.commit(async (tx) => {
     const record = await findTicketIn(tx, ticketId);
-    if (!record || isEnded(record)) return undefined;
-    // Only a period that has its settle sleep can end here: an earlier Assignment's late report must measure nothing.
-    if (checkpointOf(record)?.phase !== "settle") return undefined;
-    const state = await tx.doc(TicketStateDoc, record.id as TaskId);
-    if (state.stopping === true || state.result !== null) return undefined;
+    if (!record || isEnded(record)) return { kind: "stale" } as const;
+    const taskId = record.id as TaskId;
+    if (checkpointOf(record)?.phase !== "settle") return { kind: "stale", taskId } as const;
+    const state = await tx.doc(TicketStateDoc, taskId);
+    if (state.stopping === true || state.result !== null) return { kind: "stale", taskId } as const;
     const command = inputOf(record).doneWhen;
-    if (command === undefined || command.trim() === "") return undefined;
+    if (runner === undefined || !command?.trim()) return { kind: "none", taskId } as const;
     // Where the Executor works: the worktree or directory the period recorded, so the check runs on the work the Report is
     // about. The host resolves an absent one to the Ticket's own directory.
     const recordDoc = await tx.doc(TicketRecordDoc, ticketId, null);
-    // Plain values, copied here: a document handle is only readable inside the commit that read it.
+    validate(recordDoc.reportSeq + 1);
     const done = state.doneCheck;
-    return {
-      taskId: record.id as TaskId,
-      command,
-      dir: recordDoc.workingDir === "" ? null : (recordDoc.workingDir ?? null),
-      done:
-        done === undefined
-          ? undefined
-          : { refusals: done.refusals, passed: done.passed, last: { command: done.last.command, exitCode: done.last.exitCode, timedOut: done.last.timedOut, output: done.last.output, durationMs: done.last.durationMs } },
-    };
+    if (done && (done.passed || done.refusals >= MAX_DONE_CHECK_REFUSALS)) {
+      return { kind: "accepted", taskId, line: doneCheckEvidenceLine(done.last) } as const;
+    }
+    return { kind: "run", taskId, runner, command, dir: recordDoc.workingDir || null } as const;
   }, CTX);
-  if (due === undefined) return { kind: "none" };
+  if (due.kind !== "run") return due;
+  const { taskId } = due;
+  const checks = running.get(rt) ?? new Map<TaskId, Promise<DoneCheckOutcome>>();
+  const pending = checks.get(taskId);
+  if (pending) return pending;
+  running.set(rt, checks);
+  const measurement = measure(rt, ticketId, due);
+  checks.set(taskId, measurement);
+  try {
+    return await measurement;
+  } finally {
+    checks.delete(taskId);
+  }
+}
 
-  // Measured already: a crash can lose the Report's own commit, and the measurement is the expensive half.
-  if (due.done?.passed === true) return { kind: "accepted", line: doneCheckEvidenceLine(due.done.last) };
-  // The last refusal said the next ready is accepted: a check that keeps failing is not run a sixth time.
-  if (due.done !== undefined && due.done.refusals > MAX_DONE_CHECK_REFUSALS) return { kind: "accepted", line: doneCheckEvidenceLine(due.done.last) };
-
+async function measure(rt: Runtime, ticketId: string, due: { taskId: TaskId; runner: DoneChecks; command: string; dir: string | null }): Promise<DoneCheckOutcome> {
+  const { taskId, runner, command, dir } = due;
   const startedAt = rt.now();
-  const measured = await runner.run({ command: due.command, ticketId, dir: due.dir });
+  const measured = await runner.run({ command, ticketId, dir });
   const stored: StoredDoneCheck = {
-    command: due.command,
+    command,
     exitCode: measured.exitCode,
     timedOut: measured.timedOut,
     output: outputEnd(measured.output),
@@ -118,8 +126,8 @@ export async function runDoneCheck(rt: Runtime, ticketId: string): Promise<DoneC
     // Read the record first: a stop can end this period's task while the command runs, and a terminal task's own state
     // document cannot be read. `isEnded` is what says the period that would record a result is gone.
     const record = await findTicketIn(tx, ticketId);
-    if (!record || isEnded(record) || (record.id as number) !== (due.taskId as number)) return undefined;
-    const state = await tx.doc(TicketStateDoc, due.taskId);
+    if (!record || isEnded(record) || record.id !== taskId) return undefined;
+    const state = await tx.doc(TicketStateDoc, taskId);
     // A stop was decided, or another Report recorded the result, while the command ran: the measurement is stale and
     // nothing changes here. The Report's own commit then answers "ignored", as it would have anyway.
     if (state.stopping === true || state.result !== null) return undefined;
@@ -129,8 +137,8 @@ export async function runDoneCheck(rt: Runtime, ticketId: string): Promise<DoneC
     return { refusals };
   }, CTX);
 
-  if (decided === undefined) return { kind: "none" };
-  if (passed || decided.refusals > MAX_DONE_CHECK_REFUSALS) return { kind: "accepted", line: doneCheckEvidenceLine(stored) };
+  if (decided === undefined) return { kind: "stale", taskId };
+  if (passed) return { kind: "accepted", taskId, line: doneCheckEvidenceLine(stored) };
   return {
     kind: "refused",
     check: {
