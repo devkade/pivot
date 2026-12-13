@@ -164,6 +164,74 @@ test("a message carrying a picture is refused when the chip sends it to the Exec
   }
 });
 
+async function pasteBatch(page: Page, sizes: number[]) {
+  await field(page).evaluate((node, { sizes, data }) => {
+    const clipboard = new DataTransfer();
+    for (const size of sizes) {
+      const bytes = new Uint8Array(size * 1024 * 1024);
+      bytes.set(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)));
+      clipboard.items.add(new File([bytes], `${size}.png`, { type: "image/png" }));
+    }
+    node.dispatchEvent(new ClipboardEvent("paste", { clipboardData: clipboard, bubbles: true, cancelable: true }));
+  }, { sizes, data: PNG });
+}
+
+for (const { name, first, next, count } of [
+  { name: "the encoded total across pastes", first: [5], next: [5], count: 1 },
+  { name: "one oversized picture", first: [], next: [1, 9], count: 1 },
+  { name: "two pictures for one slot", first: [1, 1, 1], next: [1, 1], count: 4 },
+]) {
+  test(`the composer shows which paste was incomplete for ${name}`, async () => {
+    const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
+    try {
+      if (first.length) {
+        await pasteBatch(page, first);
+        await tiles(page).nth(first.length - 1).waitFor();
+      }
+      await pasteBatch(page, next);
+      const warning = composer(page, "main").locator(".composer-error");
+      await warning.filter({ hasText: "이미지" }).waitFor({ timeout: 3000 });
+      assert.ok(await warning.evaluate((node) => node.clientWidth > 0 && node.scrollWidth <= node.clientWidth));
+      assert.equal(await tiles(page).count(), count);
+      assert.equal(await field(page).inputValue(), Array.from({ length: count }, (_, i) => `[Image #${i + 1}]`).join(" "));
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+test("removing a tile during send leaves only the new picture for the next message", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
+  const before = server.sent.length;
+  server.say.hold();
+  try {
+    await field(page).fill("original");
+    await pastePicture(page, "one.png");
+    await tiles(page).first().waitFor();
+    await pastePicture(page, "two.png");
+    await tiles(page).nth(1).waitFor();
+    const started = page.waitForRequest("**/api/say");
+    await field(page).press("Enter");
+    await started;
+    await tiles(page).first().locator(".attachment-remove").click();
+    await pastePicture(page, "new.png");
+    await tiles(page).nth(1).waitFor();
+    server.say.release();
+    await composer(page, "main").locator("textarea:not([readonly])").waitFor();
+    await assertSent(page, before, 2);
+    assert.equal(await tiles(page).count(), 1);
+    assert.equal(await tiles(page).locator("img").getAttribute("title"), "new.png");
+    assert.equal(await field(page).inputValue(), "[Image #1]");
+    const next = server.sent.length;
+    await field(page).press("Alt+Enter");
+    await assertSent(page, next, 1);
+    assert.equal((server.sent[next]?.body as { text: string } | undefined)?.text, "[Image #1]");
+  } finally {
+    server.say.release();
+    await context.close();
+  }
+});
+
 test("four pictures are one message's limit, and the fifth says so", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, DESKTOP, { storage: MAIN_IN_RIGHT });
   try {

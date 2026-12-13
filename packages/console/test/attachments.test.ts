@@ -1,9 +1,30 @@
 // A message's pictures as it names them: the label in the text, the next label a paste takes, and what a paste leaves.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dropLabel, imageLabel, insertLabels, labelsIn, nextLabel, type Attachment } from "../src/state/attachments.ts";
+import { createActions } from "../src/state/actions/index.ts";
+import { createStore, MAIN } from "../src/state/store.ts";
+import { MESSAGE_MAX_BASE64, dropLabel, imageLabel, insertLabels, labelsIn, nextLabel, type Attachment } from "../src/state/attachments.ts";
 
 const picture = (label: number): Attachment => ({ id: `id-${label}`, label, name: `pasted-${label}.png`, mimeType: "image/png", data: "AAAA" });
+
+test("the last four encoded bytes fit, and a recalled draft over budget cannot post", async () => {
+  const store = createStore();
+  let posts = 0;
+  const actions = createActions({
+    store,
+    client: { post: async () => { posts += 1; } } as never,
+    storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    setTimeout: () => 0,
+    randomId: () => crypto.randomUUID(),
+  });
+  const large = { ...picture(1), data: "A".repeat(MESSAGE_MAX_BASE64 - 4) };
+  assert.deepEqual(actions.addAttachments(MAIN, [large]), [1]);
+  assert.deepEqual(actions.addAttachments(MAIN, [picture(2), picture(3)]), [2]);
+  store.state.attachments.set("main", [large, picture(2), picture(3)]);
+  assert.equal(await actions.send(MAIN, "look"), false);
+  assert.equal(posts, 0);
+  assert.equal(store.state.attachments.get("main")?.length, 3);
+});
 
 test("a label is the text the agent reads, the same in every language", () => {
   assert.equal(imageLabel(1), "[Image #1]");
