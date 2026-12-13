@@ -146,11 +146,16 @@ test("sending in one tab cannot erase another tab's unsent log on reload", async
     await field(other).waitFor();
     await pasteText(page, LOG);
     await chips(page).waitFor();
+    await field(other).fill("other instruction");
     await pasteText(other, `unsent ${LOG}`);
     await chips(other).waitFor();
+    await field(page).fill("my instruction");
+    await other.reload();
+    await field(other).waitFor();
+    assert.equal(await field(other).inputValue(), "other instruction");
     const before = server.sent.length;
     await composer(page).locator(".composer-send").click();
-    assert.equal(await sentText(page, before), LOG);
+    assert.equal(await sentText(page, before), `my instruction\n\n${LOG}`);
     await chips(page).waitFor({ state: "detached" });
     await page.reload();
     await field(page).waitFor();
@@ -158,6 +163,8 @@ test("sending in one tab cannot erase another tab's unsent log on reload", async
     await other.reload();
     await field(other).waitFor();
     assert.equal(await chips(other).count(), 1);
+    assert.equal(await field(other).inputValue(), "other instruction");
+    await field(other).fill("");
     await chips(other).locator(".paste-take").click();
     assert.equal(await field(other).inputValue(), `unsent ${LOG}`);
   } finally {
