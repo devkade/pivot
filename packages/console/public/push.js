@@ -1,6 +1,6 @@
 self.addEventListener("push", (event) => {
-  const { title, path, tag } = event.data.json();
-  event.waitUntil(self.registration.showNotification("Pivot", { body: title, tag, data: path }));
+  const { title, body, path, tag } = event.data.json();
+  event.waitUntil(self.registration.showNotification(body ? title : "Pivot", { body: body ?? title, tag, data: path }));
 });
 
 self.addEventListener("notificationclick", (event) => {

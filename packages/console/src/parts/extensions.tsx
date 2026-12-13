@@ -1,5 +1,6 @@
 // A change is written after the boot's own check and applies when the supervisor's new process opens.
 import { useImperativeHandle, useState } from "react";
+import { Icon } from "./icons.tsx";
 import { Notifications, type Preferences } from "./notifications.tsx";
 import { cx } from "../lib/cx.ts";
 import { message } from "../state/actions/context.ts";
@@ -35,12 +36,15 @@ function ExtensionRow({ item, busy, change }: { readonly item: Entry; readonly b
   const [selected, setSelected] = useState("");
   const channels = item.channels ?? [];
   const notify = channels.length === 1 ? channels[0] : channels.find((id) => id === selected);
+  const devices = item.setup === "notifications";
   const needsSetup = item.setup === "messenger" || (item.setup === "notify" && !notify);
   return (
-    <div className={cx("ext-row items-center gap-3", panelStyles.row, item.scopes.length > 0 && "phone:flex-col phone:items-stretch", !item.enabled && "off")}>
+    <div className={cx("ext-row items-center gap-3", panelStyles.row, devices && "!rounded-lg !p-4", devices && item.enabled && "!mb-0 !rounded-b-none", item.scopes.length > 0 && "phone:flex-col phone:items-stretch", !item.enabled && "off")}>
+      {devices && <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-block text-ink"><Icon name="bell" size={22} /></span>}
       <div className={cx("ext-name flex-1 flex-col gap-1", panelStyles.name)}>
-        <span className={`ext-id ${panelStyles.id}`}>{item.id}</span>
-        <span className={`ext-package ${panelStyles.meta}`}>{item.builtin ? `${item.package} · 내장` : item.package}</span>
+        {devices && <strong className="text-base font-semibold">기기 알림</strong>}
+        <span className={`ext-id ${devices ? panelStyles.meta : panelStyles.id}`}>{item.id}{devices && <span className="max-[360px]:hidden"> · 브라우저 및 Mac</span>}</span>
+        {!devices && <span className={`ext-package ${panelStyles.meta}`}>{item.builtin ? `${item.package} · 내장` : item.package}</span>}
         {item.setup === "messenger" && (
           <span className="text-xs text-mute wrap-anywhere">
             등록된 Discord 봇으로 서버와 채널을 먼저 설정하세요. <code>pnpm --filter @pivot/host run setup {item.id} --package {item.package}</code>
@@ -120,7 +124,8 @@ export function Extensions({ api, announce, ref }: PanelSectionProps) {
         body: JSON.stringify(body),
       });
       setItems((previous) => previous?.map((item) => (item.id === id ? result.entry : item)));
-      reportChange(id, APPLIED[result.applied] ?? result.applied, false);
+      const applied = result.entry.setup === "notifications" && result.applied === "restart" ? "다음 시작 시 적용됩니다." : APPLIED[result.applied] ?? result.applied;
+      reportChange(id, applied, false);
       if (body.enabled !== undefined) await refresh();
     } catch (failure) {
       reportChange(id, message(failure), true);
@@ -152,11 +157,13 @@ export function Extensions({ api, announce, ref }: PanelSectionProps) {
       {items.map((item) => (
         <div key={item.id}>
           <ExtensionRow item={item} busy={busy !== undefined} change={change} />
-          {item.setup === "notifications" && (item.enabled
-            ? <Notifications id={item.id} saved={item.preferences ?? {}} busy={busy !== undefined} save={(preferences) => void change(item.id, { preferences })} />
-            : <p className={panelStyles.lead}>브라우저·Mac 알림을 켜고 이 기기를 등록하세요.</p>)}
+          {item.setup === "notifications" && item.enabled && (
+            <Notifications key={JSON.stringify(item.preferences)} id={item.id} saved={item.preferences ?? {}} busy={busy !== undefined} save={(preferences) => void change(item.id, { preferences })} />
+          )}
           {feedback?.id === item.id && (
-            <p className={feedback.failed ? panelStyles.error : panelStyles.note}>{item.id}: {feedback.message}</p>
+            <p className={feedback.failed ? panelStyles.error : item.setup === "notifications" ? "ext-note mx-0 mt-0 mb-3 text-xs text-mute" : panelStyles.note}>
+              {item.setup !== "notifications" && `${item.id}: `}{feedback.message}
+            </p>
           )}
         </div>
       ))}

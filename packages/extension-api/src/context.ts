@@ -71,7 +71,7 @@ export type SourceDelivery =
 
 /** Live v1 facts only. Ignore unknown versions and kinds. IDs survive replay, no text or credentials cross entries. */
 export type Activity = { readonly version: 1 } & (
-  | { readonly kind: "question" | "blocked" | "ready" | "failed" | "faulted"; readonly seq?: number; readonly id: string; readonly ticketId: string }
+  | { readonly kind: "question" | "blocked" | "ready" | "failed" | "faulted"; readonly seq?: number; readonly displayId?: string; readonly id: string; readonly ticketId: string }
   | { readonly kind: "scheduled"; readonly id: string; readonly ticketId?: string }
 );
 

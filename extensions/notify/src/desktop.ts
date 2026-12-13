@@ -7,8 +7,8 @@ ObjC.import(framework)
 function run(args) {
   const center = $.NSUserNotificationCenter.defaultUserNotificationCenter
   const note = $.NSUserNotification.alloc.init
-  note.title = 'Pivot'
-  note.informativeText = args[0]
+  note.title = args[0]
+  note.informativeText = args[1]
   let opened = false
   let delivered = false
   ObjC.registerSubclass({name:'PivotDelegate', methods:{
@@ -23,15 +23,15 @@ function run(args) {
     $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.25))
   }
   center.removeDeliveredNotification(note)
-  if (opened) $.NSWorkspace.sharedWorkspace.openURL($.NSURL.URLWithString(args[1]))
+  if (opened) $.NSWorkspace.sharedWorkspace.openURL($.NSURL.URLWithString(args[2]))
   else if (!delivered) throw Error('Notification unavailable')
 }`;
 
 /** Keep activation local to this host and release the delegate when the source stops. */
-export async function desktop(title: string, path: string, port: number | undefined, signal: AbortSignal): Promise<void> {
+export async function desktop(title: string, body: string, path: string, port: number | undefined, signal: AbortSignal): Promise<void> {
   if (process.platform !== "darwin" || !port) throw new Error("Desktop unavailable");
   await new Promise<void>((resolve, reject) => {
-    execFile("/usr/bin/osascript", ["-l", "JavaScript", "-e", script, "--", title, `http://127.0.0.1:${port}/${path}`],
+    execFile("/usr/bin/osascript", ["-l", "JavaScript", "-e", script, "--", title, body, `http://127.0.0.1:${port}/${path}`],
       { signal, timeout: 310000 }, (error) => error ? reject(error) : resolve());
   });
 }

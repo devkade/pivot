@@ -89,19 +89,20 @@ export async function noticeFaulted(rt: Runtime): Promise<void> {
     if (newest.get(input.ticketId) !== record.id) continue;
     const requestId = `fault:${input.ticketId}:${record.id}`;
     rt.emit({ kind: "ticket-finished", ticketId: input.ticketId, outcome: "failed" });
-    const admitted = await rt.harness.commit(async (tx) => {
-      if (await tx.submissionByRequest(rt.root.id, requestId)) return false;
+    const displayId = await rt.harness.commit(async (tx) => {
+      if (await tx.submissionByRequest(rt.root.id, requestId)) return undefined;
+      const shown = await shownIn(tx, input.ticketId);
       await rt.root.admit(tx, {
         type: "input",
-        content: faultText(await shownIn(tx, input.ticketId), input.startThread, shortTitle(input.title, input.brief), rt.channel(input.source.entry) !== undefined),
+        content: faultText(shown, input.startThread, shortTitle(input.title, input.brief), rt.channel(input.source.entry) !== undefined),
         requestId,
         whenBusy: "followUp",
         onAbort: "keep",
         entry: { kind: "pivot.fault", data: { ticketId: input.ticketId, startThread: input.startThread } },
       });
-      return true;
+      return shown;
     }, CTX);
-    if (admitted) rt.publish({ version: 1, kind: "faulted", id: requestId, ticketId: input.ticketId });
+    if (displayId) rt.publish({ version: 1, kind: "faulted", displayId, id: requestId, ticketId: input.ticketId });
   }
 }
 

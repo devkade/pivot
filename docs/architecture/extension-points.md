@@ -57,7 +57,7 @@ Use the console over HTTPS, or localhost on the machine running Pivot. A phone m
 
 ### Choose events
 
-Questions (including interviews), blocked work, ready Reports and failed or faulted work are on. One blocked question produces one banner. Questions open the Ticket where you can answer. Ready and failed Reports open the specific Report. A fault without a Report opens the Ticket. The banner contains the event and Ticket ID only. Optional events without a Ticket open Main.
+Questions (including interviews), blocked work, ready Reports and failed or faulted work are on. One blocked question produces one banner. Questions open the Ticket where you can answer. Ready and failed Reports open the specific Report. A fault without a Report opens the Ticket. The banner names the event and, when available, the short Ticket number. A separate line suggests an action without exposing the question or Report text. Optional events without a Ticket open Main.
 
 Schedule deliveries, applicable updates and memory warnings start off. Schedule's `settings.notify` still names the messenger home thread. Device alerts observe successful deliveries and never create a Schedule or send a message. Update notices use the host update panel, so enable `update.check` for them. Once per minute the optional monitor checks for a new update target or host physical memory usage at or above `memoryPercent` (default 90, includes cache). Memory must fall below the threshold to rearm. `quiet` takes `HH:mm-HH:mm` in the instance time zone, for example `22:00-07:00`. The end is exclusive. Empty or equal times disable silence. Suppressed events are skipped.
 
