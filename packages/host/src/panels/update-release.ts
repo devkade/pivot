@@ -5,8 +5,9 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ReleaseResult, UpdateState, UpdateVersion } from "./update-check.ts";
+import type { ReleasePolicy } from "../update/policy.ts";
+import { newerRelease, releaseVersion, stableTag } from "../update/versions.ts";
 
-const STABLE_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 /** One read of the published set an hour: `gh` is a network call and the chip polls every minute. */
 const PUBLISHED_EVERY_MS = 60 * 60_000;
 
@@ -19,31 +20,31 @@ export interface CommandAnswer {
 /** Runs one command and answers with its output; a test passes its own instead of reaching `gh`. */
 export type Command = (command: string, args: readonly string[]) => Promise<CommandAnswer>;
 
-type Parts = readonly [bigint, bigint, bigint];
-
-function partsOf(tag: string): Parts | undefined {
-  const match = STABLE_TAG.exec(tag);
-  return match === null ? undefined : [BigInt(match[1] ?? 0), BigInt(match[2] ?? 0), BigInt(match[3] ?? 0)];
-}
-
-function newer(a: Parts, b: Parts): boolean {
-  for (let at = 0; at < 3; at += 1) {
-    const left = a[at] ?? 0n;
-    const right = b[at] ?? 0n;
-    if (left !== right) return left > right;
+/** Keep the launcher's tag and pin together. A recommendation can only narrow that choice. */
+export function policyBlock(state: UpdateState, policy: ReleasePolicy): string | undefined {
+  const installed = state.versions.installed?.tag;
+  const candidate = state.versions.newest?.tag;
+  if (!stableTag(installed) || !stableTag(candidate)) return undefined;
+  const diagnostic = "업데이트 정책을 확인할 수 없어 릴리스 정보만 표시합니다";
+  try {
+    const { targetId, explanation } = policy({ installed, candidate });
+    if (typeof explanation !== "string" || !explanation.trim()) return diagnostic;
+    if (targetId === undefined) return newerRelease(candidate, installed) ? explanation : undefined;
+    if (targetId !== candidate || !newerRelease(candidate, installed)) return diagnostic;
+    return undefined;
+  } catch {
+    return diagnostic;
   }
-  return false;
 }
 
-/** Stable identity only while the update panel offers a newer target. */
+/** Notifications can advertise a newer release even when this Host cannot launch it. */
 export function availableUpdateId(state: UpdateState): string | undefined {
   if (state.block || state.problem || state.fetchError || (state.prepare && state.prepare.phase !== "idle")) return undefined;
   if (state.kind === "checkout") return state.behind > 0 ? state.versions.newest?.commit : undefined;
   if (state.kind !== "release") return undefined;
   const tag = state.versions.newest?.tag;
-  const remote = partsOf(tag ?? "");
-  const local = partsOf(state.versions.installed?.tag ?? "");
-  return remote && local && newer(remote, local) ? tag : undefined;
+  const installed = state.versions.installed?.tag;
+  return stableTag(tag) && stableTag(installed) && newerRelease(tag, installed) ? tag : undefined;
 }
 
 /** A pin is opaque to the browser. The launcher recomputes it under the installation lock. */
@@ -51,10 +52,11 @@ export async function newestPublishedRelease(run: Command, launcher: string, roo
   const answer = await run(launcher, ["check", "--json"]);
   if (!answer.ok) throw new Error(answer.output || "pivot check --json failed");
   const value = JSON.parse(answer.output);
-  if (typeof value.tag !== "string" || !STABLE_TAG.test(value.tag) || typeof value.pin !== "string" || !value.pin || value.root !== root) {
+  const release = releaseVersion(value);
+  if (!release || typeof value.pin !== "string" || !value.pin || value.root !== root) {
     throw new Error("릴리스 런처와 실행 중인 설치 경로를 확인하세요");
   }
-  return { version: value.tag.slice(1), tag: value.tag, commit: value.commit, pin: value.pin };
+  return { ...release, pin: value.pin };
 }
 
 /**
@@ -119,7 +121,7 @@ export async function releaseResult(state: string): Promise<ReleaseResult | unde
   try {
     const result = JSON.parse(await readFile(join(state, "release-update.json"), "utf8"));
     if (!Number.isFinite(result?.at) || !["running", "complete", "failed"].includes(result.stage) ||
-        (result.tag !== undefined && (typeof result.tag !== "string" || !STABLE_TAG.test(result.tag))) ||
+        (result.tag !== undefined && !stableTag(result.tag)) ||
         (result.detail !== undefined && typeof result.detail !== "string")) throw new Error("invalid release update result");
     return result;
   } catch (error) {

@@ -13,6 +13,7 @@ import type { Dirent } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
+import { addedBullets, packageVersion, releaseVersion } from "../update/versions.ts";
 import type { DevRequest } from "../update/request.ts";
 import { installOwedNow, planUpdate, type PlanBlock, type UpdateNeed } from "../update/plan.ts";
 
@@ -32,7 +33,6 @@ const GIT_TIMEOUT_MS = 60_000;
 
 /** Commits the header chip lists, and the changelog bullets beside them: what a person reads, not the whole range. */
 const COMMITS = 5;
-const NOTES = 5;
 const GIT_MAX_BYTES = 8 * 1024 * 1024;
 const LOCK_NAME = "pivot-update.lock";
 const CONSOLE_DIR = "packages/console";
@@ -270,29 +270,6 @@ export function parseCounts(text: string): { readonly ahead: number; readonly be
   return { ahead, behind };
 }
 
-/** Added CHANGELOG bullets in a zero-context git diff, with added continuation lines joined. */
-export function addedBullets(diff: string, limit = NOTES): readonly string[] {
-  const bullets: string[] = [];
-  let current: string[] | undefined;
-  for (const line of diff.split("\n")) {
-    const bullet = /^\+- (.*)$/.exec(line)?.[1];
-    if (bullet !== undefined) {
-      if (current !== undefined) bullets.push(current.join(" "));
-      current = [bullet.trim()];
-      continue;
-    }
-    const continuation = /^\+\s{2,}(\S.*)$/.exec(line)?.[1];
-    if (current !== undefined && continuation !== undefined) {
-      current.push(continuation.trim());
-    } else {
-      if (current !== undefined) bullets.push(current.join(" "));
-      current = undefined;
-    }
-  }
-  if (current !== undefined) bullets.push(current.join(" "));
-  return bullets.filter((bullet) => bullet !== "").slice(0, limit);
-}
-
 /** A fetch and an apply share one writer per clone. */
 export interface UpdateLock {
   readonly taken: boolean;
@@ -428,9 +405,7 @@ async function releasePresent(root: string): Promise<boolean> {
 
 /** The release an installation was made from (`pivot-release.json`), or undefined where there is none to read. */
 export async function installedRelease(root: string): Promise<UpdateVersion | undefined> {
-  const value = (await jsonOf(join(root, MANIFEST))) as { tag?: unknown; commit?: unknown } | undefined;
-  if (value === undefined || typeof value.tag !== "string" || !/^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(value.tag)) return undefined;
-  return { version: value.tag.slice(1), tag: value.tag, ...(typeof value.commit === "string" ? { commit: value.commit } : {}) };
+  return releaseVersion(await jsonOf(join(root, MANIFEST)));
 }
 
 /**
@@ -440,12 +415,12 @@ export async function installedRelease(root: string): Promise<UpdateVersion | un
  */
 export async function runningVersion(root: string, git: Git = gitIn(root), now: number = Date.now()): Promise<UpdateVersion & { readonly startedAt: number }> {
   if (await releasePresent(root)) return { ...(await installedRelease(root)), startedAt: now };
-  const version = await jsonOf(join(root, "package.json")).then((value) => (value as { version?: unknown } | undefined)?.version);
+  const version = packageVersion(await jsonOf(join(root, "package.json")));
   const commit = await git("rev-parse", "HEAD")
     .then((text) => text.trim())
     .catch(() => undefined);
   return {
-    ...(typeof version === "string" ? { version } : {}),
+    ...(version !== undefined && { version }),
     ...(commit === undefined || commit === "" ? {} : { commit }),
     startedAt: now,
   };
@@ -453,17 +428,11 @@ export async function runningVersion(root: string, git: Git = gitIn(root), now: 
 
 /** `package.json`'s version in one commit's tree; absent when that tree has no manifest or git cannot read it. */
 async function versionAt(git: Git, ref: string): Promise<string | undefined> {
-  const value = (await git("show", `${ref}:package.json`).then(
-    (text) => {
-      try {
-        return JSON.parse(text) as { version?: unknown };
-      } catch {
-        return undefined;
-      }
-    },
-    () => undefined,
-  )) as { version?: unknown } | undefined;
-  return typeof value?.version === "string" ? value.version : undefined;
+  try {
+    return packageVersion(JSON.parse(await git("show", `${ref}:package.json`)));
+  } catch {
+    return undefined;
+  }
 }
 
 /** Which channel a tree follows: a release installation ships from `main`, a checkout follows its configured channel. */

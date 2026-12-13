@@ -2,6 +2,7 @@
 // an update needs and the two things a checkout owes are the ones git and the file system really report.
 
 import assert from "node:assert/strict";
+import { addedBullets } from "../src/update/versions.ts";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +10,6 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { planUpdate } from "../src/update/plan.ts";
 import {
-  addedBullets,
   channelOf,
   classifyPaths,
   createUpdateWatch,

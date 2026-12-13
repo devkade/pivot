@@ -1,5 +1,6 @@
 // Prepare a pinned checkout and hand it over only with explicit activation consent.
-import { availableUpdateId } from "./update-release.ts";
+import { availableUpdateId, policyBlock } from "./update-release.ts";
+import { recommendRelease, type ReleasePolicy } from "../update/policy.ts";
 import { failed, finished, readRequest, saveRequest, type DevRequest } from "../update/request.ts";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -74,6 +75,7 @@ export interface UpdatePanelOptions {
   readonly busy?: () => Promise<string | undefined>;
   /** The newest published release, and the release tool's own update, for an installation. */
   readonly newest?: () => Promise<UpdateVersion | undefined>;
+  readonly releasePolicy?: ReleasePolicy;
   readonly releaseUpdate?: (tag: string, pin: string) => Promise<UpdateReply>;
   readonly releaseResult?: () => Promise<ReleaseResult | undefined>;
   /** How often a queued restart asks whether the work ended. */
@@ -193,7 +195,7 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
 
   const record = (state: UpdateState): UpdatePrepareState => prepare ?? { phase: "idle", channel: state.channel, did: [], at: 0 };
 
-  async function read(requestId?: string): Promise<UpdateState> {
+  async function read(requestId?: string, policy = options.releasePolicy ?? recommendRelease): Promise<UpdateState> {
     const latest = dev && await readRequest(dev);
     const request = dev && requestId ? await readRequest(dev, requestId) : latest;
     if (request && finished(request) && request.requestId !== lastSeen) {
@@ -203,8 +205,10 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     const state = await watch.read();
     if (state.kind === "release") {
       const result = await options.releaseResult?.();
+      const denied = policyBlock(state, policy);
       const blocked = options.releaseUpdate ? undefined : "자동 전환에는 현재 프로토콜을 지원하는 supervisor와 외부 런처가 필요합니다. 터미널에서 서비스를 확인하세요.";
-      return { ...state, releaseBlocked: blocked, releaseResult: result,
+      return { ...state, releaseBlocked: denied ?? blocked, releaseResult: result,
+        ...(denied && { versions: { ...state.versions, newest: { ...state.versions.newest, pin: undefined } } }),
         prepare: result?.stage === "running" ? { phase: "preparing", channel: "main", at: result.at, did: [] } : record(state) };
     }
     const supported = dev && state.kind === "checkout" && state.channel === "dev";
@@ -405,7 +409,7 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
   let transferring = false;
   let task: Promise<void> | undefined;
   let actions = Promise.resolve();
-  async function act(action: UpdateAction): Promise<UpdateReply> {
+  async function act(action: UpdateAction, policy: ReleasePolicy): Promise<UpdateReply> {
     const previous = dev && await readRequest(dev);
     const refused: UpdateReply = { result: "refused", detail: "진행 중인 요청이나 업데이트 대상이 바뀌었습니다. 다시 확인하세요" };
     if (action.kind === "dev-v2" && dev) {
@@ -442,10 +446,10 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       return { result: "canceled" };
     }
     const generation = restartIntent;
-    const state = await read();
+    const state = await read(undefined, policy);
     if (action.kind === "release-v1") {
       const tag = availableUpdateId(state);
-      if (state.kind !== "release" || !tag || !options.releaseUpdate || state.restartNeeded || stale(generation) ||
+      if (state.kind !== "release" || state.releaseBlocked || !tag || !options.releaseUpdate || state.restartNeeded || stale(generation) ||
           !action.pin || action.pin !== state.versions.newest?.pin) return refused;
       return options.releaseUpdate(tag, action.pin).catch((error: unknown): UpdateReply => ({ result: "refused", detail: messageOf(error) }));
     }
@@ -497,8 +501,10 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
   return {
     read,
     act(action) {
-      if (!dev || (action.kind === "cancel" && !action.requestId && !task)) return act(action);
-      const reply = actions.then(() => act(action));
+      // Capture the implementation before any queue or I/O. Reloads affect only later requests.
+      const policy = options.releasePolicy ?? recommendRelease;
+      if (!dev || (action.kind === "cancel" && !action.requestId && !task)) return act(action, policy);
+      const reply = actions.then(() => act(action, policy));
       actions = reply.then(() => undefined, () => undefined);
       return reply;
     },
