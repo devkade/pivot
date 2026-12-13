@@ -31,6 +31,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- Supervised restarts wait for replies, jobs and scheduled deliveries to finish. New requests may receive a retryable response during handover. If the replacement fails its checks, the supervisor starts the saved host and Console after confirming the replacement has exited.
 - Checkout updates prepare the approved commit and dependencies separately. Restart reuses the verified Console build.
   Canceling preparation leaves the running checkout alone. Dependency changes require a manual update.
 - Checkout updates stop if the selected channel moves after the check or the branch no longer tracks it. The dev

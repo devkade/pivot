@@ -24,7 +24,7 @@ import { createInputPanel } from "./panels/input-panel.ts";
 import { createModelsPanel } from "./panels/models-panel.ts";
 import { createSettingsFile } from "./settings-file.ts";
 import { AGENT_DIR, BOT_DIR, LOG_DIR, PID_PATH, paths, STATE_DIR, STORAGE_PATH, TELEMETRY_PATH, UPDATE_HOLD_PATH, ticketWorkRoot } from "./paths.ts";
-import { backupBeforeUpgrade, openSqliteStorage } from "./storage.ts";
+import { backupBeforeUpgrade, claimHome, openSqliteStorage, requireCurrentSchema } from "./storage.ts";
 import { serverIdentityOf } from "./server/identity.ts";
 import { extensionModules } from "./extension-modules.ts";
 import { liveOf, reloadLive } from "./reload.ts";
@@ -68,8 +68,16 @@ try {
   exitOnConfigError(error);
 }
 
-await mkdir(BOT_DIR, { recursive: true, mode: 0o700 });
-await mkdir(STATE_DIR, { recursive: true, mode: 0o700 });
+let marked = false;
+let stopping = false;
+let draining: { id: number; controller: AbortController } | undefined;
+const start = processStartOf(process.env[PROCESS_START_ENV]);
+const standby = start?.cause === "swap";
+let activated = !standby;
+if (!standby) {
+  await mkdir(BOT_DIR, { recursive: true, mode: 0o700 });
+  await mkdir(STATE_DIR, { recursive: true, mode: 0o700 });
+}
 // A home of the old layout stops here, before anything opens a database: exit 78 and the migration command.
 try {
   await assertLayoutCurrent(BOT_DIR);
@@ -173,11 +181,15 @@ function requestSwap(reason: string): boolean {
   return true;
 }
 
-const running = await runningVersion(REPO);
+const recovery = process.env.PIVOT_RECOVERY_ROOT;
+const running = {
+  ...await runningVersion(REPO),
+  ...(recovery && { commit: String(JSON.parse(await readFile(join(REPO, "generation.json"), "utf8")).version) }),
+};
 // A marker an earlier process left belongs to no waiting choice: the next start runs whatever is on disk, and the
 // supervisor must be free to apply changes again.
 const updateHold = holdAt(UPDATE_HOLD_PATH);
-if (config.update.check) await updateHold.clear();
+if (config.update.check && !standby) await updateHold.clear();
 // A release installation's `main` channel is the published release set; a checkout has no `gh` read to make.
 const released = (await installedRelease(REPO)) !== undefined;
 const releaseWatch = released ? createReleaseWatch({ gh: ghRunner }) : undefined;
@@ -239,6 +251,8 @@ const prepared = await preparePivotHost({
           },
           // What a person's Host header must name: the public port. Under the supervisor that port is the proxy's
           // (PIVOT_PUBLIC_PORT) and this process binds a loopback port of its own that only the proxy connects to.
+          ...(start && { generation: start.generation }),
+          accepting: () => marked && activated && !draining && !stopping,
           door: authority === undefined ? { kind: "loopback" as const, port: publicPort ?? config.server.port ?? 0 } : { kind: "tailnet" as const, ...authority },
           access: () => (authority === undefined ? { state: "off" } : { state: "ready", url: `https://${authority.dns}:${authority.port}`, allow: authority.allow }),
           ...(updatePanel === undefined ? {} : { update: () => updatePanel.read(), updateAction: (action: UpdateAction) => updatePanel.act(action) }),
@@ -298,23 +312,26 @@ const prepared = await preparePivotHost({
   loop: {
     onOpen: (_running, attempt) => {
       log(`pivot: open (attempt ${attempt})`);
-      send({ type: "ready", listenPort });
     },
-    onFailure: (error, attempt, delayMs) =>
-      logError(`pivot: session failed on attempt ${attempt} (${describeFailure(error)}); reopening in ${delayMs} ms`),
+    onFailure: (error, attempt, delayMs) => {
+      if (!activated || draining) throw new Error("session failed during handover", { cause: error });
+      logError(`pivot: session failed on attempt ${attempt} (${describeFailure(error)}); reopening in ${delayMs} ms`);
+    },
   },
 });
 
 const listenPort = prepared.serverPort ?? null;
 log(`pivot: prepared (${listenPort === null ? "no server" : `serving on 127.0.0.1:${listenPort}`})`);
 if (listenPort !== null && !existsSync(join(STATIC_DIR, "index.html"))) logError("pivot: the console page is not built (packages/console/dist/index.html is missing); run `pnpm run build:console`");
-send({ type: "prepared", listenPort });
+send({ type: "prepared", listenPort, generation: start?.generation ?? 0, version: running.commit ?? running.version ?? "" });
 
+let releaseHome: (() => void) | undefined;
 let hotReload: HotReload | undefined;
-let stopping = false;
 async function releasePidFile(): Promise<void> {
-  const holder = await readFile(PID_PATH, "utf8").catch(() => undefined);
-  if (holder === String(process.pid)) await rm(PID_PATH, { force: true });
+  if (!marked) return;
+  const holder = await readFile(PID_PATH, "utf8");
+  if (holder !== String(process.pid)) throw new Error("host PID changed during release");
+  await rm(PID_PATH);
 }
 // The next generation may snapshot both databases as soon as it receives `released`.
 async function shutdown(signal: string, onReleased?: () => void): Promise<void> {
@@ -328,8 +345,9 @@ async function shutdown(signal: string, onReleased?: () => void): Promise<void> 
   } finally {
     await telemetry?.close();
     await releasePidFile();
-    onReleased?.();
+    releaseHome?.();
   }
+  onReleased?.();
 }
 // SIGHUP re-reads the settings file and applies the live part: models, thinking level, executors.maxTurns. The file
 // watcher (hot-reload.ts) applies the same part by itself; both go through this one chain, so two edits never interleave.
@@ -339,6 +357,7 @@ let changes: ReturnType<typeof createChangeRecorder> | undefined;
 // Every live-settings apply goes through here (the page's Models view, the file watcher, SIGHUP), so each one is recorded.
 async function applyLive(live: Live): Promise<void> {
   if (host === undefined) return;
+  if (!activated || draining || stopping) throw new Error("Pivot is handing over. Retry shortly.");
   await host.reconfigure(live);
   // The page reads this back to say whether a saved choice is the one running now.
   effective = { ...(effective ?? {}), ...live };
@@ -386,10 +405,37 @@ const told = new Promise<void>((resolve) => (go = resolve));
 process.on("message", (message: unknown) => {
   if (!isSupervisorMessage(message)) return;
   if (message.type === "go") return go();
+  if (message.type === "drain") {
+    const { id } = message;
+    const controller = new AbortController();
+    const current = host?.current();
+    if (draining || !current || !activated || stopping) return send({ type: "drain-failed", id });
+    draining = { id, controller };
+    void Promise.all([current.drain(controller.signal), reloading, reloadingExtensions]).then(() => {
+      if (!controller.signal.aborted) send({ type: current === host?.current() ? "drained" : "drain-failed", id });
+    }, () => send({ type: "drain-failed", id }));
+    return;
+  }
+  if (message.type === "resume") {
+    if (draining?.id === message.id) {
+      draining.controller.abort();
+      host?.current()?.resume();
+      draining = undefined;
+    }
+    return;
+  }
+  if (message.type === "activate") {
+    if (!activated && marked && !stopping) void host?.current()?.activate().then(() => {
+      activated = true;
+      send({ type: "activated" });
+    });
+    return;
+  }
   if (message.type === "release") {
     void shutdown("releasing the database to the next generation", () => send({ type: "released" })).then(() => process.exit(0));
     return;
   }
+  if (message.type !== "reload-extensions" || !activated || draining) return;
   reloadingExtensions = reloadingExtensions.then(async () => send({ type: "reload-result", id: message.id, ...(await reloadExtensions()) }));
 });
 process.once("SIGINT", () => void shutdown("SIGINT").then(() => process.exit(0)));
@@ -399,17 +445,21 @@ process.once("SIGTERM", () => void shutdown("SIGTERM").then(() => process.exit(0
 if (supervised) await told;
 if (stopping) process.exit(0);
 try {
-  const backup = await backupBeforeUpgrade(STORAGE_PATH, TELEMETRY_PATH, config);
-  if (backup) log(`pivot: verified pre-upgrade backup at ${backup}`);
+  releaseHome = claimHome(BOT_DIR);
+  if (standby) requireCurrentSchema(STORAGE_PATH);
+  else {
+    const backup = await backupBeforeUpgrade(STORAGE_PATH, TELEMETRY_PATH, config);
+    if (backup) log(`pivot: verified pre-upgrade backup at ${backup}`);
+  }
 } catch (error) {
-  logError(`pivot: pre-upgrade backup failed, refusing to open: ${error instanceof Error ? error.message : "unknown error"}`);
+  logError(`pivot: ownership, schema or pre-upgrade backup failed, refusing to open: ${error instanceof Error ? error.message : "unknown error"}`);
   await prepared.close();
   process.exit(CONFIG_EXIT_CODE);
 }
 if (stopping) process.exit(0);
 telemetry = await openTelemetry(undefined, config.telemetry.retentionDays);
 const countEvent = eventCounter(telemetry.context.metrics);
-host = await prepared.go();
+host = await prepared.go(standby);
 // What this generation runs on, as fingerprints of what it parsed and applied (never a re-read of the file), with why the
 // supervisor started it. A record that fails is not a reason to stop serving.
 recordProcessOpen(telemetry.context, processStartOf(process.env[PROCESS_START_ENV]), {
@@ -420,10 +470,16 @@ recordProcessOpen(telemetry.context, processStartOf(process.env[PROCESS_START_EN
 }).catch(() => {});
 changes = createChangeRecorder(telemetry.context, { live: liveOf(config.models, config.builtin?.maxTurns, config.input.mode), prompts });
 effective = liveOf(config.models, config.builtin?.maxTurns, config.input.mode);
-// migrate.ts reads this to tell whether a host holds this home's database. Written only once this generation holds it,
-// and removed only while it still names this process: during a swap the next generation writes its own before the
-// previous one has exited, so a blind remove would erase the live generation's.
+// The marker is visible only while this process holds both stores and the home lock.
 await writeFile(PID_PATH, String(process.pid));
+marked = true;
+if (standby) {
+  const current = host.current();
+  if (!current) throw new Error("candidate has no core");
+  await current.core.read({ kind: "tickets", limit: 1 });
+  await current.core.read({ kind: "health" });
+}
+send({ type: "ready", listenPort });
 
 // From here a change to a prompt file or to the settings file applies by itself: the prompt layers are recomposed and
 // handed to the running core, and the live settings are applied the way SIGHUP applies them. A key only a new process

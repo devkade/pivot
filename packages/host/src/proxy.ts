@@ -131,6 +131,10 @@ export async function createPortProxy(options: PortProxyOptions): Promise<PortPr
       // The port has moved on since this connection was copied: what was sent goes again, to whoever holds it now.
       if (!replayable) return void socket.destroy();
       socket.unpipe(upstream);
+      // A write may have committed even though its response never reached us.
+      if (size && !/^GET /.test(Buffer.concat(copied.chunks).toString("ascii", 0, 4))) {
+        return answer(socket, { kind: "restarting" });
+      }
       socket.pause();
       unanswered.set(socket, copied);
       dispatch(socket);

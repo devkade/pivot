@@ -92,6 +92,7 @@ export function createSchedule(options: ScheduleOptions): Schedule {
         if (receive !== undefined && context !== undefined) void look(receive, context);
       });
       return {
+        get pending() { return inFlight !== undefined; },
         async stop() {
           stopped = true;
           receive = undefined;

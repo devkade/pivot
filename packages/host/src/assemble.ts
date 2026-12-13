@@ -109,7 +109,7 @@ export interface PreparedHost {
   // The port the HTTP server listens on, or undefined when no server runs.
   readonly serverPort?: number;
   // Opens the database and starts the open loop. The one place storage opens.
-  go(): Promise<PivotHost>;
+  go(standby?: boolean): Promise<PivotHost>;
   // Gives up before opening anything: closes the server and the registry.
   close(): Promise<void>;
 }
@@ -266,15 +266,15 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
       await server?.close();
       await loaded.close();
     },
-    go: () => open(),
+    go: open,
   };
 
-  async function open(): Promise<PivotHost> {
+  async function open(standby = false): Promise<PivotHost> {
     let lateClose: Promise<void> | undefined;
     const done = runPivot(
       async () => {
         if (closing) throw new Error("Pivot host is closing");
-        return core.open({ storage: await config.openStorage(), registry: loaded.registry });
+        return core.open({ storage: await config.openStorage(), registry: loaded.registry, standby: standby && !current });
       },
       {
         ...config.loop,

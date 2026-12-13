@@ -33,19 +33,35 @@ function translate(error: unknown, ended: boolean): unknown {
   return error;
 }
 
+/** Per-session admission and in-flight calls. A revision change invalidates an idle read. */
+export interface WorkBarrier {
+  state: "standby" | "open" | "draining" | "sealed";
+  count: number;
+  revision: number;
+}
+
 export function createApi(
   runtime: Runtime,
   flags: { closing: boolean; ended: boolean },
   harness: Harness,
-): { api: ConsoleCore; guarded: <T>(body: () => Promise<T>) => Promise<T> } {
+  work: WorkBarrier,
+) {
   async function guarded<T>(body: () => Promise<T>): Promise<T> {
-    if (flags.closing) throw new CoreError("unavailable", "Pivot is closing");
+    if (flags.closing || work.state === "sealed") throw new CoreError("unavailable", "Pivot is closing");
+    work.count++;
+    work.revision++;
     try {
       return await body();
     } catch (error) {
       if (error instanceof CoreError) throw error;
       throw translate(error, flags.ended || (await sessionEnded()));
+    } finally {
+      work.count--;
     }
+  }
+  async function admit<T>(body: () => Promise<T>): Promise<T> {
+    if (work.state !== "open") throw new CoreError("unavailable", "Pivot is handing over. Retry shortly.");
+    return guarded(body);
   }
   // A failed commit rejects its caller first; the session's end follows within the same turn of the event loop.
   async function sessionEnded(): Promise<boolean> {
@@ -54,32 +70,33 @@ export function createApi(
       new Promise<boolean>((resolve) => setImmediate(() => resolve(false))),
     ]);
   }
-  return { api: entryPoints(runtime, guarded), guarded };
+  return { api: entryPoints(runtime, guarded, admit), guarded, admit };
 }
 
 // Every entry point, each run through `guarded`; the bodies live in one module per concept.
-function entryPoints(runtime: Runtime, guarded: <T>(body: () => Promise<T>) => Promise<T>): ConsoleCore {
+type Guard = <T>(body: () => Promise<T>) => Promise<T>;
+function entryPoints(runtime: Runtime, guarded: Guard, admit: Guard): ConsoleCore {
   return {
-    receive: (trigger, options) => guarded(async () => receive(runtime, trigger, options)),
-    createTicket: (request) => guarded(() => createTicket(runtime, request)),
-    deliver: (request) => guarded(async () => deliver(runtime, { ...request, ticketId: await resolveTicketId(runtime.harness, request?.ticketId) })),
+    receive: (trigger, options) => admit(async () => receive(runtime, trigger, options)),
+    createTicket: (request) => admit(() => createTicket(runtime, request)),
+    deliver: (request) => admit(async () => deliver(runtime, { ...request, ticketId: await resolveTicketId(runtime.harness, request?.ticketId) })),
     reply: (request) => guarded(() => reply(runtime, request)),
     report: (request) => guarded(() => report(runtime, request)),
     progress: (request) => guarded(() => progress(runtime, request)),
     stop: (request) => guarded(async () => stop(runtime, { ...request, ticketId: await resolveTicketId(runtime.harness, request?.ticketId) })),
-    retry: (request) => guarded(async () => retry(runtime, { ...request, ticketId: await resolveTicketId(runtime.harness, request?.ticketId) })),
+    retry: (request) => admit(async () => retry(runtime, { ...request, ticketId: await resolveTicketId(runtime.harness, request?.ticketId) })),
     read: <Q extends ReadQuery>(query: Q) => guarded(async () => read(runtime, query.kind === "ticket" ? { ...query, ticketId: await resolveTicketId(runtime.harness, query.ticketId) } : query)),
     entries: (query) => guarded(() => readEntries(runtime, query)),
     watchEntries: (input, listener, partialListener, blockListener, activityListener) => guarded(() => watchEntries(runtime, input, listener, partialListener, blockListener, activityListener)),
-    setAgent: (input) => guarded(() => setAgent(runtime, input)),
+    setAgent: (input) => admit(() => setAgent(runtime, input)),
     abortMain: () => guarded(() => abortMain(runtime)),
     jobs: () => guarded(() => listJobs(runtime)),
     killJob: (input) => guarded(() => killJob(runtime, input.jobId, "a person stopped it from the page")),
     dismissReceipt: (input) => guarded(() => dismissReceipt(runtime, input.messageId, input.by)),
-    compact: (input) => guarded(() => compact(runtime, input)),
+    compact: (input) => admit(() => compact(runtime, input)),
     abortCompaction: (input) => guarded(() => abortCompaction(runtime, input)),
-    clearMain: (input) => guarded(() => clearMain(runtime, input)),
+    clearMain: (input) => admit(() => clearMain(runtime, input)),
     withdraw: (input) => guarded(() => withdraw(runtime, input)),
-    inbox: (action) => guarded(() => inboxAction(runtime, action)),
+    inbox: (action) => admit(() => inboxAction(runtime, action)),
   };
 }

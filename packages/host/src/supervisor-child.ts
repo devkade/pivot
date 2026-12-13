@@ -22,8 +22,11 @@ export interface Running {
   termination?: Promise<void>;
   // Preparation may already have resolved true when the child exits.
   readonly prepared: Promise<boolean>;
-  // Settles on `released` or exit, whichever comes first.
-  readonly released: Promise<void>;
+  readonly released: Promise<boolean>;
+  readonly opened: Promise<boolean>;
+  readonly activated: Promise<boolean>;
+  version?: string;
+  drain?: { id: number; resolve(value: boolean): void };
 }
 
 interface ShutdownDeps {
@@ -35,23 +38,15 @@ function withinGrace(deps: ShutdownDeps, done: Promise<unknown>): Promise<boolea
   return Promise.race([done.then(() => true), deps.delay(STOP_GRACE_MS).then(() => false)]);
 }
 
-export async function release(deps: ShutdownDeps, entry: Running): Promise<void> {
+export async function release(deps: ShutdownDeps, entry: Running): Promise<"released" | "failed" | "unknown"> {
   entry.stopping = true;
   entry.child.send({ type: "release" });
-  if (await withinGrace(deps, entry.released)) {
-    // Teardown after database release can overlap with the next generation opening.
-    void ensureGone(deps, entry);
-    return;
+  if (!(await withinGrace(deps, entry.child.exited))) {
+    deps.logError(`pivot-supervisor: process ${entry.generation} did not release the database and exit in ${STOP_GRACE_MS} ms`);
+    return "unknown";
   }
-  deps.logError(`pivot-supervisor: process ${entry.generation} did not release the database in ${STOP_GRACE_MS} ms; killing it`);
-  entry.child.kill("SIGKILL");
-  await entry.child.exited;
-}
-
-async function ensureGone(deps: ShutdownDeps, entry: Running): Promise<void> {
-  if (await withinGrace(deps, entry.child.exited)) return;
-  deps.logError(`pivot-supervisor: process ${entry.generation} released the database but did not exit in ${STOP_GRACE_MS} ms; killing it`);
-  entry.child.kill("SIGKILL");
+  const exit = await entry.child.exited;
+  return await entry.released && exit.code === 0 ? "released" : "failed";
 }
 
 export function stopChild(deps: ShutdownDeps, entry: Running | undefined, signal: "SIGTERM" | "SIGKILL" = "SIGTERM"): Promise<void> {

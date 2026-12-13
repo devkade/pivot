@@ -4,6 +4,8 @@
 // A hot reload swaps the facet but leaves what the old version started running, and a function captured before the
 // reload stays the old version (e6), so the core stops the old extension through this handle.
 export interface ExtensionHandle {
+  /** Source delivery is still in flight until its cursor or state commit finishes. */
+  readonly pending?: boolean;
   stop(): Promise<void>;
 }
 

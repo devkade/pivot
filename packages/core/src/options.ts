@@ -196,7 +196,7 @@ export interface LiveSettings {
 
 export interface PivotCore {
   readonly facet: Facet<Principal>;
-  open(input: { storage: Storage; registry: RegistryReader }): Promise<RunningPivot>;
+  open(input: { storage: Storage; registry: RegistryReader; standby?: boolean }): Promise<RunningPivot>;
   // Applies `live` to what runs next: the Main Session from its next turn, a Ticket from its next Assignment. A run in
   // progress keeps the settings it started with. Before `open` and after a close it only records the values for the next open.
   reconfigure(live: LiveSettings): Promise<void>;
@@ -204,6 +204,11 @@ export interface PivotCore {
 
 export interface RunningPivot {
   readonly core: ConsoleCore;
+  /** Start recovery and sources only after the supervisor has verified the public route. */
+  activate(): Promise<void>;
+  /** Close admission synchronously, then wait for work already admitted. */
+  drain(signal: AbortSignal): Promise<void>;
+  resume(): void;
   readonly closed: Promise<{ kind: "closed" } | { kind: "failed"; error: unknown }>;
   close(): Promise<void>;
   // After an extension hot reload: stops every messenger and Watchdog this open started, then starts the messengers from

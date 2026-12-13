@@ -26,6 +26,7 @@ function harness(
     publish?: () => Promise<void>;
     exitOnSignal?: boolean;
     release?: "released" | "none";
+    drain?: "drain-failed" | "none";
     restartOnlySettingsChanged?: () => readonly string[];
   } = {},
 ) {
@@ -63,6 +64,8 @@ function harness(
         exited,
         send(message) {
           child.sent.push(message);
+          if (message.type === "drain" && options.drain !== "none") listener?.({ type: options.drain ?? "drained", id: message.id });
+          if (message.type === "activate") listener?.({ type: "activated" });
           if (message.type === "release" && state.release === "released") {
             queueMicrotask(() => {
               listener?.({ type: "released" });
@@ -176,8 +179,11 @@ test("a local lock change holds the entire batch until the installed lock catche
   await h.flush();
   assert.deepEqual(h.pageBuilds, [true]);
   h.children[1]!.prepare(5002);
-  await h.supervisor.idle();
+  await h.flush();
   assert.deepEqual(h.children[1]!.sent, [{ type: "go" }]);
+  h.children[1]!.open(5002);
+  await h.supervisor.idle();
+  assert.deepEqual(h.children[1]!.sent, [{ type: "go" }, { type: "activate" }]);
 });
 
 test("a change to the supervisor's own code logs that a supervisor restart applies it, once per batch; a core change elsewhere does not", async () => {
@@ -259,7 +265,7 @@ test("a core change prepares the next generation before the old one releases the
 
   h.children[1]!.prepare(5102);
   await h.flush();
-  assert.deepEqual(h.children[0]!.sent, [{ type: "release" }], "only now is the database asked for");
+  assert.deepEqual(h.children[0]!.sent, [{ type: "drain", id: 2 }, { type: "release" }], "only now is the database asked for");
   assert.deepEqual(h.children[1]!.sent, [{ type: "go" }], "the next generation opens only after `released`");
   assert.deepEqual(h.routed, ["hold", "activate:5101", "hold"], "connections are held across the handover");
   assert.deepEqual(h.children[0]!.signals, [], "a generation that releases on its own is not signalled");
@@ -277,14 +283,52 @@ test("no two generations hold the database: the next one is told to go only afte
   await h.flush();
   h.children[1]!.prepare(5202);
   await h.flush();
-  assert.deepEqual(h.children[0]!.sent, [{ type: "release" }]);
+  assert.deepEqual(h.children[0]!.sent, [{ type: "drain", id: 2 }, { type: "release" }]);
   assert.deepEqual(h.children[1]!.sent, [], "nothing opens the database while the old generation still holds it");
 
   h.fire(25_000);
   await h.flush();
-  assert.deepEqual(h.children[0]!.signals, ["SIGKILL"], "a generation that will not let go is killed, not waited on");
-  assert.deepEqual(h.children[1]!.sent, [{ type: "go" }]);
+  assert.deepEqual(h.children[0]!.signals, [], "a deadline never forces a swap");
+  assert.deepEqual(h.children[1]!.sent, []);
+  assert.equal(h.routed.at(-1), "stall:failed");
   assert.ok(h.lines.some((line) => line.includes("did not release the database")));
+});
+
+for (const drain of ["drain-failed", "none"] as const) {
+  test(`a failed or expired drain reopens admission without releasing the owner (${drain})`, async () => {
+    const h = harness({ drain });
+    h.supervisor.start();
+    h.children[0]!.open(5201);
+    h.supervisor.requestSwap("test");
+    await h.flush();
+    h.children[1]!.prepare(5202);
+    await h.flush();
+    h.fire(60_000);
+    await h.supervisor.idle();
+    assert.deepEqual(h.children[0]!.sent, [{ type: "drain", id: 2 }, { type: "resume", id: 2 }]);
+    assert.deepEqual(h.children[1]!.sent, []);
+    assert.equal(h.routed.at(-1), "activate:5201");
+  });
+}
+
+test("an exit without released recovers the previous generation and stops if recovery fails", async () => {
+  const h = harness({ release: "none" });
+  h.supervisor.start();
+  h.children[0]!.open(5201);
+  h.supervisor.requestSwap("test");
+  await h.flush();
+  h.children[1]!.prepare(5202);
+  await h.flush();
+  h.children[0]!.exit(1);
+  await h.flush();
+  assert.deepEqual(h.children[1]!.sent, []);
+  assert.equal(h.starts[2]?.reason, "recover previous generation");
+  h.children[2]!.exit(1);
+  await h.supervisor.idle();
+  assert.equal(h.routed.at(-1), "stall:failed");
+  h.supervisor.changed("packages/core/src/runtime.ts");
+  await h.supervisor.idle();
+  assert.equal(h.children.length, 3);
 });
 
 test("a generation that cannot prepare leaves the old one serving and never moves the port", async () => {
@@ -341,21 +385,23 @@ test("a replacement that exits during handover is not promoted and a fresh gener
   const candidate = h.children[1]!;
   candidate.prepare(5302);
   await h.flush();
-  assert.deepEqual(old.sent, [{ type: "release" }]);
+  assert.deepEqual(old.sent, [{ type: "drain", id: 2 }, { type: "release" }]);
   candidate.exit(1);
   await h.flush();
   assert.equal(h.children.length, 2, "recovery waits for database release");
   old.emit({ type: "released" });
   old.exit(0);
-  await h.supervisor.idle();
+  await h.flush();
 
   assert.deepEqual(candidate.sent, [], "the exited child never receives go");
   assert.equal(h.children.length, 3);
   assert.equal(h.routed.at(-1), "hold", "requests wait until a live process opens");
   const recovery = h.children[2]!;
   recovery.prepare(5303);
+  await h.flush();
   assert.deepEqual(recovery.sent, [{ type: "go" }]);
   recovery.open(5303);
+  await h.supervisor.idle();
   assert.equal(h.routed.at(-1), "activate:5303");
 });
 
@@ -508,14 +554,15 @@ test("deploy pause after database release starts does not interrupt the handover
   const candidate = h.children[1]!;
   candidate.prepare(5002);
   await h.flush();
-  assert.deepEqual(old.sent, [{ type: "release" }]);
+  assert.deepEqual(old.sent, [{ type: "drain", id: 2 }, { type: "release" }]);
 
   h.state.paused = true;
   old.emit({ type: "released" });
   old.exit(0);
-  await h.supervisor.idle();
+  await h.flush();
   assert.deepEqual(candidate.sent, [{ type: "go" }]);
   candidate.open(5002);
+  await h.supervisor.idle();
   assert.equal(h.routed.at(-1), "activate:5002");
 });
 
@@ -633,7 +680,7 @@ test("a generation that asks for a swap (the page changed its settings) gets one
   h.children[1]!.emit({ type: "swap-requested", reason: "early" });
   h.children[1]!.prepare(5002);
   await h.flush();
-  assert.deepEqual(h.children[0]!.sent, [{ type: "release" }], "the same overlap as a core change");
+  assert.deepEqual(h.children[0]!.sent, [{ type: "drain", id: 2 }, { type: "release" }], "the same overlap as a core change");
   h.children[1]!.open(5002);
   await h.supervisor.idle();
   assert.equal(h.children.length, 2, "the early ask started nothing");
