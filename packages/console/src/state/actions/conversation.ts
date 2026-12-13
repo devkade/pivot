@@ -84,7 +84,7 @@ async function post(
  */
 function awaitPending(ctx: Context, destination: View, input: PendingInput, held: ReadonlySet<string>): void {
   const conversation = conversationIn(ctx.state, destination);
-  if (tookWords(conversation, input, held)) return;
+  if (tookWords(conversation, input, held)) return input.onTaken?.();
   conversation.pending = [...(conversation.pending ?? []).filter((each) => each.id !== input.id), input];
   ctx.store.emit("conversation", viewKey(destination));
 }
@@ -180,22 +180,31 @@ async function send(ctx: Context, view: View, text: string, options: { readonly 
     // What this message is still waiting for: the row stays until the conversation takes its entry (`follow.ts`), so an
     // acknowledged-but-not-yet-read message says so, in the mode the host answered with.
     // A resumed Ticket starts an Assignment immediately. It has no waiting delivery to withdraw.
-    if (answered.accepted && !resumed) awaitPending(ctx, destination, { id: clientMessageId, text: sent, ...(attached.length ? { images: attached } : {}), ...(answered.inputMode === undefined ? {} : { mode: answered.inputMode }), at: ctx.now() }, held);
+    const completeReply = () => {
+      if (reply !== undefined) replyHandled(ctx, reply);
+      if (view.kind === "report") holdAnsweredReport(ctx, view);
+    };
+    // Hosts supporting withdrawal return the effective mode. Keep the reply on its row until Main takes it.
+    if (answered.accepted && !resumed) {
+      if (answered.inputMode === undefined) completeReply();
+      awaitPending(ctx, destination, {
+        id: clientMessageId, text: sent, at: ctx.now(),
+        ...(attached.length ? { images: attached } : {}),
+        ...(answered.inputMode === undefined ? {} : { mode: answered.inputMode }),
+        ...(answered.inputMode !== undefined && reply !== undefined ? { onTaken: completeReply } : {}),
+      }, held);
+    }
     // The pictures and pastes that went with the message leave the composer; one pasted while the request was out stays.
     clearAttachments(ctx, view, attached, text);
     clearPastes(ctx, key, pastes);
     if (conversation.working === sending) conversation.working = { kind: "waiting", since: sending.since };
     if (toExecutor && storage.getItem(retryKey) === `${clientMessageId}\n${sent}`) storage.removeItem(retryKey);
     if (attached.length === 0 && ctx.drafts.getItem(draftKey(view)) === text) ctx.drafts.removeItem(draftKey(view));
-    // A message to Main from a Report the person opened is the reply the Report was waiting for.
-    if (reply !== undefined) replyHandled(ctx, reply);
-    // The Report stays where that answer was written from, so another instruction can follow it (frame.ts).
-    if (view.kind === "report") holdAnsweredReport(ctx, view);
     // The conversation that was written to shows its newest entry, where the answer will land: a Report's follow-up
     // lands in Main, so both parts hear that this composer sent.
     store.emit("sent", key);
     if (view.kind === "report") store.emit("sent", viewKey(MAIN));
-    announce(ctx, resumed ? "보냈고, 이 Ticket이 다시 열렸습니다" : toExecutor ? "이 Ticket의 Executor에게 보냈습니다" : view.kind === "report" ? "후속 요청 → Main · Report 참조 포함 · 보고 처리됨" : reply !== undefined ? "Main에게 보냈고, 이 보고는 처리됩니다" : "Main에게 보냈습니다");
+    announce(ctx, resumed ? "보냈고, 이 Ticket이 다시 열렸습니다" : toExecutor ? "이 Ticket의 Executor에게 보냈습니다" : view.kind === "report" ? "후속 요청 → Main · Report 참조 포함" : reply !== undefined ? "Main에게 보냈고, 이 보고는 처리됩니다" : "Main에게 보냈습니다");
     if (resumed) void refreshTickets(ctx);
     return true;
   } catch (error) {

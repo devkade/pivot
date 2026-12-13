@@ -362,6 +362,7 @@ export type MessageChoice = MessageMode | "other";
 
 /** A message this page sent that the conversation has not taken yet: the mode the host answered with, and its words. */
 export interface PendingInput {
+  readonly onTaken?: () => void;
   readonly images?: readonly Attachment[];
   /** The id the page posted it under; unique per message, so two identical texts stay two rows. */
   readonly id: string;
