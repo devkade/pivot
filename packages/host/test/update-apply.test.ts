@@ -375,8 +375,9 @@ for (const scenario of ["requeue", "cancel during clear", "refused handoff"]) {
     wake.resolve();
     if (scenario === "cancel during clear") {
       await clearing.promise;
-      assert.equal((await one.act({ kind: "cancel" })).result, "canceled");
+      const cancel = one.act({ kind: "cancel" });
       resume.resolve();
+      assert.equal((await cancel).result, "canceled");
     }
     await setImmediate();
     assert.equal(swaps, scenario === "cancel during clear" ? 0 : 1);
