@@ -9,6 +9,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 - During a model or compaction retry, the wait reason shows the scheduled start and end in the configured time zone, including after reconnecting.
 - Main’s reply reminders can reload through the `reply-policy` extension. A running turn keeps its original wording.
+- If the release recommendation fails or names an unauthorized version, the Console keeps release details visible and disables Update.
 - On an installed copy, Update applies the displayed published release and warns before restarting the service. The Console and `pivot update --result` show the same outcome after restart.
 - In a supervised dev checkout, one Update press prepares the displayed commit, waits for work to finish and verifies the active generation. Choose Later before handover to cancel. Reopening the Console shows the same request and any recovery result.
 
