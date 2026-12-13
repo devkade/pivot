@@ -20,7 +20,7 @@ export type Request =
   | { readonly kind: "entry"; readonly id: string; readonly enabled?: boolean; readonly scope?: Scope; readonly notify?: string; readonly preferences?: Record<string, unknown> }
   | { readonly kind: "access" }
   // This tree's stand against its update channel: read-only, and nothing an update would do.
-  | { readonly kind: "update" }
+  | { readonly kind: "update"; readonly requestId?: string }
   // A person's update action: what the pull, the install and the page's build do, and the restart they then ask for.
   | { readonly kind: "update-write"; readonly action: UpdateAction }
   | { readonly kind: "health" }

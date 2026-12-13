@@ -32,6 +32,7 @@ import { startHotReload, type HotReload } from "./hot-reload.ts";
 import { isSupervisorMessage, PROCESS_START_ENV, processStartOf, type ChildMessage, type ReloadResult } from "./supervisor-protocol.ts";
 import { canonicalJson, createChangeRecorder, recordProcessOpen } from "./process-telemetry.ts";
 import { authorityFromEnv } from "./tailnet.ts";
+import { stageRoot } from "./update/journal.ts";
 import { busy } from "./update/busy.ts";
 import { installedRelease, runningVersion } from "./panels/update-check.ts";
 import { createUpdatePanel, holdAt, type UpdateAction } from "./panels/update-apply.ts";
@@ -197,16 +198,25 @@ if (config.update.check && !standby) await updateHold.clear();
 // A release installation's `main` channel is the published release set; a checkout has no `gh` read to make.
 const released = (await installedRelease(REPO)) !== undefined;
 const releaseWatch = released ? createReleaseWatch({ gh: ghRunner }) : undefined;
+const checkout = supervised && !released ? process.env.PIVOT_DEV_CHECKOUT : undefined;
 const updatePanel =
   config.update.check
     ? createUpdatePanel({
-        root: REPO,
+        root: checkout ?? REPO,
+        localOnly: true,
+        ...(checkout && { devRoot: await stageRoot(UPDATE_HOLD_PATH) }),
         channel: config.update.channel,
         running,
         run: runInCheckout,
         hold: updateHold,
         ...(supervised ? { swap: requestSwap } : {}),
-        busy: () => busy(host?.current()?.core),
+        busy: async () => {
+          const current = host?.current();
+          if (!checkout || !current) return busy(current?.core);
+          const counts = await current.pendingWork();
+          const names: Record<string, string> = { tickets: "Ticket", jobs: "비동기 작업", compactions: "압축", tasks: "응답·도구", calls: "호출", writes: "저장", sources: "전달" };
+          return Object.entries(counts).filter(([, n]) => n > 0).map(([key, n]) => `${names[key]} ${n}건`).join(" · ") || undefined;
+        },
         ...(releaseWatch === undefined ? {} : { newest: () => releaseWatch.read() }),
         ...(released ? { releaseUpdate: async () => launchReleaseUpdate({ paths: releasePathsOf({ log: join(LOG_DIR, "pivot-update.log") }) }) } : {}),
         log,
@@ -259,7 +269,7 @@ const prepared = await preparePivotHost({
           accepting: () => marked && activated && !draining && !recoverPrevious && !stopping,
           door: authority === undefined ? { kind: "loopback" as const, port: publicPort ?? config.server.port ?? 0 } : { kind: "tailnet" as const, ...authority },
           access: () => (authority === undefined ? { state: "off" } : { state: "ready", url: `https://${authority.dns}:${authority.port}`, allow: authority.allow }),
-          ...(updatePanel === undefined ? {} : { update: () => updatePanel.read(), updateAction: (action: UpdateAction) => updatePanel.act(action) }),
+          ...(updatePanel === undefined ? {} : { update: (id?: string) => updatePanel.read(id), updateAction: (action: UpdateAction) => updatePanel.act(action) }),
           webhooks: composed.webhooks,
           // The server binds during preparation. Resolve the usage panel only when a request arrives after handover.
           usage: { host: () => telemetry.usage.host(), models: (days) => telemetry.usage.models(days) },
@@ -386,10 +396,10 @@ process.on("SIGHUP", () => {
 });
 // The extension packages' code again, under the same settings file read anew: the facets swap and the messengers and
 // Watchdogs restart on the new objects, while Main and running Tickets keep going.
-async function reloadExtensions(): Promise<Pick<ReloadResult, "outcome" | "detail">> {
+async function reloadExtensions(source?: string): Promise<Pick<ReloadResult, "outcome" | "detail">> {
   if (recoverPrevious) return { outcome: "restart", detail: "extension recovery pending" };
   if (draining || stopping) return { outcome: "failed", detail: "Pivot is handing over" };
-  modules.bump();
+  modules.bump(REPO, source ?? checkout);
   try {
     if (dependencies !== modules.dependencies(REPO)) throw new ReloadNeedsRestart("shared dependencies changed");
     const next = await loadPivotConfig();
@@ -462,7 +472,7 @@ process.on("message", (message: unknown) => {
     return;
   }
   if (message.type !== "reload-extensions" || !activated || draining) return;
-  reloadingExtensions = reloadingExtensions.then(async () => send({ type: "reload-result", id: message.id, ...(await reloadExtensions()) }));
+  reloadingExtensions = reloadingExtensions.then(async () => send({ type: "reload-result", id: message.id, ...(await reloadExtensions(message.source)) }));
 });
 process.once("SIGINT", () => void shutdown("SIGINT").then(() => process.exit(0)));
 process.once("SIGTERM", () => void shutdown("SIGTERM").then(() => process.exit(0)));

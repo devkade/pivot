@@ -31,6 +31,7 @@ export async function pageKey(repo: string): Promise<string> {
 
 /** An approved range and its proof. Paths are always derived from the instance root. */
 export interface Candidate {
+  readonly requestId?: string;
   readonly id: string;
   readonly base: string;
   readonly target: string;
@@ -136,12 +137,12 @@ export async function checkPage(root: string, repo: string, target: string, proo
 }
 
 /** Publish a disposable copy after rechecking ownership and the exact bytes. */
-export async function publishVerified(root: string, repo: string, target: string, proof: PageProof, check: () => Promise<void>): Promise<void> {
+export async function publishVerified(root: string, repo: string, target: string, proof: PageProof, check: () => Promise<void>, destination = repo): Promise<void> {
   const page = await checkPage(root, repo, target, proof);
   const temp = await mkdtemp(join(root, ".publish-"));
   try {
     for (const name of PAGE_FILES) await copyFile(join(page, name), join(temp, name));
-    const live = join(repo, "packages/console/dist");
+    const live = join(destination, "packages/console/dist");
     await mkdir(live, { recursive: true });
     await directory(live);
     await publishPage(temp, live, undefined, proof.hashes, async () => {

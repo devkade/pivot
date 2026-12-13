@@ -280,6 +280,17 @@ export interface UpdatePrepareInfo {
  * the code the running process loads.
  */
 export interface UpdateInfo {
+  readonly devUpdate?: 2;
+  readonly activeInstalled?: boolean;
+  readonly request?: {
+    readonly requestId: string;
+    readonly target: string;
+    readonly safe: string;
+    readonly stage: "checking" | "installing" | "building" | "waiting" | "handover" | "verifying" | "complete" | "failed" | "canceled";
+    readonly waiting?: string;
+    readonly generation?: number;
+    readonly failure?: { readonly stage: string; readonly recovery: string };
+  };
   readonly kind: "checkout" | "release" | "none" | "off";
   readonly channel: "main" | "dev";
   readonly branch?: string;

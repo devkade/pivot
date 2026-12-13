@@ -49,7 +49,7 @@ export interface HandleDeps {
   readonly usage?: UsagePanel;
   // This tree's stand against its update channel (update-check.ts). Absent: the update check is off, and `/api/update`
   // answers `unavailable` so the console draws no chip at all.
-  readonly update?: () => Promise<UpdateState>;
+  readonly update?: (requestId?: string) => Promise<UpdateState>;
   // What `POST /api/update` does: the apply behind the chip's button, then the restart a person chose (update-apply.ts).
   // Absent: the route answers `unavailable`, the way a host without the check answers the read.
   readonly updateAction?: (action: UpdateAction) => Promise<UpdateReply>;
@@ -292,7 +292,7 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
 
     // Off is an answer, not a failure: a page that asks a host with the check switched off gets no chip and no error.
     case "update":
-      return json(deps.update === undefined ? updateOff() : await deps.update());
+      return json(deps.update === undefined ? updateOff() : await deps.update(request.requestId));
 
     // The action answers at once and reports its progress through the read: an install and a page build take minutes, and a
     // request that waits on them would hold a browser open for all of it (update-apply.ts).

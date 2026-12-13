@@ -1,7 +1,10 @@
 import { execFile, fork } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, watch, type FSWatcher } from "node:fs";
+import { cp, rm } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { activateDev, savedRoot } from "./update/activate.ts";
+import { failed, finished, readRequest, saveRequest } from "./update/request.ts";
 import { gitIn } from "./panels/update-check.ts";
 import { discard, owned, registerWatcher, stageRoot, withLease } from "./update/journal.ts";
 import { pageApi } from "./console-page.ts";
@@ -19,7 +22,7 @@ import { keepTailnet, publicPortOf, TAILNET_ENV, tailnetSettingsOf, type Tailnet
 
 // What launchd (and `pnpm start`) runs: the supervisor around main.ts. See supervisor.ts for what it does.
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
-const MAIN = fileURLToPath(new URL("./main.ts", import.meta.url));
+
 const git = gitIn(REPO);
 const installed = existsSync(join(REPO, "pivot-release.json"));
 
@@ -110,16 +113,20 @@ const tailnet: TailnetKeeper | undefined =
       });
 
 let files: Awaited<ReturnType<typeof handoverFiles>> | undefined;
-function spawnMain(start: ProcessStart, recovery = false): ChildProcess {
+const staging = installed ? undefined : await stageRoot(UPDATE_HOLD_PATH);
+let liveRoot = staging ? await savedRoot(staging, REPO) : REPO;
+function spawnMain(start: ProcessStart, recovery = false, source?: string): ChildProcess {
   // The public port is the supervisor's; a generation binds a loopback port of its own that only the proxy connects to.
   const backup = recovery ? files?.backup : undefined;
-  const child = fork(backup ? join(backup, "packages/host/src/main.ts") : MAIN, [], {
-    cwd: backup ?? REPO,
+  const cwd = backup ?? source ?? (start.cause === "swap" ? REPO : liveRoot);
+  const child = fork(join(cwd, "packages/host/src/main.ts"), [], {
+    cwd,
     stdio: ["ignore", "inherit", "inherit", "ipc"],
     env: {
       ...process.env,
       [PROCESS_START_ENV]: JSON.stringify(start),
       ...(backup && { PIVOT_RECOVERY_ROOT: backup }),
+      ...(staging && files && { PIVOT_DEV_CHECKOUT: REPO }),
       ...(proxy === undefined
         ? {}
         : {
@@ -200,7 +207,7 @@ async function gate(build = true, reason = "") {
     return {
       ok: true, output: "", target, ...(api && { api }), ...(job && { requestId: job.id }),
       ...(cleanup && { discard: cleanup }),
-      async publish(stillCurrent: () => boolean) {
+      async publish(stillCurrent: () => boolean, replacing?: boolean) {
         await withLease(git, Date.now, async (assertOwner) => {
           const check = async () => {
             if (job) {
@@ -210,8 +217,11 @@ async function gate(build = true, reason = "") {
             await assertOwner();
             if (target !== await head() || paused() || !stillCurrent()) throw new Error("checkout changed or paused");
           };
-          if (page) await publishVerified(root, REPO, target, page, check);
-          else await check();
+          if (page) await publishVerified(root, REPO, target, page, check, replacing ? REPO : liveRoot);
+          else {
+            await check();
+            if (replacing && liveRoot !== REPO) await cp(join(liveRoot, "packages/console/dist"), join(REPO, "packages/console/dist"), { recursive: true });
+          }
         });
       },
     };
@@ -223,12 +233,21 @@ async function gate(build = true, reason = "") {
 
 const supervisor = createSupervisor({
   spawn: spawnMain,
+  ...(staging && exclusive && { devUpdate: activateDev({
+    root: staging, git, checks, paused, exclusive, live: () => liveRoot,
+    activated(source) { liveRoot = source; },
+    async advance(paths, target) {
+      for (const path of paths) ownChanges.set(path, target);
+      merging = git("merge", "--ff-only", target);
+      try { await merging; } finally { merging = undefined; }
+    },
+  }) }),
   ...(installed ? {} : { handover: {
     get backup() { return files?.backup ?? UPDATE_HOLD_PATH; },
     get version() { return files?.version ?? ""; },
-    async refresh() {
+    async refresh(source) {
       try {
-        await files?.refresh?.();
+        await files?.refresh?.(source ?? REPO);
       } catch (error) {
         files = undefined;
         throw error;
@@ -236,7 +255,13 @@ const supervisor = createSupervisor({
     },
     async record(...args) {
       if (!files) throw new Error("no saved generation");
+      const previous = files.backup;
       await files.record(...args);
+      if (args[0] === "restored") liveRoot = files.backup;
+      if (args[0] === "active" && !args[2].source && staging && previous !== files.backup) {
+        liveRoot = REPO;
+        await rm(join(staging, "active"), { force: true });
+      }
     },
     async compatible(...args) {
       if (!files?.compatible) throw new Error("no saved generation");
@@ -360,10 +385,12 @@ else {
   if (!installed) {
     try {
       const root = await stageRoot(UPDATE_HOLD_PATH);
-      const target = await head();
-      const page = await verifiedPage(root, REPO, target);
-      await publishVerified(root, REPO, target, page, async () => {
-        if (target !== await head()) throw new Error("checkout changed during startup");
+      const request = await readRequest(root);
+      if (request && !finished(request)) await saveRequest(root, failed(request, "재시작으로 중단 · 다시 확인하세요"));
+      const target = (await gitIn(liveRoot)("rev-parse", "HEAD")).trim();
+      const page = await verifiedPage(root, liveRoot, target);
+      await publishVerified(root, liveRoot, target, page, async () => {
+        if (target !== (await gitIn(liveRoot)("rev-parse", "HEAD")).trim()) throw new Error("checkout changed during startup");
       });
     } catch (error) {
       console.error(stamp(`pivot-supervisor: the console page did not build: ${String(error)}`));
@@ -371,7 +398,7 @@ else {
   }
   if (!installed && !stopping) {
     try {
-      files = await handoverFiles(REPO, await stageRoot(UPDATE_HOLD_PATH), await head(), proxy?.port);
+      files = await handoverFiles(liveRoot, await stageRoot(UPDATE_HOLD_PATH), (await gitIn(liveRoot)("rev-parse", "HEAD")).trim(), proxy?.port, REPO);
     } catch (error) {
       console.error(stamp(`pivot-supervisor: handover disabled, cannot preserve the running tree: ${String(error)}`));
     }

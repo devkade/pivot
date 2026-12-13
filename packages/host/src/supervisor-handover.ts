@@ -54,8 +54,10 @@ async function extensionDigest(root: string) {
 }
 
 /** Preserve the current executable and verify both paths before another generation takes work. */
-export async function handoverFiles(repo: string, parent: string, version: string, port: number | undefined) {
+export async function handoverFiles(repo: string, parent: string, version: string, port: number | undefined, checkout = repo) {
   let previous = await preserve(repo, parent, version);
+  let source = repo;
+  let live = repo;
   let requestId = "";
   let saved: typeof previous | undefined;
   let keep = false;
@@ -66,12 +68,12 @@ export async function handoverFiles(repo: string, parent: string, version: strin
     },
     get backup() { return previous.root; },
     get version() { return previous.version; },
-    async refresh() {
+    async refresh(from = live) {
       for (const dir of ["extensions", "packages/console/dist"]) {
         if (port === undefined && dir !== "extensions") continue;
         const path = join(previous.root, dir);
         const temp = await mkdtemp(join(previous.root, ".refresh-"));
-        await cp(join(repo, dir), temp, { recursive: true, verbatimSymlinks: true });
+        await cp(join(dir === "extensions" ? from : live, dir), temp, { recursive: true, verbatimSymlinks: true });
         await rename(path, `${temp}.old`);
         await rename(temp, path);
         await rm(`${temp}.old`, { recursive: true, force: true });
@@ -80,17 +82,20 @@ export async function handoverFiles(repo: string, parent: string, version: strin
     },
     async record(stage, generation, gate, failure) {
       keep = stage !== "active" && stage !== "cancelled";
-      if (stage === "preparing") requestId = gate.requestId ?? randomUUID();
+      if (stage === "preparing") {
+        requestId = gate.requestId ?? randomUUID();
+        source = gate.source ?? checkout;
+      }
       const target = gate.target ?? previous.version;
-      if (stage === "draining") saved = await preserve(repo, parent, target);
+      if (stage === "draining") saved = await preserve(source, parent, target);
       if (stage === "routing" && saved && port !== undefined) {
         const assets = "packages/console/dist";
-        await cp(join(repo, assets), join(saved.root, assets), { recursive: true });
+        await cp(join(source, assets), join(saved.root, assets), { recursive: true });
       }
       const candidate = stage === "routing" || stage === "active";
       const active = candidate && saved ? saved : previous;
       const record = {
-        requestId, target, time: Date.now(), stage, previousRoot: previous.root, candidateRoot: repo,
+        requestId, target, time: Date.now(), stage, previousRoot: previous.root, candidateRoot: source,
         generation, uiDigest: await ui(active.root), extensionVersion: active.extensionVersion,
         uiVersion: port === undefined ? null : await readFile(join(active.root, "packages/console/dist", ACTIVE_PAGE), "utf8").catch((error: NodeJS.ErrnoException) => {
           if (error.code !== "ENOENT") throw error;
@@ -103,6 +108,8 @@ export async function handoverFiles(repo: string, parent: string, version: strin
       await rename(temp, join(parent, "handover.json"));
       if (saved && (stage === "active" || stage === "restored" || stage === "cancelled")) {
         const retired = candidate ? previous : saved;
+        if (candidate) live = source;
+        else if (stage === "restored") live = previous.root;
         previous = active;
         saved = undefined;
         await rm(retired.root, { recursive: true, force: true });
@@ -121,7 +128,7 @@ export async function handoverFiles(repo: string, parent: string, version: strin
       const { body: health } = await request(endpoint, port, generation, "/api/health");
       if (!Array.isArray(JSON.parse(health.toString()).entries)) throw new Error("invalid health reply");
       const { body: asset } = await request(endpoint, port, generation, "/app.js");
-      const expected = recovery ? previous.root : publicPath && saved ? saved.root : repo;
+      const expected = recovery ? previous.root : saved ? (publicPath ? saved.root : source) : live;
       if (!asset.length || digest(asset) !== await ui(expected)) throw new Error("wrong Console bundle");
     },
   };

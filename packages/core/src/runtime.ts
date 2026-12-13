@@ -327,6 +327,19 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     const work: WorkBarrier = { state: "standby", count: 0, revision: 0 };
     const { api, continuation, guarded, admit } = createApi(runtime, flags, harness, work);
 
+    async function pendingWork() {
+      const tickets = await read(runtime, { kind: "tickets", where: { status: ["working"] }, limit: 25 });
+      const jobs = await harness.snapshot(JobIndexDoc, CTX);
+      const compactions = await harness.snapshot(CompactionIndexDoc, CTX);
+      const graph = await harness.watchTaskGraph(CTX);
+      // A Ticket sleeping on settle can survive a restart. Its turns have their own tasks.
+      const tasks = Object.values(graph.value.tasks).filter(({ kind, state }) =>
+        !(kind === "pivot.ticket" && state.status === "sleeping" && state.phase === "settle"));
+      await graph.stop();
+      return { tickets: tickets.items.length, jobs: jobs?.running.length ?? 0, compactions: compactions?.pending.length ?? 0,
+        tasks: tasks.length, calls: work.count, writes: tails.size, sources: handles.filter((handle) => handle.pending).length };
+    }
+
     async function drain(signal: AbortSignal): Promise<void> {
       if (work.state !== "open") throw new CoreError("unavailable", "Pivot is not open");
       work.state = "draining";
@@ -335,17 +348,8 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         if (flags.ended || flags.closing) throw new CoreError("unavailable", "Pivot is closing");
         if (!work.count && !tails.size) {
           const revision = work.revision;
-          const tickets = await read(runtime, { kind: "tickets", where: { status: ["working"] }, limit: 1 });
-          const jobs = await harness.snapshot(JobIndexDoc, CTX);
-          const compactions = await harness.snapshot(CompactionIndexDoc, CTX);
-          const graph = await harness.watchTaskGraph(CTX);
-          // An open period parked on its settle signal can survive a restart. Its turns,
-          // model calls, tools, compactions and detached jobs have their own live tasks.
-          const busy = Object.values(graph.value.tasks).some(({ kind, state }) =>
-            !(kind === "pivot.ticket" && state.status === "sleeping" && state.phase === "settle"));
-          await graph.stop();
+          const active = Object.values(await pendingWork()).some(Boolean);
           signal.throwIfAborted();
-          const active = busy || tickets.items.length || jobs?.running.length || compactions?.pending.length || handles.some((handle) => handle.pending);
           if (!active && !work.count && !tails.size && revision === work.revision && work.state === "draining") {
             work.state = "sealed";
             return;
@@ -499,6 +503,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     return {
       core: api,
       activate,
+      pendingWork,
       drain,
       withExtension: (call) => admit(() => call(continuation)),
       resume() {

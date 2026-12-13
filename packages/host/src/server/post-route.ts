@@ -6,6 +6,7 @@ import { isEntryId } from "@pivot/extension-api";
 import { INPUT_MODES, THINKING_LEVELS } from "../config.ts";
 import type { ModelChoice } from "../config.ts";
 import { ROLES, type Role } from "../panels/models-panel.ts";
+import { requestIdPattern } from "../update/request.ts";
 import type { UpdateAction } from "../panels/update-apply.ts";
 import { SCOPES, type Scope } from "../panels/entries-panel.ts";
 import { BOUNDS, boundedPathId, conversationOfString, imageFields, optionalTextField, pathId, RequestError, sayTextField, textField, type Args } from "./request-fields.ts";
@@ -92,6 +93,15 @@ function answersField(args: Args): readonly { readonly questionId: string; reado
 // The update chip's actions: `apply` pulls, installs and builds; `restart` activates what that prepared; `cancel` sets a
 // prepared update aside. Nothing else is accepted, so a route can never start work an action did not name.
 function updateActionField(args: Args): UpdateAction {
+  if (args.action === "check-dev") return { kind: "check-dev" };
+  if (args.action === "dev-v2" || (args.action === "cancel" && args.requestId !== undefined)) {
+    const requestId = textField(args, "requestId", BOUNDS.id);
+    if (!requestIdPattern.test(requestId)) throw new RequestError("invalid_input", "invalid requestId");
+    if (args.action === "cancel") return { kind: "cancel", requestId };
+    const range = updateActionField({ ...args, action: "apply" });
+    if (range.kind !== "apply" || !range.base || !range.target) throw new RequestError("invalid_input", "missing update range");
+    return { kind: "dev-v2", requestId, base: range.base, target: range.target };
+  }
   if (args.action === "apply") {
     // Release installations have no checkout range. The panel requires both commits on a checkout.
     if (args.base === undefined && args.target === undefined) return { kind: "apply" };

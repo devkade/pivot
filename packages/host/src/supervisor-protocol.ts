@@ -36,7 +36,7 @@ export type SupervisorMessage =
   | { readonly type: "drain" | "resume"; readonly id: number }
   | { readonly type: "activate" }
   // Load the extension packages' code again and restart the messengers and Watchdogs on it.
-  | { readonly type: "reload-extensions"; readonly id: number }
+  | { readonly type: "reload-extensions"; readonly id: number; readonly source?: string }
   // Open the database and serve: sent only once the previous generation has released it.
   | { readonly type: "go" }
   // Close the database for the next generation, answer `released` and exit.
@@ -46,6 +46,7 @@ export function isSupervisorMessage(value: unknown): value is SupervisorMessage 
   const message = value as { type?: unknown; id?: unknown } | null;
   if (typeof message !== "object" || message === null) return false;
   if (message.type === "go" || message.type === "release" || message.type === "activate") return true;
+  if (message.type === "reload-extensions" && "source" in message && typeof message.source !== "string") return false;
   return (message.type === "reload-extensions" || message.type === "drain" || message.type === "resume") && typeof message.id === "number";
 }
 
