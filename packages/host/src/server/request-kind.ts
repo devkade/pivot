@@ -7,6 +7,7 @@ import type { THINKING_LEVELS } from "../config.ts";
 import type { ModelChoice } from "../config.ts";
 import type { Scope } from "../panels/entries-panel.ts";
 import type { Role } from "../panels/models-panel.ts";
+import type { UpdateAction } from "../panels/update-apply.ts";
 import type { CompactionRequest } from "./compaction-route.ts";
 
 /** One of the host's `THINKING_LEVELS`, as a request names it. */
@@ -18,8 +19,10 @@ export type Request =
   | { readonly kind: "entries" }
   | { readonly kind: "entry"; readonly id: string; readonly enabled?: boolean; readonly scope?: Scope }
   | { readonly kind: "access" }
-  // This checkout's stand against its origin: read-only, and nothing an update would do.
+  // This tree's stand against its update channel: read-only, and nothing an update would do.
   | { readonly kind: "update" }
+  // A person's update action: what the pull, the install and the page's build do, and the restart they then ask for.
+  | { readonly kind: "update-write"; readonly action: UpdateAction }
   | { readonly kind: "health" }
   | { readonly kind: "tickets"; readonly status?: readonly TicketStatus[]; readonly cursor?: string; readonly limit?: number }
   // The Inbox: its marks, then one write to them. The action names the Ticket in the path and the Report or question in the body.
@@ -86,6 +89,7 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   entry: true,
   access: false,
   update: false,
+  "update-write": true,
   health: false,
   tickets: false,
   inbox: false,
@@ -126,6 +130,7 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   entry: "person",
   access: "person",
   update: "person",
+  "update-write": "person",
   health: "person",
   tickets: "person",
   inbox: "person",

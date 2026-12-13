@@ -14,6 +14,7 @@ import type { ModelsPanel } from "../panels/models-panel.ts";
 import { BOUNDS, parseRequest, statusOf, webhookRequest, type ApiError, type Request } from "./request.ts";
 import { openStream, type OpenStream } from "./stream.ts";
 import { mountWebhooks } from "./webhooks.ts";
+import type { UpdateAction, UpdateReply } from "../panels/update-apply.ts";
 import type { UpdateState } from "../panels/update-check.ts";
 
 // The whole web tier behind one call: routing, admission, validation, the operations, SSE, the page and the push
@@ -51,9 +52,11 @@ export interface HostServerOptions {
   readonly entries?: EntriesPanel;
   // The Models view over the same settings file (models-panel.ts). Absent: GET/POST /api/models answer `unavailable`.
   readonly roles?: ModelsPanel;
-  // What GET /api/update reports: this checkout's stand against its origin. Absent: the check is off, and the route
+  // What GET /api/update reports: this tree's stand against its update channel. Absent: the check is off, and the route
   // answers `unavailable`.
   readonly update?: () => Promise<UpdateState>;
+  // What POST /api/update does: the apply behind the chip's button, then the restart a person chose (update-apply.ts).
+  readonly updateAction?: (action: UpdateAction) => Promise<UpdateReply>;
   readonly log?: (line: string) => void;
 }
 
@@ -159,6 +162,7 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
     ...(options.entries === undefined ? {} : { entries: options.entries }),
     ...(options.roles === undefined ? {} : { roles: options.roles }),
     ...(options.update === undefined ? {} : { update: options.update }),
+    ...(options.updateAction === undefined ? {} : { updateAction: options.updateAction }),
   };
   let streams = 0;
 

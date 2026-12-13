@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -20,7 +21,7 @@ import { describeFailure } from "./open-loop.ts";
 import { createEntriesPanel } from "./panels/entries-panel.ts";
 import { createModelsPanel } from "./panels/models-panel.ts";
 import { createSettingsFile } from "./settings-file.ts";
-import { AGENT_DIR, BOT_DIR, PID_PATH, paths, STATE_DIR, STORAGE_PATH, ticketWorkRoot } from "./paths.ts";
+import { AGENT_DIR, BOT_DIR, LOG_DIR, PID_PATH, paths, STATE_DIR, STORAGE_PATH, UPDATE_HOLD_PATH, ticketWorkRoot } from "./paths.ts";
 import { openSqliteStorage } from "./storage.ts";
 import { serverIdentityOf } from "./server/identity.ts";
 import { extensionModules } from "./extension-modules.ts";
@@ -29,7 +30,9 @@ import { startHotReload, type HotReload } from "./hot-reload.ts";
 import { isSupervisorMessage, PROCESS_START_ENV, processStartOf, type ChildMessage, type ReloadResult } from "./supervisor-protocol.ts";
 import { canonicalJson, createChangeRecorder, recordProcessOpen } from "./process-telemetry.ts";
 import { authorityFromEnv } from "./tailnet.ts";
-import { createUpdateWatch } from "./panels/update-check.ts";
+import { installedRelease, runningVersion } from "./panels/update-check.ts";
+import { createUpdatePanel, holdAt, type UpdateAction } from "./panels/update-apply.ts";
+import { createReleaseWatch, launchReleaseUpdate, releasePathsOf } from "./panels/update-release.ts";
 import { eventCounter } from "./event-metrics.ts";
 import { openTelemetry } from "./telemetry.ts";
 
@@ -87,6 +90,21 @@ try {
   logError(`pivot: the image processor could not start (${error instanceof Error ? error.name : "error"}); read sends an image only within the model's limits`);
 }
 const pnpmStoreDir = pnpmStoreDirOf(REPO);
+// A command the update runs in the checkout: `pnpm` comes from the person's PATH, which a launchd service narrows, so
+// the two usual install places are appended; pnpm is told the store this tree was installed from (pnpm-store.ts), so an
+// install never fills a second store under another HOME.
+const updatePath = [process.env.PATH, "/opt/homebrew/bin", "/usr/local/bin"].filter((part) => part !== undefined && part !== "").join(":");
+const updateEnv: NodeJS.ProcessEnv = { ...process.env, PATH: updatePath, ...(pnpmStoreDir === undefined ? {} : { pnpm_config_store_dir: pnpmStoreDir }) };
+const runInCheckout = (command: string, args: readonly string[]): Promise<{ readonly ok: boolean; readonly output: string }> =>
+  new Promise((done) => {
+    execFile(command, [...args], { cwd: REPO, env: updateEnv, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) =>
+      done({ ok: error === null, output: `${stdout}${stderr}`.trimEnd() }),
+    );
+  });
+// `gh` is not on the PATH a service gets either; the two usual install places are read by path first.
+const ghBin = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"].find((path) => existsSync(path)) ?? "gh";
+const ghRunner = (_command: string, args: readonly string[]): Promise<{ readonly ok: boolean; readonly output: string }> =>
+  runInCheckout(ghBin, args);
 const compose = (from: LoadedConfig): Composed =>
   composeFromConfig({
     config: from,
@@ -130,9 +148,59 @@ const publicPort = Number(process.env.PIVOT_PUBLIC_PORT) || undefined;
 const authority = authorityFromEnv();
 if (authority === undefined && config.server.tailscale?.enabled === true)
   log("pivot: server.tailscale is on, but the tailnet is published by the supervisor; `pnpm start` serves it, start:direct does not");
-// The console's update chip: read-only, one fetch an hour for the whole clone, and nothing at all when `update.check` is
-// off (no route, so the header is exactly what it was).
-const updateWatch = config.update.check ? createUpdateWatch({ root: REPO }) : undefined;
+// The console's update chip: read-only until a person acts, one fetch an hour for the whole clone, and nothing at all
+// when `update.check` is off (no route, so the header is exactly what it was).
+// What this process runs is recorded now, from the tree it started in: a later pull moves the files and not this record,
+// which is how "the checkout is current but this process runs older code" becomes a restart a person is told about.
+// The running Pivot, once it opens: the update panel asks it whether work is in flight before a queued restart runs.
+let host: PivotHost | undefined;
+
+// A new process from the supervisor: the same request the page's Extensions panel makes, through the gate a code change
+// passes. Without a supervisor nothing listens, and a person restarts Pivot themselves.
+function requestSwap(reason: string): boolean {
+  if (!supervised) return false;
+  log(`pivot: ${reason}; asking the supervisor for a new process`);
+  send({ type: "swap-requested", reason });
+  return true;
+}
+
+// What a restart waits for: Tickets mid-turn, and Main's compaction, which a new process would throw away. Main's own
+// answer in flight is not a durable read away, so a restart a person chooses now still ends it, as any restart does.
+async function busy(): Promise<string | undefined> {
+  const core = host?.current()?.core;
+  if (core === undefined) return undefined;
+  const [working, compaction] = await Promise.all([
+    core.read({ kind: "tickets", where: { status: ["working"] }, limit: 50 }),
+    core.read({ kind: "compaction", conversation: "main" }),
+  ]);
+  const compacting = (compaction?.running.length ?? 0) > 0;
+  const parts = [...(working.items.length === 0 ? [] : [`작업 중인 Ticket ${working.items.length}개`]), ...(compacting ? ["Main 압축"] : [])];
+  return parts.length === 0 ? undefined : parts.join(", ");
+}
+
+const running = await runningVersion(REPO);
+// A marker an earlier process left belongs to no waiting choice: the next start runs whatever is on disk, and the
+// supervisor must be free to apply changes again.
+const updateHold = holdAt(UPDATE_HOLD_PATH);
+if (config.update.check) await updateHold.clear();
+// A release installation's `main` channel is the published release set; a checkout has no `gh` read to make.
+const released = (await installedRelease(REPO)) !== undefined;
+const releaseWatch = released ? createReleaseWatch({ gh: ghRunner }) : undefined;
+const updatePanel =
+  config.update.check
+    ? createUpdatePanel({
+        root: REPO,
+        channel: config.update.channel,
+        running,
+        run: runInCheckout,
+        hold: updateHold,
+        swap: (reason) => requestSwap(reason),
+        busy: () => busy(),
+        ...(releaseWatch === undefined ? {} : { newest: () => releaseWatch.read() }),
+        ...(released ? { releaseUpdate: async () => launchReleaseUpdate({ paths: releasePathsOf({ log: join(LOG_DIR, "pivot-update.log") }) }) } : {}),
+        log,
+      })
+    : undefined;
 
 // What the running Pivot resolved from the settings file (the models, the thinking level, the turn limit), for the
 // page's Models view: undefined until the first open, then kept equal to what a SIGHUP reload and the page itself apply.
@@ -178,7 +246,7 @@ const prepared = await preparePivotHost({
           // (PIVOT_PUBLIC_PORT) and this process binds a loopback port of its own that only the proxy connects to.
           door: authority === undefined ? { kind: "loopback" as const, port: publicPort ?? config.server.port ?? 0 } : { kind: "tailnet" as const, ...authority },
           access: () => (authority === undefined ? { state: "off" } : { state: "ready", url: `https://${authority.dns}:${authority.port}`, allow: authority.allow }),
-          ...(updateWatch === undefined ? {} : { update: () => updateWatch.read() }),
+          ...(updatePanel === undefined ? {} : { update: () => updatePanel.read(), updateAction: (action: UpdateAction) => updatePanel.act(action) }),
           webhooks: composed.webhooks,
           staticDir: STATIC_DIR,
           ticketFileRoot: ticketWorkRoot(AGENT_DIR),
@@ -240,7 +308,6 @@ log(`pivot: prepared (${listenPort === null ? "no server" : `serving on 127.0.0.
 if (listenPort !== null && !existsSync(join(STATIC_DIR, "index.html"))) logError("pivot: the console page is not built (packages/console/dist/index.html is missing); run `pnpm run build:console`");
 send({ type: "prepared", listenPort });
 
-let host: PivotHost | undefined;
 let hotReload: HotReload | undefined;
 let stopping = false;
 async function releasePidFile(): Promise<void> {
@@ -253,6 +320,7 @@ async function shutdown(signal: string, onReleased?: () => void): Promise<void> 
   if (stopping) return;
   stopping = true;
   log(`pivot: ${signal}, closing`);
+  await updatePanel?.close();
   await hotReload?.close();
   try {
     await (host === undefined ? prepared.close() : host.close());

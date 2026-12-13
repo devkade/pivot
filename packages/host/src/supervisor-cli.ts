@@ -4,7 +4,7 @@ import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildPage, discardPage, publishPage, stagePage } from "./console-page.ts";
 import { logRotationOf, rotateLog } from "./log-rotate.ts";
-import { CONFIG_PATH, LOG_DIR, SUPERVISOR_PAUSE_PATH } from "./paths.ts";
+import { CONFIG_PATH, LOG_DIR, SUPERVISOR_PAUSE_PATH, UPDATE_HOLD_PATH } from "./paths.ts";
 import { createPortProxy, type PortProxy } from "./proxy.ts";
 import type { ChildProcess } from "./supervisor-child.ts";
 import { createSupervisor } from "./supervisor.ts";
@@ -167,7 +167,8 @@ const supervisor = createSupervisor({
   spawn: spawnMain,
   ...(proxy === undefined ? {} : { proxy }),
   gate,
-  paused: () => existsSync(SUPERVISOR_PAUSE_PATH),
+  // Two markers mean the same thing here: a deploy holds the tree, or an installed update waits for the person's restart.
+  paused: () => existsSync(SUPERVISOR_PAUSE_PATH) || existsSync(UPDATE_HOLD_PATH),
   restartOnlySettingsChanged,
   delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref()),
   log: (line) => console.log(stamp(line)),

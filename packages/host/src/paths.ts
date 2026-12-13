@@ -68,6 +68,11 @@ export const TELEMETRY_PATH = join(STATE_DIR, "telemetry.sqlite");
 export const PID_PATH = pidFileOf(STATE_DIR);
 // Retained for callers that explicitly pause a development supervisor.
 export const SUPERVISOR_PAUSE_PATH = join(STATE_DIR, "supervisor.paused");
+/**
+ * Set by an update that is prepared and waits for the person's own restart (update-apply.ts): while it exists the
+ * supervisor applies no change from disk, so a pull's files are never swapped in behind the choice a person made.
+ */
+export const UPDATE_HOLD_PATH = join(STATE_DIR, "update.hold");
 // The per-user LaunchAgent (launchd does not create LOG_DIR, so install creates it). Only the default instance (prod) has one.
 export const LOG_DIR = join(STATE_DIR, "logs");
 

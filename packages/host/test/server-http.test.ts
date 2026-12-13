@@ -636,6 +636,7 @@ test("POST /api/clear reaches the core, and needs an Origin like every write a p
 test("GET /api/update carries the host's own update state, and says off where the check is switched off", async () => {
   const state: UpdateState = {
     kind: "checkout",
+    channel: "dev",
     branch: "dev",
     behind: 2,
     ahead: 1,
@@ -644,6 +645,8 @@ test("GET /api/update carries the host's own update state, and says off where th
     needs: ["deps", "restart"],
     installOwed: true,
     buildOwed: false,
+    versions: { installed: { version: "0.4.3", commit: "a".repeat(40) }, newest: { version: "0.4.4", commit: "b".repeat(40) } },
+    restartNeeded: false,
     fetchedAt: 1_000,
     checkedAt: 2_000,
   };
@@ -657,5 +660,41 @@ test("GET /api/update carries the host's own update state, and says off where th
     assert.equal(off.status, 200, "switched off is an answer, so a page asking for it logs no failed request");
     assert.deepEqual(off.json(), updateOff());
     assert.equal((off.json() as UpdateState).kind, "off");
+  });
+});
+
+// The chip's buttons are a write, so they carry an Origin and reach the host's own panel; a body that names no action, or
+// one this host does not know, is refused before any work starts.
+test("POST /api/update hands one action to the host, and refuses a body it cannot read", async () => {
+  const asked: unknown[] = [];
+  const origin = { "content-type": "application/json" };
+  await withServer(
+    {
+      updateAction: async (action) => {
+        asked.push(action);
+        return { result: "started" };
+      },
+    },
+    async (server) => {
+      const post = (body: unknown, headers: Record<string, string> = {}) =>
+        send(server.port, "/api/update", { method: "POST", headers: loopback(server, { ...origin, ...headers }), body: JSON.stringify(body) });
+      const applied = (await post({ action: "apply" }, { origin: `http://127.0.0.1:${server.port}` })).json() as { result: string };
+      assert.equal(applied.result, "started");
+      assert.deepEqual(asked, [{ kind: "apply" }], "the page's word becomes the action, and nothing else does");
+      await post({ action: "restart", when: "after-work" }, { origin: `http://127.0.0.1:${server.port}` });
+      assert.deepEqual(asked[1], { kind: "restart", when: "after-work" });
+      await post({ action: "restart" }, { origin: `http://127.0.0.1:${server.port}` });
+      assert.deepEqual(asked[2], { kind: "restart", when: "now" }, "a restart without a time is right now");
+      await post({ action: "cancel" }, { origin: `http://127.0.0.1:${server.port}` });
+      assert.deepEqual(asked[3], { kind: "cancel" });
+      assert.equal((await post({ action: "apply" })).status, 403, "a write with no Origin");
+      assert.equal((await post({ action: "install-everything" }, { origin: `http://127.0.0.1:${server.port}` })).status, 400);
+      assert.equal((await post({ action: "restart", when: "tomorrow" }, { origin: `http://127.0.0.1:${server.port}` })).status, 400);
+      assert.equal(asked.length, 4, "a refused body starts nothing");
+    },
+  );
+  await withServer({}, async (server) => {
+    const refused = await send(server.port, "/api/update", { method: "POST", headers: loopback(server, { ...origin, origin: `http://127.0.0.1:${server.port}` }), body: JSON.stringify({ action: "apply" }) });
+    assert.equal(refused.status, 503, "a host with no update panel answers unavailable rather than pretending");
   });
 });
