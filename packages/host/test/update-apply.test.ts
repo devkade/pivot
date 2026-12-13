@@ -9,6 +9,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { setImmediate } from "node:timers/promises";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
+import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
+import { startPivotHost } from "../src/assemble.ts";
+import { busy } from "../src/update/busy.ts";
+import { fauxModels, say, scripted } from "./kit.ts";
 import { buildUntouched, createUpdatePanel, holdAt, type Runner, type UpdatePanel, type UpdateReply } from "../src/panels/update-apply.ts";
 import type { UpdateState } from "../src/panels/update-check.ts";
 
@@ -309,6 +315,33 @@ test("a refused release launch allows another apply", async () => {
 
 const running = { version: "0.4.3", commit: "a".repeat(40), startedAt: 0 };
 const afterWork = { kind: "restart", when: "after-work" } as const;
+
+async function openHost() {
+  const messenger = createFakeMessenger();
+  const executor = createFakeExecutor();
+  const host = await startPivotHost({
+    ...fauxModels(scripted(() => say("ok"))),
+    openStorage: async () => new MemoryStorage(),
+    extensions: [
+      { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) },
+      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name }) },
+    ],
+    executors: { test: { extension: executor.name } },
+    defaultExecutor: "test",
+    messengers: [messenger.name],
+  });
+  return { host, messenger };
+}
+
+test("after work restarts exactly once with an empty Core", async (t) => {
+  const { host } = await openHost();
+  t.after(() => host.close());
+  const one = panel(world().clone, { running, busy: () => busy(host.current()?.core) });
+  t.after(() => one.panel.close());
+  const reply = await one.panel.act(afterWork);
+  assert.deepEqual(reply, { result: "restarting" });
+  assert.equal(one.swaps.length, 1);
+});
 
 test("a busy foreground host asks for a manual restart before promising a queue", async () => {
   const one = createUpdatePanel({ root: world().clone, running, busy: async () => "busy" });
