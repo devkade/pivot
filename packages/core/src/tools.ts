@@ -1,5 +1,6 @@
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { createCompactionNoticeHook } from "./compaction-notice.ts";
+import { relayOverflowHook } from "./overflow.ts";
 import { createRequestLabelHook } from "./request-labels.ts";
 import type { Tx } from "@earendil-works/pi-durable";
 import { arr, bool, int, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
@@ -485,10 +486,10 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       name: CORE_EXTENSION_NAMES.main,
       tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketsTool, readHealthTool, readEntryTool, shellJobOpenTool],
       sections: toolSections("main"),
-      tasks: [tasks.Ticket, tasks.Job, tasks.Opening], hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf)],
+      tasks: [tasks.Ticket, tasks.Job, tasks.Opening], hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf), relayOverflowHook()],
     }),
     // Progress and outcome/question Reports share the Report relay.
     executor: defineExtension({ name: CORE_EXTENSION_NAMES.executor, tools: [reportTool, progressTool, shellJobOpenTool], tasks: [EndExecutorRound],
-      hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf), endExecutorRound(runtimeOf)] }),
+      hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf), relayOverflowHook(), endExecutorRound(runtimeOf)] }),
   };
 }
