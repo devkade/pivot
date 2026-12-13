@@ -77,8 +77,19 @@ PHONE · the same centre, two drawers over it
 | C2 · after the row that was newest when it ran | **Command line** (`.row.echo`) and **Stop** (`.echo-stop`) | None; it is local feedback in the transcript, not a message or a toast. It is gone on a reload. |
 | C3 · Ticket and Report | **Destination chip** (`.target-chip`), **destination note** (`.composer-note`), Report ref (`.composer-ref`) | Partial · [Toggle Button](https://ui-pattern-atlas.pages.dev/en/patterns/toggle-button) / [Disabled Button](https://ui-pattern-atlas.pages.dev/en/patterns/disabled-button). This button routes the next message; it is not a filter or an AI context pill. |
 | C3 · composer footer | **Composer model picker** (`.model-toggle`, `.model-picker`) and **thinking-level picker** (`.thinking-toggle`, `.thinking-picker`) in `.agent-bar` | [Model Picker](https://ui-pattern-atlas.pages.dev/en/patterns/model-picker) for the model; [Popover](https://ui-pattern-atlas.pages.dev/en/patterns/popover) for both overlays. The thinking-level picker chooses a value rather than running a [Dropdown Menu](https://ui-pattern-atlas.pages.dev/en/patterns/dropdown-menu) action. |
+| Sidebar footer | [Usage page](#usage-page) (`button[aria-label="사용량"]`) | Host resources and AI models, above the workspace. |
 | C3 · directly under composer | **Usage line** (`.usage`) | None for the inline metrics; [Tooltip](https://ui-pattern-atlas.pages.dev/en/patterns/tooltip) for the native hover detail only. Not a progress bar or the action status line. |
 | C3 footer / over either shell | **Shortcuts hint** (`.composer-hints`); **keyboard shortcuts sheet** (`.shortcuts-sheet`) and **shortcut search** | [Keyboard Shortcuts Modal](https://ui-pattern-atlas.pages.dev/en/patterns/keyboard-shortcuts-modal) + [Search Field](https://ui-pattern-atlas.pages.dev/en/patterns/search-field) and [Empty State](https://ui-pattern-atlas.pages.dev/en/patterns/empty-state). Pivot opens it with Cmd/Ctrl+Shift+/ (or the visible hint), not Atlas's `?`. |
+
+## Usage page
+
+Open **사용량** (the bar chart in the sidebar footer, in the left drawer on a phone). Back or Escape returns to the workspace. The usage line under each composer still describes that conversation.
+
+- **Host resources** requests `GET /api/usage/host`. Each sample compares CPU counters about one second apart. Concurrent readers share a sample. Four seconds after a response the visible tab asks again. Switching tabs, hiding the document or closing the page cancels the browser request and timer. An active sample finishes once.
+- Machine CPU is busy time divided by total time across logical CPUs. Memory in GiB is total minus free, which can include reclaimable caches. Pivot CPU is user plus system time divided by elapsed time. One busy core is 100%. Resident memory (RSS) is in MiB. Process metrics exclude children. Memory and local timestamps are taken at interval end.
+- **AI models** requests `GET /api/usage/models?days=7`. Choose 1, 7 or 30 UTC days including today. Refresh to include newly stored measurements. The role filter acts on provider, model and role groups. Unlabelled records appear only under all roles.
+- The page counts `pi.ai.request.duration` observations (including deferred polls), `pi.ai.tokens` by kind and `pi.ai.cost` in USD. Input excludes separately reported cache reads and writes. A dash marks missing or incomplete observations. Zero is a recorded value. An estimate cannot establish what a provider billed.
+- Both routes use the server's person access checks. The model query combines completed daily summaries and indexed intervals for remaining dates. Above 50,000 matching rows the page asks for a shorter range. Expired intervals without summaries and recent measurements awaiting a flush can be missing. The usage CLI reads durable history in the instance time zone, so totals can differ.
 
 ## Settings and the job tab
 

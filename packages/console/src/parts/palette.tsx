@@ -50,7 +50,7 @@ export function CommandPalette({ fallbackFocus, shell }: { fallbackFocus: () => 
     ...(shell === "desktop" ? [item("fold-right", () => actions.setRightCollapsed(!state.layout.rightCollapsed), state.layout.rightCollapsed ? "오른쪽 영역 펴기" : "오른쪽 영역 접기")] : []),
     ...(shell === "phone" && right !== undefined ? [item("focus-main", () => actions.setDrawer("right"), "오른쪽 탭 열기")] : []),
     item("jobs", () => actions.openJobs()),
-    item("settings", () => actions.setSettingsOpen(true)),
+    item("settings", () => actions.setPage("settings")),
   ];
   const needle = query.trim().toLowerCase();
   const shown = needle === "" ? items : items.filter((item) => `${item.group} ${item.label}`.toLowerCase().includes(needle));

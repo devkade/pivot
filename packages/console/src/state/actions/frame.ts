@@ -353,10 +353,9 @@ export function uiActions(ctx: Context) {
       state.query = query;
       store.emit("query");
     },
-    /** The full-page settings; the view under it is untouched, so closing returns to exactly that view. */
-    setSettingsOpen(shown: boolean) {
-      if (state.settingsOpen === shown) return;
-      state.settingsOpen = shown;
+    setPage(page: "settings" | "usage" | undefined) {
+      if (state.page === page) return;
+      state.page = page;
       store.emit("settings");
     },
     /** System → light → dark → system, kept for the next visit. */

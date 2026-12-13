@@ -117,8 +117,8 @@ export interface State {
   // GET /api/update: this checkout's stand against its origin (`undefined` before a read, and on a host without the
   // check, where the header draws no chip at all).
   update: UpdateInfo | undefined;
-  // The full-page settings (Models and Extensions), over the view that stays exactly as it was. Not kept.
-  settingsOpen: boolean;
+  // Full-page views leave the workspace underneath intact. Not persisted.
+  page: "settings" | "usage" | undefined;
   finishedOpen: boolean;
   // Whether the Inbox's 처리됨 band is unfolded: what was handled is looked back through, never worked again, so it opens
   // folded, as the Ticket list's 종료 does. Kept between visits.
@@ -252,7 +252,7 @@ export function initialState(saved: SavedChoices = {}): State {
     health: { entries: undefined, failed: false, readAt: undefined },
     access: undefined,
     update: undefined,
-    settingsOpen: false,
+    page: undefined,
     finishedOpen: saved.finishedOpen === true,
     handledOpen: saved.handledOpen === true,
     inboxGroupsCollapsed: saved.inboxGroupsCollapsed === true,

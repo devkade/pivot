@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { createSqliteTelemetry, type SqliteTelemetry } from "@earendil-works/chord/telemetry-sqlite";
 import { openNodeSqliteDatabase } from "@earendil-works/chord/sqlite/node";
 import { TELEMETRY_PATH } from "./paths.ts";
+import { createUsagePanel, type UsagePanel } from "./panels/usage-panel.ts";
 import { rollUpDays } from "./telemetry-daily.ts";
 
 // How long raw spans and metric rows are kept (`telemetry.retentionDays`). 90 days: a quarter of history to compare
@@ -16,6 +17,7 @@ const ROLLUP_EVERY_MS = 60 * 60 * 1000;
 
 export interface HostTelemetry {
   // The one context handed to both the core and, through the core, the Harness.
+  readonly usage: UsagePanel;
   readonly context: SqliteTelemetry;
   // Summarises the ended days that have no summary yet; runs at open and hourly. For tests and the next caller.
   rollUp(): Promise<string[]>;
@@ -44,6 +46,7 @@ export async function openTelemetry(path: string = TELEMETRY_PATH, retentionDays
   timer.unref();
   return {
     context,
+    usage: createUsagePanel(db, now),
     rollUp,
     close() {
       closing ??= (async () => {
