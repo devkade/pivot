@@ -3,14 +3,15 @@
 
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { createElement } from "react";
-import type * as HeaderModule from "../src/parts/header.tsx";
+import { createElement, lazy } from "react";
+import { renderToString } from "react-dom/server";
+import type * as UpdateModule from "../src/parts/update/view.tsx";
 import { refreshUpdate } from "../src/state/actions/lists.ts";
 import type { UpdateInfo } from "../src/state/types.ts";
-import { updateChip } from "../src/state/update.ts";
+import { updateChip } from "../src/parts/update/chip.ts";
 import { closeLoader, draw, load, only, tagged, walk } from "./tree.ts";
 
-const header = await load<typeof HeaderModule>("parts/header.tsx");
+const update = await load<typeof UpdateModule>("parts/update/view.tsx");
 after(closeLoader);
 
 const NOW = 1_700_000_000_000;
@@ -37,6 +38,18 @@ const info = (over: Partial<UpdateInfo> = {}): UpdateInfo => ({
   fetchedAt: NOW - 20 * MINUTE,
   checkedAt: NOW - 2 * MINUTE,
   ...over,
+});
+
+test("while a view loads the built-in chip keeps this tab's notes and only its supplied command", () => {
+  const view = lazy<typeof update.UpdatePopover>(() => new Promise(() => {}));
+  const chip = updateChip(info({ behind: 1, notes: ["New release notes"] }), NOW);
+  const html = renderToString(createElement(update.UpdateSlot, {
+    chip, view, open: true, onOpen: () => {}, commands: { apply: () => {} },
+  }));
+  assert.ok(html.includes(chip.label));
+  assert.match(html, /New release notes/);
+  assert.equal(html.match(/<button /g)?.length, 1);
+  assert.match(html, />업데이트<\/button>/);
 });
 
 test("only the approved dev request can be deferred, and only before handover", () => {
@@ -82,7 +95,7 @@ test("the notes list is headed for what it holds, not for when a bullet landed",
   // never claims a bullet is unreleased.
   for (const notes of [["0.4.1에 릴리스된 변경"], ["아직 릴리스되지 않은 변경"], ["둘 다: 릴리스된 것", "아직 아닌 것"]]) {
     const chip = updateChip(info({ behind: 2, notes }), NOW);
-    const root = draw(createElement(header.UpdatePopover, { chip }));
+    const root = draw(createElement(update.UpdatePopover, { chip }));
     const section = only(root, "update-notes");
     assert.equal(section.children[0]?.tagName, "span");
     assert.equal(section.children[0]?.textContent, "변경 사항", `${JSON.stringify(notes)}: the heading says what the list holds`);
@@ -98,7 +111,7 @@ test("the notes list is headed for what it holds, not for when a bullet landed",
 });
 
 test("a checkout with no notes draws no notes list at all", () => {
-  const root = draw(createElement(header.UpdatePopover, { chip: updateChip(info({ behind: 1 }), NOW) }));
+  const root = draw(createElement(update.UpdatePopover, { chip: updateChip(info({ behind: 1 }), NOW) }));
   assert.deepEqual(tagged(root, "update-notes"), [], "an empty section is not drawn");
 });
 
