@@ -84,6 +84,19 @@ test("a checkout with no writable backup location refuses to migrate", async (t)
   assert.equal(scalar(f.path), 2);
 });
 
+test("an integrity failure in telemetry leaves the original schema and no published backup", async (t) => {
+  const f = fixture(t);
+  const db = new DatabaseSync(f.telemetry);
+  db.exec("CREATE TABLE broken(n INTEGER CHECK(n>0)); PRAGMA ignore_check_constraints=ON; INSERT INTO broken VALUES(-1)");
+  db.close();
+  const result = await f.boot();
+  assert.equal(result.code, 78, result.output);
+  assert.equal(result.ready, false);
+  assert.match(result.output, /integrity_check/);
+  assert.equal(scalar(f.path), 2);
+  assert.deepEqual(readdirSync(f.backups), []);
+});
+
 test("a settings edit between preparation and handover prevents a stale upgrade", async (t) => {
   const f = fixture(t);
   const result = await f.boot(() => writeFileSync(f.config, JSON.stringify({ version: 1, instance: "changed" })));

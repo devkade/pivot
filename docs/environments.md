@@ -83,6 +83,28 @@ any other, and the hourly fetch is shared by every Pivot on one clone through `p
 person reads are the channel's newest, what is installed or checked out here, and what the running process was started
 from: a checkout that is current while the process runs older code says 재시작 필요, not 새 커밋.
 
+## Recovering a checkout after the Pi 1.10 upgrade
+
+Finish all open Tickets and pause scheduled or external inputs before switching. Keep the old checkout revision and lockfile.
+The previous Pi cannot read SQLite schema 3. After the old generation releases the databases and before the new one opens
+for service, Pivot detects a pending schema upgrade. It reserves both SQLite writers, copies `pivot.sqlite`,
+`telemetry.sqlite` (when present) and the loaded settings into a private directory, and checks SQLite integrity, table
+counts and settings bytes. Allow space for both databases and time for the checks. Fresh homes and current schemas skip it.
+
+The host logs `pivot: verified pre-upgrade backup at` followed by the directory under `<PIVOT_HOME>/bot/state/backups/`.
+Keep that exact `pre-upgrade-*` directory. A `.pending-*` directory is incomplete. A backup failure stops startup before
+migration. Resolve the logged error and restart with the original files in place. A failed handover may leave no host serving.
+
+To undo a completed conversion manually:
+
+1. Stop the supervisor and all host processes. Keep input sources paused. Save the newer state separately, including both
+   databases and their `-wal` and `-shm` files. Changes after the snapshot will be lost on restore.
+2. Restore the previous code and its locked dependencies while stopped. Move the new databases and their sidecars out of
+   the state directory. Copy `pivot.sqlite` and, if present, `telemetry.sqlite` from the verified directory into it.
+   Restore `config.json` to the settings path that was in use. Keep the backup private and intact.
+3. Start the previous version, check that it opens and that the expected Tickets are present, and reconcile any external
+   effects such as scheduled sends before re-enabling inputs. Switching versions alone does not restore the databases.
+
 ## The host's own HTTP server
 
 A swap overlaps: the next generation loads its settings, composes its extensions, mounts its webhook routes and binds its own loopback port before the old one is asked to release the database, so a settings, compose or bind failure is caught while the old generation still serves.

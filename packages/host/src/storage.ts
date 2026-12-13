@@ -1,9 +1,11 @@
-import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { existsSync, statSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { backup, DatabaseSync } from "node:sqlite";
 import type { Storage } from "@earendil-works/pi-durable";
+import { CURRENT_SQLITE_SCHEMA_VERSION } from "@earendil-works/pi-durable/storage/sqlite";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 
 // The one file that opens pivot.sqlite (check:deps B3'): the host's live write handle (main.ts), the read-only
@@ -14,6 +16,64 @@ const BUSY_TIMEOUT_MS = 5_000;
 
 export function openSqliteStorage(path: string): Promise<Storage> {
   return openNodeSqliteStorage(path);
+}
+
+// Inspect without a Durable open: that open would already have applied the migrations.
+function pendingUpgrade(path: string): boolean {
+  if (!statSync(path, { throwIfNoEntry: false })) return false;
+  const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_TIMEOUT_MS });
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='durable_schema'").get()) return false;
+    const row = db.prepare("SELECT version FROM durable_schema WHERE singleton=1").get();
+    return Number(row?.version ?? 0) < CURRENT_SQLITE_SCHEMA_VERSION;
+  } finally {
+    db.close();
+  }
+}
+
+/** After handover, publish a verified recovery directory before either database opens for service. */
+export async function backupBeforeUpgrade(pivot: string, telemetry: string, config: { path: string; root: unknown }): Promise<string | undefined> {
+  if (!pendingUpgrade(pivot)) return undefined;
+  const parent = join(dirname(pivot), "backups");
+  await mkdir(parent, { recursive: true, mode: 0o700 });
+  const staging = await mkdtemp(join(parent, ".pending-"));
+  const destination = join(parent, `pre-upgrade-${basename(staging).slice(".pending-".length)}`);
+  const locks = new Map<string, DatabaseSync>();
+  try {
+    // A previous child may still be flushing telemetry. Reserve both writers while separate readers take WAL-aware
+    // snapshots, so both files describe the same instant even if a writer tries to commit between the copies.
+    const sources = statSync(telemetry, { throwIfNoEntry: false }) ? [pivot, telemetry] : [pivot];
+    for (const path of sources) {
+      const db = new DatabaseSync(path, { timeout: BUSY_TIMEOUT_MS });
+      locks.set(path, db);
+      db.exec("BEGIN IMMEDIATE");
+    }
+    const settings = await readFile(config.path);
+    let root: unknown;
+    try { root = JSON.parse(settings.toString("utf8")); } catch { throw new Error("settings are no longer valid JSON"); }
+    if (!isDeepStrictEqual(root, config.root)) throw new Error("settings changed during handover");
+    const copy = join(staging, "config.json");
+    await writeFile(copy, settings, { mode: 0o600 });
+    for (const [path, source] of locks) {
+      const snapshot = join(staging, basename(path));
+      await backupDatabase(path, snapshot);
+      // SQLite can skip CHECK constraints on read-only connections. Use the reserved writer and the private copy.
+      const saved = new DatabaseSync(snapshot);
+      try {
+        if (!isDeepStrictEqual(checkedCounts(source, path), checkedCounts(saved, snapshot))) throw new Error(`row counts differ for ${basename(path)}`);
+      } finally {
+        saved.close();
+      }
+    }
+    if (!settings.equals(await readFile(copy)) || !settings.equals(await readFile(config.path))) throw new Error("settings changed during backup");
+    await rename(staging, destination);
+    return destination;
+  } catch (error) {
+    await rm(staging, { recursive: true, force: true });
+    throw error;
+  } finally {
+    for (const db of locks.values()) db.close();
+  }
 }
 
 // Reads the database through a read-only connection and copies a consistent snapshot of it into a private temp
@@ -71,19 +131,23 @@ export async function backupDatabase(source: string, destination: string): Promi
 export function databaseCounts(path: string): Record<string, number> {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
-    const integrity = db.prepare("pragma integrity_check").get() as Record<string, unknown>;
-    const verdict = Object.values(integrity)[0];
-    if (verdict !== "ok") throw new Error(`${path}: integrity_check said ${String(verdict)}`);
-    const tables = db.prepare("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name").all() as { name: string }[];
-    const counts: Record<string, number> = {};
-    for (const { name } of tables) {
-      const row = db.prepare(`select count(*) as n from "${name.replace(/"/g, '""')}"`).get() as { n: number };
-      counts[name] = Number(row.n);
-    }
-    return counts;
+    return checkedCounts(db, path);
   } finally {
     db.close();
   }
+}
+
+function checkedCounts(db: DatabaseSync, path: string): Record<string, number> {
+  const integrity = db.prepare("pragma integrity_check").get() as Record<string, unknown>;
+  const verdict = Object.values(integrity)[0];
+  if (verdict !== "ok") throw new Error(`${path}: integrity_check said ${String(verdict)}`);
+  const tables = db.prepare("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name").all() as { name: string }[];
+  const counts: Record<string, number> = {};
+  for (const { name } of tables) {
+    const row = db.prepare(`select count(*) as n from "${name.replace(/"/g, '""')}"`).get() as { n: number };
+    counts[name] = Number(row.n);
+  }
+  return counts;
 }
 
 // Rows of one query against a consistent copy of another of the instance's databases (telemetry.sqlite, for `usage`),
