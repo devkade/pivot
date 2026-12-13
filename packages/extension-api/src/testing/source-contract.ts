@@ -2,6 +2,8 @@
 // receives (a schedule, a poller) proves the same things a messenger does where the two meet — a start that resolves as
 // listening, one Trigger per due, a stable id for one due — without the platform half a messenger's suite drives. A
 // messenger runs `runTriggerContract` instead: it has posts to fake, and this suite would say nothing about them.
+import assert from "node:assert/strict";
+import type { Activity } from "../context.ts";
 import type { Clock } from "../clock.ts";
 import type { EntryId } from "../entry.ts";
 import type { TriggerAPI } from "../trigger-api.ts";
@@ -27,8 +29,44 @@ export interface SourceHarness {
   dispose?(): Promise<void>;
 }
 
-/** The Source contract: `open` starts one extension per case, with the clock and context a deployment would give it. */
-export function runSourceContract(open: () => Promise<SourceHarness>, label = "source"): void {
+// An observer uses a Source's lifetime and store, but must never turn an observed event back into an input.
+function observerCases(observer: () => TriggerAPI): ContractCase[] {
+  return [{
+    name: "an observer subscribes once per start, releases its listener and emits no Triggers",
+    async run() {
+      const listeners = new Set<(event: Activity) => void>();
+      const context = createFakeSourceContext();
+      const received: Trigger[] = [];
+      for (let generation = 0; generation < 2; generation++) {
+        const extension = observer();
+        const handle = await extension.start(async (trigger) => { received.push(trigger); }, {
+          ...context,
+          observe(listener) {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+          },
+        });
+        try {
+          assert.equal(listeners.size, 1);
+          for (const listener of listeners) listener({ version: 1, kind: "question", ticketId: "T1", id: "report:T1:1", seq: 1 });
+          for (const entry of extension.health?.() ?? []) {
+            assert.ok(entry.key);
+            assert.ok(["ok", "degraded", "down"].includes(entry.status));
+          }
+        } finally {
+          await handle?.stop();
+        }
+        assert.equal(listeners.size, 0);
+        assert.deepEqual(received, []);
+        assert.deepEqual(context.handed, []);
+      }
+    },
+  }];
+}
+
+/** A Source either produces Triggers on a due or observes activity without creating new input. */
+export function runSourceContract(open: (() => Promise<SourceHarness>) | { observer: () => TriggerAPI }, label = "source"): void {
+  if (typeof open !== "function") return registerContract(label, observerCases(open.observer));
   const cases: ContractCase[] = [];
   const add = (name: string, run: (harness: SourceHarness, context: FakeSourceContext) => Promise<void>): void => {
     cases.push({
