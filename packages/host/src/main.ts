@@ -32,6 +32,7 @@ import { startHotReload, type HotReload } from "./hot-reload.ts";
 import { isSupervisorMessage, PROCESS_START_ENV, processStartOf, type ChildMessage, type ReloadResult } from "./supervisor-protocol.ts";
 import { canonicalJson, createChangeRecorder, recordProcessOpen } from "./process-telemetry.ts";
 import { authorityFromEnv } from "./tailnet.ts";
+import { busy } from "./update/busy.ts";
 import { installedRelease, runningVersion } from "./panels/update-check.ts";
 import { createUpdatePanel, holdAt, type UpdateAction } from "./panels/update-apply.ts";
 import { createReleaseWatch, launchReleaseUpdate, releasePathsOf } from "./panels/update-release.ts";
@@ -165,20 +166,6 @@ function requestSwap(reason: string): boolean {
   return true;
 }
 
-// What a restart waits for: Tickets mid-turn, and Main's compaction, which a new process would throw away. Main's own
-// answer in flight is not a durable read away, so a restart a person chooses now still ends it, as any restart does.
-async function busy(): Promise<string | undefined> {
-  const core = host?.current()?.core;
-  if (core === undefined) return undefined;
-  const [working, compaction] = await Promise.all([
-    core.read({ kind: "tickets", where: { status: ["working"] }, limit: 50 }),
-    core.read({ kind: "compaction", conversation: "main" }),
-  ]);
-  const compacting = (compaction?.running.length ?? 0) > 0;
-  const parts = [...(working.items.length === 0 ? [] : [`작업 중인 Ticket ${working.items.length}개`]), ...(compacting ? ["Main 압축"] : [])];
-  return parts.length === 0 ? undefined : parts.join(", ");
-}
-
 const running = await runningVersion(REPO);
 // A marker an earlier process left belongs to no waiting choice: the next start runs whatever is on disk, and the
 // supervisor must be free to apply changes again.
@@ -196,7 +183,7 @@ const updatePanel =
         run: runInCheckout,
         hold: updateHold,
         ...(supervised ? { swap: requestSwap } : {}),
-        busy: () => busy(),
+        busy: () => busy(host?.current()?.core),
         ...(releaseWatch === undefined ? {} : { newest: () => releaseWatch.read() }),
         ...(released ? { releaseUpdate: async () => launchReleaseUpdate({ paths: releasePathsOf({ log: join(LOG_DIR, "pivot-update.log") }) }) } : {}),
         log,
