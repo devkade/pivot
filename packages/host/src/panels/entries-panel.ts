@@ -5,8 +5,10 @@
 // keeps what it composed: which bundle an agent entry joins is fixed when Pivot opens, so the change applies through a
 // new process (the supervisor's swap), and the panel says so instead of pretending it is live.
 import { compile } from "@earendil-works/pi-schema";
-import { BUNDLED_ENTRIES, DEFAULT_AGENT_ENTRIES, packageIdentity, withDefaultAgentEntries } from "../agent-entries.ts";
-import { loadExtensionEntries } from "../config.ts";
+import { BUNDLED_ENTRIES, DEFAULT_AGENT_ENTRIES, packageIdentity } from "../agent-entries.ts";
+import { composeFromConfig, type Composed } from "../compose.ts";
+import { loadConfigSnapshot, type LoadedConfig } from "../config.ts";
+import { AGENT_DIR } from "../paths.ts";
 import { SettingsRefused, type SettingsFile } from "../settings-file.ts";
 
 /** The scopes an agent entry may serve: both roles, Main only, or an Executor only. */
@@ -64,6 +66,7 @@ interface EntriesPanelDeps {
   // Asks for the new process the change needs. Called after the file is written.
   readonly apply: (reason: string) => Exclude<Applied, "unchanged">;
   readonly importPackage?: (specifier: string) => Promise<unknown>;
+  readonly compose?: (config: LoadedConfig) => Composed;
 }
 
 type RawEntry = { package: string; settings: unknown; enabled?: boolean } & Record<string, unknown>;
@@ -80,10 +83,10 @@ export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
   const file = deps.settings;
   const readRoot = async (): Promise<RawRoot> => (await file.read()) as RawRoot;
 
-  async function rows(root: RawRoot): Promise<EntryRow[]> {
+  async function rows(root: RawRoot, includeSetup = true): Promise<EntryRow[]> {
     const configured = root.extensions ?? {};
-    const merged = withDefaultAgentEntries(configured);
-    const loaded = await loadExtensionEntries(merged, file.path, deps.importPackage);
+    const config = await loadConfigSnapshot(root, file.path, deps.importPackage);
+    const loaded = config.entries;
     const result: EntryRow[] = loaded.map((entry) => {
       const schema = entry.definition.settingsSchema as { properties?: Record<string, { default?: unknown } | undefined> };
       const settings = (entry.settings ?? {}) as Record<string, unknown>;
@@ -98,15 +101,15 @@ export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
         builtin: configured[entry.entryId] === undefined && DEFAULT_AGENT_ENTRIES[entry.entryId] !== undefined,
       };
     });
+    if (!includeSetup) return result;
     const packages = new Set(loaded.map((entry) => packageIdentity(entry.packageName)));
-    const messenger = packageIdentity(BUNDLED_ENTRIES.messenger.package);
-    const channels = loaded
-      .filter((entry) => entry.enabled !== false && (entry.provides?.includes("channel") ?? (packageIdentity(entry.packageName) === messenger)))
-      .map((entry) => entry.entryId);
+    // Only composition knows the effective attach points when a package omits `provides`.
+    const composed = deps.compose?.(config) ?? composeFromConfig({ config, agentDir: AGENT_DIR });
+    const channels = [...composed.channels.keys()];
     for (const [base, item] of Object.entries(BUNDLED_ENTRIES)) {
       if (!("setup" in item) || packages.has(packageIdentity(item.package))) continue;
       let id = base;
-      for (let suffix = 2; Object.hasOwn(merged, id); suffix++) id = `${base}-${suffix}`;
+      for (let suffix = 2; Object.hasOwn(configured, id); suffix++) id = `${base}-${suffix}`;
       result.push({ id, ...item, enabled: false, builtin: true, scopes: [], ...(item.setup === "notify" ? { channels } : {}) });
     }
     return result;
@@ -146,10 +149,9 @@ export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
     // new process.
     await file.replace(nextRoot, deps.validate, {
       expected: snapshot,
-      // `ready` reads the row before the rename, so nothing after it can fail between the new file and the request for a
-      // new process.
+      // Validation already composed the candidate. Its saved row needs no setup choices.
       ready: async () => {
-        entry = (await rows(nextRoot)).find((row) => row.id === id)!;
+        entry = (await rows(nextRoot, false)).find((row) => row.id === id)!;
       },
     });
     const what = [request.enabled === undefined ? undefined : request.enabled ? "on" : "off", request.scope === undefined ? undefined : `scope ${request.scope}`]
