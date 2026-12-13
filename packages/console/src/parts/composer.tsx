@@ -465,7 +465,7 @@ function Destination({ view, inputId, input, actions, state, submit }: {
           {`${slash.escapeStops ? "Esc 중지 \u00b7 " : ""}Enter 보내기 \u00b7 ${shortcutKeys("send-other").join("")} 이번만 반대 \u00b7 Shift+Enter 줄바꿈${view.kind === "report" ? question ? "" : " \u00b7 보내면 이 보고도 처리됩니다" : ""}`}
         </button>
       </div>
-      <span className={cx("composer-error wrap-anywhere text-error empty:hidden", mono)} role="alert">
+      <span className={cx("composer-error wrap-anywhere text-error empty:hidden", mono)}>
         {state.unsavedPastes.has(key) ? "붙여넣은 텍스트를 저장하지 못했습니다. 새로고침 전에 복사해 주세요. " : null}
         {state.errors.get(key)}
       </span>
