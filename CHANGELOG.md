@@ -5,6 +5,15 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Changed
+
+- An Executor's Report language is now one line of the Ticket's own prompt (`Report language: Korean (ko).`) instead of a
+  full instruction carried on every Assignment and every follow-up message, and the rule it serves is written once in the
+  Executor's prompt. A Ticket keeps its language through a compaction, a resume, a retry on another Executor and a restart,
+  the follow-up reaches the Executor byte for byte as the person wrote it, and two Tickets never share one language: the
+  line lives in each Ticket's own conversation, which every model call reads and no compaction takes away
+  (`report-language.test.ts`).
+
 ## 0.4.3 — 2026-12-13
 
 ### Added

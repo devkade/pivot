@@ -51,7 +51,7 @@ function agentChangeFor(runtime: Runtime, registry: RegistrySnapshot, profile: E
     // place the core applies both. `instructions` is Durable's field on the agent document, not Pivot's name for this text.
     // A workspace adds its line after the directory's and the repository's context files after the host's suffix, the way
     // a project's rules sit below the instance's.
-    instructions: instructionsOf(runtime, profile, start),
+    instructions: instructionsOf(runtime, profile, start, input.reportLanguage),
     cwd: start.cwd,
     ...(profile.maxTurns === undefined ? {} : { maxTurns: profile.maxTurns }),
   };

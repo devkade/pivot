@@ -100,8 +100,10 @@ export interface ExecutorContext extends ExtensionContext {
   // The language the person writes in, as a code such as `ko` (the core reads it off the message that opened the Ticket,
   // or the instance's `reportLanguage`). The Assignment beside this is Main's writing and may be in another language, so
   // an Executor writes what the person reads from it (a Report's text, its evidence, its questions, its progress notes)
-  // in this one and keeps code, identifiers, commands, paths, quoted text and raw command output as they are. Absent: not
-  // determined, and the Executor's own prompt decides.
+  // in this one and keeps code, identifiers, commands, paths, quoted text and raw command output as they are. A
+  // conversation Executor finds it as a `Report language:` line of that conversation's instructions, which the core
+  // writes once and keeps across compactions and restarts, so no message has to carry it. Absent: not determined, and
+  // the Executor's own prompt decides.
   readonly reportLanguage?: string;
   readonly conversation?: ExecutorConversation;
 }
