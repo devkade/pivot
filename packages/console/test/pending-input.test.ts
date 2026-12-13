@@ -137,6 +137,28 @@ test("a message whose text is not what arrived keeps waiting", async () => {
   release();
 });
 
+test("a message the conversation took before the acknowledgement leaves no row", async () => {
+  // The core's entry streams from the same host, so it can arrive while the send is still out: a row added after it
+  // would wait for an entry that already came.
+  let during: (() => void) | undefined;
+  const { store, actions } = harness(async (call) => {
+    if (call.path !== "/api/say") return answerOf(call);
+    during?.();
+    await new Promise((done) => setTimeout(done, 5));
+    return { status: 200, body: { result: "accepted", inputMode: "queue" } };
+  });
+  const release = actions.watch(MAIN);
+  await setImmediate();
+  const stream = FakeStream.open[0]!;
+  during = () => stream.push([{ id: "9", at: 2, kind: "user", text: "[trigger x] new message in thread t\n\nbefore the ack" }]);
+  assert.equal(await actions.send(MAIN, "before the ack"), true);
+  assert.deepEqual(pendingOf(store.state, MAIN), [], "the conversation already holds it, so nothing is left waiting");
+  // A message sent after it still gets its own row: the entries held when the request left decide.
+  assert.equal(await actions.send(MAIN, "and this one waits"), true);
+  assert.deepEqual(pendingOf(store.state, MAIN).map(({ text }) => text), ["and this one waits"]);
+  release();
+});
+
 test("a duplicate acknowledgement and a refused send leave no waiting row", async () => {
   const duplicate = harness((call) => ({ status: 200, body: call.path === "/api/say" ? { result: "duplicate" } : { result: "duplicate" } }));
   await duplicate.actions.send(MAIN, "again");
