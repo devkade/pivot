@@ -311,6 +311,30 @@ for (const drain of ["drain-failed", "none"] as const) {
   });
 }
 
+test("an owner crash while draining restores the saved executable in standby, bypassing ordinary restart", async () => {
+  const h = harness({ drain: "none" });
+  h.supervisor.start();
+  h.children[0]!.open(5201);
+  h.supervisor.requestSwap("test");
+  await h.flush();
+  h.children[1]!.prepare(5202);
+  await h.flush();
+  assert.deepEqual(h.children[0]!.sent, [{ type: "drain", id: 2 }]);
+  h.children[0]!.exit(1);
+  await h.flush();
+  assert.deepEqual(h.children[1]!.sent, []);
+  assert.equal(h.starts[2]?.cause, "swap");
+  assert.equal(h.starts[2]?.reason, "recover previous generation");
+  const recovery = h.children[2]!;
+  recovery.prepare(5203);
+  await h.flush();
+  assert.deepEqual(recovery.sent, [{ type: "go" }]);
+  recovery.open(5203);
+  await h.supervisor.idle();
+  assert.deepEqual(recovery.sent, [{ type: "go" }, { type: "activate" }]);
+  assert.equal(h.routed.at(-1), "activate:5203");
+});
+
 test("an exit without released recovers the previous generation and stops if recovery fails", async () => {
   const h = harness({ release: "none" });
   h.supervisor.start();
