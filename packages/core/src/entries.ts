@@ -64,7 +64,10 @@ function renderEntry(entry: EntryRecord): ConversationEntry[] {
     const { report } = reportOf(entry.data);
     return report ? [{ id, at: report.receivedAt ?? at, kind: "report", text: report.text, report }] : [];
   }
-  if (entry.kind === "pivot.report") return [{ id, at, kind: "report", text: textOf(message), ...reportOf(entry.data) }];
+  if (entry.kind === "pivot.report") {
+    const fields = reportOf(entry.data);
+    return [{ id, at: fields.report?.receivedAt ?? at, kind: "report", text: textOf(message), ...fields }];
+  }
   if (entry.kind === "pivot.ticket-created" || entry.kind === "pivot.fault") return [{ id, at, kind: "system", text: textOf(message) }];
   if (UserEntry.is(entry)) {
     const text = textOf(message);

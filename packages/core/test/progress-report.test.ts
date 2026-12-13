@@ -41,6 +41,7 @@ test("queued progress and passive idle both keep their acceptance time while Mai
     const page = await pivot.core.entries({ conversation: "main" });
     const reports = page.items.filter((item) => item.report).sort((a, b) => a.at - b.at);
     assert.deepEqual(reports.map((item) => [item.report?.state, item.at]), [["progress", now - 1], ["idle", now]]);
+    assert.deepEqual(reports.map((item) => item.report?.receivedAt), [now - 1, now]);
   });
 });
 
