@@ -205,17 +205,40 @@ test("the channel, and the three versions, are what a person reads to tell a res
   assert.equal(stale.actions.restartAfterWork, true);
 });
 
-test("a prepared update reports what ran, and offers the restart now, after the work, or not at all", () => {
+test("an incomplete or changed checkout cannot use a previous build as proof of readiness", () => {
+  const prepare = { phase: "prepared", channel: "dev", to: "a".repeat(40), did: ["console"], at: NOW } as const;
+  const install = updateChip(info({ prepare, restartNeeded: true, installOwed: true }), NOW);
+  const build = updateChip(info({ prepare: { ...prepare, did: [] }, restartNeeded: true, buildOwed: true }), NOW);
+  assert.equal(install.label, "설치 필요");
+  assert.equal(build.label, "빌드 필요");
+  for (const chip of [install, build]) {
+    assert.deepEqual(chip.actions, { apply: true, restartNow: false, restartAfterWork: false, cancel: true });
+    assert.doesNotMatch(chip.heading, /준비 완료/);
+  }
+  const changed = updateChip(info({ prepare: { ...prepare, to: "b".repeat(40) }, buildOwed: true, restartNeeded: true }), NOW);
+  assert.match(changed.heading, /대상이 바뀌었습니다/);
+  assert.equal(changed.actions.restartNow, false);
+  assert.equal(changed.actions.apply, true);
+  assert.match(changed.owed.join(" "), /콘솔 빌드가 필요/);
+  const failed = updateChip(info({ prepare: { ...prepare, phase: "failed", did: [], error: "콘솔 빌드 실패" }, restartNeeded: true, buildOwed: true }), NOW);
+  assert.deepEqual(failed.actions, { apply: true, restartNow: false, restartAfterWork: false, cancel: false });
+  assert.match(failed.prepare?.lines.join(" ") ?? "", /콘솔 빌드 실패/);
+});
+
+test("a verified console build and its restart are one decision until a restart is requested", () => {
   const prepared = updateChip(
     info({
-      behind: 0,
-      prepare: { phase: "prepared", channel: "dev", from: "a".repeat(40), to: "b".repeat(40), did: ["deps", "console"], at: NOW - MINUTE },
+      buildOwed: true,
+      restartNeeded: true,
+      prepare: { phase: "prepared", channel: "dev", from: "b".repeat(40), to: "a".repeat(40), did: ["deps", "console"], at: NOW - MINUTE },
     }),
     NOW,
   );
   assert.equal(prepared.state, "prepared");
   assert.equal(prepared.label, "업데이트 준비됨");
-  assert.deepEqual(prepared.prepare?.lines, ["새 코드를 준비했습니다: aaaaaaa..bbbbbbb", "한 일: pnpm install --frozen-lockfile, 콘솔 빌드"]);
+  assert.equal(prepared.heading, "준비 완료 · 적용하면 새 화면으로 전환됩니다");
+  assert.match(prepared.prepare?.lines.join(" ") ?? "", /재시작/);
+  assert.deepEqual(prepared.owed, []);
   assert.deepEqual(prepared.actions, { apply: false, restartNow: true, restartAfterWork: true, cancel: true });
 
   const queued = updateChip(
