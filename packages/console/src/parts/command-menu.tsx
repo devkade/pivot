@@ -92,7 +92,7 @@ function useOutsidePress(open: boolean, box: RefObject<HTMLDivElement | null>, i
 function useEscapeStops(view: View): { readonly stops: boolean; readonly stop: () => void } {
   const { state, actions } = useStore(["conversation", viewKey(MAIN)], "picker", "settings", "sheet");
   const working = view.kind === "main" && state.conversations.get(viewKey(MAIN))?.working?.id !== undefined;
-  return { stops: working && state.openPicker === undefined && !state.settingsOpen && !state.sheetOpen, stop: () => void actions.stopMain() };
+  return { stops: working && state.openPicker === undefined && !state.page && !state.sheetOpen, stop: () => void actions.stopMain() };
 }
 
 /** Puts `command` in the field as typed text, so the field's own input handler sizes it, keeps the draft and tells the menu. */

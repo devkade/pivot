@@ -97,6 +97,15 @@ async function withServer(options: Partial<HostServerOptions>, body: (server: Ho
   }
 }
 
+test("usage routes require the person's door and report an absent panel", async () => {
+  await withServer({}, async (server) => {
+    for (const path of ["/api/usage/host", "/api/usage/models"]) {
+      assert.equal((await send(server.port, path, { headers: { host: "rebind.example" } })).status, 403);
+      assert.equal((await send(server.port, path, { headers: loopback(server) })).status, 503);
+    }
+  });
+});
+
 test("the server answers a person's reads on loopback and refuses a write with no Origin", async () => {
   await withServer({}, async (server) => {
     const health = await send(server.port, "/api/health", { headers: loopback(server) });

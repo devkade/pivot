@@ -1078,10 +1078,10 @@ test("a Report's group is opened, never toggled shut, when two transcripts of Ma
 test("the settings page leaves the view it covers exactly as it was, and the theme is kept for the next visit", () => {
   const { actions, store, stored, topics } = harness();
   actions.open(ticket("T1"));
-  actions.setSettingsOpen(true);
-  assert.equal(store.state.settingsOpen, true);
+  actions.setPage("settings");
+  assert.equal(store.state.page, "settings");
   assert.deepEqual(store.state.view, ticket("T1"), "the view under settings does not change");
-  actions.setSettingsOpen(false);
+  actions.setPage(undefined);
   assert.deepEqual(store.state.view, ticket("T1"), "closing returns to exactly that view");
   actions.cycleTheme();
   actions.cycleTheme();

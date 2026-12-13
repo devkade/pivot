@@ -66,6 +66,15 @@ const GET_ROUTES: readonly GetRoute[] = [
   { pattern: /^\/api\/tickets\/([^/]+)$/, build: (match) => ({ kind: "ticket", ticketId: pathId(captured(match, 1), "Ticket") }) },
   { pattern: /^\/api\/access$/, build: () => ({ kind: "access" }) },
   { pattern: /^\/api\/update$/, build: () => ({ kind: "update" }) },
+  { pattern: /^\/api\/usage\/host$/, build: () => ({ kind: "host-usage" }) },
+  {
+    pattern: /^\/api\/usage\/models$/,
+    build: (_match, query) => {
+      const days = limit(query, "days", 30) ?? 7;
+      if (days !== 1 && days !== 7 && days !== 30) throw new RequestError("invalid_input", "days must be 1, 7 or 30");
+      return { kind: "model-usage", days };
+    },
+  },
   { pattern: /^\/api\/entries$/, build: () => ({ kind: "entries" }) },
   { pattern: /^\/api\/health$/, build: () => ({ kind: "health" }) },
   { pattern: /^\/api\/tasks$/, build: () => ({ kind: "tasks" }) },

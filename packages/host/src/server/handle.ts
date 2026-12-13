@@ -5,6 +5,7 @@ import { decodeImageData, prepareImage, entryId, threadKey, type EntryId, type P
 import { EntryChangeError, type EntriesPanel } from "../panels/entries-panel.ts";
 import { InputChangeError, type InputPanel } from "../panels/input-panel.ts";
 import { ModelChangeError, type ModelsPanel } from "../panels/models-panel.ts";
+import type { UsagePanel } from "../panels/usage-panel.ts";
 import type { UpdateAction, UpdateReply } from "../panels/update-apply.ts";
 import { updateOff, type UpdateState } from "../panels/update-check.ts";
 import type { CompactionRequest } from "./compaction-route.ts";
@@ -45,6 +46,7 @@ export interface HandleDeps {
   readonly roles?: ModelsPanel;
   // The Input view over the same file (input-panel.ts). Absent: `/api/input` answers `unavailable`.
   readonly input?: InputPanel;
+  readonly usage?: UsagePanel;
   // This tree's stand against its update channel (update-check.ts). Absent: the update check is off, and `/api/update`
   // answers `unavailable` so the console draws no chip at all.
   readonly update?: () => Promise<UpdateState>;
@@ -260,6 +262,15 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
     case "asset":
       return { kind: "asset", name: request.name };
 
+    case "host-usage":
+    case "model-usage": {
+      if (!deps.usage) throw new RequestError("unavailable", "usage unavailable");
+      try {
+        return json(request.kind === "host-usage" ? await deps.usage.host() : await deps.usage.models(request.days));
+      } catch {
+        throw new RequestError("unavailable", "usage unavailable");
+      }
+    }
     case "entries": {
       if (deps.entries === undefined) throw new RequestError("unavailable", "this server has no settings file to show");
       return json({ items: await deps.entries.list() });

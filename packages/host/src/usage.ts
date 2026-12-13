@@ -151,7 +151,8 @@ const pad = (text: string, width: number): string => (text.length >= width ? tex
 const lpad = (text: string, width: number): string => (text.length >= width ? text : " ".repeat(width - text.length) + text);
 
 const dayFormats = new Map<string, Intl.DateTimeFormat>();
-function dayIn(ms: number, timeZone: string): string {
+/** Calendar date in the selected zone for grouping usage. */
+export function dayIn(ms: number, timeZone: string): string {
   let format = dayFormats.get(timeZone);
   if (format === undefined) {
     format = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });

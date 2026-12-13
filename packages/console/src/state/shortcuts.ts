@@ -95,7 +95,7 @@ export function matchesShortcut(id: string, event: KeyEvent, mac = isMac()): boo
 export function shortcutKeys(id: string, mac = isMac()): readonly string[] {
   return shortcutById(id).keys.map((key) => key === "mod" ? modKey(mac) : key === "alt" ? mac ? "⌥" : "Alt" : key);
 }
-export type Overlay = "picture" | "settings" | "workspace" | "palette" | "sheet" | "picker" | "drawer";
+export type Overlay = "picture" | "usage" | "settings" | "workspace" | "palette" | "sheet" | "picker" | "drawer";
 export interface ShortcutContext {
   readonly overlay?: Overlay;
   readonly editable: boolean;
