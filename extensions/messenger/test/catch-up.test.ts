@@ -231,6 +231,41 @@ describe("discord messenger catch-up", () => {
     }
   });
 
+  it("a stale seed retry cannot block catch-up of a rejected first live message", async (t) => {
+    t.mock.method(console, "error", () => {});
+    const transport = createFakeTransport();
+    const cursors = createMemoryCursors();
+    const pending: (() => void)[] = [];
+    const config = testConfig({ catchUp: { schedule: (fn) => void pending.push(fn) } });
+    const extension = createDiscordMessenger(config, transport);
+    const attempts: string[] = [];
+    await transport.post(CHANNEL_ID, { content: "old history" });
+    failNextNewestRead(transport, CHANNEL_ID);
+    const handle = (await extension.start(async (trigger) => {
+      attempts.push(trigger.text);
+      if (attempts.length === 1) throw new Error("core unavailable");
+      cursors.record(trigger);
+    }, createFakeSourceContext({ cursors }))) as ExtensionHandle;
+    try {
+      const live = await transport.post(CHANNEL_ID, { content: "first live" });
+      assert.deepEqual(attempts, ["first live"]);
+      assert.equal(catchUpHealth(extension).detail, "1 thread(s) behind");
+      assert.equal(pending.length, 2);
+
+      failNextNewestRead(transport, CHANNEL_ID);
+      pending.shift()!(); // seed
+      pending.shift()!(); // catch-up
+      await setImmediate();
+      assert.deepEqual(attempts, ["first live", "first live"]);
+      assert.equal(cursors.get(SOURCE, discordThreadKey(CHANNEL_ID)), live.id);
+      assert.equal(catchUpHealth(extension).status, "ok");
+      assert.equal(catchUpHealth(extension).detail, "caught up");
+      assert.equal(pending.length, 0);
+    } finally {
+      await handle.stop();
+    }
+  });
+
   // #516: the newest-message read that seeds a channel is what keeps its pre-start history out. A failed seed used to
   // abort the whole startup job, so the remaining channels were never seeded, no channel caught up, and health said
   // caught up. The failed channel now stays pending on its own retry, and a channel that already has a cursor replays.
