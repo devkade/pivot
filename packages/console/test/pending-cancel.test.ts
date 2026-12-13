@@ -96,6 +96,21 @@ test("the pencil withdraws the message and puts it back in the composer, beside 
   assert.ok([...stored.values()].includes("초안\nwaiting words"));
 });
 
+test("overlapping recalls reserve draft capacity before withdrawing either row", async () => {
+  const { store, actions, calls } = harness((path) => ({ status: 200, body: ANSWER[path] ?? { result: "withdrawn" } }));
+  const image = { name: "photo", mimeType: "image/png", data: "YQ==" } as const;
+  for (const text of ["first", "second"]) {
+    actions.addAttachments(MAIN, [image, image]);
+    await actions.send(MAIN, text);
+  }
+  actions.addAttachments(MAIN, [image]);
+  const edits = pendingOf(store, MAIN).map((row) => actions.editPending(MAIN, row.id));
+  assert.deepEqual(await Promise.all(edits), [true, false]);
+  assert.equal(calls.filter((call) => call.path === "/api/withdraw").length, 1);
+  assert.equal(pendingOf(store, MAIN).length, 1);
+  assert.equal(store.state.attachments.get(viewKey(MAIN))?.length, 3);
+});
+
 test("recall preserves images on both drafts and a double click restores the message once", async () => {
   const { store, actions, calls } = harness((path) => ({ status: 200, body: ANSWER[path] ?? { result: "withdrawn" } }));
   actions.addAttachments(MAIN, [{ name: "sent", mimeType: "image/png", data: "YQ==" }]);
