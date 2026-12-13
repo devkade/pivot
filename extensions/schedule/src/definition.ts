@@ -4,6 +4,7 @@ import { int, obj, opt, str, type Static } from "@earendil-works/pi-schema";
 import { definePivotExtensionDefinition, threadKey, type HostServices, type TriggerAPI } from "@pivot/extension-api";
 import { DEFAULT_SCHEDULE_CONFIG as DEFAULTS, resolveScheduleConfig } from "./config.ts";
 import { scheduleEventLogger } from "./log.ts";
+import { SCHEDULE_STORE_VERSION } from "./store.ts";
 import { createSchedule } from "./schedule.ts";
 import { scheduleTools, type ScheduleRuntime } from "./tools.ts";
 
@@ -68,6 +69,7 @@ export function scheduleFromSettings(
 
 /** What the host loads for an entry of this package. */
 export const pivotExtension = definePivotExtensionDefinition({
+  stateVersion: SCHEDULE_STORE_VERSION,
   settingsSchema: scheduleSettings,
   // A `trigger` entry and, from the row that adds its tools, an `agent` one: the same store, two surfaces.
   // `notify` naming something that is not a messenger is refused here: `services.messenger` throws for an unknown or a

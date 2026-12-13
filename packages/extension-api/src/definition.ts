@@ -64,6 +64,8 @@ export interface PivotExtensionDefinition<S = unknown> {
   readonly settingsSchema: Schema<S>;
   /** At most one enabled contributor may own this name, including aliases. */
   readonly singleton?: string;
+  /** Change with the persisted store format. A different version requires a fresh process. */
+  readonly stateVersion?: number;
   create(settings: S, services: HostServices): ExtensionAPIs;
   // Optional offline check of the entry's settings against the machine (no network, no connection, nothing started). It runs
   // after the settings passed the schema; `services.messenger` is not available.

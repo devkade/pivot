@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { fileURLToPath } from "node:url";
 import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
-import { preparePivotHost, ReloadNeedsRestart, type PivotHost } from "./assemble.ts";
+import { preparePivotHost, ReloadNeedsRestart, ReloadRecoveryFailed, type PivotHost } from "./assemble.ts";
 import { agentBundles, type AgentBundles } from "./agent-entries.ts";
 import { composeFromConfig, type Composed } from "./compose.ts";
 import { CONFIG_EXIT_CODE, loadPivotConfig, type LoadedConfig } from "./config.ts";
@@ -26,7 +26,7 @@ import { createSettingsFile } from "./settings-file.ts";
 import { AGENT_DIR, BOT_DIR, LOG_DIR, PID_PATH, paths, STATE_DIR, STORAGE_PATH, TELEMETRY_PATH, UPDATE_HOLD_PATH, ticketWorkRoot } from "./paths.ts";
 import { backupBeforeUpgrade, claimHome, openSqliteStorage, requireCurrentSchema } from "./storage.ts";
 import { serverIdentityOf } from "./server/identity.ts";
-import { extensionModules } from "./extension-modules.ts";
+import { extensionContract, extensionModules } from "./extension-modules.ts";
 import { liveOf, reloadLive } from "./reload.ts";
 import { startHotReload, type HotReload } from "./hot-reload.ts";
 import { isSupervisorMessage, PROCESS_START_ENV, processStartOf, type ChildMessage, type ReloadResult } from "./supervisor-protocol.ts";
@@ -70,7 +70,7 @@ try {
 
 let marked = false;
 let stopping = false;
-let draining: { id: number; controller: AbortController } | undefined;
+let draining: { id: number; controller: AbortController; started: boolean } | undefined;
 const start = processStartOf(process.env[PROCESS_START_ENV]);
 const standby = start?.cause === "swap";
 let activated = !standby;
@@ -158,6 +158,10 @@ const send = (message: ChildMessage): void => {
 };
 const modules = extensionModules();
 for (const entry of config.entries) modules.mark(entry.packageName);
+const dependencies = modules.dependencies(REPO);
+const contract = extensionContract(config.entries, composed);
+let installedConfig = config;
+let recoverPrevious = false;
 const publicPort = Number(process.env.PIVOT_PUBLIC_PORT) || undefined;
 // The supervisor publishes the tailnet (supervisor-cli.ts) and hands this generation the authority it created. With
 // one, the door takes a remote request whose Host, login and Origin match it, and the same loopback requests as
@@ -252,7 +256,7 @@ const prepared = await preparePivotHost({
           // What a person's Host header must name: the public port. Under the supervisor that port is the proxy's
           // (PIVOT_PUBLIC_PORT) and this process binds a loopback port of its own that only the proxy connects to.
           ...(start && { generation: start.generation }),
-          accepting: () => marked && activated && !draining && !stopping,
+          accepting: () => marked && activated && !draining && !recoverPrevious && !stopping,
           door: authority === undefined ? { kind: "loopback" as const, port: publicPort ?? config.server.port ?? 0 } : { kind: "tailnet" as const, ...authority },
           access: () => (authority === undefined ? { state: "off" } : { state: "ready", url: `https://${authority.dns}:${authority.port}`, allow: authority.allow }),
           ...(updatePanel === undefined ? {} : { update: () => updatePanel.read(), updateAction: (action: UpdateAction) => updatePanel.act(action) }),
@@ -383,16 +387,32 @@ process.on("SIGHUP", () => {
 // The extension packages' code again, under the same settings file read anew: the facets swap and the messengers and
 // Watchdogs restart on the new objects, while Main and running Tickets keep going.
 async function reloadExtensions(): Promise<Pick<ReloadResult, "outcome" | "detail">> {
+  if (recoverPrevious) return { outcome: "restart", detail: "extension recovery pending" };
+  if (draining || stopping) return { outcome: "failed", detail: "Pivot is handing over" };
   modules.bump();
   try {
+    if (dependencies !== modules.dependencies(REPO)) throw new ReloadNeedsRestart("shared dependencies changed");
     const next = await loadPivotConfig();
-    for (const entry of next.entries) modules.mark(entry.packageName);
+    if (!isDeepStrictEqual(next.root.extensions, installedConfig.root.extensions)) throw new ReloadNeedsRestart("extension settings changed");
     const set = compose(next);
+    agentBundles(set.agents);
+    if (contract !== extensionContract(next.entries, set)) {
+      throw new ReloadNeedsRestart("extension contracts or state versions changed");
+    }
     if (host === undefined) throw new ReloadNeedsRestart("Pivot has not opened yet");
-    await host.reloadExtensions({ extensions: set.extensions, messengers: set.messengers, executors: set.executors, watchdogs: set.watchdogs, webhooks: set.webhooks });
+    await host.reloadExtensions(set, () => {
+      // Stopped sources can be single-use. Rebuild from retained definitions, never from disk.
+      modules.rollback();
+      composed = compose(installedConfig);
+      return composed;
+    });
+    installedConfig = next;
+    composed = set;
     log(`pivot: extensions reloaded (${set.extensions.map((extension) => extension.name).join(", ") || "none"})`);
     return { outcome: "reloaded" };
   } catch (error) {
+    modules.rollback();
+    recoverPrevious = error instanceof ReloadRecoveryFailed;
     const detail = error instanceof ConfigError || error instanceof ReloadNeedsRestart ? error.message : describeFailure(error);
     const outcome = error instanceof ReloadNeedsRestart ? "restart" : "failed";
     logError(`pivot: extension reload ${outcome === "restart" ? "needs a restart" : "failed, the previous extensions keep running"}: ${detail}`);
@@ -410,8 +430,12 @@ process.on("message", (message: unknown) => {
     const controller = new AbortController();
     const current = host?.current();
     if (draining || !current || !activated || stopping) return send({ type: "drain-failed", id });
-    draining = { id, controller };
-    void Promise.all([current.drain(controller.signal), reloading, reloadingExtensions]).then(() => {
+    draining = { id, controller, started: false };
+    void Promise.all([reloading, reloadingExtensions]).then(async () => {
+      if (draining?.controller !== controller || recoverPrevious) return;
+      draining.started = true;
+      await current.drain(controller.signal);
+    }).then(() => {
       if (!controller.signal.aborted) send({ type: current === host?.current() ? "drained" : "drain-failed", id });
     }, () => send({ type: "drain-failed", id }));
     return;
@@ -419,7 +443,7 @@ process.on("message", (message: unknown) => {
   if (message.type === "resume") {
     if (draining?.id === message.id) {
       draining.controller.abort();
-      host?.current()?.resume();
+      if (draining.started) host?.current()?.resume();
       draining = undefined;
     }
     return;
@@ -432,7 +456,9 @@ process.on("message", (message: unknown) => {
     return;
   }
   if (message.type === "release") {
-    void shutdown("releasing the database to the next generation", () => send({ type: "released" })).then(() => process.exit(0));
+    // A failed release tells U5 to boot the saved executable. Never promote the
+    // candidate that just failed restoration, even if closing the stores succeeds.
+    void shutdown("releasing the database to the next generation", () => send({ type: "released" })).then(() => process.exit(recoverPrevious ? 1 : 0));
     return;
   }
   if (message.type !== "reload-extensions" || !activated || draining) return;

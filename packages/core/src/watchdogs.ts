@@ -87,6 +87,7 @@ interface WatchdogHost {
 }
 
 interface RunningWatchdogs {
+  ready(): Promise<void>;
   // Stops this generation once. Rejects if any cleanup failed or did not finish by its deadline.
   stop(): Promise<void>;
 }
@@ -143,17 +144,24 @@ export function startWatchdogs(host: WatchdogHost): RunningWatchdogs {
     }
   };
   const cleanups: (() => Promise<void>)[] = [];
+  const starts: Promise<unknown>[] = [];
+  const failures: unknown[] = [];
+  const failedStart = (error: unknown) => {
+    failures.push(error);
+    report(error);
+  };
   for (const factory of host.factories) {
     let extension: WatchdogExtension;
     try {
       extension = factory(watchdogReaderOf(host.core));
     } catch (error) {
-      report(error);
+      failedStart(error);
       continue;
     }
     const started = Promise.resolve()
       .then(() => extension.start(receive, readOnlySourceContext()))
-      .catch(report);
+      .catch(failedStart);
+    starts.push(started);
     cleanups.push(() => stopWatchdog(extension.name, started, report));
   }
   const stop = (): Promise<void> => {
@@ -166,7 +174,19 @@ export function startWatchdogs(host: WatchdogHost): RunningWatchdogs {
   };
   // The session caller observes the same stop result through closed. This automatic trigger owns no second rejection.
   void host.closed.then(stop, stop).catch(() => undefined);
-  return { stop };
+  return {
+    stop,
+    async ready() {
+      const deadline = Promise.withResolvers<never>();
+      const timer = setTimeout(() => deadline.reject(new Error("Watchdog startup timed out")), WATCHDOG_SHUTDOWN_MS);
+      try {
+        await Promise.race([Promise.all(starts), deadline.promise]);
+        if (failures.length) throw new AggregateError(failures, "Watchdog startup failed");
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
 }
 
 async function stopWatchdog(name: string, started: Promise<ExtensionHandle | void>, report: (error: unknown) => void): Promise<void> {
