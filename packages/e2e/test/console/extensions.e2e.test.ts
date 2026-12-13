@@ -23,7 +23,8 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
         saved = true;
         return route.fulfill({ json: { entry: { ...schedule, enabled: true }, applied: "restart" } });
       });
-      await page.keyboard.press("Control+Comma");
+      if (name === "phone") await page.click(".tabbar .drawer-left-toggle");
+      await page.getByRole("button", { name: "설정", exact: true }).click();
       const section = page.locator('[aria-labelledby="settings-extensions"]');
       const toggle = section.getByLabel("schedule 켜기");
       await toggle.waitFor();

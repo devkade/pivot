@@ -44,7 +44,9 @@ function ExtensionRow({ item, busy, change }: { readonly item: Entry; readonly b
           </span>
         )}
         {item.setup === "notify" && (channels.length === 0 ? (
-          <span className="text-xs text-mute">알림을 받을 메신저를 먼저 설정하고 켜세요.</span>
+          <span className="text-xs text-mute">{item.channels === undefined
+            ? "확장 설정 오류로 알림 대상을 확인할 수 없습니다. 기존 확장의 연결을 확인하세요."
+            : "알림을 받을 메신저를 먼저 설정하고 켜세요."}</span>
         ) : (
           <label className="flex items-center gap-2 text-xs text-mute">
             알림 대상

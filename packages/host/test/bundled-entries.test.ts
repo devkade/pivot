@@ -125,6 +125,30 @@ test("Main can use Schedule across host restarts and source reload with the same
   }
 });
 
+test("a broken notification reference can be repaired by re-enabling the channel or disabling the source", async (t) => {
+  for (const source of ["schedule", "watchdog"]) {
+    const { panel, boot, saved } = await fixture(t, {
+      chat: { ...room, enabled: false },
+      [source]: { package: `@pivot/extension-${source}`, settings: { notify: "chat" } },
+    });
+    await assert.rejects(boot(), /does not exist/);
+    const rows = await panel.list();
+    assert.equal(rows.find((row) => row.id === source)?.enabled, true);
+    assert.equal(rows.find((row) => row.id === "chat")?.enabled, false);
+    const pending = rows.find((row) => row.setup === "notify")!;
+    assert.equal(pending.channels, undefined);
+    await assert.rejects(panel.set(pending.id, { enabled: true }), /repair the extension configuration/);
+    assert.ok(!JSON.stringify(rows).includes("private-bot"));
+    const before = await saved();
+    await assert.rejects(panel.set("tool-bash", { enabled: false }), EntryChangeError);
+    assert.deepEqual(await saved(), before);
+    if (source === "schedule") await panel.set("chat", { enabled: true });
+    else await panel.set(source, { enabled: false });
+    assert.equal((await boot()).channels.has("chat"), source === "schedule");
+    assert.deepEqual((await saved())[source].settings, { notify: "chat" });
+  }
+});
+
 test("a custom channel with implicit provides can receive the first Schedule and Watchdog notifications", async (t) => {
   const channel = { package: "custom-channel", settings: {} };
   const { panel, saved, boot } = await fixture(t, { custom: channel, disabled: { ...channel, enabled: false } });
