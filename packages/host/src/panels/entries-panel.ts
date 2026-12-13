@@ -76,14 +76,13 @@ const scopeOf = (named: unknown, schemaDefault: unknown): { scope?: Scope } =>
 
 /** Builds the Extensions view over one settings file, refusing any change a boot of that file would refuse. */
 export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
-  const importPackage = deps.importPackage ?? ((specifier: string) => import(specifier));
   const file = deps.settings;
   const readRoot = async (): Promise<RawRoot> => (await file.read()) as RawRoot;
 
   async function rows(root: RawRoot): Promise<EntryRow[]> {
     const configured = root.extensions ?? {};
     const merged = withDefaultAgentEntries(configured as Record<string, { package: string; settings: unknown }>) as Record<string, RawEntry>;
-    const loaded = await loadExtensionEntries(merged as never, file.path, importPackage);
+    const loaded = await loadExtensionEntries(merged as never, file.path, deps.importPackage);
     return loaded.map((entry) => {
       const schema = entry.definition.settingsSchema as { properties?: Record<string, { default?: unknown } | undefined> };
       const settings = (entry.settings ?? {}) as Record<string, unknown>;

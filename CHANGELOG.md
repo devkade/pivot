@@ -59,6 +59,11 @@ message says why and which tests or runs stand behind it. Releases are identifie
   change nothing, and 확인함 still closes its Report on the press
   (`packages/console/test/report-tab-close.test.ts`, `packages/e2e/test/console/report-tab-close.e2e.test.ts`).
 
+### Fixed
+
+- The Extensions panel can list and save relative packages that load at startup (#593). `pivot prompts` shows
+  each role's skills even when the skills entry has a custom ID (#603).
+
 ## 0.4.3 — 2026-12-13
 
 ### Added
