@@ -85,6 +85,14 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Withdrawing or editing a queued follow-up leaves the Report unanswered. A Report can retry loading older history,
+  and question documents show the same kind as the Inbox (#614, #604, #561).
+- Reloading a tab restores its own text alongside its held logs. Overlapping edits reserve space for recalled images
+  before withdrawing a message (#629, #615).
+- Area shortcuts follow the desktop skip link. Answers behind a phone drawer count as unread until Main is visible
+  again (#584, #585).
+- Canceling a refused restart clears its pause marker (#622). AI model usage keeps recorded totals across pending
+  polls and thrown failures (#633). Main computes its compaction start with the model's reserve and recent context (#600).
 - The Extensions panel can list and save relative packages that load at startup (#593). `pivot prompts` shows
   each role's skills even when the skills entry has a custom ID (#603).
 - A ready Report can no longer finish a later Assignment while its done-when check runs. Invalid submissions skip the
