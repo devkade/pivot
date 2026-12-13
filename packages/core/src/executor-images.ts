@@ -1,7 +1,7 @@
 import { AgentDoc, type ConversationId } from "@earendil-works/pi-durable";
 import { CTX } from "./ctx.ts";
 import { fitImage } from "@earendil-works/pi-durable/images/fit";
-import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
+import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
 import type { ExecutorImage, ExecutorInput, ImageRef } from "@pivot/extension-api";
 import { attachmentOf } from "./attachment.ts";
@@ -16,7 +16,7 @@ export async function executorInput(rt: Runtime, ticket: TicketInput, text: stri
   const selected = (lane === undefined ? undefined : (await rt.harness.snapshot(AgentDoc, lane, CTX))?.model) ?? executor?.model;
   const model = selected === undefined ? undefined : models.getModel(selected.provider, selected.modelId);
   const limits = imageLimits(model);
-  let processor: Awaited<ReturnType<typeof createNodePhotonImages>> | undefined;
+  let processor: Awaited<ReturnType<typeof createNodePiImages>> | undefined;
   const images: ExecutorImage[] = [];
   const notes: string[] = [];
   for (const ref of refs) {
@@ -27,7 +27,7 @@ export async function executorInput(rt: Runtime, ticket: TicketInput, text: stri
     }
     if (stored.width > limits.maxWidth || stored.height > limits.maxHeight || stored.base64Length > limits.maxBytes) {
       // Only an Executor with narrower limits needs another decode. The shared original remains unchanged.
-      processor ??= await createNodePhotonImages();
+      processor ??= await createNodePiImages();
       const fitted = await fitImage(new Uint8Array(Buffer.from(stored.data, "base64")), stored.mimeType, limits, processor);
       if (fitted.kind === "omitted") notes.push(`(image omitted, ref ${ref.ref}: ${fitted.note})`);
       else {

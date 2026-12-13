@@ -98,7 +98,7 @@ function phaseOf(telemetry: InMemoryTelemetryContext): RecordedTelemetrySpan {
 
 test("a model call is one pi.ai.request span with the terminal usage, cost and stop, under the caller's span", async () => {
   const message = { ...fauxAssistantMessage("hi", { responseId: "stub-response" }), usage };
-  const models = withRequestTelemetry(scripted(message), "1.7.0");
+  const models = withRequestTelemetry(scripted(message));
   const telemetry = new InMemoryTelemetryContext();
 
   // The caller's span stands where Durable's `pi.durable.phase` span stands: `options.telemetry` is a span, not a root.
@@ -143,7 +143,7 @@ test("a model call is one pi.ai.request span with the terminal usage, cost and s
 // copies the labels onto the request span, and the role onto the metrics, so Main's and an Executor's requests and each
 // Ticket's are told apart without joining responses to conversations.
 test("a request the core labelled carries its role, conversation and Ticket; the metrics carry the role only", async () => {
-  const models = withRequestTelemetry(scripted({ ...fauxAssistantMessage("hi"), usage }), "1.7.0");
+  const models = withRequestTelemetry(scripted({ ...fauxAssistantMessage("hi"), usage }));
   const telemetry = new InMemoryTelemetryContext();
   await telemetry.startSpan({ name: "pi.durable.phase" }, (phase: TelemetrySpan) => {
     labelRequest(phase, { "pivot.role": "executor", "pivot.conversation": 7, "pivot.ticket": "abc123" });

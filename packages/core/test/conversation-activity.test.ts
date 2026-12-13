@@ -21,5 +21,5 @@ test("conversation activity follows the run and top-level tool, never nested-cal
 test("post-run work, blocking compaction and model retries are waiting, not thinking", () => {
   assert.equal(conversationActivityOf({ run: { ...run, afterRun: {} } })?.kind, "waiting");
   assert.equal(conversationActivityOf({ run, compactions: [{ taskId: 3 as TaskId<CompactionResult>, trigger: "manual", blocking: true, attempt: 1 }] })?.kind, "waiting");
-  assert.equal(conversationActivityOf({ run, generation: { attempt: 1, retry: { at: 1000, error: "retry" } } })?.kind, "waiting");
+  assert.equal(conversationActivityOf({ run, generation: { attempt: 1, retry: { from: 1, at: 1000, error: "retry" } } })?.kind, "waiting");
 });
