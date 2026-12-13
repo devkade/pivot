@@ -33,6 +33,11 @@ export interface SurfaceExtension extends ExtensionBase {
 export interface Delivery {
   // Stable per delivered message: submitting the same key twice runs nothing twice.
   readonly key: string;
+  // How this handoff reaches a turn that is still going, when the core has a say: `steer` joins the run at its next
+  // request, `followUp` waits for the run to end. The core sets it from the person's own choice (`input.mode`), and an
+  // Executor that runs a Durable conversation passes it to that conversation's submit.
+  // Absent: the Executor's own rule, which for a conversation joins the running turn.
+  readonly whenBusy?: "steer" | "followUp";
 }
 
 // `start` resolves once the Assignment is running, not when it ends; results come back later through

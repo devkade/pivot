@@ -28,7 +28,7 @@ export interface FakeExecutor extends ExecutorAPI {
   // Resolves when every started run has reported everything or was stopped.
   settle(): Promise<void>;
   readonly started: readonly Assignment[];
-  readonly delivered: readonly { readonly ticketId: string; readonly input: ExecutorInput; readonly key: string }[];
+  readonly delivered: readonly { readonly ticketId: string; readonly input: ExecutorInput; readonly key: string; readonly whenBusy?: "steer" | "followUp" }[];
   readonly stopCalls: readonly string[];
   readonly reportFailures: readonly unknown[];
   // A new extension object over the same backing runs, as after a reopen: it knows which Assignments already run there.
@@ -73,7 +73,7 @@ function newBacking() {
     stopped: new Set<string>(),
     running: new Set<Promise<void>>(),
     started: [] as Assignment[],
-    delivered: [] as { ticketId: string; input: ExecutorInput; key: string }[],
+    delivered: [] as { ticketId: string; input: ExecutorInput; key: string; whenBusy?: "steer" | "followUp" }[],
     stopCalls: [] as string[],
     reportFailures: [] as unknown[],
   };
@@ -157,7 +157,9 @@ function buildExecutor(name: string, description: string, maxSessions: number, b
       const key = `${ticketId}:${delivery.key}`;
       if (deliveredKeys.has(key)) return;
       deliveredKeys.add(key);
-      delivered.push({ ticketId, input, key: delivery.key });
+      // A pane driver never joins a run that is going, so the mode is only what the core asked for, kept so a test can
+      // read it: the Executor does not act on it.
+      delivered.push({ ticketId, input, key: delivery.key, ...(delivery.whenBusy === undefined ? {} : { whenBusy: delivery.whenBusy }) });
       runNext(ticketId, context);
     },
 
