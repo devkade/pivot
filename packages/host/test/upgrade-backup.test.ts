@@ -35,7 +35,8 @@ function fixture(t: TestContext) {
   const backups = join(state, "backups");
   async function boot(onPrepared = () => {}, root = release) {
     const child = fork(join(root, "packages/host/src/main.ts"), [], {
-      env: { HOME: home, PATH: process.env.PATH, PIVOT_HOME: home, PI_CODING_AGENT_DIR: pi, PIVOT_SUPERVISOR_PROTOCOL: "1" }, silent: true, execArgv: [], timeout: 30_000,
+      env: { HOME: home, PATH: process.env.PATH, PIVOT_HOME: home, PI_CODING_AGENT_DIR: pi, PIVOT_SUPERVISOR_PROTOCOL: "1",
+        PIVOT_PROCESS_START: JSON.stringify({ generation: 1, cause: "first" }), PIVOT_PUBLIC_PORT: "4444" }, silent: true, execArgv: [], timeout: 30_000,
     });
     let output = "";
     let ready = false;
@@ -158,7 +159,12 @@ test("the offline checkout command requires explicit consent and a retained read
 
 test("only a supervised installed candidate opens a rehearsed upgrade and marks admission", async (t) => {
   const f = fixture(t);
-  const target = join(f.backups, "release");
+  const target = join(f.backups, "releases/v1.0.0");
+  const lock = join(f.backups, ".install-lock");
+  const dist = join(target, "packages/console/dist");
+  mkdirSync(lock, { recursive: true });
+  mkdirSync(dist, { recursive: true });
+  writeFileSync(join(dist, "app.js"), "console.log(1)");
   const host = "packages/host";
   mkdirSync(join(target, host), { recursive: true });
   cpSync(join(f.release, host, "src"), join(target, host, "src"), { recursive: true });
@@ -166,13 +172,15 @@ test("only a supervised installed candidate opens a rehearsed upgrade and marks 
     symlinkSync(join(f.release, name), join(target, name), "dir");
   }
   for (const name of ["package.json", "packages/host/package.json", "pnpm-lock.yaml"]) cpSync(join(f.release, name), join(target, name));
-  writeFileSync(join(target, "pivot-release.json"), JSON.stringify({ tag: "v1.0.0" }));
+  const commit = "a".repeat(40);
+  writeFileSync(join(target, "pivot-release.json"), JSON.stringify({ tag: "v1.0.0", commit }));
   await f.prepare(true, target);
   f.start(target);
   assert.throws(() => beginOpen(f.state, target, false), /Unfinished/);
   assert.throws(() => beginOpen(f.state, f.release, true), /Unfinished/);
   const result = await f.boot(() => {}, target);
   assert.ok(result.ready, result.output);
+  assert.equal(readFileSync(join(lock, "ready"), "utf8"), `v1.0.0 ${commit}`);
   assert.equal(scalar(f.path), 3);
   assert.equal(JSON.parse(readFileSync(join(f.state, "update-recovery.json"), "utf8")).phase, "resumed");
 });
