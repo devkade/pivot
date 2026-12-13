@@ -88,6 +88,8 @@ export { reportOf } from "./report-entry.ts";
 export { watchdogReaderOf } from "./watchdogs.ts";
 export type { FailedReceipt, PendingReceipt, PivotStatus, StatusOptions, ThreadLastTrigger } from "./status.ts";
 export type { BuiltinExecutorOptions, ExecutorEntryOptions, LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./runtime.ts";
-/** The settings file's `input.mode`: how a person's own message reaches a turn that is already going. */
-export type { InputMode } from "./input-mode.ts";
+/** The settings file's `input.mode`, and one message's own pick of it: how a person's message reaches a running turn. */
+export type { InputChoice, InputMode } from "./input-mode.ts";
+/** The three values a message's `mode` may name, in the order a surface offers them. */
+export { INPUT_CHOICES } from "./input-mode.ts";
 export type { TicketWorkspace, Workspaces, DoneChecks, DoneCheckResult } from "./options.ts";

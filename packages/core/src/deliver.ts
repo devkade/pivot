@@ -9,7 +9,7 @@ import { CoreError } from "./errors.ts";
 import { executorContextFor } from "./executor-context.ts";
 import { replyMessageId, threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { executorInput } from "./executor-images.ts";
-import { whenBusyOf } from "./input-mode.ts";
+import { modeFor, whenBusyOf } from "./input-mode.ts";
 import { type DeliveryContext, type ResumedAfter, answerText, deliveryText, openQuestionsLine, resumeText } from "./messages.ts";
 import { deliverReceipt } from "./outbox.ts";
 import { createNextPeriod } from "./period.ts";
@@ -302,8 +302,9 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
               ...(trigger.images?.length ? { images: trigger.images.map((image) => ({ ...image })) } : {}),
               at: now,
               ...(answered === undefined ? {} : { answers: [...answered] }),
-              // The person's own message: `input.mode` as it stands now, read here so a crash's re-drive repeats it.
-              whenBusy: whenBusyOf(rt.options.inputMode),
+              // The person's own message: this message's choice or `input.mode` as it stands now, read here so a crash's
+              // re-drive repeats it.
+              whenBusy: whenBusyOf(modeFor(input.inputMode, rt.options.inputMode)),
               ...record,
             });
             kind = "live";

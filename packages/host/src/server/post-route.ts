@@ -1,7 +1,7 @@
 // The POST routes, as one table: each row's path pattern and the request it builds, in the order the parser tries them.
 // The rows that carry an id in the path come before the plain ones, and the body's fields are read here rather than in
 // the parser, so what a route accepts is what its row says.
-import type { InboxReportRef, InputMode } from "@pivot/core";
+import { INPUT_CHOICES, type InboxReportRef, type InputChoice, type InputMode } from "@pivot/core";
 import { INPUT_MODES, THINKING_LEVELS } from "../config.ts";
 import type { ModelChoice } from "../config.ts";
 import { ROLES, type Role } from "../panels/models-panel.ts";
@@ -52,6 +52,17 @@ function modelChange(body: Args): Request {
     throw new RequestError("invalid_input", "model must name {provider, model}; a role's model is never cleared");
   }
   return { kind: "model", role: role as Role, ...(model === undefined ? {} : { model }), ...(thinkingLevel === undefined ? {} : { thinkingLevel }) };
+}
+
+/**
+ * The `mode` a message route names: `queue` or `steer` for this one message, or `other` for the mode the settings file does
+ * not use (the console's Option+Enter). Absent: the person's setting.
+ */
+function messageModeField(body: Args): InputChoice | undefined {
+  const mode = body.mode;
+  if (mode === undefined) return undefined;
+  if (typeof mode !== "string" || !(INPUT_CHOICES as readonly string[]).includes(mode)) throw new RequestError("invalid_input", `mode must be one of ${INPUT_CHOICES.join(", ")}`);
+  return mode as InputChoice;
 }
 
 /** The `mode` a POST /api/input names: one of the two modes the settings file accepts. */
@@ -150,6 +161,7 @@ const POST_ROUTES: readonly PostRoute[] = [
       const images = imageFields(body);
       const ticketId = optionalTextField(body, "ticketId", BOUNDS.id);
       const report = reportRefField(body);
+      const mode = messageModeField(body);
       if (report !== undefined && ticketId === undefined) throw new RequestError("invalid_input", "report needs the ticketId it belongs to");
       return {
         kind: "say",
@@ -158,26 +170,35 @@ const POST_ROUTES: readonly PostRoute[] = [
         clientMessageId: textField(body, "clientMessageId", BOUNDS.id),
         ...(ticketId === undefined ? {} : { ticketId }),
         ...(report === undefined ? {} : { report }),
+        ...(mode === undefined ? {} : { mode }),
       };
     },
   },
   {
     pattern: /^\/api\/deliver$/,
-    build: (_match, _query, body) => ({
-      kind: "deliver",
-      ticketId: textField(body, "ticketId", BOUNDS.id),
-      text: textField(body, "text", BOUNDS.text),
-      clientMessageId: textField(body, "clientMessageId", BOUNDS.id),
-    }),
+    build: (_match, _query, body) => {
+      const mode = messageModeField(body);
+      return {
+        kind: "deliver",
+        ticketId: textField(body, "ticketId", BOUNDS.id),
+        text: textField(body, "text", BOUNDS.text),
+        clientMessageId: textField(body, "clientMessageId", BOUNDS.id),
+        ...(mode === undefined ? {} : { mode }),
+      };
+    },
   },
   {
     pattern: /^\/api\/answer$/,
-    build: (_match, _query, body) => ({
-      kind: "answer",
-      ticketId: textField(body, "ticketId", BOUNDS.id),
-      answers: answersField(body),
-      clientMessageId: textField(body, "clientMessageId", BOUNDS.id),
-    }),
+    build: (_match, _query, body) => {
+      const mode = messageModeField(body);
+      return {
+        kind: "answer",
+        ticketId: textField(body, "ticketId", BOUNDS.id),
+        answers: answersField(body),
+        clientMessageId: textField(body, "clientMessageId", BOUNDS.id),
+        ...(mode === undefined ? {} : { mode }),
+      };
+    },
   },
   {
     pattern: /^\/api\/agent$/,

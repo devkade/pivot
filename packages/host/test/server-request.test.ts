@@ -235,6 +235,21 @@ test("parseRequest: the Input view reads and writes the one key it owns, and ref
   assert.equal(refused({}), "invalid_input");
 });
 
+test("parseRequest: a message names its own mode, or `other` for the opposite of the setting", () => {
+  assert.deepEqual(post("/api/say", { text: "hi", clientMessageId: "m1", mode: "steer" }), { ok: true, request: { kind: "say", text: "hi", clientMessageId: "m1", mode: "steer" } });
+  assert.deepEqual(post("/api/deliver", { ticketId: "t-1", text: "hi", clientMessageId: "m1", mode: "other" }), {
+    ok: true,
+    request: { kind: "deliver", ticketId: "t-1", text: "hi", clientMessageId: "m1", mode: "other" },
+  });
+  assert.deepEqual(post("/api/answer", { ticketId: "t-1", answers: [{ questionId: "q1", text: "x" }], clientMessageId: "m1", mode: "queue" }), {
+    ok: true,
+    request: { kind: "answer", ticketId: "t-1", answers: [{ questionId: "q1", text: "x" }], clientMessageId: "m1", mode: "queue" },
+  });
+  assert.equal(post("/api/say", { text: "hi", clientMessageId: "m1" }).ok, true, "a message without one takes the settings file's mode");
+  const refused = post("/api/deliver", { ticketId: "t-1", text: "hi", clientMessageId: "m1", mode: "later" });
+  assert.equal(refused.ok === false ? refused.error.code : "accepted", "invalid_input");
+});
+
 // The route table, as a table: every route a person has, in one place. The parser may be split across files, but this
 // list is what a reader checks against `WRITES` — a Record over every kind, so a new kind fails here until it has a row.
 // A split that drops a route, or lets a broader pattern shadow a narrower one, fails this test.

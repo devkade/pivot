@@ -43,8 +43,8 @@ export function ViewBody({ view, area }: { readonly view: View | undefined; read
 }
 
 /**
- * Main, in whichever area holds it: its head (how many follow-up requests went out, the stop button, and that 확인함 sends
- * nothing here), its conversation and its composer. v29p had this head on the right sidebar alone; a Main tab needs it
+ * Main, in whichever area holds it: its head (the stop button, and that 확인함 sends nothing here), its conversation and
+ * its composer. v29p had this head on the right sidebar alone; a Main tab needs it
  * wherever it is.
  */
 function MainBody() {
@@ -52,7 +52,6 @@ function MainBody() {
     <div className="main-tab flex min-h-0 flex-1 flex-col">
       <div className="rhead mainbar-head flex flex-none items-center gap-2 px-3 pt-2 pb-1">
         <h2 className="mainbar-title m-0 text-sm font-semibold whitespace-nowrap text-ink">Main</h2>
-        <FollowUps />
         <span className="flex-1" />
         <StopMain withMain />
         <span className="rhead-sub truncate font-mono text-xs text-faint">확인함은 오지 않음</span>
@@ -66,13 +65,6 @@ function MainBody() {
       </div>
     </div>
   );
-}
-
-/** How many follow-up requests this page sent Main from a Report's document, as v29p's head counts them. */
-function FollowUps() {
-  const { state } = useStore("follow-ups");
-  if (state.followUps === 0) return null;
-  return <span className="follow-ups flex-none rounded-full bg-[color-mix(in_oklch,var(--brand)_14%,transparent)] px-2 text-xs leading-5 text-brand">{`후속 요청 ${state.followUps}`}</span>;
 }
 
 /** The next decision and result, with enough context to act before opening them. Its own rows open in the centre. */

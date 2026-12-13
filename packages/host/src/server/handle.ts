@@ -1,5 +1,5 @@
 import { clampThinkingLevel, getSupportedThinkingLevels, type Models } from "@earendil-works/pi-ai";
-import type { ConsoleCore, ConversationRef } from "@pivot/core";
+import type { ConsoleCore, ConversationRef, InputChoice } from "@pivot/core";
 import { imageLimits, type ImageLimits, type ImageProcessor } from "@earendil-works/pi-durable/tools";
 import { decodeImageData, prepareImage, entryId, threadKey, type EntryId, type PublicReply, type WebhookRequest, type WebhookTrigger } from "@pivot/extension-api";
 import { EntryChangeError, type EntriesPanel } from "../panels/entries-panel.ts";
@@ -51,6 +51,14 @@ export interface HandleDeps {
   // What `POST /api/update` does: the apply behind the chip's button, then the restart a person chose (update-apply.ts).
   // Absent: the route answers `unavailable`, the way a host without the check answers the read.
   readonly updateAction?: (action: UpdateAction) => Promise<UpdateReply>;
+}
+
+/**
+ * A message's own mode, as `receive` takes it: one field of the call, so every route that carries a person's words names it
+ * the same way, and a route without one leaves the settings file's `input.mode` to decide.
+ */
+function modeOption(mode: InputChoice | undefined): { readonly inputMode?: InputChoice } {
+  return mode === undefined ? {} : { inputMode: mode };
 }
 
 // What a Receipt closed through the HTTP API records as `dismissedBy`: the route admits only a person (AUTH).
@@ -146,17 +154,20 @@ async function handleSay(request: Extract<Request, { kind: "say" }>, deps: Handl
     if (!own || report !== undefined) text = `About Ticket ${request.ticketId}${which}:\n${text}`;
   }
   return json(
-    await core.receive({
-      source,
-      triggerId: request.clientMessageId,
-      threadKeys: [threadKey(thread)],
-      author: { id: SOURCE_EXTENSION },
-      text,
-      addressed: true,
-      receivedAt: now(),
-      raw: {},
-      ...(images.length === 0 ? {} : { images }),
-    }),
+    await core.receive(
+      {
+        source,
+        triggerId: request.clientMessageId,
+        threadKeys: [threadKey(thread)],
+        author: { id: SOURCE_EXTENSION },
+        text,
+        addressed: true,
+        receivedAt: now(),
+        raw: {},
+        ...(images.length === 0 ? {} : { images }),
+      },
+      modeOption(request.mode),
+    ),
   );
 }
 
@@ -177,7 +188,7 @@ async function handleDeliver(request: Extract<Request, { kind: "deliver" }>, nee
       receivedAt: now(),
       raw: {},
     },
-    { deliverTo: request.ticketId },
+    { deliverTo: request.ticketId, ...modeOption(request.mode) },
   );
   const after = await core.read({ kind: "ticket", ticketId: request.ticketId });
   return json({ ...received, ticketId: request.ticketId, status: (after ?? before).status });
@@ -202,7 +213,7 @@ async function handleAnswer(request: Extract<Request, { kind: "answer" }>, need:
       receivedAt: now(),
       raw: {},
     },
-    { deliverTo: request.ticketId, answers: request.answers.map((answer) => answer.questionId) },
+    { deliverTo: request.ticketId, answers: request.answers.map((answer) => answer.questionId), ...modeOption(request.mode) },
   );
   const after = await core.read({ kind: "ticket", ticketId: request.ticketId });
   return json({ ...received, ticketId: request.ticketId, status: (after ?? before).status });

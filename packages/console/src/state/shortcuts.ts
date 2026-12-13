@@ -31,6 +31,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   shortcut("pin-tab", "현재 탭 고정", "탭", "global", [], []),
   shortcut("jobs", "작업 목록 열기", "보기", "global", [], []),
   shortcut("send", "보내기", "메시지 작성", "composer", ["↵"], [key("Enter")], { risk: "send", condition: "Composer can submit" }),
+  shortcut("send-other", "이번 메시지만 반대 방식으로 보내기 (기본이 queue면 steer)", "메시지 작성", "composer", ["alt", "↵"], [key("Enter", { alt: true })], { risk: "send", condition: "Composer can submit" }),
   shortcut("newline", "줄바꿈", "메시지 작성", "composer", ["⇧", "↵"], [key("Enter", { shift: true })], { repeat: true }),
   shortcut("slash", "명령 목록 (입력란 맨 앞에서)", "메시지 작성", "composer", ["/"], [key("/")], { condition: "Draft begins with /" }),
   shortcut("stop", "Main 실행 중지 (Main 입력란에서, 실행 중일 때)", "메시지 작성", "composer", ["esc"], [key("Escape")], { risk: "stop", condition: "Main is running and no overlay or slash menu is open" }),

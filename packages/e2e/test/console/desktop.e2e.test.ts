@@ -538,9 +538,12 @@ test("shortcut guards protect native editing, composition, consumed keys and the
   }, { init, consumed });
   try {
     await page.locator(input).waitFor();
-    for (const init of [{ ctrlKey: true, code: "KeyW" }, { altKey: true, code: "KeyM" }, { key: "Enter", metaKey: true }, { key: "Enter", ctrlKey: true }, { key: "Enter", altKey: true }]) {
+    // Modified keys stay the browser's, with the one exception the composer claims on purpose: Option+Enter sends this
+    // message with the mode the setting does not use (the field is empty here, so the press sends nothing).
+    for (const init of [{ ctrlKey: true, code: "KeyW" }, { altKey: true, code: "KeyM" }, { key: "Enter", metaKey: true }, { key: "Enter", ctrlKey: true }]) {
       assert.equal(await dispatch(input, init), false, "the textarea keeps modified editing keys");
     }
+    assert.equal(await dispatch(input, { key: "Enter", altKey: true }), true, "Option+Enter is the one modified key the composer takes");
     assert.equal(await dispatch(tab, { key: "Tab", shiftKey: true }), false, "reverse Tab outside the composer stays native");
     for (const guard of [{ isComposing: true }, { keyCode: 229 }, { repeat: true }]) {
       assert.equal(await dispatch(tab, { ctrlKey: true, code: "KeyW", ...guard }), false);

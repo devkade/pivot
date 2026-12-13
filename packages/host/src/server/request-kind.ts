@@ -1,7 +1,7 @@
 // What a person's HTTP request becomes: the Request union, and the two Records over its kinds that say what each one may
 // do. The parser (request.ts) and the two route tables (get-route.ts, post-route.ts) both read this module, so a table
 // can name the union without the union's module importing a table back.
-import type { ConversationRef, InboxAction, InboxReportRef, InputMode, TicketStatus } from "@pivot/core";
+import type { ConversationRef, InboxAction, InboxReportRef, InputChoice, InputMode, TicketStatus } from "@pivot/core";
 import type { EntryId, WebhookRoute } from "@pivot/extension-api";
 import type { THINKING_LEVELS } from "../config.ts";
 import type { ModelChoice } from "../config.ts";
@@ -58,10 +58,19 @@ export type Request =
   // A person stops one Ticket for good: the core's `stop`, the call Main's stop_ticket makes.
   | { readonly kind: "stop-ticket"; readonly ticketId: string }
   // A message to Main, optionally about one Ticket and, from a Report's own document, about that one Report of it.
-  | { readonly kind: "say"; readonly text: string; readonly images?: readonly { readonly data: string; readonly mimeType: string }[]; readonly clientMessageId: string; readonly ticketId?: string; readonly report?: InboxReportRef }
-  | { readonly kind: "deliver"; readonly ticketId: string; readonly text: string; readonly clientMessageId: string }
+  | {
+      readonly kind: "say";
+      readonly text: string;
+      readonly images?: readonly { readonly data: string; readonly mimeType: string }[];
+      readonly clientMessageId: string;
+      readonly ticketId?: string;
+      readonly report?: InboxReportRef;
+      // This one message's own mode (`input.mode`), or `other` for the opposite of the setting: the console's Option+Enter.
+      readonly mode?: InputChoice;
+    }
+  | { readonly kind: "deliver"; readonly ticketId: string; readonly text: string; readonly clientMessageId: string; readonly mode?: InputChoice }
   // A person answers an Interview card without a Main turn: the ids close and one message reaches the Executor.
-  | { readonly kind: "answer"; readonly ticketId: string; readonly answers: readonly { readonly questionId: string; readonly text: string }[]; readonly clientMessageId: string }
+  | { readonly kind: "answer"; readonly ticketId: string; readonly answers: readonly { readonly questionId: string; readonly text: string }[]; readonly clientMessageId: string; readonly mode?: InputChoice }
   | {
       readonly kind: "configure";
       readonly conversation: ConversationRef;

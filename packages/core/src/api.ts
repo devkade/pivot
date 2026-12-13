@@ -14,6 +14,7 @@
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { BlockEvent, HealthEntry, ImageRef, Report, StoredReportPicture, ReportState, ReportSurface, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
 import type { AbortCompactionResult, ClearInput, ClearResult, CompactInput, CompactionStatus, CompactResult, ConversationRef } from "./api-conversation.ts";
+import type { InputChoice, InputMode } from "./input-mode.ts";
 
 export type * from "./api-conversation.ts";
 
@@ -88,6 +89,12 @@ export interface ReceiveOptions {
    * closes nothing twice; an id that is not open is `invalid_input`.
    */
   readonly answers?: readonly string[];
+  /**
+   * This one message's own pick of how it reaches a turn that is already going (`input.mode`): `queue` or `steer`, or
+   * `other` for the mode the setting does not use, which is what the console's Option+Enter sends. Absent: the setting.
+   * It rides with the delivery to a Ticket exactly as with the relay to Main, so both surfaces obey one choice.
+   */
+  readonly inputMode?: InputChoice;
 }
 
 /** @slice S1a */
@@ -102,6 +109,11 @@ export interface ReceiveResult {
    * retrying caller gets the same answer without a second hand-over.
    */
   readonly delivery?: DeliverResult["result"];
+  /**
+   * The mode this message took, so the page can say what it is waiting for: present when this call relayed it to Main or
+   * handed it to a Ticket, absent on a repeat (nothing new was admitted) and on a filtered or cleared Trigger.
+   */
+  readonly inputMode?: InputMode;
 }
 
 /** @slice S1a */
@@ -184,6 +196,8 @@ export interface DeliverInput {
    * POINTS_AT_TEXT_MAX characters) and stores the link. It must have been received; otherwise `invalid_input`.
    */
   readonly pointsAt?: { readonly source: SourceInstance; readonly triggerId: string };
+  /** This delivery's own pick of how it reaches a running turn, as `ReceiveOptions.inputMode`; absent: the setting. */
+  readonly inputMode?: InputChoice;
 }
 
 /** @slice S4 */

@@ -4,7 +4,7 @@
 
 import { conversationParam, mainInSight, viewKey, viewOfKey } from "../store.ts";
 import { answerWords } from "../status.ts";
-import type { Entry, Page, StreamingAnswer, StreamingEvent, View } from "../types.ts";
+import type { ConversationState, Entry, Page, StreamingAnswer, StreamingEvent, View } from "../types.ts";
 import { setConnected } from "./connection.ts";
 import { message, type Context, type Holder } from "./context.ts";
 import { refreshTickets } from "./lists.ts";
@@ -24,10 +24,34 @@ function clearSendDestination(ctx: Context, view: View): void {
   }
 }
 
+/**
+ * Drops the waiting rows whose message the conversation has now taken: an entry that is the person's own words carries
+ * them, and the oldest row that matches goes, so two identical messages are cleared in the order they were sent.
+ */
+function takePending(conversation: ConversationState, entries: readonly Entry[]): boolean {
+  const pending = conversation.pending;
+  if (pending === undefined || pending.length === 0) return false;
+  const taken = new Set<string>();
+  for (const entry of entries) {
+    if (entry.kind === "assistant" || entry.kind === "tool_call" || entry.kind === "tool_result" || entry.report !== undefined) continue;
+    const text = entry.text ?? "";
+    const hit = pending.find((each) => !taken.has(each.id) && text.includes(each.text));
+    if (hit !== undefined) taken.add(hit.id);
+  }
+  if (taken.size === 0) return false;
+  const left = pending.filter((each) => !taken.has(each.id));
+  if (left.length === 0) delete conversation.pending;
+  else conversation.pending = left;
+  return true;
+}
+
 export function addEntries(ctx: Context, view: View, entries: readonly Entry[], live = false): void {
   const conversation = conversationIn(ctx.state, view);
   conversation.loaded = true;
   conversation.error = undefined;
+  // A message this page sent is no longer waiting once the conversation holds it, whichever path brought it in (a live
+  // entry, or the history a reconnect read back).
+  takePending(conversation, entries);
   for (const entry of entries) conversation.entries.set(entry.id, { ...entry, role: roleOfView(view) });
   // A live answer replaces the provisional row even if the clear frame is lost with the connection. A history page may
   // sit before the answer being written, so loading older messages must not take it away.
