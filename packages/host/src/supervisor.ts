@@ -116,8 +116,26 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
   let reloadId = 0;
   const reloads = new Map<number, (message: ChildMessage) => void>();
 
+  // The gate can already have advanced the checkout. Never let the normal crash
+  // policy launch it while a handover owns the running process.
+  let owner: Running | undefined;
   const queue = (step: () => Promise<void>): Promise<void> => {
-    work = work.then(step).catch((error: unknown) => deps.logError(`pivot-supervisor: ${error instanceof Error ? error.message : String(error)}`));
+    work = work.then(async () => {
+      owner = running?.ready ? running : undefined;
+      try {
+        await step();
+      } finally {
+        const previous = owner;
+        owner = undefined;
+        if (previous && !running && !stopped && !halted) {
+          halted = true;
+          const diagnostics = `process ${previous.generation} exited during preparation. Handover stopped. Recovery files: ${deps.handover?.backup ?? "unknown"}`;
+          deps.logError(diagnostics);
+          deps.proxy?.stall({ kind: "failed", diagnostics });
+          await deps.handover?.record("failed", previous.generation, { ok: false, output: diagnostics }, diagnostics);
+        }
+      }
+    }).catch((error: unknown) => deps.logError(`pivot-supervisor: ${error instanceof Error ? error.message : String(error)}`));
     return work;
   };
 
@@ -200,6 +218,10 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       resolve({ type: "reload-result", id, outcome: "restart", detail: "the process exited" });
     }
     if (entry.stopping || stopped) return;
+    if (owner === entry) {
+      deps.proxy?.hold();
+      return;
+    }
     if (exit.code === CONFIG_EXIT_CODE) {
       waitingForChange = true;
       const line = `pivot-supervisor: process ${entry.generation} stopped on its settings (${how}); waiting for a change`;
@@ -253,7 +275,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     // Nothing is serving, so there is nothing to overlap with: start one and hold the port until it opens.
     if (old && !old.ready) return;
     if (old === undefined) {
-      if (!(await publish(gate))) return;
+      if (owner || !(await publish(gate))) return;
       deps.proxy?.hold();
       await stopChild(deps, old);
       if (stopped) return;
@@ -290,23 +312,29 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       if (changeBlocked(reason)) throw new Error("handover paused");
       await record("draining", old.generation);
       if (next !== candidate || running !== old || changeBlocked(reason)) throw new Error("candidate changed during preparation");
+      deps.proxy?.hold();
       old.drain = { id, resolve: drained.resolve };
       old.child.send({ type: "drain", id });
       if (!await bounded(drained.promise) || next !== candidate || running !== old || changeBlocked(reason)) throw new Error("drain failed or cancelled");
-      deps.proxy?.hold();
       await record("releasing", old.generation);
       if (next !== candidate || running !== old || changeBlocked(reason)) throw new Error("handover cancelled");
     } catch (error) {
-      if (old.drain) old.child.send({ type: "resume", id });
-      if (!stopped && running === old && old.drain) route(old);
+      if (!stopped && running === old && old.drain) {
+        old.child.send({ type: "resume", id });
+        route(old);
+      }
       await stopChild(deps, candidate);
-      deps.logError(`handover cancelled: ${String(error)}`);
-      await record("cancelled", old.generation, String(error));
-      return;
+      if (stopped) return;
+      if (running === old) {
+        deps.logError(`handover cancelled: ${String(error)}`);
+        await record("cancelled", old.generation, String(error));
+        return;
+      }
+      // Only the exit listener clears running. Recovery below can now take ownership.
     } finally {
       delete old.drain;
     }
-    const result = await release(deps, old);
+    const result = running === old ? await release(deps, old) : "failed";
     if (stopped) return;
     if (result === "unknown") {
       await stopChild(deps, candidate);

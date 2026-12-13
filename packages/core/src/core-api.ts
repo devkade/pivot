@@ -70,7 +70,9 @@ export function createApi(
       new Promise<boolean>((resolve) => setImmediate(() => resolve(false))),
     ]);
   }
-  return { api: entryPoints(runtime, guarded, admit), guarded, admit };
+  // Tool calls of an admitted turn (including Durable replay) can finish during a drain.
+  // Only the external API starts new work. Both paths participate in the same count.
+  return { api: entryPoints(runtime, guarded, admit), continuation: entryPoints(runtime, guarded, guarded), guarded, admit };
 }
 
 // Every entry point, each run through `guarded`; the bodies live in one module per concept.

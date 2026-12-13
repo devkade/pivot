@@ -55,10 +55,10 @@ function world(dir: string, publicPort: number) {
   const names: string[] = [];
   const lines: string[] = [];
   let failNext = false;
-  const spawn = (): ChildProcess => {
+  const spawn = ({ cause }: { cause: string }): ChildProcess => {
     const name = `generation ${names.length + 1}`;
     names.push(name);
-    const args = ["--dir", dir, "--name", name, ...(failNext ? ["--fail-prepare"] : [])];
+    const args = ["--dir", dir, "--name", name, ...(cause === "swap" ? ["--standby"] : []), ...(failNext ? ["--fail-prepare"] : [])];
     failNext = false;
     const child = fork(CHILD, args, { stdio: ["ignore", "inherit", "inherit", "ipc"], env: { ...process.env, PIVOT_PUBLIC_PORT: String(publicPort) } });
     const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) =>
