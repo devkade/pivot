@@ -82,6 +82,8 @@ test("a Ticket with a workspace starts its Executor in the prepared worktree, wi
       const prompt = (await pivot.probe.executorPrompt(ticketId)) ?? "";
       assert.match(prompt, new RegExp(`work directory is ${cwd}\\.`), "the work directory line names the worktree");
       assert.match(prompt, new RegExp(`git worktree of /src/repo on branch pivot/repo-fix-${ticketId}, made from origin/dev`));
+      // A worktree Ticket's prompt carries its language once, beside the role text and before the directory and the rules.
+      assert.equal(prompt.split("Report language: English (en).").length - 1, 1, "the Ticket's language is named once");
       assert.ok(prompt.endsWith("# Instance context\n\n## Project rules\n(/src/repo/AGENTS.md)\n\n> repo rules"), "the rules follow the instance context");
     } finally {
       await pivot.stop();
