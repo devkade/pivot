@@ -73,6 +73,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - A ready Report can no longer finish a later Assignment while its done-when check runs. Invalid submissions skip the
   command, and after five refusals the next submission keeps the fifth result. Main distinguishes Pivot's measurement
   from the Executor's evidence, which can quote malformed diagrams verbatim (#594, #598, #592).
+- The console keeps long pastes across reloads and warns when storage is full. Switching to a question answer keeps
+  unsupported attachments in the draft. Image pastes share one message limit, show partial refusals, and leave only
+  new pictures after a successful send (#551, #552, #553, #558, #559, #602).
 - Discord now retries a channel's first live message if Pivot could not accept it after a failed startup read.
   A pending retry of that read no longer blocks delivery or leaves the channel marked behind
   (`extensions/messenger/test/catch-up.test.ts`, #587).

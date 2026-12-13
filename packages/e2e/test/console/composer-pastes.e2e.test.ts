@@ -141,6 +141,7 @@ test("a full draft store warns and keeps the unsaved log available", async () =>
   const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
   try {
     await field(page).fill("draft");
+    await pasteText(page, `saved ${LOG}`);
     await page.evaluate(() => {
       const save = Storage.prototype.setItem;
       Storage.prototype.setItem = function (key, value) {
@@ -149,11 +150,15 @@ test("a full draft store warns and keeps the unsaved log available", async () =>
       };
     });
     await pasteText(page, LOG);
-    await chips(page).waitFor();
+    await chips(page).nth(1).waitFor();
     assert.match(await composer(page).locator(".composer-error").textContent() ?? "", /저장/);
     const before = server.sent.length;
     await composer(page).locator(".composer-send").click();
-    assert.equal(await sentText(page, before), `draft\n\n${LOG}`);
+    assert.equal(await sentText(page, before), `draft\n\nsaved ${LOG}\n\n${LOG}`);
+    await chips(page).first().waitFor({ state: "detached" });
+    await page.reload();
+    await field(page).waitFor();
+    assert.equal(await chips(page).count(), 0);
   } finally {
     await context.close();
   }
@@ -166,6 +171,12 @@ test("a phone reload restores held logs in order until the send succeeds", async
     await pasteText(page, LOG);
     await pasteText(page, `second ${LOG}`);
     await chips(page).nth(1).waitFor();
+    await page.reload();
+    assert.equal(await field(page).inputValue(), "draft");
+    assert.equal(await chips(page).count(), 2);
+    await page.route("**/api/say", (route) => route.fulfill({ status: 413, json: { message: "too large" } }), { times: 1 });
+    await composer(page).locator(".composer-send").click();
+    await composer(page).locator(".composer-error").filter({ hasText: "too large" }).waitFor();
     await page.reload();
     assert.equal(await field(page).inputValue(), "draft");
     assert.equal(await chips(page).count(), 2);

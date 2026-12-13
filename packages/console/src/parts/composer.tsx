@@ -6,9 +6,10 @@ import { cx } from "../lib/cx.ts";
 import { useStore, useStoreEvent } from "../lib/hooks.ts";
 import { type Actions, currentCatalogueModel, destinationOf, reportRefOf, ticketOf } from "../state/actions/index.ts";
 import { formatPrice, thinkingLabel } from "../state/model.ts";
-import { dropLabel, imageLabel, IMAGES_MAX, insertLabels } from "../state/attachments.ts";
+import { dropLabel, imageLabel, IMAGE_MAX_BYTES, IMAGES_MAX, insertLabels, MESSAGE_MAX_BASE64 } from "../state/attachments.ts";
 import { pasteHint, pasteLabel } from "../state/pastes.ts";
 import { type State, viewKey } from "../state/store.ts";
+import { encodedSize } from "../state/actions/attachments.ts";
 import { readImages } from "../lib/images.ts";
 import type { Agent, CatalogueItem, MessageChoice, OpenPicker, View } from "../state/types.ts";
 import { useCommandMenu } from "./command-menu.tsx";
@@ -45,6 +46,7 @@ function useDraft(view: View, key: string, actions: Actions, state: State) {
     const activeView = latest.current;
     input.current.value = actions.draftOf(activeView);
     autosize(input.current);
+    actions.restorePastes(activeView);
     void actions.loadAgent(activeView);
   }, [key, actions]);
 
@@ -272,23 +274,14 @@ function Destination({ view, inputId, input, actions, state, submit }: {
       actions.setComposerError(view, "이미지는 Main에게 보내는 메시지에만 붙일 수 있습니다");
       return;
     }
-    const read = await readImages(files);
-    const room = IMAGES_MAX - attached.length;
-    const images = read.images.slice(0, Math.max(0, room));
-    if (images.length === 0) {
-      actions.setComposerError(view, read.refused > 0 ? "이미지를 읽지 못했습니다 (한 장 8MB까지)" : `이미지는 한 메시지에 ${IMAGES_MAX}개까지 붙일 수 있습니다`);
-      return;
-    }
+    const read = await readImages(files, encodedSize(attached));
     const at = { start: field.selectionStart, end: field.selectionEnd };
-    const labels = actions.addAttachments(view, images);
-    if (labels.length === 0) {
-      actions.setComposerError(view, `이미지는 한 메시지에 ${IMAGES_MAX}개까지 붙일 수 있습니다`);
-      return;
-    }
-    if (read.images.length > images.length || read.refused > 0) {
-      actions.setComposerError(view, `이미지는 한 메시지에 ${IMAGES_MAX}개까지, 한 장 8MB까지 붙일 수 있습니다`);
-    }
-    actions.setComposerError(view, undefined);
+    const labels = actions.addAttachments(view, read.images);
+    const incomplete = read.refused > 0 || labels.length < read.images.length;
+    actions.setComposerError(view, incomplete
+      ? `이미지는 한 메시지에 ${IMAGES_MAX}개까지, 한 장 ${IMAGE_MAX_BYTES / 1024 ** 2}MiB, 인코딩 후 합계 ${MESSAGE_MAX_BASE64 / 1024 ** 2}MiB까지입니다. ${files.length - labels.length}장을 붙이지 못했습니다`
+      : undefined);
+    if (labels.length === 0) return;
     const tail = field.value.length - at.end;
     const value = insertLabels(field.value, at, labels.map(imageLabel));
     field.value = value;
@@ -471,8 +464,11 @@ function Destination({ view, inputId, input, actions, state, submit }: {
         <button type="button" className={cx("composer-hints min-w-0 flex-[0_1_auto] truncate text-faint [&:hover]:text-ink", mono, view.kind === "ticket" && "phone:hidden")} title="모든 단축키" onClick={() => actions.setSheetOpen(true)}>
           {`${slash.escapeStops ? "Esc 중지 \u00b7 " : ""}Enter 보내기 \u00b7 ${shortcutKeys("send-other").join("")} 이번만 반대 \u00b7 Shift+Enter 줄바꿈${view.kind === "report" ? question ? "" : " \u00b7 보내면 이 보고도 처리됩니다" : ""}`}
         </button>
-        <span className={cx("composer-error min-w-0 flex-1 truncate text-error", mono, view.kind === "ticket" && "phone:order-last phone:basis-full phone:empty:hidden")}>{state.errors.get(key)}</span>
       </div>
+      <span className={cx("composer-error wrap-anywhere text-error empty:hidden", mono)} role="alert">
+        {state.unsavedPastes.has(key) ? "붙여넣은 텍스트를 저장하지 못했습니다. 새로고침 전에 복사해 주세요. " : null}
+        {state.errors.get(key)}
+      </span>
     </div>
   );
 }

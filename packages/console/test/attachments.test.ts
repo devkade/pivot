@@ -20,6 +20,8 @@ test("the last four encoded bytes fit, and a recalled draft over budget cannot p
   const large = { ...picture(1), data: "A".repeat(MESSAGE_MAX_BASE64 - 4) };
   assert.deepEqual(actions.addAttachments(MAIN, [large]), [1]);
   assert.deepEqual(actions.addAttachments(MAIN, [picture(2), picture(3)]), [2]);
+  assert.equal(await actions.send(MAIN, "가".repeat(400_000)), false, "the UTF-8 text and images together exceed the host limit");
+  assert.equal(posts, 0);
   store.state.attachments.set("main", [large, picture(2), picture(3)]);
   assert.equal(await actions.send(MAIN, "look"), false);
   assert.equal(posts, 0);

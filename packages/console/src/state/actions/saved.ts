@@ -17,6 +17,8 @@ export const RIGHT_VIEW_KEY = "pivot.right.view";
 export const SIDEBAR_HIDDEN_KEY = "pivot.sidebar.hidden";
 export const SIDEBAR_WIDTH_KEY = "pivot.sidebar.width";
 export const MAIN_WIDTH_KEY = "pivot.main.width";
+/** Holds one draft’s long text blocks in clipboard order. */
+export const pasteKey = (key: string): string => `pivot.pastes.${key}`;
 export const draftKey = (view: View): string => `pivot.draft.${viewKey(view)}`;
 
 /** A saved pane width, or `undefined` for a missing or unreadable one (the pane then opens at its default). */
