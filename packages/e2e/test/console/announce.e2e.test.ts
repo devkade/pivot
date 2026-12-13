@@ -96,6 +96,7 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
         assert.equal(await badge.textContent(), "1");
         await page.keyboard.press("Escape");
         await badge.waitFor({ state: "detached" });
+        assert.equal(await page.locator(".phone-item").getAttribute("inert"), null);
       }
     } finally {
       await context.close();

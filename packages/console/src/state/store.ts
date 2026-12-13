@@ -200,7 +200,7 @@ export interface State {
  * on Main), or the centre shows Main's own tab. Only the shell knows what it draws: the phone's right area is in sight
  * when its drawer is open, not whenever the area holds Main. What is in sight needs no count.
  */
-export const mainInSight = (state: State): boolean => state.mainShown || areaView(state.layout, "center")?.kind === "main";
+export const mainInSight = (state: State): boolean => state.mainShown || (state.drawer === undefined && areaView(state.layout, "center")?.kind === "main");
 
 /** The tabs one area holds, in their order. */
 export const tabsOf = (state: State, area: "center" | "right"): readonly Tab[] => state.layout.areas[area].tabs;
