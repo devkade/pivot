@@ -27,6 +27,9 @@ export async function refreshBuild(ctx: Context): Promise<void> {
   const tag = await ctx.client.buildTag();
   // The host is down, restarting, or serving no page: keep what we have and ask again at the next read.
   if (tag === undefined) return;
+  // An update prepared but not yet activated built the page for a host that is still running the old code: reloading now
+  // would put the new console in front of the old host, so the reload waits for the restart the chip offers.
+  if (ctx.state.update?.prepare?.phase === "prepared" || ctx.state.update?.restartNeeded === true) return;
   const { build } = ctx;
   if (build.seen === undefined) {
     build.seen = tag;

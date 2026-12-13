@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { useStore } from "../lib/hooks.ts";
 import { titleOf } from "../state/actions/index.ts";
@@ -13,20 +13,52 @@ interface Place {
   readonly width: number;
 }
 
+/** One press the popover offers, named the way the host's action reads. */
+type UpdatePress = { readonly kind: "apply" } | { readonly kind: "restart"; readonly when: "now" | "after-work" } | { readonly kind: "cancel" };
+
 /**
- * The update chip: how far this checkout is behind its origin, and what an update would need afterwards. Read-only, so
- * nothing here pulls, installs or restarts, and absent where the check is off or a host is too old to answer, leaving
- * the header exactly as it was.
+ * The update chip: which channel this tree follows, how far behind it is, and what an update would need afterwards. The
+ * count is read-only; the buttons are the only thing here that writes, and each names one step a person chose: the pull
+ * with its install and page build, then the restart, now or once the work ends, or not at all. Absent where the check is
+ * off or a host is too old to answer, leaving the header exactly as it was.
  */
 export function Update() {
-  const { state } = useStore("update");
+  const { state, actions } = useStore("update");
   // Where the popover is drawn: React holds it, so a re-render keeps it.
   const [place, setPlace] = useState<Place | undefined>(undefined);
+  const details = useRef<HTMLDetailsElement>(null);
+  // A click anywhere outside the popover closes it, as a menu closes, and Escape does too: a person does not have to find
+  // the chip again to put it away. The listener is attached once and asks the disclosure whether it is open, so its
+  // lifetime never depends on a render: a click inside (reading the commits, pressing a button) leaves it alone.
+  useEffect(() => {
+    const away = (event: Event): void => {
+      const node = details.current;
+      if (node === null || !node.open) return;
+      if (event.target instanceof Node && node.contains(event.target)) return;
+      node.open = false;
+    };
+    const key = (event: KeyboardEvent): void => {
+      const node = details.current;
+      if (event.key === "Escape" && node !== null && node.open) node.open = false;
+    };
+    document.addEventListener("pointerdown", away, true);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("pointerdown", away, true);
+      document.removeEventListener("keydown", key);
+    };
+  }, []);
   const info = state.update;
   if (info === undefined || info.kind === "none" || info.kind === "off") return null;
   const chip = updateChip(info, Date.now());
+  const press = (action: UpdatePress): void => {
+    if (action.kind === "apply") void actions.applyUpdate();
+    else if (action.kind === "restart") void actions.restartUpdate(action.when);
+    else void actions.cancelUpdate();
+  };
   return (
     <details
+      ref={details}
       className="update min-w-0 flex-none font-sans text-xs leading-auto"
       onToggle={({ currentTarget }) => {
         // The bars that hold the chip clip their overflow, so the popover is drawn over the page, under the chip. The
@@ -47,22 +79,52 @@ export function Update() {
       >
         {chip.label}
       </summary>
-      <UpdatePopover chip={chip} place={place} />
+      <UpdatePopover chip={chip} place={place} onPress={press} />
     </details>
   );
 }
 
 /**
- * The popover a person reads, as the chip's words: the lists, each under its own heading. A function of its props with
- * no store of its own, so a test draws it without a browser (`test/update.test.ts`).
+ * The popover a person reads, as the chip's words: what the channel holds and this tree has, the lists, and the presses.
+ * A function of its props with no store of its own, so a test draws it without a browser (`test/update.test.ts`); a press
+ * is only offered when the caller can carry it out.
  */
-export function UpdatePopover({ chip, place }: { readonly chip: ReturnType<typeof updateChip>; readonly place?: Place }) {
+export function UpdatePopover({ chip, place, onPress }: { readonly chip: ReturnType<typeof updateChip>; readonly place?: Place; readonly onPress?: (action: UpdatePress) => void }) {
+  const presses = [
+    ...(chip.actions.apply ? [{ key: "apply", label: "업데이트", title: "채널을 당겨오고, 필요한 의존성을 설치하고, 콘솔을 빌드합니다. 실행 중인 프로세스는 그대로 둡니다", run: { kind: "apply" } as const }] : []),
+    ...(chip.actions.restartNow ? [{ key: "now", label: "지금 재시작", title: "새 프로세스를 바로 시작합니다. 진행 중인 Main의 답변은 중단됩니다", run: { kind: "restart", when: "now" } as const }] : []),
+    ...(chip.actions.restartAfterWork ? [{ key: "after", label: "작업 종료 후 재시작", title: "작업 중인 Ticket과 Main의 압축이 끝나면 재시작합니다", run: { kind: "restart", when: "after-work" } as const }] : []),
+    ...(chip.actions.cancel ? [{ key: "cancel", label: "나중에", title: "준비된 업데이트를 그만두고 지금 코드로 계속 실행합니다", run: { kind: "cancel" } as const }] : []),
+  ];
   return (
     <div
       className="update-popover fixed z-20 m-0 flex min-w-64 flex-col gap-2 overflow-y-auto rounded-md border border-solid border-soft bg-paper px-3 py-2 font-sans text-xs leading-auto whitespace-normal text-ink shadow-[0_8px_24px_-8px_rgb(0_0_0/0.3)] max-h-[60vh]"
       style={place === undefined ? undefined : { top: `${place.top}px`, left: `${place.left}px`, width: `${place.width}px` }}
     >
       <span className="update-heading text-ink">{chip.heading}</span>
+      <span className="update-channel text-mute">{chip.channel}</span>
+      {chip.versions.length === 0 ? null : (
+        <ul className="update-versions m-0 grid list-none gap-1 pl-0 font-mono">
+          {chip.versions.map((version) => (
+            <li key={version} className="py-0.5 text-mute">
+              {version}
+            </li>
+          ))}
+        </ul>
+      )}
+      {chip.block === undefined ? null : <span className="update-block text-warn">{chip.block}</span>}
+      {chip.prepare === undefined ? null : (
+        <section className="update-section update-prepare flex flex-col gap-1">
+          <span className="font-semibold text-mute">{chip.prepare.phase === "failed" ? "업데이트" : "업데이트 진행"}</span>
+          <ul className="m-0 list-disc pl-4">
+            {chip.prepare.lines.map((line) => (
+              <li key={line} className={cx("py-0.5", chip.prepare?.phase === "failed" && "text-warn")}>
+                {line}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {chip.warning === undefined ? null : <span className="update-warning text-warn">{chip.warning}</span>}
       {chip.notes.length === 0 ? null : (
         <section className="update-section update-notes flex flex-col gap-1">
@@ -111,6 +173,21 @@ export function UpdatePopover({ chip, place }: { readonly chip: ReturnType<typeo
               </li>
             ))}
           </ul>
+        </section>
+      )}
+      {presses.length === 0 || onPress === undefined ? null : (
+        <section className="update-actions flex flex-wrap gap-2">
+          {presses.map((entry) => (
+            <button
+              key={entry.key}
+              type="button"
+              className="update-action rounded-sm border border-solid border-soft px-2 text-xs leading-auto text-ink"
+              title={entry.title}
+              onClick={() => onPress(entry.run)}
+            >
+              {entry.label}
+            </button>
+          ))}
         </section>
       )}
       <span className="update-checked text-mute">{chip.checked}</span>
