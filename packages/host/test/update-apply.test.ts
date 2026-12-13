@@ -318,6 +318,28 @@ test("a busy foreground host asks for a manual restart before promising a queue"
   assert.equal((await one.read()).prepare?.restart, undefined);
 });
 
+test("cancel outlasts a refused restart restoring the pause marker", async () => {
+  const writing = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  let held = false;
+  const panel = createUpdatePanel({
+    root: world().clone, running, swap: () => false,
+    hold: {
+      async set() { writing.resolve(); await finish.promise; held = true; },
+      async clear() { held = false; },
+    },
+  });
+  const restart = panel.act({ kind: "restart", when: "now" });
+  await writing.promise;
+  const cancel = panel.act({ kind: "cancel" });
+  await setImmediate();
+  finish.resolve();
+  assert.equal((await restart).result, "canceled");
+  assert.equal((await cancel).result, "canceled");
+  assert.equal(held, false);
+  await panel.close();
+});
+
 for (const scenario of ["requeue", "cancel during clear", "refused handoff"]) {
   test(`after work restart handles ${scenario}`, async () => {
     const wake = Promise.withResolvers<void>();
