@@ -1,6 +1,6 @@
 import type { Conversation, Harness, Task } from "@earendil-works/pi-durable";
 import type { ConversationId } from "@earendil-works/pi-durable";
-import type { Activity, ChannelAPI, TriggerAPI } from "@pivot/extension-api";
+import type { Activity, ChannelAPI, ReplyPolicy, TriggerAPI } from "@pivot/extension-api";
 import type { PivotExtensionTable } from "@pivot/extension-api/chord";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { ConsoleCore } from "./api.ts";
@@ -23,6 +23,7 @@ export interface Runtime {
   // The zone the read tools render times in; always set on a running core (falls back to UTC).
   readonly timeZone: string;
   readonly root: Conversation;
+  readonly replyPolicy?: ReplyPolicy | undefined;
   readonly options: PivotCoreOptions;
   readonly now: () => number;
   readonly telemetry: TelemetryContext;

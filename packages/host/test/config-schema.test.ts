@@ -26,6 +26,7 @@ describe("the sample settings file", () => {
       ["tool-edit", "@pivot/coding-tools"],
       ["tool-codemode", "@pivot/coding-tools"],
       ["skills", "@pivot/agent-skills"],
+      ["reply-policy", "@pivot/reply-policy"],
     ]);
   });
 

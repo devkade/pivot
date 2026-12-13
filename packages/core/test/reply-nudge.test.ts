@@ -17,7 +17,7 @@ import { call, consoleTrigger, observedTelemetry, openedIn, parseTrigger, say, s
 // is asked once more, and Main answers with `reply` itself. The core never posts the text on its own (8caa427).
 
 const OPTIONS = { timeout: 30_000 };
-const NUDGE = /^\[pivot\] Your last message was not delivered/;
+const NUDGE = /^\[pivot\] call the reply tool; text you write here is not delivered/;
 const lastLine = (text: string): string => text.split("\n").at(-1) ?? "";
 
 test("RN0: off by default: a run that ends in text is not nudged and posts nothing", OPTIONS, async () => {

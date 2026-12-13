@@ -1,5 +1,14 @@
 import type { Extension } from "@earendil-works/pi-durable";
 
+/** Counts only. Destinations, message content and delivery authority stay in Core. */
+export interface ReplySummary {
+  readonly ending: "text" | "loop";
+  readonly unanswered: number;
+}
+
+/** One directive (at most 512 characters), or no suggestion. */
+export type ReplyPolicy = (summary: ReplySummary) => string | undefined;
+
 // A subagent one Executor conversation may run, one level deep (P8). Declared on the Executor's profile, never nested.
 export interface SubagentSpec {
   readonly name: string;
@@ -18,8 +27,8 @@ export interface AgentAPI {
   // Which bundle the contribution joins: Main's session, the built-in Executor's Ticket conversation, or both when the
   // same capability belongs in either (the `skills` entry: a person's skills are the same in both roles).
   readonly scope: "main" | "executor" | "both";
-  // A Durable extension: tools, prompt sections, hooks. pi-durable validates it; Pivot adds no shape (chord.ts).
-  readonly durable: Extension;
+  // Durable publishes the extension object unchanged. Main reads the optional policy from that same snapshot.
+  readonly durable: Extension & { readonly replyPolicy?: ReplyPolicy };
   // `scope: "executor"` only: a subagent lives inside an Executor.
   readonly subagents?: readonly SubagentSpec[];
 }

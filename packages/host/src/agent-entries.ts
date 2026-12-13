@@ -20,6 +20,7 @@ export const BUNDLED_ENTRIES = {
   "tool-edit": { package: "@pivot/coding-tools", settings: { scope: "both" } },
   "tool-codemode": { package: "@pivot/coding-tools", settings: { scope: "both" } },
   skills: { package: "@pivot/agent-skills", settings: {} },
+  "reply-policy": { package: "@pivot/reply-policy", settings: {} },
   messenger: { package: "@pivot/extension-messenger", setup: "messenger" },
   schedule: { package: "@pivot/extension-schedule", setup: "notify" },
   watchdog: { package: "@pivot/extension-watchdog", setup: "notify" },
@@ -50,7 +51,7 @@ export function withDefaultAgentEntries<T extends ConfiguredEntries>(extensions:
     // A named skill bundle or a tool selected explicitly already owns that default, even when switched off.
     const alias = Object.values(extensions).some((configured) => {
       if (packageIdentity(configured.package) !== packageIdentity(entry.package)) return false;
-      return entryId === "skills" || (configured.settings as { tool?: unknown } | null)?.tool === entryId.slice("tool-".length);
+      return !entryId.startsWith("tool-") || (configured.settings as { tool?: unknown } | null)?.tool === entryId.slice("tool-".length);
     });
     if (!alias) merged[entryId] = entry;
   }

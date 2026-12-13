@@ -10,7 +10,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { NOOP_TELEMETRY_CONTEXT } from "@earendil-works/pi-telemetry";
 import type { Activity, ExtensionHandle, SourceContext, Trigger, WatchdogFactory } from "@pivot/extension-api";
-import { DEFAULT_TIME_ZONE, threadKey as makeThreadKey, type EntryId } from "@pivot/extension-api";
+import { type AgentAPI, DEFAULT_TIME_ZONE, REPLY_POLICY_NAME, threadKey as makeThreadKey, type EntryId } from "@pivot/extension-api";
 import { DurableExtensions, PivotExtensions } from "@pivot/extension-api/chord";
 import type { PivotExtensionTable } from "@pivot/extension-api/chord";
 import type { S4Core } from "./api.ts";
@@ -249,6 +249,11 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     const runtime: Runtime = {
       harness,
       root,
+      get replyPolicy() {
+        if (!options.mainExtensions?.includes(REPLY_POLICY_NAME)) return undefined;
+        const agent: AgentAPI["durable"] | undefined = input.registry.snapshot().extension(REPLY_POLICY_NAME);
+        return agent?.replyPolicy;
+      },
       options,
       timeZone: options.timeZone ?? DEFAULT_TIME_ZONE,
       now,

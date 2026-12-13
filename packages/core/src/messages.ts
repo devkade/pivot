@@ -55,16 +55,9 @@ export function loopSteerText(tools: readonly string[], rounds: number): string 
   return `[pivot] ${card("loop-steer")}\ntools: ${tools.join(", ")}\nrounds: ${rounds}`;
 }
 
-// The input queued after a Main run the loop stop ended, or one that ended with no text after its steer, still owed a
-// reply (loop-stop.ts, reply-nudge.ts). It names the threads, as the reply nudge does.
-export function loopStoppedText(threadKeys: readonly string[]): string {
-  return `[pivot] ${card("loop-stopped")}\nthreads: ${threadKeys.join(", ")}`;
-}
-
-// The input the reply nudge queues after a Main run that ended in text without calling `reply` (reply-nudge.ts). It names
-// the threads so the model can answer without re-reading the card.
-export function replyNudgeText(threadKeys: readonly string[]): string {
-  return `[pivot] ${card("reply-nudge")}\nthreads: ${threadKeys.join(", ")}`;
+/** Append only Core-selected destinations, reusing the delivery instruction when a policy is unavailable. */
+export function replyReminder(directive: string | undefined, threadKeys: readonly string[]): string {
+  return `[pivot] ${directive ?? card("reply-channel")}\nthreads: ${threadKeys.join(", ")}`;
 }
 
 // The tool result names the new Ticket's real answer destination, which can differ from the Trigger's.
