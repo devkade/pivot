@@ -69,7 +69,17 @@ const STATE_LABELS: Record<string, string> = {
 
 export const stateLabel = (state: string): string => (Object.hasOwn(STATE_LABELS, state) ? (STATE_LABELS[state] ?? state) : state);
 
-const pathOf = (v: Values): string => shortPath(v.path ?? v.file_path ?? v.filePath);
+const rawPath = (v: Values): unknown => v.path ?? v.file_path ?? v.filePath;
+const pathOf = (v: Values): string => shortPath(rawPath(v));
+
+/** Only complete arguments identify a file. A scan may have recovered just a prefix for display. */
+export function editedPath(args: string): string | undefined {
+  const { values, partial } = parseArgs(args);
+  if (!values || partial) return undefined;
+  const path = rawPath(values);
+  return typeof path === "string" && path !== "" ? path : undefined;
+}
+
 const ticketOf = (v: Values): string => `Ticket ${v.ticketId ?? ""}`.trim();
 
 const SUMMARIES: Record<string, (v: Values) => string> = {

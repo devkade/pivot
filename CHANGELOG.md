@@ -71,6 +71,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - Discord now retries a channel's first live message if Pivot could not accept it after a failed startup read.
   A pending retry of that read no longer blocks delivery or leaves the channel marked behind
   (`extensions/messenger/test/catch-up.test.ts`, #587).
+- Main shows Reports in acceptance order, so a queued progress update cannot replace a later idle state on a folded
+  card (`progress-report.test.ts`, `main-report-groups.e2e.test.ts`).
+- Folded runs count only successful file changes. Different paths count separately even when their shortened labels
+  look alike (`fold.test.ts`).
 
 ## 0.4.3 — 2026-12-13
 
