@@ -251,9 +251,7 @@ test("settings only the supervisor reads log a restart notice on a swap, exactly
   changed.children[0]!.open(5001);
   changed.supervisor.changed("packages/core/src/runtime.ts");
   await changed.flush();
-  changed.children[1]!.prepare(5002);
-  await changed.flush();
-  changed.children[1]!.open(5002);
+  assert.equal(changed.children.length, 1, "a child swap cannot apply boot settings");
   await changed.supervisor.idle();
   assert.ok(changed.lines.some((line) => line.includes("server.port, server.tailscale.enabled changed") && line.includes("only a supervisor restart applies them")));
 

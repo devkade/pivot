@@ -60,5 +60,5 @@ try {
   if (scratch !== undefined) rmSync(scratch, { recursive: true, force: true });
 }
 const sha256 = createHash("sha256").update(readFileSync(archive)).digest("hex");
-writeFileSync(join(dir, "pivot-release.json"), `${JSON.stringify({ format: 1, tag, oid, commit, sha256 }, null, 2)}\n`, { flag: "wx" });
+writeFileSync(join(dir, "pivot-release.json"), `${JSON.stringify({ format: 1, tag, oid, commit, sha256, recoveryProtocol: 1 }, null, 2)}\n`, { flag: "wx" });
 console.log(`${tag} (${commit}): ${dir}`);

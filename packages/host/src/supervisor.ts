@@ -270,12 +270,17 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     }
   }
 
+  function restartRequired(): boolean {
+    const stale = deps.restartOnlySettingsChanged?.() ?? [];
+    if (!stale.length) return false;
+    deps.log(`pivot-supervisor: ${stale.join(", ")} changed; only a supervisor restart applies ${stale.length === 1 ? "it" : "them"}`);
+    return true;
+  }
+
   async function swap(reason: string, gate: GateResult): Promise<void> {
     if (changeBlocked(reason)) return;
+    if (restartRequired()) return;
     deps.log(`pivot-supervisor: ${reason}; swapping the process`);
-    const stale = deps.restartOnlySettingsChanged?.() ?? [];
-    if (stale.length > 0)
-      deps.log(`pivot-supervisor: ${stale.join(", ")} changed; only a supervisor restart applies ${stale.length === 1 ? "it" : "them"}`);
     const old = running;
     // Nothing is serving, so there is nothing to overlap with: start one and hold the port until it opens.
     if (old && !old.ready) return;
@@ -412,7 +417,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       await deps.devUpdate?.(reason, async (gate, restart, extensions) => {
         const entry = running;
         const files = deps.handover;
-        if (!entry?.ready || !files || changeBlocked(reason) || deferred.size) throw new Error("update blocked");
+        if (!entry?.ready || !files || changeBlocked(reason) || deferred.size || restartRequired()) throw new Error("update blocked");
         let replace = restart || recovered || !!(gate.api && files.compatible && !await files.compatible(entry.listenPort ?? null, entry.generation, gate.api));
         if (!replace && extensions) {
           const reply = await reload(entry, gate.source);
@@ -470,7 +475,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     const plan = planUpdate({ source: "watcher", paths, active: { installOwed }, target: {} });
     if (plan.blocks.length) {
       deferred = paths;
-      if (plan.blocks.includes("supervisor")) deps.log(`pivot-supervisor: its own code changed; ${SUPERVISOR_RESTART_HINT} to apply it`);
+      if (plan.blocks.includes("supervisor") || plan.blocks.includes("protocol")) deps.log(`pivot-supervisor: its own code changed; ${SUPERVISOR_RESTART_HINT} to apply it`);
       deps.logError(`pivot-supervisor: change held (${plan.blocks.join(", ")})`);
       return;
     }

@@ -1,5 +1,5 @@
 import { existsSync, statSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -30,7 +30,7 @@ export function openSqliteStorage(path: string): Promise<Storage> {
   return openNodeSqliteStorage(path);
 }
 
-/** A replacement can only use the existing schema. An ordinary start owns any upgrade. */
+/** A replacement can only use the existing schema. */
 export function requireCurrentSchema(path: string): void {
   const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_TIMEOUT_MS });
   try {
@@ -41,31 +41,34 @@ export function requireCurrentSchema(path: string): void {
   }
 }
 
-// Inspect without a Durable open: that open would already have applied the migrations.
-function pendingUpgrade(path: string): boolean {
+/** Inspect without a Durable or Chord open, which would already apply migrations. */
+export function pendingUpgrade(path: string, telemetry = false): boolean {
   if (!statSync(path, { throwIfNoEntry: false })) return false;
   const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_TIMEOUT_MS });
   try {
-    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='durable_schema'").get()) return false;
-    const row = db.prepare("SELECT version FROM durable_schema WHERE singleton=1").get();
-    return Number(row?.version ?? 0) < CURRENT_SQLITE_SCHEMA_VERSION;
+    const table = telemetry ? "telemetry_schema" : "durable_schema";
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table)) {
+      const sentinel = telemetry ? "telemetry_spans" : "documents";
+      if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(sentinel)) throw new Error(`missing ${table} version`);
+      return false;
+    }
+    const row = db.prepare(`SELECT version FROM ${table} WHERE singleton=1`).get();
+    // Chord's public telemetry reader requires v2 (microsecond timestamps).
+    const expected = telemetry ? 2 : CURRENT_SQLITE_SCHEMA_VERSION;
+    if (typeof row?.version !== "number" || row.version > expected) throw new Error(`unsupported ${table} version`);
+    return row.version < expected;
   } finally {
     db.close();
   }
 }
 
-/** After handover, publish a verified recovery directory before either database opens for service. */
-export async function backupBeforeUpgrade(pivot: string, telemetry: string, config: { path: string; root: unknown }): Promise<string | undefined> {
-  if (!pendingUpgrade(pivot)) return undefined;
-  const parent = join(dirname(pivot), "backups");
-  await mkdir(parent, { recursive: true, mode: 0o700 });
-  const staging = await mkdtemp(join(parent, ".pending-"));
-  const destination = join(parent, `pre-upgrade-${basename(staging).slice(".pending-".length)}`);
+/** The caller holds the home lock and publishes the recovery record only after both snapshots verify. */
+export async function backupBeforeUpgrade(pivot: string, telemetry: string, config: { path: string; root: unknown }, staging: string): Promise<void> {
   const locks = new Map<string, DatabaseSync>();
   try {
     // A previous child may still be flushing telemetry. Reserve both writers while separate readers take WAL-aware
     // snapshots, so both files describe the same instant even if a writer tries to commit between the copies.
-    const sources = statSync(telemetry, { throwIfNoEntry: false }) ? [pivot, telemetry] : [pivot];
+    const sources = [pivot, telemetry].filter((path) => statSync(path, { throwIfNoEntry: false }));
     for (const path of sources) {
       const db = new DatabaseSync(path, { timeout: BUSY_TIMEOUT_MS });
       locks.set(path, db);
@@ -89,11 +92,6 @@ export async function backupBeforeUpgrade(pivot: string, telemetry: string, conf
       }
     }
     if (!settings.equals(await readFile(copy)) || !settings.equals(await readFile(config.path))) throw new Error("settings changed during backup");
-    await rename(staging, destination);
-    return destination;
-  } catch (error) {
-    await rm(staging, { recursive: true, force: true });
-    throw error;
   } finally {
     for (const db of locks.values()) db.close();
   }

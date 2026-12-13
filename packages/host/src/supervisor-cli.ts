@@ -63,6 +63,7 @@ const settings = serverSettings(CONFIG_FILE);
 function restartOnlySettingsChanged(): string[] {
   const now = serverSettings(CONFIG_FILE);
   const changed: string[] = [];
+  if (now.enabled !== settings.enabled) changed.push("server.enabled");
   if (now.port !== settings.port) changed.push("server.port");
   if (now.maxPending !== settings.maxPending) changed.push("server.maxPending");
   if (now.tailscale.enabled !== settings.tailscale.enabled) changed.push("server.tailscale.enabled");
@@ -125,6 +126,7 @@ function spawnMain(start: ProcessStart, recovery = false, source?: string): Chil
     env: {
       ...process.env,
       [PROCESS_START_ENV]: JSON.stringify(start),
+      PIVOT_SUPERVISOR_PROTOCOL: "1",
       ...(backup && { PIVOT_RECOVERY_ROOT: backup }),
       ...(staging && files && { PIVOT_DEV_CHECKOUT: REPO }),
       ...(proxy === undefined

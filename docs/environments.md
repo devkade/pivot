@@ -85,15 +85,23 @@ from: a checkout that is current while the process runs older code says 재시�
 
 ## Recovering a checkout after the Pi 1.10 upgrade
 
-Finish all open Tickets and pause scheduled or external inputs before switching. Keep the old checkout revision and lockfile.
-The previous Pi cannot read SQLite schema 3. After the old generation releases the databases and before the new one opens
-for service, Pivot detects a pending schema upgrade. It reserves both SQLite writers, copies `pivot.sqlite`,
-`telemetry.sqlite` (when present) and the loaded settings into a private directory, and checks SQLite integrity, table
-counts and settings bytes. Allow space for both databases and time for the checks. Fresh homes and current schemas skip it.
+Finish every open Ticket, including blocked and idle ones. Pause scheduled and external inputs. Keep the previous
+checkout with its locked dependencies and built Console. A normal restart refuses a pending database conversion.
+Stop the supervisor and every writer. With the intended PIVOT_HOME selected, run the following from the new checkout
+only after accepting that restoring the backup will lose later records.
 
-The host logs `pivot: verified pre-upgrade backup at` followed by the directory under `<PIVOT_HOME>/bot/state/backups/`.
-Keep that exact `pre-upgrade-*` directory. A `.pending-*` directory is incomplete. A backup failure stops startup before
-migration. Resolve the logged error and restart with the original files in place. A failed handover may leave no host serving.
+```sh
+pnpm --filter @pivot/host run migrate --approve-migration --previous-checkout "$PREVIOUS_CHECKOUT"
+```
+
+The command requires the home's own config and both databases. It checks the previous reader, backs up settings and
+both databases under `bot/state/backups/pre-upgrade-*`, and migrates and reopens private copies first. Keep the printed
+backup directory. Start the new supervisor separately. A failed offline conversion restores the stopped files and checks
+the previous reader. Keep the service stopped if recovery fails and inspect `bot/state/update-recovery.json`.
+
+For an installed release, the external launcher announces the service restart. Approve a one-way conversion with
+`pivot update vX.Y.Z --approve-migration vX.Y.Z` using the selected tag. After the candidate resumes work, a failure
+requires a separate decision about restoring from the printed backup. Never overwrite newer writes automatically.
 
 To undo a completed conversion manually:
 
