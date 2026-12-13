@@ -42,6 +42,13 @@ const BEHIND = state({
   needs: ["deps", "console"],
 });
 
+const PREPARED = state({
+  buildOwed: true,
+  restartNeeded: true,
+  versions: { ...BEHIND.versions, installed: BEHIND.versions.newest },
+  prepare: { phase: "prepared", channel: "dev", to: "b".repeat(40), did: ["console"], at: NOW },
+});
+
 let server: ConsoleServer;
 let browser: Browser;
 before(async () => {
@@ -102,6 +109,31 @@ test("desktop: the chip counts the commits behind, and its popover lists what a 
     await close();
   }
 });
+
+for (const viewport of [DESKTOP, PHONE]) {
+  test(`${viewport.width}px: a prepared update asks only when to restart and sends the chosen action`, async () => {
+    const { page, close } = await withChip(PREPARED, viewport);
+    try {
+      const choices = ["지금 적용", "작업 종료 후 적용", "나중에"];
+      for (const [index, body] of [{ action: "restart", when: "now" }, { action: "restart", when: "after-work" }, { action: "cancel" }].entries()) {
+        await openPopover(page, ".tabbar");
+        assert.equal(await page.textContent(".update-heading"), "준비 완료 · 적용하면 새 화면으로 전환됩니다");
+        const popover = page.locator(".update-popover");
+        const text = await popover.textContent() ?? "";
+        assert.match(text, /재시작/);
+        assert.doesNotMatch(text, /콘솔 빌드|지금 필요한 것|업데이트에 필요한 것/);
+        const buttons = popover.getByRole("button");
+        assert.deepEqual(await buttons.allTextContents(), choices);
+        assert.ok(await popover.evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth));
+        const request = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/update"));
+        await buttons.nth(index).click();
+        assert.deepEqual((await request).postDataJSON(), body);
+      }
+    } finally {
+      await close();
+    }
+  });
+}
 
 test("desktop: a note that already sits under a released version is not called Unreleased", async () => {
   // The host reads the added bullets of the whole incoming CHANGELOG diff, so a note can already be released (#564).
