@@ -27,14 +27,14 @@ export interface PastedImages {
  * page has no use for). A file bigger than one picture may be, or one the browser will not read, is counted as refused
  * rather than dropped in silence; one bad file never costs the others their place.
  */
-export async function readImages(files: readonly File[]): Promise<PastedImages> {
+export async function readImages(files: readonly File[], used = 0): Promise<PastedImages> {
   const images = files.filter((file) => file.type.startsWith("image/"));
   const read: ReadImage[] = [];
   let refused = 0;
-  let total = 0;
+  let total = used;
   for (const file of images) {
     // Base64 is four thirds of the bytes, and one request carries all of them: refuse before reading what would not fit.
-    if (file.size > IMAGE_MAX_BYTES || total + Math.ceil((file.size * 4) / 3) > MESSAGE_MAX_BASE64) {
+    if (file.size > IMAGE_MAX_BYTES || total + 4 * Math.ceil(file.size / 3) > MESSAGE_MAX_BASE64) {
       refused += 1;
       continue;
     }

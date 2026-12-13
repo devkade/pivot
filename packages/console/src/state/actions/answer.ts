@@ -3,7 +3,7 @@
 import type { Context } from "./context.ts";
 import { answerInterview, type InterviewAnswer } from "./answer-delivery.ts";
 export { answerInterview, type InterviewAnswer } from "./answer-delivery.ts";
-import { message } from "./context.ts";
+import { message, setError } from "./context.ts";
 import { destinationOf, reportEntry, ticketOf } from "./selectors.ts";
 import { type State, viewKey } from "../store.ts";
 import type { MessageChoice, View } from "../types.ts";
@@ -45,6 +45,14 @@ async function sendAnswer(ctx: Context, view: View, text: string, mode?: Message
   const question = answeringQuestion(ctx.state, view);
   if (!ticket || !question?.id) return false;
   const key = viewKey(view);
+  if (ctx.state.attachments.get(key)?.length) {
+    setError(ctx, view, "이미지는 Main에게 보내는 메시지에만 붙일 수 있습니다");
+    return false;
+  }
+  if (ctx.state.pastes.get(key)?.length) {
+    setError(ctx, view, "질문에 답하려면 붙여넣은 텍스트를 입력란으로 옮겨 주세요");
+    return false;
+  }
   const choiceKey = answerChoiceKey(ticket.ticketId, question.id);
   const choice = stagedChoice(ctx.state, ticket.ticketId, question, question.reportSeq);
   // A choice from an Interview the newest one replaced is dropped, so the composer cannot send a label the person is not
