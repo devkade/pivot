@@ -5,8 +5,22 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+## 0.4.3 — 2026-12-13
+
 ### Added
 
+- An extension keeps durable state of its own: `SourceContext.store` holds one JSON value per key, read and replaced
+  inside one commit and written back after a restart, with a byte budget for the entry counted over all its keys together
+  rather than per key. A value that is not strict JSON, one over the budget, and a document a newer Pivot wrote are each
+  refused with a reason a caller can act on instead of being stored or cut, and no entry reaches another entry's value —
+  a Watchdog is given one that refuses (`packages/extension-api/test/store.test.ts`,
+  `packages/core/test/extension-state.test.ts`).
+- A Source can hand one Trigger to a Ticket that already exists (`SourceContext.deliver`), which is what a schedule needs
+  and what raising a Trigger for Main could not do: one recorded Trigger deduped by the entry and its id, one line in the
+  Ticket's ledger, a resume of an ended Ticket and a refusal for a stopped one. Two limits belong to the Source alone, so a
+  person's own message into a Ticket is never counted or refused: a Ticket waiting on a person's answer refuses an
+  automatic follow-up, and one Ticket period takes at most twenty Triggers from one Source
+  (`packages/core/test/extension-delivery.test.ts`).
 - A schedule the person sets keeps a time and wakes one Ticket, or Main, when it comes: the new `@pivot/extension-schedule`
   entry stores its schedules through the core's new extension store, fires at most once per due slot (a repeated look at
   one slot repeats its id, so the core dedupes it), and folds every slot missed while Pivot was down into one fire that
@@ -15,6 +29,17 @@ message says why and which tests or runs stand behind it. Releases are identifie
   deployment's zone; the entry has no Console surface yet, so the sentence and the listing are where a person reads it
   (`extensions/schedule/test/sweep.test.ts`, `extensions/schedule/test/contract.test.ts`,
   `packages/core/test/extension-state.test.ts`, `packages/core/test/extension-delivery.test.ts`).
+- A schedule reads the words a person actually said rather than a cron line — `in 30m`, `30분 뒤`, `tomorrow 9am`,
+  `내일 9시`, `every 2h`, `2시간마다`, `every weekday 8:00`, `평일 8시`, `매주 월·목 9시`,
+  `평일 9시~17시 30분마다` — and refuses everything else with the shapes it does take, so Main asks again instead of
+  inventing a rule nobody asked for. A wall-clock rule is calendar arithmetic in the schedule's own zone, so `08:00` stays
+  08:00 across a zone change (`extensions/schedule/test/parse.test.ts`, `extensions/schedule/test/next-due.test.ts`).
+- Main sets, lists and cancels a time with `schedule_set`, `schedule_list` and `schedule_cancel`, and they are Main's
+  alone: an Executor's bundle carries none of them, so an Executor cannot give itself a follow-up. `schedule_set` answers
+  with what it read back — the rule's words, the next three slots and the target — a refusal carries the shapes the
+  grammar takes and stores nothing, the same rule and target returns the existing schedule rather than a second one, and
+  `state` pauses or resumes it in place (`extensions/schedule/test/tools.test.ts`,
+  `extensions/schedule/test/contract.test.ts`).
 
 ### Changed
 
@@ -25,6 +50,21 @@ message says why and which tests or runs stand behind it. Releases are identifie
   blocking threshold, a percent at or past that threshold — now resolves to the earliest point a compaction still frees
   something, so one stale absolute setting can no longer keep Main compacting from its first tokens onward
   (`harness-policy.test.ts`, `config.test.ts`, `config-schema.test.ts`).
+- A schedule stays honest over weeks, not only for its first fire: a slot older than the catch-up window is skipped and
+  counted rather than fired, a one-shot that old ends as expired with one word to the person, each schedule's own local
+  day has a cap so a ten-minute rhythm cannot spend a day's turns, repeated failures pause the schedule itself until one
+  success sets the counter back, and the store keeps its newest fires and prunes ended schedules. A look leaves a
+  heartbeat, so a look that stopped reads as `sweep` degraded with the overdue schedules named
+  (`extensions/schedule/test/long-run.test.ts`, `extensions/schedule/test/retention.test.ts`).
+
+### Fixed
+
+- A schedule set from a Ticket wakes that Ticket: the hand-over resolves the id a person reads (`T-<number>`) before the
+  record lookup, as every other core tool does, so a live fire delivers where it used to end as `unknown_ticket`
+  (`packages/core/test/extension-delivery.test.ts`).
+- A delivery that landed is no longer reported to its Source as `unavailable` because the passive line to Main could not
+  be taken: that failure is reported to the host, so a Source that retries cannot fire the same Trigger twice
+  (`packages/core/test/extension-delivery.test.ts`).
 
 ## 0.4.2 — 2026-12-13
 
