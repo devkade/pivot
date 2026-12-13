@@ -44,6 +44,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- Settings / Models identifies the built-in Executor's model and offers its supported thinking levels when it inherits
+  the Executor level. Changing the level keeps both model settings intact (#535).
 - An Executor's Report language is now one line of the Ticket's own prompt (`Report language: Korean (ko).`) instead of a
   full instruction carried on every Assignment and every follow-up message, and the rule it serves is written once in the
   Executor's prompt. A Ticket keeps its language through a compaction, a resume, a retry on another Executor and a restart,
@@ -113,8 +115,6 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
-- Settings / Models identifies the built-in Executor's model and offers its supported thinking levels when it inherits
-  the Executor level. Changing the level keeps both model settings intact (#535).
 - A schedule set from a Ticket wakes that Ticket: the hand-over resolves the id a person reads (`T-<number>`) before the
   record lookup, as every other core tool does, so a live fire delivers where it used to end as `unknown_ticket`
   (`packages/core/test/extension-delivery.test.ts`).
