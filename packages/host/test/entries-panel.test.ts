@@ -54,6 +54,24 @@ async function setup(content: string = JSON.stringify(FILE), options: { readonly
   return { dir, path, panel, reasons };
 }
 
+test("the panel lists and saves a relative package that boot can load", async () => {
+  const alias = { package: "../../../extensions/agent-skills/src/index.ts", settings: {} };
+  const skills = { package: "@pivot/agent-skills", settings: {}, enabled: false };
+  const { path, dir } = await setup(JSON.stringify({ ...FILE, extensions: { skills, alias } }));
+  const load = async (candidate: string) => agentBundles(composeFromConfig({ config: await loadPivotConfig({ path: candidate }), agentDir: join(dir, "agent") }).agents);
+  assert.ok((await load(path)).executor.includes("pivot.skills"));
+  const panel = createEntriesPanel({
+    settings: createSettingsFile({ path, backupDir: join(dir, "backups") }),
+    validate: async (candidate) => void await load(candidate),
+    apply: () => "restart",
+  });
+  assert.equal((await panel.list()).find((row) => row.id === "alias")?.scope, "executor");
+  assert.equal((await panel.set("alias", { scope: "main" })).entry.scope, "main");
+  const saved = await load(path);
+  assert.ok(saved.main.includes("pivot.skills"));
+  assert.ok(!saved.executor.includes("pivot.skills"));
+});
+
 test("the panel lists every entry, the host's own included, with the scopes its package accepts", async () => {
   const { panel } = await setup();
   const rows = await panel.list();
