@@ -68,6 +68,29 @@ test("Executor shows inheritance and sends only its level, including clearing it
   assert.deepEqual(sent, [{ role: "executor", change: { thinkingLevel: "off" } }, { role: "executor", change: { thinkingLevel: null } }]);
 });
 
+test("the built-in model offers High while the Executor default stays selected (#535)", () => {
+  const sent: unknown[] = [];
+  const builtinModel = { provider: "sample", model: "strong" };
+  const model = { provider: "sample", model: "basic" };
+  const common = { contextWindow: 128_000, cost: { input: 0, output: 0 } };
+  const roles = [{ ...ROLES[1]!, model, builtinModel, thinkingLevel: "high" }];
+  const box = draw(createElement(models.ModelsView, {
+    roles,
+    catalogue: [{ ...common, ...model, thinkingLevels: ["off"] }, { ...common, ...builtinModel, thinkingLevels: ["off", "high"] }],
+    note: "", error: "", busy: false,
+    send: async (role: string, change: unknown) => { sent.push({ role, change }); },
+  }));
+  const [picker, level] = tagged(box, "model-select");
+  assert.equal(picker!.props.value, "sample/basic");
+  assert.equal(level!.props.value, "high");
+  const high = walk(level!).find((node) => node.tagName === "option" && node.props.value === "high");
+  assert.ok(high && !high.props.disabled);
+  assert.match(box.textContent, /사고 수준.*sample\/strong/);
+  const change = level!.props.onChange as (event: { currentTarget: { value: string } }) => void;
+  change({ currentTarget: { value: "high" } });
+  assert.deepEqual(sent, [{ role: "executor", change: { thinkingLevel: "high" } }]);
+});
+
 test("an unsupported explicit Executor level is shown honestly but cannot be selected", () => {
   const box = draw(createElement(models.ModelsView, {
     roles: [{ ...ROLES[1]!, thinkingLevel: "max", inheritedThinkingLevel: "medium" }],
