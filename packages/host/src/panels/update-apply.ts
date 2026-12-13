@@ -220,11 +220,14 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
 
   // A restart is a fact about the prepared update (or about code on disk the process has not loaded); the record keeps
   // the channel it belongs to, so a reader never has to guess which line it was for.
-  function markRestart(when: "now" | "after-work", channel: UpdateChannel, waitingFor?: string): void {
+  function restartBase(channel: UpdateChannel): UpdatePrepareState {
     // A restart of code this process never prepared carries no prepared update with it: its own phase keeps the chip from
     // claiming an update was installed.
-    const base = prepare === undefined || prepare.phase === "idle" ? { phase: "restarting" as const, channel, did: [], at: now() } : prepare;
-    const { error, ...ready } = base;
+    return prepare === undefined || prepare.phase === "idle" ? { phase: "restarting", channel, did: [], at: now() } : prepare;
+  }
+
+  function markRestart(when: "now" | "after-work", channel: UpdateChannel, waitingFor?: string): void {
+    const { error, ...ready } = restartBase(channel);
     prepare = { ...ready, restart: { when, requestedAt: now(), ...(waitingFor === undefined ? {} : { waiting: waitingFor }) } };
   }
 
@@ -314,18 +317,27 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     while (!stale(intent)) {
       await delay(everyMs);
       if (stale(intent)) return;
-      const busy = await workInProgress();
-      if (stale(intent)) return;
-      if (busy === undefined) {
-        await requestRestart(channel, intent);
-        return;
-      }
-      if (prepare?.restart) prepare = { ...prepare, restart: { ...prepare.restart, waiting: busy } };
+      const reply = await restartAfterWork(channel, intent);
+      if (reply.result !== "queued") return;
     }
   }
 
-  async function workInProgress(): Promise<string | undefined> {
-    return options.busy?.().catch((error: unknown) => `작업 상태를 읽지 못했습니다: ${messageOf(error)}`);
+  async function restartAfterWork(channel: UpdateChannel, intent: number): Promise<UpdateReply> {
+    let waiting: string | undefined;
+    try {
+      waiting = await options.busy?.();
+    } catch (error) {
+      if (stale(intent)) return { result: "canceled" };
+      const detail = `작업 상태 확인 불가: ${messageOf(error)}`;
+      const { restart, ...base } = restartBase(channel);
+      prepare = { ...base, error: detail };
+      return { result: "refused", detail };
+    }
+    if (stale(intent)) return { result: "canceled" };
+    if (waiting === undefined) return requestRestart(channel, intent);
+    if (prepare?.restart) prepare = { ...prepare, restart: { ...prepare.restart, waiting } };
+    else markRestart("after-work", channel, waiting);
+    return { result: "queued", detail: waiting };
   }
 
   async function act(action: UpdateAction): Promise<UpdateReply> {
@@ -345,16 +357,10 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       if (prepare?.restart?.when === "now") return { result: "restarting" };
       if (!options.swap) return { result: "refused", detail: manual };
       const intent = ++restartIntent;
-      if (action.when === "after-work") {
-        const busy = await workInProgress();
-        if (stale(intent)) return { result: "canceled" };
-        if (busy !== undefined) {
-          markRestart("after-work", state.channel, busy);
-          void waitForWork(state.channel, intent);
-          return { result: "queued", detail: busy };
-        }
-      }
-      return requestRestart(state.channel, intent);
+      if (action.when === "now") return requestRestart(state.channel, intent);
+      const reply = await restartAfterWork(state.channel, intent);
+      if (reply.result === "queued") void waitForWork(state.channel, intent);
+      return reply;
     }
 
     // apply

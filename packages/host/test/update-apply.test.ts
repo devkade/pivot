@@ -11,7 +11,7 @@ import { after, test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
-import { createFakeExecutor, createFakeMessenger } from "@pivot/extension-api/testing";
+import { createFakeExecutor, createFakeMessenger, waitUntil } from "@pivot/extension-api/testing";
 import { startPivotHost } from "../src/assemble.ts";
 import { busy } from "../src/update/busy.ts";
 import { fauxModels, say, scripted } from "./kit.ts";
@@ -343,6 +343,39 @@ test("after work restarts exactly once with an empty Core", async (t) => {
   assert.equal(one.swaps.length, 1);
 });
 
+test("after work waits beyond a page of working Tickets and ignores blocked and idle Tickets", async (t) => {
+  const { host, messenger } = await openHost();
+  t.after(() => host.close());
+  const core = host.current()!.core;
+  const ids: string[] = [];
+  for (let i = 0; i < 26; i++) {
+    const { source, triggerId } = await messenger.emit({ text: String(i), addressed: true });
+    ids.push((await core.createTicket({ source, triggerId, brief: String(i) })).ticketId);
+  }
+  const wake = Promise.withResolvers<void>();
+  let swaps = 0;
+  const one = createUpdatePanel({
+    root: world().clone,
+    running,
+    busy: () => busy(core),
+    delay: () => wake.promise,
+    swap: () => ++swaps === 1,
+  });
+  t.after(() => one.close());
+  assert.equal((await core.read({ kind: "tickets", where: { status: ["working"] } })).total, 26);
+  assert.deepEqual(await one.act(afterWork), { result: "queued", detail: "작업 중인 Ticket 있음" });
+  assert.equal(swaps, 0);
+  for (const ticketId of ids.slice(1)) await core.report({ ticketId, state: "idle", text: "done" });
+  assert.equal(await busy(core), "작업 중인 Ticket 있음");
+  await core.report({ ticketId: ids[0]!, state: "blocked", text: "waiting", question: "Which one?" });
+  const page = await core.read({ kind: "tickets" });
+  assert.equal(page.counts.blocked, 1);
+  assert.equal(page.counts.idle, 25);
+  wake.resolve();
+  await waitUntil(() => swaps > 0, "restart after the last working Ticket blocks");
+  assert.equal(swaps, 1);
+});
+
 test("a busy foreground host asks for a manual restart before promising a queue", async () => {
   const one = createUpdatePanel({ root: world().clone, running, busy: async () => "busy" });
   const answer = await one.act(afterWork);
@@ -479,25 +512,42 @@ test("two failures in a row keep the marker once the tree moved, and a press sti
   assert.deepEqual(one.swaps, [], "and no activation happened in either attempt");
 });
 
-test("a failed busy probe keeps an after-work restart waiting instead of calling the host idle", async () => {
-  const { seed, clone } = world();
-  commit(seed, "두 번째", { "packages/core/src/api.ts": "export const api = 2;\n" });
-  git(seed, "push", "-q", "origin", "dev");
-  let probes = 0;
-  const one = panel(clone, {
-    busy: async () => {
-      probes += 1;
-      if (probes < 3) throw new Error("Pivot is not open");
-      return undefined;
-    },
+for (const queued of [false, true]) {
+  test(`a failed work check ${queued ? "while queued" : "on request"} reports an error until retry`, async () => {
+    const wake = Promise.withResolvers<void>();
+    let working = queued;
+    let readable = false;
+    let swaps = 0;
+    const one = createUpdatePanel({
+      root: world().clone,
+      running,
+      delay: () => wake.promise,
+      busy: async () => {
+        if (working) return "busy";
+        if (!readable) throw new Error("read failed");
+        return undefined;
+      },
+      swap: () => ++swaps === 1,
+    });
+    const reply = await one.act(afterWork);
+    const detail = "작업 상태 확인 불가: read failed";
+    if (queued) {
+      assert.equal(reply.result, "queued");
+      working = false;
+      wake.resolve();
+      await setImmediate();
+    } else assert.deepEqual(reply, { result: "refused", detail });
+    const state = await one.read();
+    assert.equal(state.prepare?.restart, undefined);
+    assert.equal(state.prepare?.error, detail);
+    assert.equal(swaps, 0);
+    readable = true;
+    assert.equal((await one.act(afterWork)).result, "restarting");
+    assert.equal((await one.read()).prepare?.error, undefined);
+    assert.equal(swaps, 1);
+    await one.close();
   });
-  await one.panel.act({ kind: "apply" });
-  await settled(one.panel);
-  const queued = await one.panel.act({ kind: "restart", when: "after-work" });
-  assert.equal(queued.detail ?? "", "작업 상태를 읽지 못했습니다: Pivot is not open", "an unreadable probe is not called idle");
-  for (let attempt = 0; attempt < 200 && one.swaps.length === 0; attempt += 1) await new Promise((done) => setTimeout(done, 5));
-  assert.equal(one.swaps.length, 1, "the restart happens once the host can say it is idle");
-});
+}
 
 test("a press builds the page without publishing it, so the running host keeps serving what it has", async () => {
   const staged: string[] = [];
