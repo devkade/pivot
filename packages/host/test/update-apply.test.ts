@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, readdirSync, symlinkSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -15,7 +15,9 @@ import { createFakeExecutor, createFakeMessenger, waitUntil } from "@pivot/exten
 import { startPivotHost } from "../src/assemble.ts";
 import { busy } from "../src/update/busy.ts";
 import { fauxModels, say, scripted } from "./kit.ts";
-import { buildUntouched, createUpdatePanel, holdAt, type Runner, type UpdatePanel, type UpdateReply } from "../src/panels/update-apply.ts";
+import { PAGE_FILES } from "../src/console-page.ts";
+import { checkCandidate, loadCandidate, publishVerified, verifiedPage } from "../src/update/stage.ts";
+import { createUpdatePanel, holdAt, type Runner, type UpdatePanel, type UpdateReply } from "../src/panels/update-apply.ts";
 import type { UpdateState } from "../src/panels/update-check.ts";
 
 // This file runs in its own process, so the GIT_* variables a commit hook sets can be dropped once, here.
@@ -86,18 +88,26 @@ function panel(
     root: clone,
     ...(over.channel === undefined ? {} : { channel: over.channel }),
     ...(over.running === undefined ? {} : { running: over.running }),
-    run:
-      over.run ??
-      (async (command, args) => {
-        commands.push([command, ...args]);
-        return { ok: true, output: "" };
-      }),
-    build:
-      over.build ??
-      (async () => {
-        builds += 1;
-        return { ok: true, output: "" };
-      }),
+    async run(command, args) {
+      commands.push([command, ...args]);
+      const repo = args[1]!;
+      assert.notEqual(repo, clone);
+      const result = await over.run?.(command, args);
+      if (result && !result.ok) return result;
+      mkdirSync(join(repo, "node_modules/.pnpm"), { recursive: true });
+      copyFileSync(join(repo, "pnpm-lock.yaml"), join(repo, "node_modules/.pnpm/lock.yaml"));
+      mkdirSync(join(repo, "node_modules/vite"));
+      writeFileSync(join(repo, "node_modules/vite/package.json"), "{}");
+      return { ok: true, output: "" };
+    },
+    async build(repo) {
+      builds += 1;
+      const result = await over.build?.();
+      if (result && !result.ok) return result;
+      const dir = mkdtempSync(join(repo, "packages/console/.dist-next-"));
+      for (const file of PAGE_FILES) writeFileSync(join(dir, file), file);
+      return { ok: true, dir, output: "" };
+    },
     hold: holdAt(hold),
     swap:
       over.swap ??
@@ -126,7 +136,7 @@ async function settled(one: UpdatePanel): Promise<UpdateState> {
   throw new Error("the apply never settled");
 }
 
-test("an apply pulls, installs what the lock needs, builds the page and leaves the running process alone", async () => {
+test("an apply isolates the approved commit, dependencies and page until a safe activation is available", async () => {
   const { seed, clone } = world();
   commit(seed, "두 번째", {
     "pnpm-lock.yaml": LOCK("      zod:\n        specifier: 4.0.0\n        version: 4.0.0\n"),
@@ -142,13 +152,18 @@ test("an apply pulls, installs what the lock needs, builds the page and leaves t
   const state = await settled(one.panel);
   assert.equal(state.prepare?.phase, "prepared");
   assert.deepEqual(state.prepare?.did, ["deps", "console"], "the install, then the page's build");
-  assert.deepEqual(one.commands, [["pnpm", "install", "--frozen-lockfile"]]);
+  const repo = one.commands[0]![2]!;
+  assert.deepEqual(one.commands, [["pnpm", "--dir", repo, "install", "--frozen-lockfile"]]);
   assert.equal(one.builds(), 1);
-  assert.equal(git(clone, "rev-parse", "HEAD"), git(seed, "rev-parse", "HEAD"), "the checkout is on the new commit");
-  assert.notEqual(before, git(clone, "rev-parse", "HEAD"));
-  assert.deepEqual(one.swaps, [], "nothing restarted: activation is the next step, and a person's alone");
-  assert.ok(existsSync(one.hold), "the supervisor is held off while the pull's own files are not a change a person chose");
-  assert.equal((await one.panel.read()).behind, 0);
+  assert.equal(git(repo, "rev-parse", "HEAD"), git(seed, "rev-parse", "HEAD"));
+  assert.equal(git(clone, "rev-parse", "HEAD"), before);
+  assert.equal(readFileSync(join(clone, "node_modules/.pnpm/lock.yaml"), "utf8"), LOCK());
+  assert.equal((await one.panel.act({ kind: "restart", when: "now" })).result, "refused");
+  assert.deepEqual(one.swaps, []);
+  assert.ok(existsSync(one.hold));
+  assert.equal((await one.panel.read()).behind, 1);
+  await one.panel.act({ kind: "cancel" });
+  assert.equal(existsSync(repo), false);
 });
 
 function approval(state: UpdateState) {
@@ -177,7 +192,8 @@ test("a second tab cannot approve its newer target for a stale tab", async () =>
   assert.equal(git(clone, "rev-parse", "HEAD"), first.base);
   assert.equal((await one.act(second)).result, "started");
   assert.equal((await settled(one)).prepare?.phase, "prepared");
-  assert.equal(git(clone, "rev-parse", "HEAD"), second.target);
+  assert.equal(git(clone, "rev-parse", "HEAD"), second.base);
+  assert.equal((await one.read()).prepare?.to, second.target);
 });
 
 test("a count that expires during the press cannot replace the displayed target", async () => {
@@ -235,7 +251,7 @@ test("a blocked tree is refused in words, before any git runs", async () => {
   assert.equal(git(clone, "rev-parse", "HEAD"), git(seed, "rev-parse", "HEAD~1"), "and moves nothing");
 });
 
-test("a failing install is reported with its own words, the tree keeps what it pulled, and the next press can retry", async () => {
+test("a failing install is reported with its own words, the checkout stays on its original commit, and the next press can retry", async () => {
   const { seed, clone } = world();
   commit(seed, "두 번째", {
     "pnpm-lock.yaml": LOCK("      zod:\n        specifier: 4.0.0\n        version: 4.0.0\n"),
@@ -250,9 +266,9 @@ test("a failing install is reported with its own words, the tree keeps what it p
   const failed = await settled(one.panel);
   assert.equal(failed.prepare?.phase, "failed");
   assert.match(failed.prepare?.error ?? "", /pnpm install 실패[\s\S]*ERR_PNPM_OUTDATED_LOCKFILE/);
-  assert.ok(existsSync(one.hold), "the pulled code stays unswapped until a person decides");
+  assert.equal(existsSync(one.hold), false);
   assert.deepEqual(one.swaps, []);
-  assert.equal(git(clone, "rev-parse", "HEAD"), git(seed, "rev-parse", "HEAD"), "the pull is not undone: retrying finishes it");
+  assert.equal(git(clone, "rev-parse", "HEAD"), git(seed, "rev-parse", "HEAD~1"));
 
   failing = false;
   assert.equal((await one.panel.act(approval(await one.panel.read()))).result, "started", "a failed update is retried, not stuck");
@@ -280,7 +296,7 @@ test("a restart now clears the marker and asks the supervisor, and a queued one 
   working = false;
   for (let attempt = 0; attempt < 200 && one.swaps.length === 0; attempt += 1) await new Promise((done) => setTimeout(done, 5));
   assert.equal(one.swaps.length, 1, "once nothing runs, the supervisor is asked for the new process");
-  assert.match(one.swaps[0] ?? "", /was installed/);
+  assert.match(one.swaps[0] ?? "", /^update /);
   assert.equal(existsSync(one.hold), false, "the marker goes before the swap, or the supervisor would refuse it");
   await one.panel.close();
 });
@@ -298,8 +314,9 @@ test("a restart now asks at once, and cancel puts the prepared update aside with
   const canceled = await one.panel.act({ kind: "cancel" });
   assert.deepEqual(canceled, { result: "canceled" });
   assert.equal(existsSync(one.hold), false, "the supervisor may apply changes again");
-  assert.equal(git(clone, "rev-parse", "HEAD"), head, "setting the update aside does not undo the pull");
-  assert.equal((await one.panel.act({ kind: "restart", when: "now" })).result, "restarting", "code on disk the process has not loaded is still a restart");
+  assert.equal(head, booted);
+  assert.equal(git(clone, "rev-parse", "HEAD"), booted);
+  assert.equal((await one.panel.act({ kind: "restart", when: "now" })).result, "refused");
 });
 
 test("without a supervisor a restart is refused in words, and with one it is asked at once", async () => {
@@ -315,6 +332,7 @@ test("without a supervisor a restart is refused in words, and with one it is ask
   assert.match(refused.detail ?? "", /supervisor 없이/);
   assert.ok(existsSync(alone.hold), "a restart the host could not make keeps the marker: the choice is still waiting");
 
+  await alone.panel.act({ kind: "cancel" });
   const swaps: string[] = [];
   const supervised = panel(clone, {
     swap: (reason) => {
@@ -323,6 +341,8 @@ test("without a supervisor a restart is refused in words, and with one it is ask
     },
     running: { version: "0.4.3", commit: booted, startedAt: 0 },
   });
+  await supervised.panel.act(approval(await supervised.panel.read()));
+  await settled(supervised.panel);
   const asked = await supervised.panel.act({ kind: "restart", when: "now" });
   assert.equal(asked.result, "restarting");
   assert.equal(swaps.length, 1);
@@ -553,24 +573,22 @@ test("canceling a queued after-work restart takes the restart back, even once th
   await one.panel.close();
 });
 
-test("two failures in a row keep the marker once the tree moved, and a press still changes nothing in the process", async () => {
+test("two failed isolated installs leave neither a hold nor an inactive checkout", async () => {
   const { seed, clone } = world();
   commit(seed, "두 번째", {
     "pnpm-lock.yaml": LOCK("      zod:\n        specifier: 4.0.0\n        version: 4.0.0\n"),
     "packages/core/src/api.ts": "export const api = 2;\n",
   });
   git(seed, "push", "-q", "origin", "dev");
-  // The first attempt pulls and fails at the install; the second finds nothing to pull and fails at the same install.
   const one = panel(clone, { run: async () => ({ ok: false, output: "ERR_PNPM_OUTDATED_LOCKFILE" }) });
   await one.panel.act(approval(await one.panel.read()));
   assert.equal((await settled(one.panel)).prepare?.phase, "failed");
-  assert.ok(existsSync(one.hold), "the pulled code stays unswapped");
-
-  // The install is still owed after the pull, so the second press retries it and fails again.
+  assert.equal(existsSync(one.hold), false);
   assert.equal((await one.panel.act(approval(await one.panel.read()))).result, "started");
   const again = await settled(one.panel);
   assert.equal(again.prepare?.phase, "failed");
-  assert.ok(existsSync(one.hold), "the marker belongs to a tree this process is behind, not to one attempt of it");
+  assert.equal(existsSync(one.hold), false);
+  assert.deepEqual(readdirSync(`${one.hold}.stage`), ["owner"]);
   assert.deepEqual(one.swaps, [], "and no activation happened in either attempt");
 });
 
@@ -611,31 +629,62 @@ for (const queued of [false, true]) {
   });
 }
 
-test("a press builds the page without publishing it, so the running host keeps serving what it has", async () => {
-  const staged: string[] = [];
-  const discarded: string[] = [];
-  const built = await buildUntouched(
-    "/repo",
-    async () => {
-      staged.push("dir");
-      return { ok: true, dir: "/repo/packages/console/.dist-next-1", output: "vite build" };
-    },
-    async (dir) => {
-      discarded.push(dir);
-    },
-  );
-  assert.deepEqual(built, { ok: true, output: "vite build" });
-  assert.deepEqual(staged, ["dir"]);
-  assert.deepEqual(discarded, ["/repo/packages/console/.dist-next-1"], "the build proves itself and is thrown away");
+test("cancel while installing fences late completion and leaves the old checkout available", async () => {
+  const { clone, seed } = world();
+  commit(seed, "UI", { "packages/console/src/app.tsx": "new" });
+  git(seed, "push", "-q", "origin", "dev");
+  const started = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const one = panel(clone, { run: async () => {
+    started.resolve();
+    await resume.promise;
+    return { ok: true, output: "" };
+  } });
+  const action = approval(await one.panel.read());
+  await one.panel.act(action);
+  await started.promise;
+  await one.panel.act({ kind: "cancel" });
+  resume.resolve();
+  await waitUntil(() => !existsSync(one.commands[0]![2]!), "inactive candidate removed");
+  assert.equal((await one.panel.read()).prepare?.phase, "idle");
+  assert.equal(git(clone, "rev-parse", "HEAD"), action.base);
+  assert.equal(existsSync(one.hold), false);
+  assert.equal(one.builds(), 0);
+});
 
-  const failed = await buildUntouched(
-    "/repo",
-    async () => ({ ok: false, output: "error during build" }),
-    async (dir) => {
-      discarded.push(dir);
-    },
-  );
-  assert.equal(failed.ok, false);
-  assert.match(failed.output, /error during build/);
-  assert.equal(discarded.length, 1, "nothing is discarded when no directory was written");
+test("a restart hands off the verified bytes once and rejects a changed page or owner", async () => {
+  const { clone, seed } = world();
+  commit(seed, "UI", { "packages/console/src/app.tsx": "new" });
+  git(seed, "push", "-q", "origin", "dev");
+  const one = panel(clone);
+  const action = approval(await one.panel.read());
+  await one.panel.act(action);
+  assert.equal((await settled(one.panel)).prepare?.phase, "prepared");
+  assert.equal((await one.panel.act(action)).result, "started");
+  assert.equal((await one.panel.act({ ...action, target: action.base })).result, "refused");
+  assert.equal((await one.panel.act({ kind: "restart", when: "now" })).result, "restarting");
+  const [, id, hash] = one.swaps[0]!.split(" ");
+  const root = `${one.hold}.stage`;
+  const job = await loadCandidate(root, id!, hash!);
+  const repo = await checkCandidate(root, job);
+  assert.deepEqual(await verifiedPage(root, repo, job.target, async () => assert.fail("rebuilt")), job.page);
+  assert.equal(one.builds(), 1);
+  const page = join(root, job.page!.key, "page/app.js");
+  const live = join(clone, "packages/console/dist/app.js");
+  assert.equal(readFileSync(live, "utf8"), "console.log('page')\n");
+  await assert.rejects(publishVerified(root, repo, job.target, job.page!, async () => { throw new Error("lost owner"); }), /lost owner/);
+  assert.equal(existsSync(join(repo, "packages/console/dist/app.js")), false);
+  await publishVerified(root, repo, job.target, job.page!, async () => {});
+  assert.equal(readFileSync(join(repo, "packages/console/dist/app.js"), "utf8"), "app.js");
+  writeFileSync(page, "corrupt");
+  await assert.rejects(checkCandidate(root, job), /hash mismatch/);
+  rmSync(page);
+  symlinkSync(live, page);
+  await assert.rejects(checkCandidate(root, job), /invalid page/);
+  await assert.rejects(verifiedPage(root, repo, job.target), /invalid page/);
+  assert.equal(existsSync(page), false);
+  assert.equal(readFileSync(live, "utf8"), "console.log('page')\n");
+  await assert.rejects(loadCandidate(root, "../", hash!));
+  writeFileSync(join(root, "owner"), "2-other");
+  await assert.rejects(loadCandidate(root, id!, hash!), /owner/);
 });

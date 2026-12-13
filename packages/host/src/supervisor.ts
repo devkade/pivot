@@ -27,13 +27,20 @@ export interface ProxyControl {
   stall(why: Stall): void;
 }
 
+interface GateResult {
+  readonly ok: boolean;
+  readonly output: string;
+  readonly publish?: (stillCurrent: () => boolean) => Promise<void>;
+  readonly discard?: () => Promise<void>;
+}
+
 export interface SupervisorDeps {
   spawn(start: ProcessStart): ChildProcess;
   readonly proxy?: ProxyControl;
   // A checkout watcher waits for the operator to install the lock on disk.
   installOwed?(): Promise<boolean>;
   // Explicit swaps build by default. A save rebuilds only when Console inputs changed.
-  gate(buildPage?: boolean): Promise<{ readonly ok: boolean; readonly output: string }>;
+  gate(buildPage?: boolean, reason?: string): Promise<GateResult>;
   // Blocks new reloads and swaps, but does not interrupt a database handover already in progress: a deploy holds the
   // tree, or an update is prepared and waits for the person to choose when it activates (update-apply.ts).
   paused(): boolean;
@@ -200,7 +207,18 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     return true;
   }
 
-  async function swap(reason: string): Promise<void> {
+  async function publish(gate: GateResult, candidate?: Running): Promise<boolean> {
+    if (changeBlocked("publishing the page")) return false;
+    try {
+      await gate.publish?.(() => !stopped && (!candidate || next === candidate));
+      return true;
+    } catch (error) {
+      deps.logError(`pivot-supervisor: page publication failed: ${String(error)}`);
+      return false;
+    }
+  }
+
+  async function swap(reason: string, gate: GateResult): Promise<void> {
     if (changeBlocked(reason)) return;
     deps.log(`pivot-supervisor: ${reason}; swapping the process`);
     const stale = deps.restartOnlySettingsChanged?.() ?? [];
@@ -209,6 +227,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     const old = running;
     // Nothing is serving, so there is nothing to overlap with: start one and hold the port until it opens.
     if (old === undefined || !old.ready) {
+      if (!(await publish(gate))) return;
       deps.proxy?.hold();
       await stopChild(deps, old);
       if (stopped) return;
@@ -226,7 +245,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       if (!stopped) deps.logError(`pivot-supervisor: process ${candidate.generation} ${failure}; process ${old.generation} keeps serving`);
       return;
     }
-    if (changeBlocked(reason)) {
+    if (!(await publish(gate, candidate)) || next !== candidate || changeBlocked(reason)) {
       await stopChild(deps, candidate);
       return;
     }
@@ -259,12 +278,16 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       deps.logError(`pivot-supervisor: ${reason}, but checkout changes are still held`);
       return;
     }
-    const gate = await deps.gate();
+    const gate = await deps.gate(true, reason);
     if (!gate.ok) {
       deps.logError(`pivot-supervisor: ${reason}, but the code on disk fails the gate; the running process stays as it is\n${gate.output.trim()}`);
       return;
     }
-    await swap(reason);
+    try {
+      await swap(reason, gate);
+    } finally {
+      await gate.discard?.();
+    }
   }
 
   async function reload(entry: Running): Promise<ChildMessage> {
@@ -299,14 +322,20 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     const entry = running;
     const restart = plan.needs.includes("restart");
     if (restart || entry === undefined || !entry.ready) {
-      await swap(restart ? "the core changed" : entry === undefined ? "no process is running" : "the process is not open yet");
+      await swap(restart ? "the core changed" : entry === undefined ? "no process is running" : "the process is not open yet", gate);
       return;
     }
-    if (!plan.needs.includes("reload") || changeBlocked("an extension change arrived")) return;
+    if (!plan.needs.includes("reload")) {
+      await publish(gate);
+      return;
+    }
+    if (changeBlocked("an extension change arrived")) return;
     const result = await reload(entry);
     if (result.type !== "reload-result") return;
-    if (result.outcome === "reloaded") deps.log(`pivot-supervisor: extensions reloaded in process ${entry.generation}`);
-    else if (result.outcome === "restart") await swap(`the extension change needs a new process (${result.detail ?? "no detail"})`);
+    if (result.outcome === "reloaded") {
+      deps.log(`pivot-supervisor: extensions reloaded in process ${entry.generation}`);
+      await publish(gate);
+    } else if (result.outcome === "restart") await swap(`the extension change needs a new process (${result.detail ?? "no detail"})`, gate);
     else deps.logError(`pivot-supervisor: the extension reload failed; the previous extensions keep running (${result.detail ?? "no detail"})`);
   }
 

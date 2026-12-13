@@ -281,6 +281,7 @@ export function addedBullets(diff: string, limit = NOTES): readonly string[] {
 export interface UpdateLock {
   readonly taken: boolean;
   refresh(now?: number): Promise<void>;
+  assertOwner(): Promise<void>;
   release(): Promise<void>;
 }
 
@@ -316,12 +317,19 @@ export async function takeUpdateLock(path: string, now: number): Promise<UpdateL
     await rename(staging, path);
   } catch {
     await rm(staging, { recursive: true, force: true }).catch(() => undefined);
-    return { taken: false, async refresh() {}, async release() {} };
+    return { taken: false, async refresh() {}, async release() {}, async assertOwner() { throw new Error("update lock unavailable"); } };
   }
   // A final release waits for an in-flight heartbeat to publish its new name.
   let pending = Promise.resolve();
   return {
     taken: true,
+    assertOwner() {
+      const check = pending.then(async () => {
+        await stat(join(path, lease));
+      });
+      pending = check.catch(() => undefined);
+      return check;
+    },
     refresh(at = Date.now()) {
       pending = pending.then(async () => {
         const next = `${at}-${randomUUID()}`;

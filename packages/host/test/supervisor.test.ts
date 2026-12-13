@@ -23,6 +23,7 @@ function harness(
     paused?: boolean;
     reloadAnswer?: "reloaded" | "restart" | "failed" | "none";
     gateWait?: Promise<void>;
+    publish?: () => Promise<void>;
     exitOnSignal?: boolean;
     release?: "released" | "none";
     restartOnlySettingsChanged?: () => readonly string[];
@@ -91,7 +92,7 @@ function harness(
       pageBuilds.push(build);
       gates++;
       await options.gateWait;
-      return state.gate ? { ok: true, output: "" } : { ok: false, output: "src/x.ts(1,1): error TS1005" };
+      return state.gate ? { ok: true, output: "", ...(options.publish && { publish: options.publish }) } : { ok: false, output: "src/x.ts(1,1): error TS1005" };
     },
     paused: () => state.paused,
     delay(ms) {
@@ -287,7 +288,8 @@ test("no two generations hold the database: the next one is told to go only afte
 });
 
 test("a generation that cannot prepare leaves the old one serving and never moves the port", async () => {
-  const h = harness();
+  let published = 0;
+  const h = harness({ publish: async () => { published++; } });
   h.supervisor.start();
   h.children[0]!.open(5301);
   h.supervisor.changed("packages/core/src/runtime.ts");
@@ -300,6 +302,7 @@ test("a generation that cannot prepare leaves the old one serving and never move
   assert.deepEqual(h.children[0]!.signals, []);
   assert.deepEqual(h.routed, ["hold", "activate:5301"], "the port never left the old generation");
   assert.equal(h.children.length, 2, "a failed preparation does not restart anything by itself");
+  assert.equal(published, 0, "passing the gate never publishes a page");
   assert.ok(h.lines.some((line) => line.includes("never prepared") && line.includes("keeps serving")));
 
   h.supervisor.changed("packages/core/src/runtime.ts");
@@ -309,6 +312,7 @@ test("a generation that cannot prepare leaves the old one serving and never move
   h.children[2]!.open(5302);
   await h.supervisor.idle();
   assert.deepEqual(h.routed.at(-1), "activate:5302", "a later change still swaps");
+  assert.equal(published, 1);
 });
 
 test("a replacement that exits right after preparing leaves the old generation serving", async () => {

@@ -30,7 +30,7 @@ type ChangeKind = "core" | "extension" | "console" | "manifest" | Exclude<PlanBl
 // These modules stay resident when the supervisor replaces its child.
 const supervisorFiles = new Set([
   "supervisor-cli.ts", "supervisor.ts", "supervisor-child.ts", "console-page.ts", "proxy.ts", "tailnet.ts",
-  "paths.ts", "log-stamp.ts", "log-rotate.ts", "update/plan.ts",
+  "paths.ts", "log-stamp.ts", "log-rotate.ts", "update/plan.ts", "update/stage.ts", "update/journal.ts", "panels/update-check.ts",
 ]);
 const installInput = /^(?:pnpm-lock\.yaml|pnpm-workspace\.yaml)$|(?:^|\/)package\.json$/;
 

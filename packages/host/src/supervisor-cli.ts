@@ -2,7 +2,9 @@ import { execFile, fork } from "node:child_process";
 import { existsSync, readFileSync, watch } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildPage, discardPage, publishPage, stagePage } from "./console-page.ts";
+import { gitIn } from "./panels/update-check.ts";
+import { discard, owned, registerWatcher, stageRoot, withLease } from "./update/journal.ts";
+import { checkCandidate, checkRange, loadCandidate, publishVerified, verifiedPage } from "./update/stage.ts";
 import { installOwedNow } from "./update/plan.ts";
 import { logRotationOf, rotateLog } from "./log-rotate.ts";
 import { CONFIG_PATH, LOG_DIR, SUPERVISOR_PAUSE_PATH, UPDATE_HOLD_PATH } from "./paths.ts";
@@ -16,14 +18,14 @@ import { keepTailnet, publicPortOf, TAILNET_ENV, tailnetSettingsOf, type Tailnet
 // What launchd (and `pnpm start`) runs: the supervisor around main.ts. See supervisor.ts for what it does.
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
 const MAIN = fileURLToPath(new URL("./main.ts", import.meta.url));
-const PAGE_DIR = join(REPO, "packages/console/dist");
+const git = gitIn(REPO);
 const installed = existsSync(join(REPO, "pivot-release.json"));
 
 const stamp = (line: string): string => `${logStamp()} ${line}`;
 
-function run(command: string, args: readonly string[]): Promise<{ ok: boolean; output: string }> {
+function run(cwd: string, args: readonly string[]): Promise<{ ok: boolean; output: string }> {
   return new Promise((resolve) => {
-    execFile(command, [...args], { cwd: REPO, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) =>
+    execFile(process.execPath, [...args], { cwd, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) =>
       resolve({ ok: error === null, output: `${stdout}${stderr}` }),
     );
   });
@@ -136,40 +138,81 @@ function spawnMain(start: ProcessStart): ChildProcess {
   };
 }
 
-// What a change must pass before the running process is swapped. In a checkout the page is built beside `dist/` and
-// published only after the config check, so a change that fails any step leaves the page a person has open as it was.
 const paused = () => existsSync(SUPERVISOR_PAUSE_PATH) || existsSync(UPDATE_HOLD_PATH);
+const exclusive = installed ? undefined : await registerWatcher(git);
+const ownChanges = new Map<string, string>();
+let merging: Promise<string> | undefined;
+const head = async () => (await git("rev-parse", "HEAD")).trim();
 
-async function gate(build = true): Promise<{ ok: boolean; output: string }> {
-  let staged: string | undefined;
+async function checks(repo: string) {
   if (!installed) {
-    const types = await run(process.execPath, [join(REPO, "node_modules/typescript/bin/tsc"), "-p", "tsconfig.json"]);
-    if (!types.ok) return { ok: false, output: `type check failed:\n${types.output}` };
-    const pageTypes = await run(process.execPath, [join(REPO, "node_modules/typescript/bin/tsc"), "-p", "packages/console/tsconfig.json"]);
-    if (!pageTypes.ok) return { ok: false, output: `console type check failed:\n${pageTypes.output}` };
-    if (build) {
-      const built = await stagePage(REPO);
-      if (!built.ok || built.dir === undefined) return { ok: false, output: `console build failed:\n${built.output}` };
-      staged = built.dir;
+    for (const project of ["tsconfig.json", "packages/console/tsconfig.json"]) {
+      const types = await run(repo, [join(repo, "node_modules/typescript/bin/tsc"), "-p", project]);
+      if (!types.ok) return { ok: false, output: `type check failed (${project}):\n${types.output}` };
     }
   }
-  const config = await run(process.execPath, [join(REPO, "packages/host/src/cli/check-config-cli.ts")]);
-  if (!config.ok) {
-    if (staged !== undefined) await discardPage(staged);
-    return { ok: false, output: `check-config failed:\n${config.output}` };
-  }
-  if (staged !== undefined) {
-    if (paused()) {
-      await discardPage(staged);
-      return { ok: false, output: "checkout paused before Console publication" };
+  const config = await run(repo, [join(repo, "packages/host/src/cli/check-config-cli.ts")]);
+  return config.ok ? { ok: true, output: "" } : { ok: false, output: `check-config failed:\n${config.output}` };
+}
+
+async function gate(build = true, reason = "") {
+  let cleanup: (() => Promise<void>) | undefined;
+  try {
+    if (installed) return await checks(REPO);
+    const root = await stageRoot(UPDATE_HOLD_PATH);
+    const request = /^update (\S+) ([a-f0-9]{64})$/.exec(reason);
+    const job = request?.[1] && request[2] ? await loadCandidate(root, request[1], request[2]) : undefined;
+    if (job) cleanup = () => discard(root, job.id).catch((error) => console.error(stamp(String(error))));
+    const source = job ? await checkCandidate(root, job) : REPO;
+    const target = job?.target ?? await head();
+    const result = await checks(job?.install === "unchanged" ? REPO : source);
+    if (!result.ok) {
+      await cleanup?.();
+      return result;
     }
-    try {
-      await publishPage(staged, PAGE_DIR);
-    } catch (error) {
-      return { ok: false, output: `console page could not be published: ${error instanceof Error ? error.message : String(error)}` };
+    const page = job ? job.page : build ? await verifiedPage(root, REPO, target) : undefined;
+    if (job) {
+      await withLease(git, Date.now, async (check) => {
+        await checkCandidate(root, job);
+        await checkRange(git, job);
+        await exclusive?.();
+        if (await installOwedNow(REPO)) throw new Error("checkout dependencies changed");
+        const files = await git("diff", "--name-only", "--no-renames", "-z", job.base, target);
+        await check();
+        if (paused()) throw new Error("checkout paused");
+        for (const file of files.split("\0")) if (file) ownChanges.set(file, target);
+        if (job.base !== target) {
+          merging = git("merge", "--ff-only", target);
+          try {
+            await merging;
+          } finally {
+            merging = undefined;
+          }
+        }
+      });
     }
+    return {
+      ok: true, output: "",
+      ...(cleanup && { discard: cleanup }),
+      async publish(stillCurrent: () => boolean) {
+        await withLease(git, Date.now, async (assertOwner) => {
+          const check = async () => {
+            if (job) {
+              await owned(root, job.id);
+              await checkRange(git, { ...job, base: target });
+            }
+            await assertOwner();
+            if (target !== await head() || paused() || !stillCurrent()) throw new Error("checkout changed or paused");
+          };
+          if (page) await publishVerified(root, REPO, target, page, check);
+          else await check();
+        });
+      },
+    };
+  } catch (error) {
+    await cleanup?.();
+    return { ok: false, output: String(error) };
   }
-  return { ok: true, output: "" };
 }
 
 const supervisor = createSupervisor({
@@ -186,7 +229,16 @@ const supervisor = createSupervisor({
 });
 
 const watcher = installed ? undefined : watch(REPO, { recursive: true }, (_event, file) => {
-  if (file) supervisor.changed(relative(REPO, join(REPO, file.toString())).split(sep).join("/"));
+  if (!file) return;
+  const path = relative(REPO, join(REPO, file.toString())).split(sep).join("/");
+  const target = ownChanges.get(path);
+  if (!target) supervisor.changed(path);
+  else void Promise.resolve(merging).then(() => Promise.all([head(), git("status", "--porcelain", "--", path)])).then(([current, status]) => {
+    if (current !== target || status) {
+      ownChanges.delete(path);
+      supervisor.changed(path);
+    }
+  }, () => supervisor.changed(path));
 });
 watcher?.on("error", (error) => console.error(stamp(`pivot-supervisor: the file watcher failed (${error.name}); changes are no longer applied`)));
 
@@ -230,8 +282,16 @@ process.on("SIGHUP", () => supervisor.signal("SIGHUP"));
 if (stopRequested !== undefined) void shutdown(stopRequested);
 else {
   if (!installed) {
-    const built = await buildPage(REPO);
-    if (!built.ok) console.error(stamp(`pivot-supervisor: the console page did not build; the page will not load until it does\n${built.output.trim()}`));
+    try {
+      const root = await stageRoot(UPDATE_HOLD_PATH);
+      const target = await head();
+      const page = await verifiedPage(root, REPO, target);
+      await publishVerified(root, REPO, target, page, async () => {
+        if (target !== await head()) throw new Error("checkout changed during startup");
+      });
+    } catch (error) {
+      console.error(stamp(`pivot-supervisor: the console page did not build: ${String(error)}`));
+    }
   }
   supervisor.start();
 }
