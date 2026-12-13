@@ -106,7 +106,8 @@ export interface State {
   // sent: a draft is text, and a picture kept in storage would outlive the message it belongs to.
   attachments: Map<string, readonly Attachment[]>;
   // Long pastes waiting in one composer's message, keyed by viewKey (`pastes.ts`): the field stays readable and what was
-  // pasted is sent after what the person wrote. Not kept either, for the same reason.
+  // pasted is sent after what the person wrote. Its storage belongs to this browser tab across shell swaps.
+  pasteStorage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   pastes: Map<string, readonly Paste[]>;
   unsavedPastes: Set<string>;
   // GET /api/health: the entries of the last read that worked (`undefined` before one has), whether the latest read

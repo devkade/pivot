@@ -10,10 +10,11 @@ function makePaste(ctx: Context, text: string): Paste {
   return { id: ctx.randomId(), text, chars: Array.from(text).length };
 }
 
-function restorePastes(ctx: Context, view: View): void {
+function restorePastes(ctx: Context, view: View, storage: Context["storage"]): void {
+  ctx.state.pasteStorage = storage;
   const key = viewKey(view);
   if (ctx.state.pastes.has(key)) return;
-  const raw = ctx.storage.getItem(pasteKey(key));
+  const raw = storage.getItem(pasteKey(key));
   if (raw === null) return;
   let texts: unknown;
   try {
@@ -27,16 +28,17 @@ function restorePastes(ctx: Context, view: View): void {
 }
 
 function updatePastes(ctx: Context, key: string, pastes: readonly Paste[]): void {
+  const storage = ctx.state.pasteStorage;
   const previous = ctx.state.pastes.get(key) ?? [];
   if (pastes.length === 0) ctx.state.pastes.delete(key);
   else ctx.state.pastes.set(key, pastes);
   try {
-    if (pastes.length === 0) ctx.storage.removeItem(pasteKey(key));
-    else ctx.storage.setItem(pasteKey(key), JSON.stringify(pastes.map((paste) => paste.text)));
+    if (pastes.length === 0) storage?.removeItem(pasteKey(key));
+    else storage?.setItem(pasteKey(key), JSON.stringify(pastes.map((paste) => paste.text)));
     ctx.state.unsavedPastes.delete(key);
   } catch {
     // A failed append leaves earlier logs safe. Discard a snapshot only if it could revive a removed or sent log.
-    if (previous.some((paste) => !pastes.includes(paste))) ctx.storage.removeItem(pasteKey(key));
+    if (previous.some((paste) => !pastes.includes(paste))) storage?.removeItem(pasteKey(key));
     ctx.state.unsavedPastes.add(key);
   }
   ctx.store.emit("composer", key);
@@ -86,7 +88,7 @@ export function clearPastes(ctx: Context, key: string, sent: readonly Paste[]): 
 /** The composer's long-paste gestures, bound to one page's state: hold a paste, take it back into the field, drop it. */
 export function pasteActions(ctx: Context) {
   return {
-    restorePastes: (view: View) => restorePastes(ctx, view),
+    restorePastes: (view: View, storage: Context["storage"]) => restorePastes(ctx, view, storage),
     addPaste: (view: View, text: string) => addPaste(ctx, view, text),
     takePaste: (view: View, id: string) => takePaste(ctx, view, id),
     removePaste: (view: View, id: string) => removePaste(ctx, view, id),
