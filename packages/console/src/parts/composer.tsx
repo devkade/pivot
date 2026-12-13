@@ -46,7 +46,7 @@ function useDraft(view: View, key: string, actions: Actions, state: State) {
     const activeView = latest.current;
     input.current.value = actions.draftOf(activeView);
     autosize(input.current);
-    actions.restorePastes(activeView);
+    actions.restorePastes(activeView, sessionStorage);
     void actions.loadAgent(activeView);
   }, [key, actions]);
 

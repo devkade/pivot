@@ -152,6 +152,9 @@ test("sending in one tab cannot erase another tab's unsent log on reload", async
     await composer(page).locator(".composer-send").click();
     assert.equal(await sentText(page, before), LOG);
     await chips(page).waitFor({ state: "detached" });
+    await page.reload();
+    await field(page).waitFor();
+    assert.equal(await chips(page).count(), 0);
     await other.reload();
     await field(other).waitFor();
     assert.equal(await chips(other).count(), 1);
