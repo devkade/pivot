@@ -13,6 +13,7 @@ import { addEntries, tookWords } from "./follow.ts";
 import { announce } from "./connection.ts";
 import { message, setError, type Context } from "./context.ts";
 import { refreshTickets } from "./lists.ts";
+import { holdAnsweredReport } from "./frame.ts";
 import { replyHandled } from "./inbox.ts";
 import { clearAttachments, attachmentsOf } from "./attachments.ts";
 import { clearPastes, pastesOf } from "./pastes.ts";
@@ -177,6 +178,8 @@ async function send(ctx: Context, view: View, text: string, options: { readonly 
     if (storage.getItem(draftKey(view)) === text) storage.removeItem(draftKey(view));
     // A message to Main from a Report the person opened is the reply the Report was waiting for.
     if (reply !== undefined) replyHandled(ctx, reply);
+    // The Report stays where that answer was written from, so another instruction can follow it (frame.ts).
+    if (view.kind === "report") holdAnsweredReport(ctx, view);
     // The conversation that was written to shows its newest entry, where the answer will land: a Report's follow-up
     // lands in Main, so both parts hear that this composer sent.
     store.emit("sent", key);
