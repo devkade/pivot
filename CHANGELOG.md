@@ -86,6 +86,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- “Apply after work” restarts once working Tickets and Main compaction finish. If Pivot cannot check the work,
+  the update panel explains why and lets you retry.
 - Withdrawing or editing a queued follow-up leaves the Report unanswered. A Report can retry loading older history,
   and question documents show the same kind as the Inbox (#614, #604, #561).
 - Reloading a tab restores its own text alongside its held logs. Overlapping edits reserve space for recalled images
