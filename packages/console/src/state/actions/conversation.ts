@@ -295,8 +295,11 @@ export function conversationActions(ctx: Context) {
      * send. The next send clears it. */
     setComposerError: (view: View, text: string | undefined) => setError(ctx, view, text),
     setDraft(view: View, text: string) {
-      if (text === "") ctx.drafts.removeItem(draftKey(view));
-      else ctx.drafts.setItem(draftKey(view), text);
+      const key = draftKey(view);
+      const unsaved = state.unsavedDrafts.has(key);
+      if (text === "") ctx.drafts.removeItem(key);
+      else ctx.drafts.setItem(key, text);
+      if (unsaved !== state.unsavedDrafts.has(key)) store.emit("composer", viewKey(view));
     },
   };
 }

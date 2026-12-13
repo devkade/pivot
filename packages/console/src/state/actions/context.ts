@@ -1,6 +1,7 @@
 // What every action group shares: the store, the client, where drafts and choices are kept, and the bookkeeping of the
 // follows and of the list's reads.
 
+import { draftStorage } from "./saved.ts";
 import { buildOfModuleUrl } from "./running-build.ts";
 import type { Client } from "../client.ts";
 import { type State, type Store, viewKey } from "../store.ts";
@@ -63,7 +64,7 @@ export function createContext(deps: ActionDeps): Context {
     recalling: new Map(),
     client: deps.client,
     storage: deps.storage,
-    drafts: deps.drafts ?? deps.storage,
+    drafts: draftStorage(deps.drafts ?? deps.storage, deps.store.state.unsavedDrafts),
     setTimeout: deps.setTimeout,
     randomId: deps.randomId,
     now: deps.now ?? (() => Date.now()),

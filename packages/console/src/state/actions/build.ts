@@ -6,9 +6,7 @@
 // a rebuild between the load and that read would otherwise pass for the page's own code. The host names that bundle in the
 // page it serves (`/app.js?v=<digest>`), and a module of the bundle reads it from its own URL - no request, so no cache
 // answer can change it. Every later read of the served bundle is compared with it; a changed id must hold for two reads,
-// since a build being written is readable while its file is partial. A send in flight holds the reload to the next read,
-// including one that starts while a read is in flight; drafts live in storage and the URL names the view, so the reload
-// gives back the same page on new code.
+// since a build being written is readable while its file is partial. Confirmed builds wait for this tab to be safe.
 
 import type { Context } from "./context.ts";
 
@@ -20,6 +18,12 @@ export async function baselineBuild(ctx: Context): Promise<void> {
   if (ctx.build.seen !== undefined) return;
   const id = ctx.runningBuild();
   if (id !== undefined && id !== "") ctx.build.seen = id;
+}
+
+/** Work that leaving this document could interrupt or erase, including work outside the active view. */
+export function hasTransientWork({ state, recalling }: Context): boolean {
+  return state.sending.size > 0 || recalling.size > 0 || state.readingImages > 0 || state.composing ||
+    state.attachments.size > 0 || state.unsavedPastes.size > 0 || state.unsavedDrafts.size > 0;
 }
 
 export async function refreshBuild(ctx: Context): Promise<void> {
@@ -44,7 +48,7 @@ export async function refreshBuild(ctx: Context): Promise<void> {
     build.pending = tag;
     return;
   }
-  // A send may have started while this read was in flight; the confirmed build waits for the next read. `pending` stays.
-  if (ctx.state.sending.size > 0) return;
+  // Check after the last await. A send or an image read may have started during the request.
+  if (hasTransientWork(ctx) || ctx.state.pastes.size > 0 || ctx.state.page !== undefined) return;
   ctx.reload();
 }

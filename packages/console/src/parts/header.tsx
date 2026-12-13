@@ -59,8 +59,10 @@ export function Update() {
   return (
     <details
       ref={details}
+      open={state.updateOpen}
       className="update min-w-0 flex-none font-sans text-xs leading-auto"
       onToggle={({ currentTarget }) => {
+        state.updateOpen = currentTarget.open;
         // The bars that hold the chip clip their overflow, so the popover is drawn over the page, under the chip. The
         // page's spacing is a 4 px grid, and a fixed box's insets are measured with it: snap the placement to it.
         const summary = currentTarget.querySelector("summary");

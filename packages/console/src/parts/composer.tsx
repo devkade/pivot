@@ -1,7 +1,7 @@
 // Drafts live in storage per conversation and the caret in the store, so a shell swap or a view switch gives back
 // what was being written.
 
-import { Fragment, type ReactNode, type RefObject, useId, useLayoutEffect, useRef } from "react";
+import { Fragment, type ReactNode, type RefObject, useCallback, useId, useLayoutEffect, useRef } from "react";
 import { cx } from "../lib/cx.ts";
 import { useStore, useStoreEvent } from "../lib/hooks.ts";
 import { type Actions, currentCatalogueModel, destinationOf, reportRefOf, ticketOf } from "../state/actions/index.ts";
@@ -9,6 +9,7 @@ import { formatPrice, thinkingLabel } from "../state/model.ts";
 import { dropLabel, imageLabel, IMAGE_MAX_BYTES, IMAGES_MAX, insertLabels, MESSAGE_MAX_BASE64 } from "../state/attachments.ts";
 import { pasteHint, pasteLabel } from "../state/pastes.ts";
 import { type State, viewKey } from "../state/store.ts";
+import { draftKey } from "../state/actions/saved.ts";
 import { encodedSize } from "../state/actions/attachments.ts";
 import { readImages } from "../lib/images.ts";
 import type { Agent, CatalogueItem, MessageChoice, OpenPicker, View } from "../state/types.ts";
@@ -30,6 +31,13 @@ function autosize(input: HTMLTextAreaElement) {
   // a placeholder that wraps on a phone, growing the field only to shrink it when the first key is typed.
   const content = input.value === "" ? input.clientHeight : input.scrollHeight;
   input.style.height = `${Math.min(content, INPUT_MAX_PX)}px`;
+}
+
+// A stale selection must not move the caret in a newer draft. Only this checksum travels with the selection.
+function draftRevision(text: string): number {
+  let revision = 0;
+  for (let i = 0; i < text.length; i++) revision = (Math.imul(31, revision) + text.charCodeAt(i)) | 0;
+  return revision;
 }
 
 function useDraft(view: View, key: string, actions: Actions, state: State) {
@@ -65,20 +73,28 @@ function useDraft(view: View, key: string, actions: Actions, state: State) {
     input.current.focus();
   });
 
+  const remember = useCallback((node: HTMLTextAreaElement) => {
+    actions.rememberCaret(latest.current, {
+      start: node.selectionStart, end: node.selectionEnd, focused: document.activeElement === node,
+      revision: draftRevision(node.value),
+    });
+  }, [actions]);
+  useStoreEvent("snapshot", () => {
+    if (input.current) remember(input.current);
+  });
+
   useLayoutEffect(() => {
     const node = input.current;
     if (!node) return;
     const mountedKey = viewKey(latest.current);
     const caret = state.caret.get(mountedKey);
     state.caret.delete(mountedKey);
-    if (caret) {
+    if (caret && caret.revision === draftRevision(node.value)) {
       node.setSelectionRange(caret.start, caret.end);
       if (caret.focused) node.focus();
     }
-    return () => {
-      actions.rememberCaret(latest.current, { start: node.selectionStart, end: node.selectionEnd, focused: document.activeElement === node });
-    };
-  }, [actions, state]);
+    return () => remember(node);
+  }, [state, remember]);
   return input;
 }
 
@@ -274,7 +290,8 @@ function Destination({ view, inputId, input, actions, state, submit }: {
       actions.setComposerError(view, "이미지는 Main에게 보내는 메시지에만 붙일 수 있습니다");
       return;
     }
-    const read = await readImages(files, encodedSize(attached));
+    state.readingImages++;
+    const read = await readImages(files, encodedSize(attached)).finally(() => { state.readingImages--; });
     const at = { start: field.selectionStart, end: field.selectionEnd };
     const labels = actions.addAttachments(view, read.images);
     const incomplete = read.refused > 0 || labels.length < read.images.length;
@@ -466,6 +483,7 @@ function Destination({ view, inputId, input, actions, state, submit }: {
         </button>
       </div>
       <span className={cx("composer-error wrap-anywhere text-error empty:hidden", mono)}>
+        {state.unsavedDrafts.has(draftKey(view)) ? "초안을 저장하지 못했습니다. 새로고침 전에 복사해 주세요. " : null}
         {state.unsavedPastes.has(key) ? "붙여넣은 텍스트를 저장하지 못했습니다. 새로고침 전에 복사해 주세요. " : null}
         {state.errors.get(key)}
       </span>
