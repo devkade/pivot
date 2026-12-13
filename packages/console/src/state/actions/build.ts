@@ -50,5 +50,9 @@ export async function refreshBuild(ctx: Context): Promise<void> {
   }
   // Check after the last await. A send or an image read may have started during the request.
   if (hasTransientWork(ctx) || ctx.state.pastes.size > 0 || ctx.state.page !== undefined) return;
+  // Acknowledgement leaves cancel and edit on the pending row until placement or withdrawal.
+  for (const conversation of ctx.state.conversations.values()) {
+    if (conversation.pending?.length) return;
+  }
   ctx.reload();
 }

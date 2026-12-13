@@ -1023,12 +1023,16 @@ test("a failed draft write survives a remount and holds the update until a succe
   assert.equal(stored.get("pivot.draft.main"), "keep me too");
 });
 
-test("an acknowledged queue row can still be cancelled before a confirmed update replaces the page", async () => {
-  const { actions, reloads, calls } = harness(({ path }) => {
+function queuedUpdate() {
+  return harness(({ path }) => {
     if (path === "/app.js") return { status: 200, body: null, etag: '"next"' };
     if (path === "/api/withdraw") return { status: 200, body: { result: "withdrawn" } };
-    return { status: 200, body: { result: "accepted", inputMode: "queue" } };
+    return { status: 200, body: { result: "accepted", delivery: "delivered", inputMode: "queue" } };
   }, undefined, undefined, () => "old");
+}
+
+test("an acknowledged queue row can still be cancelled before a confirmed update replaces the page", async () => {
+  const { actions, reloads, calls } = queuedUpdate();
   await actions.baselineBuild();
   await actions.refreshBuild();
   assert.ok(await actions.send(MAIN, "later", { mode: "queue" }));
@@ -1037,6 +1041,20 @@ test("an acknowledged queue row can still be cancelled before a confirmed update
   assert.ok(await actions.cancelPending(MAIN, "m-1"));
   assert.deepEqual(calls.at(-1)?.body, { clientMessageId: "m-1" });
   await actions.refreshBuild();
+  assert.equal(reloads.count, 1);
+});
+
+test("an update preserves a background Ticket's edit control until its queued text returns to the draft", async () => {
+  const { actions, reloads } = queuedUpdate();
+  const view = ticket("T1");
+  await actions.baselineBuild();
+  await actions.refreshBuild();
+  assert.ok(await actions.send(view, "edit me", { mode: "queue" }));
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0);
+  assert.ok(await actions.editPending(view, "m-1"));
+  await actions.refreshBuild();
+  assert.equal(actions.draftOf(view), "edit me");
   assert.equal(reloads.count, 1);
 });
 
