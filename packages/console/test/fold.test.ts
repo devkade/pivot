@@ -178,7 +178,8 @@ test("a pending edit counts only after its successful result", () => {
 test("successful edits count distinct raw paths even when captions coincide, and unknown paths separately", () => {
   const long = "x".repeat(210);
   const args = [{ path: "a b" }, { path: "a  b" }, { filePath: "a b" }, { path: `${long}a` }, { file_path: `${long}b` }];
-  const entries = [...args.map((value) => JSON.stringify(value)), "broken", "broken"].flatMap((raw, index) => {
+  const partial = '{"path":"unfinished...';
+  const entries = [...args.map((value) => JSON.stringify(value)), "broken", "broken", partial, partial].flatMap((raw, index) => {
     const tool = index === 2 ? "write" : "edit";
     const callId = String(index);
     return [
@@ -186,7 +187,7 @@ test("successful edits count distinct raw paths even when captions coincide, and
       entry({ id: `result${index}`, kind: "tool_result", tool, callId }),
     ];
   });
-  assert.equal(runOf(buildRows(entries).rows).summary.edits, 6);
+  assert.equal(runOf(buildRows(entries).rows).summary.edits, 8);
 });
 
 test("equal-time Reports use Ticket sequence without moving other entries or undated legacy Reports", () => {
