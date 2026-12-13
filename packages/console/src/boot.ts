@@ -1,6 +1,7 @@
 import type { Console } from "./lib/console.tsx";
 import { resumeSnapshot } from "./state/actions/saved.ts";
 import { formatRoute, hashFollower, parseRoute } from "./state/route.ts";
+import { TAB_LAYOUT_KEY } from "./state/tab-layout.ts";
 
 const HEALTH_EVERY_MS = 30_000;
 // The update chip: the page asks once a minute, and the host counts again at most every five, so a poll is one request.
@@ -113,11 +114,17 @@ export async function boot({ store, actions }: Console, resume?: ReturnType<type
   }
   window.addEventListener("compositionstart", () => { state.composing = true; });
   window.addEventListener("compositionend", () => { state.composing = false; });
+  // A manual reload normally reads the latest saved layout. A storage event means another tab wrote it,
+  // so keep this tab's own place just as an automatic update does.
+  let layoutChangedElsewhere = false;
+  window.addEventListener("storage", (event) => {
+    if (event.key === TAB_LAYOUT_KEY) layoutChangedElsewhere = true;
+  });
   window.addEventListener("beforeunload", (event) => {
     if (actions.hasTransientWork()) {
       event.preventDefault();
       event.returnValue = true;
-    } else if (!history.state?.resume && location.hash === formatRoute(state.view)) {
+    } else if (layoutChangedElsewhere && !history.state?.resume && location.hash === formatRoute(state.view)) {
       savePlace(store);
     }
   });
