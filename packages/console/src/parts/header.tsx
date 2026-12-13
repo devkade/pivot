@@ -52,7 +52,7 @@ export function Update() {
   if (info === undefined || info.kind === "none" || info.kind === "off") return null;
   const chip = updateChip(info, Date.now());
   const press = (action: UpdatePress): void => {
-    if (action.kind === "apply") void actions.applyUpdate();
+    if (action.kind === "apply") void actions.applyUpdate(info);
     else if (action.kind === "restart") void actions.restartUpdate(action.when);
     else void actions.cancelUpdate();
   };

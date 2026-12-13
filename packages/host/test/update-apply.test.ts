@@ -137,7 +137,7 @@ test("an apply pulls, installs what the lock needs, builds the page and leaves t
   const before = git(clone, "rev-parse", "HEAD");
   const one = panel(clone);
 
-  const answer: UpdateReply = await one.panel.act({ kind: "apply" });
+  const answer: UpdateReply = await one.panel.act(approval(await one.panel.read()));
   assert.equal(answer.result, "started");
   const state = await settled(one.panel);
   assert.equal(state.prepare?.phase, "prepared");
@@ -187,11 +187,11 @@ test("a count that expires during the press cannot replace the displayed target"
   const before = git(clone, "rev-parse", "HEAD");
   commit(seed, "seen", { "docs/one.md": "one" });
   git(seed, "push", "-q", "origin", "dev");
-  assert.equal((await one.read()).behind, 1);
+  const displayed = approval(await one.read());
   commit(seed, "unseen", { "docs/two.md": "two" });
   git(seed, "push", "-q", "origin", "dev");
   now += 2 * 60 * 60_000;
-  assert.equal((await one.act({ kind: "apply" })).result, "refused");
+  assert.equal((await one.act(displayed)).result, "refused");
   assert.equal(git(clone, "rev-parse", "HEAD"), before);
   assert.equal((await one.read()).behind, 2);
 });
@@ -205,7 +205,7 @@ test("a newer origin tip during preparation is not the commit the person approve
   assert.equal((await one.panel.read()).behind, 1);
   commit(seed, "later", { "docs/two.md": "two" });
   git(seed, "push", "-q", "origin", "dev");
-  assert.equal((await one.panel.act({ kind: "apply" })).result, "started");
+  assert.equal((await one.panel.act(approval(await one.panel.read()))).result, "started");
   const state = await settled(one.panel);
   assert.equal(state.prepare?.phase, "failed");
   assert.equal(git(clone, "rev-parse", "HEAD"), before);
@@ -216,7 +216,7 @@ test("a newer origin tip during preparation is not the commit the person approve
 test("a press on a checkout that owes nothing answers current and runs no command", async () => {
   const { clone } = world();
   const one = panel(clone);
-  assert.deepEqual(await one.panel.act({ kind: "apply" }), { result: "current" });
+  assert.deepEqual(await one.panel.act(approval(await one.panel.read())), { result: "current" });
   await new Promise((done) => setTimeout(done, 20));
   assert.deepEqual(one.commands, []);
   assert.equal(one.builds(), 0);
@@ -228,7 +228,7 @@ test("a blocked tree is refused in words, before any git runs", async () => {
   git(seed, "push", "-q", "origin", "dev");
   writeFileSync(join(clone, "README.md"), "edited by hand\n");
   const one = panel(clone);
-  const refused = await one.panel.act({ kind: "apply" });
+  const refused = await one.panel.act(approval(await one.panel.read()));
   assert.equal(refused.result, "refused");
   assert.match(refused.detail ?? "", /커밋하지 않은 변경/);
   assert.equal(existsSync(one.hold), false, "a refused press writes no marker");
@@ -246,7 +246,7 @@ test("a failing install is reported with its own words, the tree keeps what it p
   const one = panel(clone, {
     run: async () => (failing ? { ok: false, output: "ERR_PNPM_OUTDATED_LOCKFILE" } : { ok: true, output: "" }),
   });
-  await one.panel.act({ kind: "apply" });
+  await one.panel.act(approval(await one.panel.read()));
   const failed = await settled(one.panel);
   assert.equal(failed.prepare?.phase, "failed");
   assert.match(failed.prepare?.error ?? "", /pnpm install 실패[\s\S]*ERR_PNPM_OUTDATED_LOCKFILE/);
@@ -255,7 +255,7 @@ test("a failing install is reported with its own words, the tree keeps what it p
   assert.equal(git(clone, "rev-parse", "HEAD"), git(seed, "rev-parse", "HEAD"), "the pull is not undone: retrying finishes it");
 
   failing = false;
-  assert.equal((await one.panel.act({ kind: "apply" })).result, "started", "a failed update is retried, not stuck");
+  assert.equal((await one.panel.act(approval(await one.panel.read()))).result, "started", "a failed update is retried, not stuck");
   assert.equal((await settled(one.panel)).prepare?.phase, "prepared");
 });
 
@@ -265,7 +265,7 @@ test("a restart now clears the marker and asks the supervisor, and a queued one 
   git(seed, "push", "-q", "origin", "dev");
   let working = true;
   const one = panel(clone, { busy: async () => (working ? "작업 중인 Ticket 1개" : undefined) });
-  await one.panel.act({ kind: "apply" });
+  await one.panel.act(approval(await one.panel.read()));
   await settled(one.panel);
 
   const queued = await one.panel.act({ kind: "restart", when: "after-work" });
@@ -291,7 +291,7 @@ test("a restart now asks at once, and cancel puts the prepared update aside with
   commit(seed, "두 번째", { "packages/core/src/api.ts": "export const api = 2;\n" });
   git(seed, "push", "-q", "origin", "dev");
   const one = panel(clone, { running: { version: "0.4.3", commit: booted, startedAt: 0 } });
-  await one.panel.act({ kind: "apply" });
+  await one.panel.act(approval(await one.panel.read()));
   await settled(one.panel);
   const head = git(clone, "rev-parse", "HEAD");
 
@@ -308,7 +308,7 @@ test("without a supervisor a restart is refused in words, and with one it is ask
   commit(seed, "두 번째", { "packages/core/src/api.ts": "export const api = 2;\n" });
   git(seed, "push", "-q", "origin", "dev");
   const alone = panel(clone, { swap: () => false, running: { version: "0.4.3", commit: booted, startedAt: 0 } });
-  await alone.panel.act({ kind: "apply" });
+  await alone.panel.act(approval(await alone.panel.read()));
   await settled(alone.panel);
   const refused = await alone.panel.act({ kind: "restart", when: "now" });
   assert.equal(refused.result, "refused");
@@ -338,7 +338,7 @@ test("the clone-wide lock keeps one writer out while another holds the checkout"
   const one = panel(clone);
   assert.equal((await one.panel.read()).behind, 1, "the count stands, so the press has work to do");
   writeFileSync(join(common, "pivot-update.lock"), `${process.pid} ${Date.now()}\n`);
-  await one.panel.act({ kind: "apply" });
+  await one.panel.act(approval(await one.panel.read()));
   const state = await settled(one.panel);
   assert.equal(state.prepare?.phase, "failed");
   assert.match(state.prepare?.error ?? "", /다른 Pivot/);
@@ -527,7 +527,7 @@ test("a host clearing a queued restart leaves no marker behind", async () => {
   commit(seed, "두 번째", { "packages/core/src/api.ts": "export const api = 2;\n" });
   git(seed, "push", "-q", "origin", "dev");
   const one = panel(clone, { busy: async () => "작업 중인 Ticket 1개" });
-  await one.panel.act({ kind: "apply" });
+  await one.panel.act(approval(await one.panel.read()));
   await settled(one.panel);
   assert.equal((await one.panel.act({ kind: "restart", when: "after-work" })).result, "queued");
   await one.panel.close();
@@ -540,7 +540,7 @@ test("canceling a queued after-work restart takes the restart back, even once th
   git(seed, "push", "-q", "origin", "dev");
   let working: string | undefined = "작업 중인 Ticket 1개";
   const one = panel(clone, { busy: async () => working });
-  await one.panel.act({ kind: "apply" });
+  await one.panel.act(approval(await one.panel.read()));
   await settled(one.panel);
   assert.equal((await one.panel.act({ kind: "restart", when: "after-work" })).result, "queued");
 
@@ -562,12 +562,12 @@ test("two failures in a row keep the marker once the tree moved, and a press sti
   git(seed, "push", "-q", "origin", "dev");
   // The first attempt pulls and fails at the install; the second finds nothing to pull and fails at the same install.
   const one = panel(clone, { run: async () => ({ ok: false, output: "ERR_PNPM_OUTDATED_LOCKFILE" }) });
-  await one.panel.act({ kind: "apply" });
+  await one.panel.act(approval(await one.panel.read()));
   assert.equal((await settled(one.panel)).prepare?.phase, "failed");
   assert.ok(existsSync(one.hold), "the pulled code stays unswapped");
 
   // The install is still owed after the pull, so the second press retries it and fails again.
-  assert.equal((await one.panel.act({ kind: "apply" })).result, "started");
+  assert.equal((await one.panel.act(approval(await one.panel.read()))).result, "started");
   const again = await settled(one.panel);
   assert.equal(again.prepare?.phase, "failed");
   assert.ok(existsSync(one.hold), "the marker belongs to a tree this process is behind, not to one attempt of it");
