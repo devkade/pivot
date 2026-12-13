@@ -34,7 +34,7 @@ import { canonicalJson, createChangeRecorder, recordProcessOpen } from "./proces
 import { authorityFromEnv } from "./tailnet.ts";
 import { installedRelease, runningVersion } from "./panels/update-check.ts";
 import { createUpdatePanel, holdAt, type UpdateAction } from "./panels/update-apply.ts";
-import { createReleaseWatch, launchReleaseUpdate, releasePathsOf } from "./panels/update-release.ts";
+import { availableUpdateId, createReleaseWatch, launchReleaseUpdate, releasePathsOf } from "./panels/update-release.ts";
 import { eventCounter } from "./event-metrics.ts";
 import { openTelemetry, type HostTelemetry } from "./telemetry.ts";
 
@@ -110,6 +110,13 @@ const ghRunner = (_command: string, args: readonly string[]): Promise<{ readonly
 const compose = (from: LoadedConfig): Composed =>
   composeFromConfig({
     config: from,
+    status: {
+      consolePort: () => from.server.enabled ? publicPort ?? prepared.serverPort : undefined,
+      async availableUpdate() {
+        const state = await updatePanel?.read();
+        return state && availableUpdateId(state);
+      },
+    },
     agentDir: AGENT_DIR,
     ...(images === undefined ? {} : { images }),
     ...(pnpmStoreDir === undefined ? {} : { pnpmStoreDir }),
@@ -376,7 +383,7 @@ async function reloadExtensions(): Promise<Pick<ReloadResult, "outcome" | "detai
     for (const entry of next.entries) modules.mark(entry.packageName);
     const set = compose(next);
     if (host === undefined) throw new ReloadNeedsRestart("Pivot has not opened yet");
-    await host.reloadExtensions({ extensions: set.extensions, messengers: set.messengers, executors: set.executors, watchdogs: set.watchdogs });
+    await host.reloadExtensions({ extensions: set.extensions, messengers: set.messengers, executors: set.executors, watchdogs: set.watchdogs, webhooks: set.webhooks });
     log(`pivot: extensions reloaded (${set.extensions.map((extension) => extension.name).join(", ") || "none"})`);
     return { outcome: "reloaded" };
   } catch (error) {

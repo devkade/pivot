@@ -78,6 +78,7 @@ export function createTicketTasks(runtimeOf: () => Runtime) {
           if (opening.state.outcome?.status !== "completed") {
             await rt.commit(() => ({ status: "terminal", outcome: { status: "failed", error: { message: "The Ticket thread could not be opened" } } }), context);
             await runtime.spans.close(input.ticketId, "aborted");
+            runtime.publish({ version: 1, kind: "failed", id: `opening:${task.id}`, ticketId: input.ticketId });
             runtime.emit({ kind: "ticket-finished", ticketId: input.ticketId, outcome: "failed" });
             return;
           }

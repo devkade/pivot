@@ -8,7 +8,7 @@ import {
   Harness,
 } from "@earendil-works/pi-durable";
 import { NOOP_TELEMETRY_CONTEXT } from "@earendil-works/pi-telemetry";
-import type { ExtensionHandle, SourceContext, Trigger, WatchdogFactory } from "@pivot/extension-api";
+import type { Activity, ExtensionHandle, SourceContext, Trigger, WatchdogFactory } from "@pivot/extension-api";
 import { DEFAULT_TIME_ZONE, threadKey as makeThreadKey, type EntryId } from "@pivot/extension-api";
 import { DurableExtensions, PivotExtensions } from "@pivot/extension-api/chord";
 import type { PivotExtensionTable } from "@pivot/extension-api/chord";
@@ -266,6 +266,15 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
           // a reporting hook that throws must not change the outcome of the call it reports on
         }
       },
+      publish(event) {
+        for (const listener of observers) {
+          try {
+            listener(event);
+          } catch (error) {
+            this.reportExtension(error);
+          }
+        }
+      },
       emit(event) {
         try {
           options.onEvent?.(event);
@@ -315,6 +324,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     const { api, guarded } = createApi(runtime, flags, harness);
 
     shared.current = runtime;
+    const observers = new Set<(event: Activity) => void>();
     const handles: ExtensionHandle[] = [];
     const stopHandles = async (): Promise<void> => {
       for (const handle of handles.splice(0)) {
@@ -346,6 +356,11 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     });
 
     const contextFor = (name: string): SourceContext => ({
+      observe(listener) {
+        observers.add(listener);
+        return () => observers.delete(listener);
+      },
+      scheduled: (id, ticketId) => runtime.publish({ version: 1, kind: "scheduled", id: JSON.stringify([name, id]), ...(ticketId ? { ticketId } : {}) }),
       core: {
         report: async (request: Parameters<S4Core["report"]>[0]): Promise<void> => {
           await api.report(request);

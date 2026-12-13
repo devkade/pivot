@@ -40,7 +40,7 @@ export interface SweepSummary {
 export interface SweepDeps {
   readonly receive: Receive;
   // Where delivers go: the Source's own context, whose `deliver` hands a Trigger to one Ticket (C2).
-  readonly context: Pick<SourceContext, "deliver">;
+  readonly context: Pick<SourceContext, "deliver" | "scheduled">;
   readonly clock: Clock;
   readonly entry: string;
   readonly timeZone: string;
@@ -71,10 +71,12 @@ async function fire(deps: SweepDeps, item: ScheduleItem, nominalDueMs: number, m
   const trigger: Trigger = fireTrigger(sentence, { entry: deps.entry, threadKey: deps.threadKey, receivedAt: deps.clock.now(), timeZone: deps.timeZone });
   if (item.target.kind === "main") {
     await deps.receive(trigger);
+    deps.context.scheduled?.(trigger.triggerId);
     return { kind: "main" };
   }
   const handed: SourceDelivery = await deps.context.deliver(item.target.ticketId, trigger);
   if (handed.kind === "refused") return { kind: "refused", why: handed.why };
+  deps.context.scheduled?.(trigger.triggerId, item.target.ticketId);
   return { kind: handed.kind };
 }
 

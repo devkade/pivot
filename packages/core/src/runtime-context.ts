@@ -1,6 +1,6 @@
 import type { Conversation, Harness, Task } from "@earendil-works/pi-durable";
 import type { ConversationId } from "@earendil-works/pi-durable";
-import type { ChannelAPI, TriggerAPI } from "@pivot/extension-api";
+import type { Activity, ChannelAPI, TriggerAPI } from "@pivot/extension-api";
 import type { PivotExtensionTable } from "@pivot/extension-api/chord";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { ConsoleCore } from "./api.ts";
@@ -38,6 +38,7 @@ export interface Runtime {
   readonly started: Set<number>;
   // Forwards a non-fatal failure outside a task to `PivotCoreOptions.onReport`.
   reportExtension(error: unknown): void;
+  publish(event: Activity): void;
   emit(event: PivotEvent): void;
   extensionTable(): PivotExtensionTable;
   // Replaces `rt.messenger(name)` (issue 04): a Trigger and a Channel are two separate interfaces now, so the core

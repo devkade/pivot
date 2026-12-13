@@ -1,0 +1,116 @@
+// Deliver selected Pivot activity to registered devices once per occurrence.
+import { createHash } from "node:crypto";
+import { freemem, totalmem } from "node:os";
+import { bool, int, obj, opt, str, type Static } from "@earendil-works/pi-schema";
+import { definePivotExtensionDefinition, type Activity, type ExtensionAPIs, type ExtensionStore, type HealthEntry, type HostServices } from "@pivot/extension-api";
+import { desktop } from "./desktop.ts";
+import { broadcast, registration } from "./push.ts";
+
+const flag = (description: string, fallback = false) => opt(bool({ description, default: fallback }));
+const settingsSchema = obj({
+  browser: flag("Send Web Push to registered browsers.", true),
+  mac: flag("Show notifications on the host Mac."),
+  question: flag("New questions and interviews.", true),
+  blocked: flag("Tickets waiting on a person.", true),
+  ready: flag("Ready reports.", true),
+  failed: flag("Failed reports and faulted periods.", true),
+  scheduled: flag("Successful schedule deliveries."),
+  update: flag("An update becomes available."),
+  resources: flag("Host memory crosses the threshold."),
+  memoryPercent: opt(int({ minimum: 1, maximum: 100, default: 90, description: "Percent of physical memory in use." })),
+  quiet: opt(str({ pattern: "^(?:([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9])?$", default: "", description: "Silent interval HH:mm-HH:mm in Pivot time. Empty disables it." })),
+});
+type Settings = Static<typeof settingsSchema>;
+type Event = Activity | { kind: "update" | "resources"; id: string; ticketId?: never };
+const labels = { question: "답변이 필요합니다", blocked: "작업이 답변을 기다립니다", failed: "작업 실패", faulted: "작업 중단", ready: "작업 완료", scheduled: "예약 실행", update: "업데이트 가능", resources: "호스트 메모리 사용량 높음" };
+
+function silent(quiet: string | undefined, services: HostServices): boolean {
+  if (!quiet) return false;
+  const [start, end] = quiet.split("-");
+  if (!start || !end) return false;
+  const now = new Intl.DateTimeFormat("en-GB", { timeZone: services.timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(services.clock.now());
+  return start < end ? start <= now && now < end : start > end && (start <= now || now < end);
+}
+
+/** Build a dormant observer and its enrollment route over one entry store. */
+export function notifications(settings: Settings, services: HostServices, send = { desktop, broadcast }): ExtensionAPIs {
+  const { clock } = services;
+  const health = new Map<string, HealthEntry>();
+  let active: ExtensionStore | undefined;
+  function status(key: string, ok: boolean) {
+    health.set(key, { key, updatedAt: clock.now(), status: ok ? "ok" : "degraded", ...(!ok && { detail: `${key} unavailable. Check permissions and connectivity.` }) });
+  }
+  return {
+    webhook: registration(() => settings.browser === false ? undefined : active),
+    trigger: {
+      name: "notifications",
+      health: () => [...health.values()],
+      async start(_receive, context) {
+        if (active || !context.observe) throw new Error("Activity subscription unavailable");
+        const store = context.store;
+        const controller = new AbortController();
+        const { signal } = controller;
+        const pending = new Set<Promise<void>>();
+        function track(key: string, work: Promise<void>) {
+          const task = work.then(() => status(key, true), () => status(key, false)).finally(() => pending.delete(task));
+          pending.add(task);
+        }
+        async function deliver(event: Event) {
+          const kind = event.kind === "faulted" ? "failed" : event.kind;
+          if (!(settings[kind] ?? ["question", "blocked", "ready", "failed"].includes(kind))) return;
+          const tag = createHash("sha256").update(JSON.stringify([event.kind, event.id])).digest("base64url").slice(0, 22);
+          let first = false;
+          // Claim before external I/O. A crash can lose a banner, never repeat one.
+          await store.commit(`sent-${tag[0]}`, (old = {}) => {
+            first = !Object.hasOwn(old, tag);
+            return first ? { ...old, [tag]: true } : old;
+          });
+          if (!first || signal.aborted || silent(settings.quiet, services)) return;
+          const title = event.ticketId ? `${labels[event.kind]} · ${event.ticketId}` : labels[event.kind];
+          const id = encodeURIComponent(event.ticketId ?? "");
+          const path = !id ? "#/main" : (kind === "ready" || kind === "failed") && "seq" in event && event.seq ? `#/report/${id}/${event.seq}` : `#/ticket/${id}`;
+          if (settings.mac) track("macOS", send.desktop(title, path, services.consolePort?.(), signal));
+          if (settings.browser !== false) track("browser", send.broadcast(store, JSON.stringify({ title, path, tag })));
+        }
+        const unsubscribe = context.observe((event) => {
+          if (event.version === 1 && Object.hasOwn(labels, event.kind)) track("activity", deliver(event));
+        });
+        active = store;
+        let checking = false;
+        async function check() {
+          if (checking || signal.aborted) return;
+          checking = true;
+          try {
+            if (settings.resources) {
+              const high = (1 - freemem() / totalmem()) * 100 >= (settings.memoryPercent ?? 90);
+              const last = await store.read("memory");
+              if (high !== (last?.high ?? false)) {
+                await store.commit("memory", () => ({ high }));
+                if (high) await deliver({ kind: "resources", id: String(clock.now()) });
+              }
+            }
+            if (settings.update) {
+              const id = await services.availableUpdate?.();
+              if (id && !signal.aborted) await deliver({ kind: "update", id });
+            }
+          } finally {
+            checking = false;
+          }
+        }
+        const tick = () => track("monitor", check());
+        const timer = settings.update || settings.resources ? clock.every(60000, tick) : undefined;
+        if (timer) tick();
+        return { async stop() {
+          active = undefined;
+          unsubscribe();
+          timer?.cancel();
+          controller.abort();
+          await Promise.allSettled(pending);
+        } };
+      },
+    },
+  };
+}
+
+/** One active entry per host prevents duplicate banners under different IDs. */
+export const pivotExtension = definePivotExtensionDefinition({ singleton: "notifications", settingsSchema, create: notifications });

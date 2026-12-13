@@ -28,6 +28,7 @@ type Committed = {
   readonly settle?: number;
   // A non-ending Report changed open items or their blocking flags.
   readonly attention?: boolean;
+  readonly activity?: { kind: "question" | "blocked" | "ready" | "failed"; id: string; seq: number };
 };
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
@@ -232,7 +233,10 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
         data: reportEntryData(input, { ...fields, replyThreads }, effect, state),
       },
     });
+    const kind = input.state === "ready" || input.state === "failed" || input.state === "blocked" ? input.state
+      : effect.openedQuestions.length || effect.escalated.length ? "question" : undefined;
     return {
+      ...(kind ? { activity: { kind, id: requestId, seq } } : {}),
       kind: "accepted",
       stage: ending === undefined ? "open" : endedStage(ending),
       settle: ending === undefined ? undefined : settle,
@@ -240,6 +244,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     };
   }, CTX);
 
+  if (committed.activity) rt.publish({ version: 1, ticketId: input.ticketId, ...committed.activity });
   if (committed.kind === "accepted" && committed.settle !== undefined) await rt.failpoint("report.after-commit");
   else if (committed.kind === "accepted" && committed.attention === true) await rt.failpoint("report.after-attention-commit");
   // The commit recorded the result; the period's settle phase waits on this key. Delivered after the commit, so a Report

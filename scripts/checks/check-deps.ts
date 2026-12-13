@@ -276,6 +276,8 @@ function importViolation(file: string, pkgDir: string, spec: string, messengerDi
   // tiny images. Keep the direct WASM dependency confined to that boundary and its regression test.
   if (pkgDir.endsWith(join("packages", "extension-api")) && spec === "@silvia-odwyer/photon/photon_rs.js" &&
     [join("src", "prepare-image.ts"), join("test", "prepare-image.test.ts")].includes(relative(pkgDir, file))) return undefined;
+  // Keep RFC 8291 encryption and VAPID signing confined to the browser delivery adapter.
+  if (pkgDir.endsWith(join("extensions", "notify")) && relative(pkgDir, file) === join("src", "push.ts") && spec === "web-push") return undefined;
   if (ALLOWED_BARE.some((re) => re.test(spec))) return undefined;
   if (pkgDir === messengerDir && MESSENGER_ONLY.some((re) => re.test(spec))) return undefined;
   return "bare package outside allowlist";

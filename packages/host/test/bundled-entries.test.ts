@@ -17,6 +17,61 @@ import { loadPivotConfig } from "../src/config.ts";
 import { createEntriesPanel, EntryChangeError } from "../src/panels/entries-panel.ts";
 import { createSettingsFile } from "../src/settings-file.ts";
 
+test("notification preferences are optional, validated, and survive disabling and re-enabling", async (t) => {
+  const { panel, boot, saved } = await fixture(t, {});
+  assert.equal((await boot()).triggers.has("notifications"), false);
+  const id = "notifications";
+  const preferences = { mac: true, browser: false, quiet: "22:00-07:30", resources: true };
+  await panel.set(id, { enabled: true, preferences });
+  assert.ok((await boot()).webhooks.has(id));
+  assert.equal((await panel.set(id, { preferences })).applied, "unchanged");
+  await assert.rejects(panel.set(id, { preferences: { privateKey: "invalid" } }), EntryChangeError);
+  await assert.rejects(panel.set(id, { preferences: { quiet: "25:99" } }), EntryChangeError);
+  await assert.rejects(panel.set("schedule", { enabled: true, preferences }), EntryChangeError);
+  await panel.set(id, { enabled: false });
+  assert.equal((await boot()).triggers.has(id), false);
+  await panel.set(id, { enabled: true });
+  assert.deepEqual((await saved())[id].settings, preferences);
+  assert.deepEqual((await panel.list()).find((row) => row.id === id)?.preferences, preferences);
+});
+
+test("the enrollment route serves the same public key after a code reload and a fresh host open", async (t) => {
+  const { boot, dir } = await fixture(t, { alerts: { package: "@pivot/extension-notify", settings: {} } });
+  let first: string | undefined;
+  for (let generation = 0; generation < 2; generation++) {
+    const set = await boot();
+    const host = await startPivotHost({
+      ...fauxModels(scripted(() => say(""))),
+      openStorage: () => openSqliteStorage(join(dir, "state.sqlite")),
+      extensions: set.extensions, messengers: set.messengers, builtinExecutor: set.builtinExecutor,
+      server: { webhooks: set.webhooks, identity: { instance: "test", home: dir, defaultHome: false }, door: { kind: "loopback", port: 0 } },
+    });
+    try {
+      const key = async () => {
+        const response = await send(host.serverPort!, "/webhooks/alerts/devices", { headers: { host: `127.0.0.1:${host.serverPort}`, "sec-fetch-site": "same-origin", "x-pivot-device": "1" } });
+        assert.equal(response.status, 200, response.text);
+        const body = JSON.parse(response.text);
+        assert.deepEqual(Object.keys(body), ["publicKey"]);
+        assert.equal(body.publicKey.length, 87);
+        return body.publicKey;
+      };
+      const current = await key();
+      first ??= current;
+      assert.equal(current, first);
+      await host.reloadExtensions(await boot());
+      assert.equal(await key(), first);
+    } finally {
+      await host.close();
+    }
+  }
+});
+
+test("two enabled notification aliases cannot deliver twice", async (t) => {
+  const entry = { package: "@pivot/extension-notify", settings: {} };
+  const { boot } = await fixture(t, { alerts: entry, devices: entry });
+  await assert.rejects(boot(), /extensions.devices: duplicate notifications/);
+});
+
 const room = { package: "@pivot/extension-messenger", settings: { botId: "private-bot", guildId: "1", channelId: "100" } };
 const schedule = "@pivot/extension-schedule";
 
