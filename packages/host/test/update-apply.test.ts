@@ -151,6 +151,22 @@ test("an apply pulls, installs what the lock needs, builds the page and leaves t
   assert.equal((await one.panel.read()).behind, 0);
 });
 
+test("a count that expires during the press cannot replace the displayed target", async () => {
+  const { seed, clone } = world();
+  let now = Date.now();
+  const one = createUpdatePanel({ root: clone, now: () => now });
+  const before = git(clone, "rev-parse", "HEAD");
+  commit(seed, "seen", { "docs/one.md": "one" });
+  git(seed, "push", "-q", "origin", "dev");
+  assert.equal((await one.read()).behind, 1);
+  commit(seed, "unseen", { "docs/two.md": "two" });
+  git(seed, "push", "-q", "origin", "dev");
+  now += 2 * 60 * 60_000;
+  assert.equal((await one.act({ kind: "apply" })).result, "refused");
+  assert.equal(git(clone, "rev-parse", "HEAD"), before);
+  assert.equal((await one.read()).behind, 2);
+});
+
 test("a newer origin tip during preparation is not the commit the person approved", async () => {
   const { seed, clone } = world();
   commit(seed, "approved", { "docs/one.md": "one" });

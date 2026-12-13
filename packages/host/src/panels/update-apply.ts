@@ -12,12 +12,11 @@ import { dirname } from "node:path";
 import { discardPage, stagePage } from "../console-page.ts";
 import {
   buildOwedNow,
-  classifyPaths,
+  tracksChannel,
   createUpdateWatch,
   fetchOrigin,
   installOwedNow,
   gitIn,
-  parseCounts,
   takeUpdateLock,
   updateLockPath,
   type Git,
@@ -111,6 +110,12 @@ export interface UpdatePanel {
 
 /** The words a block is answered with: the reason an update cannot run here, for a person to act on. */
 const BLOCK_TEXT: Readonly<Record<UpdateBlock, string>> = {
+  "not-tracking": "대상 채널의 원격 브랜치를 추적하지 않습니다",
+  schema: "스키마 변경은 수동 확인이 필요합니다",
+  supervisor: "supervisor 자체 변경은 수동 업데이트가 필요합니다",
+  protocol: "프로토콜 변경은 수동 확인이 필요합니다",
+  unknown: "적용 방법을 확인할 수 없는 파일이 있습니다",
+  install: "의존성 설치를 먼저 확인하세요",
   detached: "브랜치에 있지 않은 checkout이라 업데이트할 수 없습니다",
   "other-branch": "이 checkout은 대상 채널의 브랜치가 아닙니다",
   dirty: "커밋하지 않은 변경이 있어 업데이트할 수 없습니다",
@@ -188,8 +193,11 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
 
   const record = (state: UpdateState): UpdatePrepareState => prepare ?? { phase: "idle", channel: state.channel, did: [], at: 0 };
 
+  // A cache expiry during the press must not approve a newer commit than the panel last showed.
+  let shown: string | undefined;
   async function read(): Promise<UpdateState> {
     const state = await watch.read();
+    shown = state.versions.newest?.commit;
     return { ...state, prepare: record(state) };
   }
 
@@ -246,26 +254,20 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       // change a person chose to apply.
       await changeMarker(`an update to ${state.channel} is being prepared`);
 
+      const approved = state.versions.newest?.commit;
+      await fetchOrigin(git, state.channel);
+      const tip = (await git("rev-parse", "--verify", `refs/remotes/origin/${state.channel}`)).trim();
+      if (!approved || tip !== approved) throw new Error("원격 대상이 바뀌었습니다. 업데이트를 다시 확인하세요");
+      // The plan is valid only for the same two immutable endpoints that the check compared.
       const from = (await git("rev-parse", "HEAD")).trim();
-      // Checked again under the lock: the press read this tree a moment ago, and a branch switched in between is not a
-      // branch this update may move.
-      const branch = await git("symbolic-ref", "--short", "-q", "HEAD")
-        .then((name) => name.trim())
-        .catch(() => "");
+      if (from !== state.versions.installed?.commit) throw new Error("checkout이 바뀌었습니다. 업데이트를 다시 확인하세요");
+      const branch = (await git("symbolic-ref", "--short", "-q", "HEAD").catch(() => "")).trim();
       if (branch !== state.channel) throw new Error(branch === "" ? BLOCK_TEXT.detached : BLOCK_TEXT["other-branch"]);
-      await fetchOrigin(git);
-      const remote = `origin/${state.channel}`;
-      const counts = parseCounts(await git("rev-list", "--left-right", "--count", `HEAD...${remote}`));
-      if (counts.ahead > 0) throw new Error(BLOCK_TEXT.diverged);
-      const paths = counts.behind === 0 ? [] : (await git("diff", "--name-only", `HEAD...${remote}`)).split("\n").filter((path) => path !== "");
-      // Only the two steps this apply runs are recorded: a `restart` in the range is the activation a person chooses next,
-      // never something the pull did.
-      const did: UpdateNeed[] = (counts.behind === 0 ? [] : classifyPaths(paths)).filter((need) => need !== "restart");
-      await git("status", "--porcelain").then((text) => {
-        if (text.trim() !== "") throw new Error(BLOCK_TEXT.dirty);
-      });
-      if (counts.behind > 0) {
-        await git("merge", "--ff-only", remote);
+      if (!(await tracksChannel(git, state.channel))) throw new Error(BLOCK_TEXT["not-tracking"]);
+      if ((await git("status", "--porcelain", "--untracked-files=normal")).trim()) throw new Error(BLOCK_TEXT.dirty);
+      const did: UpdateNeed[] = state.needs.filter((need) => need === "deps" || need === "console");
+      if (from !== approved) {
+        await git("merge", "--ff-only", approved);
         moved = true;
       }
       // The install and the page's build are owed by what changed, and by what this tree already owed: both facts are read
@@ -286,7 +288,6 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       prepare = untouched ? { phase: "idle", channel: state.channel, did: [], at: now() } : { phase: "prepared", channel: state.channel, from, to, did, at: now() };
       // Nothing moved and nothing ran: there is no prepared update for the marker to hold anything back for.
       if (untouched) await changeMarker();
-      watch.forget();
       log(`pivot: update to ${state.channel} ${to === from ? "changed nothing" : `moved ${from.slice(0, 7)}..${to.slice(0, 7)}`}`);
     } catch (error) {
       // A tree that never moved owes nothing to the running process, so nothing has to be held back; one that moved keeps
@@ -295,6 +296,7 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       prepare = { phase: "failed", channel: state.channel, at: now(), did: [], error: messageOf(error) };
       log(`pivot: the update to ${state.channel} failed: ${messageOf(error)}`);
     } finally {
+      watch.forget();
       if (beat !== undefined) clearInterval(beat);
       await lock?.release();
       applying = false;
@@ -350,7 +352,8 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       return { result: "canceled" };
     }
     const generation = restartIntent;
-    const state = await read();
+    const approved = shown;
+    const state = await watch.read();
     if (action.kind === "restart") {
       if (stale(generation)) return { result: "canceled" };
       if (prepare?.phase !== "prepared" && !state.restartNeeded) return { result: "refused", detail: "재시작할 업데이트가 없습니다" };
@@ -377,6 +380,7 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     if (state.kind !== "checkout") return { result: "refused", detail: "이 트리에서는 업데이트할 수 없습니다" };
     if (state.block !== undefined) return { result: "refused", detail: BLOCK_TEXT[state.block] };
     if (state.problem !== undefined) return { result: "refused", detail: state.detail ?? "origin과 비교하지 못했습니다" };
+    if (approved && approved !== state.versions.newest?.commit) return { result: "refused", detail: "원격 대상이 바뀌었습니다. 업데이트를 다시 확인하세요" };
     if (state.behind === 0 && !state.installOwed && !state.buildOwed) return { result: "current" };
     void applyCheckout(state);
     return { result: "started" };

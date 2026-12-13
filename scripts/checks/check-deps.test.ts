@@ -153,6 +153,12 @@ describe("check:deps rules, each with a violating fixture", () => {
     assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/b.ts": "// the operator's own file\nexport const ok = 1;\n" }), [], "a comment is not a string literal");
   });
 
+  it("B12: the shared update planner stays inside the supervisor boundary", async () => {
+    const supervisor = { ...CLEAN, "packages/host/src/supervisor.ts": 'export { planUpdate } from "./update/plan.ts";\n' };
+    assert.deepEqual(await rulesOf({ ...supervisor, "packages/host/src/update/plan.ts": 'import { configPath } from "../config.ts";\nexport { configPath };\n' }), ["B12"]);
+    assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/supervisor.ts": 'export { x } from "./other/plan.ts";\n' }), ["B12"]);
+  });
+
   it("B12: supervisor.ts and supervisor-protocol.ts import only node:* and each other", async () => {
     assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/supervisor.ts": 'import { x } from "node:fs";\nimport { y } from "./supervisor-protocol.ts";\nexport { x, y };\n' }), []);
     assert.deepEqual(await rulesOf({ ...CLEAN, "packages/host/src/supervisor.ts": 'import { configPath } from "./config.ts";\nexport { configPath };\n' }), ["B12"]);

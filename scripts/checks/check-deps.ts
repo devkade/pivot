@@ -56,7 +56,7 @@ const SQLITE_ALLOWED = join("packages", "host", "src", "storage.ts");
 const OPERATOR_LITERAL_ALLOWED = join("packages", "core", "src", "migrate-identity.ts");
 
 // B12: the supervisor stays small and judgment-free (01, answer 5): these files import only node:* or each other.
-const SUPERVISOR_FILES = new Set(["console-page.ts", "supervisor.ts", "supervisor-child.ts", "supervisor-protocol.ts", "proxy.ts", "tailnet.ts", "log-rotate.ts"]);
+const SUPERVISOR_FILES = new Set(["update/plan.ts", "console-page.ts", "supervisor.ts", "supervisor-child.ts", "supervisor-protocol.ts", "proxy.ts", "tailnet.ts", "log-rotate.ts"]);
 
 // B13: the period tools stay in the core's reserved bundles (issue 13's answer); retry_ticket is not one of them
 // since its deletion (01, answer 2; structure 11).
@@ -502,13 +502,14 @@ export async function checkTree(root: string): Promise<CheckResult> {
   // that would let judgment creep in.
   for (const pkgDir of await subdirs(join(root, "packages"))) {
     for (const file of await listTsFiles(join(pkgDir, "src"))) {
-      if (!SUPERVISOR_FILES.has(file.split(sep).pop() ?? "")) continue;
+      const source = join(pkgDir, "src");
+      if (!SUPERVISOR_FILES.has(relative(source, file).split(sep).join("/"))) continue;
       seen.add(file);
       const { code } = lex(await readFile(file, "utf8"));
       for (const m of code.matchAll(SPEC_RE)) {
         const spec = m[1] ?? "";
         if (spec.startsWith("node:")) continue;
-        if ((spec.startsWith(".") || spec.startsWith("/")) && SUPERVISOR_FILES.has(spec.split("/").pop() ?? "")) continue;
+        if (spec.startsWith(".") && SUPERVISOR_FILES.has(relative(source, resolve(dirname(file), spec)).split(sep).join("/"))) continue;
         add(file, code, m.index ?? 0, "B12", "the supervisor imports only node:* and its own files", spec);
       }
     }

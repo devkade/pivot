@@ -267,7 +267,7 @@
     "packages/host/src/storage.ts": 6,
     "packages/host/src/supervisor-child.ts": 5,
     "packages/host/src/supervisor-protocol.ts": 8,
-    "packages/host/src/supervisor.ts": 7,
+    "packages/host/src/supervisor.ts": 6,
     "packages/host/src/tailnet.ts": 5,
     "packages/host/src/telemetry-daily.ts": 1,
     "packages/host/src/telemetry.ts": 3,
