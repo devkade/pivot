@@ -2,8 +2,8 @@
 // update would need afterwards, and what pressing its buttons does now. Plain values, no DOM, so a test reads them
 // without a browser.
 
-import { ago } from "./time.ts";
-import type { UpdateInfo, UpdatePrepareInfo, UpdateVersionInfo } from "./types.ts";
+import { ago } from "../../state/time.ts";
+import type { UpdateInfo, UpdatePrepareInfo, UpdateVersionInfo } from "../../state/types.ts";
 
 /**
  * What the chip is chiefly saying. A prepared update outranks everything, because it is waiting on the person; then a

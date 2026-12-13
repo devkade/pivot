@@ -6,7 +6,7 @@ import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState }
 import { cx } from "../lib/cx.ts";
 import { useStore } from "../lib/hooks.ts";
 import { Icon, type IconName } from "../parts/icons.tsx";
-import { Update } from "../parts/header.tsx";
+import { Update } from "./update.tsx";
 import { titleOf } from "../state/actions/index.ts";
 import { areaLabel } from "../state/actions/frame.ts";
 import type { AreaId } from "../state/tab-areas.ts";
