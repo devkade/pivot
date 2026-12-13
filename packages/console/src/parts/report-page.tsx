@@ -88,7 +88,7 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
           <WorkingIndicator view={view} />
         </article>
       </div>
-      <div className="report-foot docfoot center-composer flex-none bg-paper"><Composer view={view} /></div>
+      <div className="report-foot docfoot center-composer flex-none"><Composer view={view} /></div>
     </div>
   );
 }

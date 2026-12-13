@@ -248,6 +248,11 @@ test("a follow-up from a Report's document handles that Report while another is 
     await page.waitForSelector('.report-page[data-report-view="report:T2:4"] .report-body');
     assert.match((await page.locator('.composer[data-view="report:T2:4"] .composer-head').textContent()) ?? "", /T-2 · Report #4/, "the composer names the Report it answers");
 
+    const outer = page.locator('.report-page[data-report-view="report:T2:4"] .composer');
+    assert.equal(await outer.evaluate((form) => getComputedStyle(form).borderTopWidth), "0px");
+    assert.equal(await outer.evaluate((form) => getComputedStyle(form.parentElement!).backgroundColor), "rgba(0, 0, 0, 0)");
+    assert.ok(await outer.locator(".composer-hints").isVisible());
+
     // Main is busy with the message; while it waits, the person opens another Report.
     fixtureServer.say.hold();
     const sayRequest = page.waitForRequest((request) => request.url().endsWith("/api/say") && request.method() === "POST");
