@@ -53,8 +53,9 @@ export interface LoadedConfig {
   readonly models: ModelsConfig;
   // The host's own HTTP server: the API, the push slot and the person's page.
   readonly server: ServerConfig;
-  // `update.check`: the console's update chip and the checkout-versus-origin check behind it (update-check.ts).
-  readonly update: { readonly check: boolean };
+  // `update.check`: the console's update chip and the check behind it (update-check.ts). `update.channel`: the line an
+  // update follows, `auto` being `main` for a release installation and `dev` for a checkout.
+  readonly update: { readonly check: boolean; readonly channel: "auto" | "dev" | "main" };
   // `home.channel`: validated against the composed attach points at compose time (compose.ts), the way `executors.default` is.
   readonly home?: { readonly channel?: string };
   // `runtime`: tuning that only a restart applies. Absent keys are absent here: the core and Durable keep their defaults.
@@ -206,14 +207,23 @@ interface ServerConfig {
   readonly maxPending?: number;
 }
 
-// `update.check`: whether this checkout compares itself with its origin and shows the console's header chip. The check
-// is read-only (a fetch, a count and a comparison); nothing an update would apply lives there. Off: no git runs and the
+// `update.check`: whether this tree compares itself with its channel and shows the console's header chip, and whether
+// the chip may apply an update a person asks for. The count itself is read-only (a fetch, a comparison of commits and
+// files); the pull, the install and the page's build run only when a person presses update. Off: no git runs and the
 // header is what it was.
+// `update.channel`: the line an update follows. `auto` is the installation's own: `main` for an installed release,
+// deployed from the releases published on main, and `dev` for a development checkout's `origin/dev`.
 const updateSchema = obj({
   check: opt(
     bool({
       description:
-        "Read-only comparison with origin for the console's update chip, including commits behind and whether an install or console build is owed; applies by automatic swap. Default: true.",
+        "Comparison with the update channel for the console's update chip (commits behind, whether an install or console build is owed, and what applying would do); applies by automatic swap. Default: true.",
+    }),
+  ),
+  channel: opt(
+    oneOf(["auto", "dev", "main"] as const, {
+      description:
+        "Branch line an update follows: auto (main for an installed release, dev for a checkout), dev, or main. Default: auto.",
     }),
   ),
 });
@@ -480,7 +490,7 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
     main: mainConfigOf(root.main),
     models: promptSource.models,
     server: serverConfigOf(root.server),
-    update: { check: root.update?.check ?? true },
+    update: { check: root.update?.check ?? true, channel: root.update?.channel ?? "auto" },
     ...(root.home?.channel === undefined ? {} : { home: { channel: root.home.channel } }),
     runtime: runtimeOf(root, path), telemetry: root.telemetry ?? {},
     timeZone: promptSource.timeZone,

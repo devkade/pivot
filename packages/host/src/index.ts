@@ -37,17 +37,27 @@ export { openTelemetry, TELEMETRY_RETENTION_DAYS, type HostTelemetry } from "./t
 export {
   CHECK_EVERY_MS,
   FETCH_EVERY_MS,
+  channelOf,
   classifyPaths,
   createUpdateWatch,
+  installedRelease,
   readUpdateState,
+  runningVersion,
   updateOff,
+  type UpdateBlock,
+  type UpdateChannel,
   type UpdateCommit,
   type UpdateNeed,
+  type UpdatePrepareState,
   type UpdateProblem,
   type UpdateState,
+  type UpdateVersion,
+  type UpdateVersions,
   type UpdateWatch,
   type UpdateWatchOptions,
 } from "./panels/update-check.ts";
+export { createUpdatePanel, holdAt, IDLE_EVERY_MS, type UpdateAction, type UpdatePanel, type UpdateReply } from "./panels/update-apply.ts";
+export { createReleaseWatch, launchReleaseUpdate, newestPublishedRelease, releasePathsOf, type ReleaseWatch } from "./panels/update-release.ts";
 export { FAILPOINTS, type FailpointName, type PivotProbe, type PivotTestHooks } from "@pivot/core";
 export { launchdVars, renderPlist, runLaunchdCommand, type LaunchctlResult, type LaunchdDeps } from "./launchd.ts";
 export type { WatchdogFactory } from "@pivot/extension-api";

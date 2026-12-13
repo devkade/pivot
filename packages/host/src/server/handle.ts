@@ -4,6 +4,7 @@ import { imageLimits, type ImageLimits, type ImageProcessor } from "@earendil-wo
 import { decodeImageData, prepareImage, entryId, threadKey, type EntryId, type PublicReply, type WebhookRequest, type WebhookTrigger } from "@pivot/extension-api";
 import { EntryChangeError, type EntriesPanel } from "../panels/entries-panel.ts";
 import { ModelChangeError, type ModelsPanel } from "../panels/models-panel.ts";
+import type { UpdateAction, UpdateReply } from "../panels/update-apply.ts";
 import { updateOff, type UpdateState } from "../panels/update-check.ts";
 import type { CompactionRequest } from "./compaction-route.ts";
 import { readMainFile, readTicketFile } from "./file-route.ts";
@@ -41,9 +42,12 @@ export interface HandleDeps {
   readonly entries?: EntriesPanel;
   // The Models view over the same file (models-panel.ts). Absent: `/api/models` answers `unavailable`.
   readonly roles?: ModelsPanel;
-  // This checkout's stand against its origin (update-check.ts). Absent: the update check is off, and `/api/update`
+  // This tree's stand against its update channel (update-check.ts). Absent: the update check is off, and `/api/update`
   // answers `unavailable` so the console draws no chip at all.
   readonly update?: () => Promise<UpdateState>;
+  // What `POST /api/update` does: the apply behind the chip's button, then the restart a person chose (update-apply.ts).
+  // Absent: the route answers `unavailable`, the way a host without the check answers the read.
+  readonly updateAction?: (action: UpdateAction) => Promise<UpdateReply>;
 }
 
 // What a Receipt closed through the HTTP API records as `dismissedBy`: the route admits only a person (AUTH).
@@ -263,6 +267,13 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
     // Off is an answer, not a failure: a page that asks a host with the check switched off gets no chip and no error.
     case "update":
       return json(deps.update === undefined ? updateOff() : await deps.update());
+
+    // The action answers at once and reports its progress through the read: an install and a page build take minutes, and a
+    // request that waits on them would hold a browser open for all of it (update-apply.ts).
+    case "update-write": {
+      if (deps.updateAction === undefined) throw new RequestError("unavailable", "this host cannot apply an update");
+      return json(await deps.updateAction(request.action));
+    }
 
     case "health":
       return json({ entries: await need().read({ kind: "health" }) });

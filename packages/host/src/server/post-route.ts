@@ -5,6 +5,7 @@ import type { InboxReportRef } from "@pivot/core";
 import { THINKING_LEVELS } from "../config.ts";
 import type { ModelChoice } from "../config.ts";
 import { ROLES, type Role } from "../panels/models-panel.ts";
+import type { UpdateAction } from "../panels/update-apply.ts";
 import { SCOPES, type Scope } from "../panels/entries-panel.ts";
 import { BOUNDS, boundedPathId, conversationOfString, imageFields, optionalTextField, pathId, RequestError, sayTextField, textField, type Args } from "./request-fields.ts";
 import type { Request } from "./request-kind.ts";
@@ -69,6 +70,19 @@ function answersField(args: Args): readonly { readonly questionId: string; reado
 
 // The capture a matched row named. A row's own pattern carries it, so an absent one is a programming error in the table
 // rather than anything a person's request can produce.
+// The update chip's actions: `apply` pulls, installs and builds; `restart` activates what that prepared; `cancel` sets a
+// prepared update aside. Nothing else is accepted, so a route can never start work an action did not name.
+function updateActionField(args: Args): UpdateAction {
+  if (args.action === "apply") return { kind: "apply" };
+  if (args.action === "cancel") return { kind: "cancel" };
+  if (args.action === "restart") {
+    const when = args.when ?? "now";
+    if (when !== "now" && when !== "after-work") throw new RequestError("invalid_input", 'when must be "now" or "after-work"');
+    return { kind: "restart", when };
+  }
+  throw new RequestError("invalid_input", 'action must be "apply", "restart" or "cancel"');
+}
+
 function captured(match: RegExpExecArray, index: number): string {
   const value = match[index];
   if (value === undefined) throw new RequestError("internal", `the route ${match[0]} has no capture ${index}`);
@@ -173,6 +187,8 @@ const POST_ROUTES: readonly PostRoute[] = [
   },
   // A role's model is the settings file's `models.main` / `models.executor`: the choice a restart reads back.
   { pattern: /^\/api\/models$/, build: (_match, _query, body) => modelChange(body) },
+  // The update chip's own two steps: the pull with its install and page build, then the restart a person chooses.
+  { pattern: /^\/api\/update$/, build: (_match, _query, body) => ({ kind: "update-write", action: updateActionField(body) }) },
 ];
 
 /** The request a POST path names, or `undefined` when no row matches. */

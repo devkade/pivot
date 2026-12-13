@@ -7,7 +7,19 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
-import { addedBullets, createUpdateWatch, classifyPaths, FETCH_EVERY_MS, parseCommits, parseCounts, readUpdateState, type Git } from "../src/panels/update-check.ts";
+import {
+  addedBullets,
+  channelOf,
+  classifyPaths,
+  createUpdateWatch,
+  FETCH_EVERY_MS,
+  installedRelease,
+  parseCommits,
+  parseCounts,
+  readUpdateState,
+  runningVersion,
+  type Git,
+} from "../src/panels/update-check.ts";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "pivot-update-")));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -50,8 +62,12 @@ function world() {
   git(seed, "init", "-q", "-b", "dev");
   commit(seed, "one", {
     "README.md": "v1\n",
+    "package.json": `${JSON.stringify({ name: "pivot", version: "0.4.3" }, null, 2)}\n`,
     "pnpm-lock.yaml": LOCK,
     "CHANGELOG.md": "# Changelog\n\n## Unreleased\n\n- 기존 항목\n",
+    // What the checkout's own files leave out of `git status`, as Pivot's `.gitignore` does: an install and a page build
+    // write untracked files, and neither makes the tree dirty.
+    ".gitignore": "node_modules/\npackages/console/dist/\n",
   });
   execFileSync("git", ["clone", "-q", "--bare", seed, remote], { stdio: "ignore" });
   execFileSync("git", ["clone", "-q", remote, clone], { stdio: "ignore" });
@@ -117,7 +133,9 @@ test("a main checkout gets newly released bullets with an empty Unreleased secti
     "CHANGELOG.md": previous.replace("## 0.1.0", "## 0.2.0 — 2026-12-12\n\n- Newly released behaviour\n\n## 0.1.0"),
   });
   git(seed, "push", "-q", "origin", "main");
-  const state = await readUpdateState({ root: clone, now: () => Date.now() + FETCH_EVERY_MS + 1_000 });
+  // The channel is what an update follows, not the branch the checkout happens to sit on: `auto` would follow dev here.
+  const state = await readUpdateState({ root: clone, channel: "main", now: () => Date.now() + FETCH_EVERY_MS + 1_000 });
+  assert.equal(state.channel, "main");
   assert.deepEqual(state.notes, ["Newly released behaviour"]);
 });
 
@@ -189,6 +207,7 @@ test("an installed release and a tree that is neither git nor release are named 
   writeFileSync(join(clone, "pivot-release.json"), '{"format":1}\n');
   const release = await readUpdateState({ root: clone });
   assert.equal(release.kind, "release");
+  assert.equal(release.channel, "main", "a release installation follows main, whatever a checkout would");
   assert.equal(release.behind, 0);
   const empty = join(root, "empty");
   mkdirSync(empty);
@@ -209,16 +228,35 @@ test("a checkout whose git cannot be read is still a checkout, and says it could
   assert.match(state.detail ?? "", /not a git repository/);
 });
 
-test("a detached HEAD and a branch with no origin counterpart say why they cannot be compared", async () => {
+test("a detached HEAD, and a branch that is not the channel's, each say what stops an update", async () => {
   const { clone } = world();
   git(clone, "checkout", "-q", "--detach");
   const detached = await readUpdateState({ root: clone });
-  assert.equal(detached.problem, "detached");
+  assert.equal(detached.problem, "detached", "nothing to compare this tree's own branch with");
+  assert.equal(detached.block, "detached", "and nothing to merge into");
   assert.equal(detached.behind, 0);
+  // A Ticket's worktree sits on its own branch: the count against the channel is still what the popover shows, while an
+  // in-place update would move a branch nobody asked it to.
   git(clone, "checkout", "-q", "-b", "지역-브랜치");
-  const untracked = await readUpdateState({ root: clone });
-  assert.equal(untracked.problem, "no-upstream");
-  assert.equal(untracked.branch, "지역-브랜치");
+  const elsewhere = await readUpdateState({ root: clone });
+  assert.equal(elsewhere.problem, undefined, "the channel branch is what is compared, so the count is read");
+  assert.equal(elsewhere.branch, "지역-브랜치");
+  assert.equal(elsewhere.block, "other-branch");
+});
+
+test("local changes and commits of the checkout's own each stop an in-place update", async () => {
+  const { seed, clone } = world();
+  commit(seed, "저쪽", { "packages/core/src/api.ts": "export const api = 1;\n" });
+  git(seed, "push", "-q", "origin", "dev");
+  writeFileSync(join(clone, "README.md"), "edited by hand\n");
+  const dirty = await readUpdateState({ root: clone });
+  assert.equal(dirty.block, "dirty", "a fast-forward over an edited file is not what a person asked for");
+  assert.equal(dirty.behind, 1, "the count is still read, so the popover can say what is coming");
+  writeFileSync(join(clone, "README.md"), "v1\n");
+  assert.equal((await readUpdateState({ root: clone })).block, undefined, "the edit is gone, so only origin is ahead");
+  commit(clone, "이쪽", { "packages/host/src/y.ts": "export const y = 1;\n" });
+  const diverged = await readUpdateState({ root: clone });
+  assert.equal(diverged.block, "diverged");
 });
 
 test("a fetch that cannot reach origin keeps the last fetch's counts and carries git's words", async () => {
@@ -289,7 +327,7 @@ test("the hour's clock is the checkout's own FETCH_HEAD, which git keeps per wor
   const worktree = join(clone, "..", "worktree");
   git(clone, "worktree", "add", "-q", worktree, "-b", "wt");
   const first = await readUpdateState({ root: worktree });
-  assert.equal(first.problem, "no-upstream", "the new branch has no counterpart yet");
+  assert.equal(first.block, "other-branch", "a worktree on its own branch is not where an update lands");
   assert.ok((first.fetchedAt ?? 0) > 0, "the first read in the worktree fetched");
   // A second read inside the hour must not fetch again, which it would if the clock were the clone's common FETCH_HEAD.
   const again = await readUpdateState({ root: worktree });
@@ -346,4 +384,61 @@ test("git that fails while counting ends the read with its words instead of thro
   assert.equal(state.problem, "git-failed");
   assert.match(state.detail ?? "", /bad object/);
   assert.equal(state.installOwed, false, "the local facts are still read");
+});
+
+test("the three versions are told apart, so a current checkout that runs older code says a restart is what it needs", async () => {
+  const { seed, clone } = world();
+  commit(seed, "두 번째", { "package.json": `${JSON.stringify({ name: "pivot", version: "0.5.0" }, null, 2)}\n` });
+  git(seed, "push", "-q", "origin", "dev");
+  const booted = await runningVersion(clone);
+  assert.equal(booted.version, "0.4.3");
+  assert.match(booted.commit ?? "", /^[0-9a-f]{40}$/);
+  // The pull a person made by hand: the files are current, and the process that runs them was started before it.
+  git(clone, "pull", "-q", "--ff-only");
+  const state = await readUpdateState({ root: clone, running: booted });
+  assert.equal(state.behind, 0);
+  assert.deepEqual(
+    { local: state.versions.installed?.version, remote: state.versions.newest?.version, running: state.versions.running?.version },
+    { local: "0.5.0", remote: "0.5.0", running: "0.4.3" },
+    "what the channel holds, what is here, and what this process runs",
+  );
+  assert.equal(state.restartNeeded, true, "an update is not what this needs: the code on disk is not what runs");
+  // A process started from the same commit needs no restart.
+  const head = git(clone, "rev-parse", "HEAD");
+  const fresh = await readUpdateState({ root: clone, running: { version: "0.5.0", commit: head, startedAt: 0 } });
+  assert.equal(fresh.restartNeeded, false);
+});
+
+test("a channel follows the installation's form unless a person names one", async () => {
+  assert.equal(channelOf("release"), "main", "a release installation ships from main");
+  assert.equal(channelOf("checkout"), "dev", "a checkout follows dev");
+  assert.equal(channelOf("checkout", "main"), "main", "update.channel names one outright");
+  assert.equal(channelOf("none"), "dev");
+});
+
+test("a channel origin does not carry says so instead of counting nothing", async () => {
+  const { clone } = world();
+  const state = await readUpdateState({ root: clone, channel: "main" });
+  assert.equal(state.problem, "no-channel", "no origin/main, so there is nothing to compare with");
+  assert.equal(state.block, "no-channel");
+  assert.equal(state.commits.length, 0);
+});
+
+test("a release installation compares its installed tag with the newest published release", async () => {
+  const { root, clone } = world();
+  writeFileSync(join(clone, "pivot-release.json"), `${JSON.stringify({ format: 1, tag: "v0.4.3", oid: "a".repeat(40), commit: "b".repeat(40), sha256: "c".repeat(64) }, null, 2)}\n`);
+  const installed = await installedRelease(clone);
+  assert.deepEqual({ version: installed?.version, tag: installed?.tag }, { version: "0.4.3", tag: "v0.4.3" });
+  const newer = await readUpdateState({ root: clone, channel: "auto", newest: async () => ({ version: "0.4.5", tag: "v0.4.5" }) });
+  assert.equal(newer.kind, "release");
+  assert.equal(newer.channel, "main");
+  assert.equal(newer.versions.newest?.tag, "v0.4.5", "the main channel's published release");
+  assert.equal(newer.versions.installed?.tag, "v0.4.3");
+  // A boot from the installed tag needs no restart; one from an older tag does.
+  const fromInstalled = await readUpdateState({ root: clone, running: { tag: "v0.4.3", version: "0.4.3", commit: "b".repeat(40), startedAt: 0 } });
+  assert.equal(fromInstalled.restartNeeded, false);
+  const fromOlder = await readUpdateState({ root: clone, running: { tag: "v0.4.2", version: "0.4.2", commit: "d".repeat(40), startedAt: 0 } });
+  assert.equal(fromOlder.restartNeeded, true);
+  const unknown = await readUpdateState({ root: join(root, "clone") });
+  assert.equal(unknown.versions.newest, undefined, "with no read of the published set, nothing is claimed");
 });

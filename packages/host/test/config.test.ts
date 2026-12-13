@@ -472,12 +472,17 @@ test("runtime.compaction takes a percent of the window or a token count, never b
 test("update.check is on by default and turns the checkout's update check off without touching anything else", async () => {
   const env = async (patch: object) => ({ PIVOT_CONFIG: await write(valid(patch)) });
   const on = await loadPivotConfig({ env: await env({}), importPackage });
-  assert.deepEqual(on.update, { check: true });
+  assert.deepEqual(on.update, { check: true, channel: "auto" }, "the channel follows the installation's form unless named");
   const declaredOn = await loadPivotConfig({ env: await env({ update: { check: true } }), importPackage });
   assert.deepEqual(declaredOn.update, on.update, "naming the default changes nothing");
   assert.deepEqual(declaredOn.root, { ...on.root, update: { check: true } }, "and no other key of the file moved");
   const off = await loadPivotConfig({ env: await env({ update: { check: false } }), importPackage });
-  assert.deepEqual(off.update, { check: false });
+  assert.deepEqual(off.update, { check: false, channel: "auto" });
+  const pinned = await loadPivotConfig({ env: await env({ update: { channel: "main" } }), importPackage });
+  assert.equal(pinned.update.channel, "main", "a person can follow main from a checkout");
+  const badChannel = await rejection(loadPivotConfig({ env: await env({ update: { channel: "release" } }), importPackage }));
+  assert.equal(badChannel.code, "invalid");
+  assert.match(badChannel.message, /update\.channel/);
   const unknown = await rejection(loadPivotConfig({ env: await env({ update: { check: "yes" } }), importPackage }));
   assert.equal(unknown.code, "invalid");
   assert.match(unknown.message, /update\.check/);

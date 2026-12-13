@@ -1,0 +1,305 @@
+// The update a person asked for, against real git: a clone and a bare remote beside it, so the pull, the install it is
+// owed, the page build and the restart each run the way they do on a checkout. The commands are fakes, so no test installs
+// anything or builds a page; what they were asked to run is the evidence.
+
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, test } from "node:test";
+import { createUpdatePanel, holdAt, type Runner, type UpdatePanel, type UpdateReply } from "../src/panels/update-apply.ts";
+import type { UpdateState } from "../src/panels/update-check.ts";
+
+// This file runs in its own process, so the GIT_* variables a commit hook sets can be dropped once, here.
+for (const key of Object.keys(process.env)) if (key.startsWith("GIT_")) delete process.env[key];
+
+const dir = realpathSync(mkdtempSync(join(tmpdir(), "pivot-update-apply-")));
+after(() => rmSync(dir, { recursive: true, force: true }));
+
+const git = (cwd: string, ...args: string[]): string =>
+  execFileSync("git", ["-C", cwd, "-c", "user.email=t@example.com", "-c", "user.name=t", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+
+const LOCK = (extra = ""): string => `lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n\n    dependencies:\n\n      fast-check:\n        specifier: 4.11.0\n        version: 4.11.0\n${extra}`;
+
+function commit(cwd: string, subject: string, files: Readonly<Record<string, string>>): void {
+  for (const [path, body] of Object.entries(files)) {
+    mkdirSync(dirname(join(cwd, path)), { recursive: true });
+    writeFileSync(join(cwd, path), body);
+  }
+  git(cwd, "add", "--", ...Object.keys(files));
+  git(cwd, "commit", "-qm", subject);
+}
+
+let counter = 0;
+/** A bare remote with a seed checkout pushing to it, and a clone that owes neither an install nor a build. */
+function world() {
+  const root = join(dir, `w${counter++}`);
+  const seed = join(root, "seed");
+  const remote = join(root, "remote.git");
+  const clone = join(root, "clone");
+  mkdirSync(seed, { recursive: true });
+  git(seed, "init", "-q", "-b", "dev");
+  commit(seed, "one", {
+    "README.md": "v1\n",
+    "package.json": `${JSON.stringify({ name: "pivot", version: "0.4.3" }, null, 2)}\n`,
+    "pnpm-lock.yaml": LOCK(),
+    "CHANGELOG.md": "# Changelog\n\n## Unreleased\n\n- 기존 항목\n",
+    ".gitignore": "node_modules/\npackages/console/dist/\n",
+  });
+  execFileSync("git", ["clone", "-q", "--bare", seed, remote], { stdio: "ignore" });
+  execFileSync("git", ["clone", "-q", remote, clone], { stdio: "ignore" });
+  git(seed, "remote", "add", "origin", remote);
+  mkdirSync(join(clone, "node_modules/.pnpm"), { recursive: true });
+  writeFileSync(join(clone, "node_modules/.pnpm/lock.yaml"), LOCK());
+  const page = join(clone, "packages/console/dist/app.js");
+  mkdirSync(dirname(page), { recursive: true });
+  writeFileSync(page, "console.log('page')\n");
+  return { root, seed, remote, clone };
+}
+
+/** A panel over one clone, with the commands, the hold marker, the swap and the work it waits for all recorded. */
+function panel(
+  clone: string,
+  over: {
+    readonly run?: Runner;
+    readonly build?: () => Promise<{ ok: boolean; output: string }>;
+    readonly swap?: (reason: string) => boolean;
+    readonly busy?: () => Promise<string | undefined>;
+    readonly channel?: "auto" | "dev" | "main";
+    readonly running?: { version: string; commit: string; startedAt: number };
+  } = {},
+): { panel: UpdatePanel; commands: string[][]; builds: () => number; swaps: string[]; hold: string } {
+  const commands: string[][] = [];
+  let builds = 0;
+  const swaps: string[] = [];
+  // Outside the checkout: a marker inside it would make the tree dirty, which no apply accepts.
+  const hold = join(dir, `hold-${counter++}`);
+  const created = createUpdatePanel({
+    root: clone,
+    ...(over.channel === undefined ? {} : { channel: over.channel }),
+    ...(over.running === undefined ? {} : { running: over.running }),
+    run:
+      over.run ??
+      (async (command, args) => {
+        commands.push([command, ...args]);
+        return { ok: true, output: "" };
+      }),
+    build:
+      over.build ??
+      (async () => {
+        builds += 1;
+        return { ok: true, output: "" };
+      }),
+    hold: holdAt(hold),
+    swap:
+      over.swap ??
+      ((reason) => {
+        swaps.push(reason);
+        return true;
+      }),
+    busy: over.busy ?? (async () => undefined),
+    everyMs: 1,
+    delay: async () => undefined,
+  });
+  return { panel: created, commands, builds: () => builds, swaps, hold };
+}
+
+/** Wait until the background apply settled, the way the console's poll does. */
+async function settled(one: UpdatePanel): Promise<UpdateState> {
+  for (let attempt = 0; attempt < 400; attempt += 1) {
+    const state = await one.read();
+    if (state.prepare?.phase !== "preparing") return state;
+    await new Promise((done) => setTimeout(done, 5));
+  }
+  throw new Error("the apply never settled");
+}
+
+test("an apply pulls, installs what the lock needs, builds the page and leaves the running process alone", async () => {
+  const { seed, clone } = world();
+  commit(seed, "두 번째", {
+    "pnpm-lock.yaml": LOCK("      zod:\n        specifier: 4.0.0\n        version: 4.0.0\n"),
+    "packages/console/src/app.tsx": "export const app = 2;\n",
+    "packages/core/src/api.ts": "export const api = 2;\n",
+  });
+  git(seed, "push", "-q", "origin", "dev");
+  const before = git(clone, "rev-parse", "HEAD");
+  const one = panel(clone);
+
+  const answer: UpdateReply = await one.panel.act({ kind: "apply" });
+  assert.equal(answer.result, "started");
+  const state = await settled(one.panel);
+  assert.equal(state.prepare?.phase, "prepared");
+  assert.deepEqual(state.prepare?.did, ["deps", "console"], "the install, then the page's build");
+  assert.deepEqual(one.commands, [["pnpm", "install", "--frozen-lockfile"]]);
+  assert.equal(one.builds(), 1);
+  assert.equal(git(clone, "rev-parse", "HEAD"), git(seed, "rev-parse", "HEAD"), "the checkout is on the new commit");
+  assert.notEqual(before, git(clone, "rev-parse", "HEAD"));
+  assert.deepEqual(one.swaps, [], "nothing restarted: activation is the next step, and a person's alone");
+  assert.ok(existsSync(one.hold), "the supervisor is held off while the pull's own files are not a change a person chose");
+  assert.equal((await one.panel.read()).behind, 0);
+});
+
+test("a press on a checkout that owes nothing answers current and runs no command", async () => {
+  const { clone } = world();
+  const one = panel(clone);
+  assert.deepEqual(await one.panel.act({ kind: "apply" }), { result: "current" });
+  await new Promise((done) => setTimeout(done, 20));
+  assert.deepEqual(one.commands, []);
+  assert.equal(one.builds(), 0);
+});
+
+test("a blocked tree is refused in words, before any git runs", async () => {
+  const { seed, clone } = world();
+  commit(seed, "저쪽", { "packages/core/src/api.ts": "export const api = 1;\n" });
+  git(seed, "push", "-q", "origin", "dev");
+  writeFileSync(join(clone, "README.md"), "edited by hand\n");
+  const one = panel(clone);
+  const refused = await one.panel.act({ kind: "apply" });
+  assert.equal(refused.result, "refused");
+  assert.match(refused.detail ?? "", /커밋하지 않은 변경/);
+  assert.equal(existsSync(one.hold), false, "a refused press writes no marker");
+  assert.equal(git(clone, "rev-parse", "HEAD"), git(seed, "rev-parse", "HEAD~1"), "and moves nothing");
+});
+
+test("a failing install is reported with its own words, the tree keeps what it pulled, and the next press can retry", async () => {
+  const { seed, clone } = world();
+  commit(seed, "두 번째", {
+    "pnpm-lock.yaml": LOCK("      zod:\n        specifier: 4.0.0\n        version: 4.0.0\n"),
+    "packages/core/src/api.ts": "export const api = 2;\n",
+  });
+  git(seed, "push", "-q", "origin", "dev");
+  let failing = true;
+  const one = panel(clone, {
+    run: async () => (failing ? { ok: false, output: "ERR_PNPM_OUTDATED_LOCKFILE" } : { ok: true, output: "" }),
+  });
+  await one.panel.act({ kind: "apply" });
+  const failed = await settled(one.panel);
+  assert.equal(failed.prepare?.phase, "failed");
+  assert.match(failed.prepare?.error ?? "", /pnpm install 실패[\s\S]*ERR_PNPM_OUTDATED_LOCKFILE/);
+  assert.ok(existsSync(one.hold), "the pulled code stays unswapped until a person decides");
+  assert.deepEqual(one.swaps, []);
+  assert.equal(git(clone, "rev-parse", "HEAD"), git(seed, "rev-parse", "HEAD"), "the pull is not undone: retrying finishes it");
+
+  failing = false;
+  assert.equal((await one.panel.act({ kind: "apply" })).result, "started", "a failed update is retried, not stuck");
+  assert.equal((await settled(one.panel)).prepare?.phase, "prepared");
+});
+
+test("a restart now clears the marker and asks the supervisor, and a queued one waits for the work to end", async () => {
+  const { seed, clone } = world();
+  commit(seed, "두 번째", { "packages/core/src/api.ts": "export const api = 2;\n" });
+  git(seed, "push", "-q", "origin", "dev");
+  let working = true;
+  const one = panel(clone, { busy: async () => (working ? "작업 중인 Ticket 1개" : undefined) });
+  await one.panel.act({ kind: "apply" });
+  await settled(one.panel);
+
+  const queued = await one.panel.act({ kind: "restart", when: "after-work" });
+  assert.equal(queued.result, "queued");
+  assert.equal(queued.detail, "작업 중인 Ticket 1개", "what the restart waits for is said");
+  assert.ok(existsSync(one.hold), "the marker stays while the work runs");
+  assert.deepEqual(one.swaps, []);
+  const waiting = await one.panel.read();
+  assert.equal(waiting.prepare?.restart?.when, "after-work");
+  assert.equal(waiting.prepare?.restart?.waiting, "작업 중인 Ticket 1개");
+
+  working = false;
+  for (let attempt = 0; attempt < 200 && one.swaps.length === 0; attempt += 1) await new Promise((done) => setTimeout(done, 5));
+  assert.equal(one.swaps.length, 1, "once nothing runs, the supervisor is asked for the new process");
+  assert.match(one.swaps[0] ?? "", /was installed/);
+  assert.equal(existsSync(one.hold), false, "the marker goes before the swap, or the supervisor would refuse it");
+  await one.panel.close();
+});
+
+test("a restart now asks at once, and cancel puts the prepared update aside without touching the tree", async () => {
+  const { seed, clone } = world();
+  const booted = git(clone, "rev-parse", "HEAD");
+  commit(seed, "두 번째", { "packages/core/src/api.ts": "export const api = 2;\n" });
+  git(seed, "push", "-q", "origin", "dev");
+  const one = panel(clone, { running: { version: "0.4.3", commit: booted, startedAt: 0 } });
+  await one.panel.act({ kind: "apply" });
+  await settled(one.panel);
+  const head = git(clone, "rev-parse", "HEAD");
+
+  const canceled = await one.panel.act({ kind: "cancel" });
+  assert.deepEqual(canceled, { result: "canceled" });
+  assert.equal(existsSync(one.hold), false, "the supervisor may apply changes again");
+  assert.equal(git(clone, "rev-parse", "HEAD"), head, "setting the update aside does not undo the pull");
+  assert.equal((await one.panel.act({ kind: "restart", when: "now" })).result, "restarting", "code on disk the process has not loaded is still a restart");
+});
+
+test("without a supervisor a restart is refused in words, and with one it is asked at once", async () => {
+  const { seed, clone } = world();
+  const booted = git(clone, "rev-parse", "HEAD");
+  commit(seed, "두 번째", { "packages/core/src/api.ts": "export const api = 2;\n" });
+  git(seed, "push", "-q", "origin", "dev");
+  const alone = panel(clone, { swap: () => false, running: { version: "0.4.3", commit: booted, startedAt: 0 } });
+  await alone.panel.act({ kind: "apply" });
+  await settled(alone.panel);
+  const refused = await alone.panel.act({ kind: "restart", when: "now" });
+  assert.equal(refused.result, "refused");
+  assert.match(refused.detail ?? "", /supervisor 없이/);
+  assert.ok(existsSync(alone.hold), "a restart the host could not make keeps the marker: the choice is still waiting");
+
+  const swaps: string[] = [];
+  const supervised = panel(clone, {
+    swap: (reason) => {
+      swaps.push(reason);
+      return true;
+    },
+    running: { version: "0.4.3", commit: booted, startedAt: 0 },
+  });
+  const asked = await supervised.panel.act({ kind: "restart", when: "now" });
+  assert.equal(asked.result, "restarting");
+  assert.equal(swaps.length, 1);
+  assert.equal(existsSync(supervised.hold), false);
+  assert.equal((await supervised.panel.read()).prepare?.restart?.when, "now");
+});
+
+test("the clone-wide lock keeps one writer out while another holds the checkout", async () => {
+  const { seed, clone } = world();
+  commit(seed, "두 번째", { "packages/core/src/api.ts": "export const api = 2;\n" });
+  git(seed, "push", "-q", "origin", "dev");
+  const common = git(clone, "rev-parse", "--path-format=absolute", "--git-common-dir");
+  const one = panel(clone);
+  assert.equal((await one.panel.read()).behind, 1, "the count stands, so the press has work to do");
+  writeFileSync(join(common, "pivot-update.lock"), `${process.pid} ${Date.now()}\n`);
+  await one.panel.act({ kind: "apply" });
+  const state = await settled(one.panel);
+  assert.equal(state.prepare?.phase, "failed");
+  assert.match(state.prepare?.error ?? "", /다른 Pivot/);
+  assert.deepEqual(one.commands, [], "nothing ran against a checkout another Pivot holds");
+  assert.equal(git(clone, "rev-parse", "HEAD"), git(seed, "rev-parse", "HEAD~1"));
+});
+
+test("a release installation's press hands the work to the release tool, and nothing else here writes", async () => {
+  const { clone } = world();
+  writeFileSync(join(clone, "pivot-release.json"), `${JSON.stringify({ format: 1, tag: "v0.4.3", oid: "a".repeat(40), commit: "b".repeat(40), sha256: "c".repeat(64) }, null, 2)}\n`);
+  const asked: string[] = [];
+  const created = createUpdatePanel({
+    root: clone,
+    newest: async () => ({ version: "0.4.5", tag: "v0.4.5" }),
+    releaseUpdate: async () => {
+      asked.push("pivot update");
+      return { result: "started", detail: "pivot-update.log" };
+    },
+  });
+  const state = await created.read();
+  assert.equal(state.kind, "release");
+  assert.equal(state.versions.newest?.tag, "v0.4.5");
+  assert.deepEqual(await created.act({ kind: "apply" }), { result: "started", detail: "pivot-update.log" });
+  assert.deepEqual(asked, ["pivot update"], "the release tool stages, verifies and activates the published release");
+});
+
+test("a host clearing a queued restart leaves no marker behind", async () => {
+  const { seed, clone } = world();
+  commit(seed, "두 번째", { "packages/core/src/api.ts": "export const api = 2;\n" });
+  git(seed, "push", "-q", "origin", "dev");
+  const one = panel(clone, { busy: async () => "작업 중인 Ticket 1개" });
+  await one.panel.act({ kind: "apply" });
+  await settled(one.panel);
+  assert.equal((await one.panel.act({ kind: "restart", when: "after-work" })).result, "queued");
+  await one.panel.close();
+  assert.equal(existsSync(one.hold), false, "the next boot clears it anyway; a closing host does not leave it to be found");
+});

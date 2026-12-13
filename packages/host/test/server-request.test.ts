@@ -233,6 +233,7 @@ test("parseRequest: one row per route, and every kind in the union has one", () 
     ["POST", "/api/entries/tool-codemode", { enabled: false }, "entry"],
     ["GET", "/api/access", undefined, "access"],
     ["GET", "/api/update", undefined, "update"],
+    ["POST", "/api/update", { action: "apply" }, "update-write"],
     ["GET", "/api/health", undefined, "health"],
     ["GET", "/api/tickets", undefined, "tickets"],
     ["GET", "/api/inbox", undefined, "inbox"],

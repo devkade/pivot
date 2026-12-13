@@ -68,7 +68,8 @@ export interface SupervisorDeps {
   readonly proxy?: ProxyControl;
   // Offline settings check, with a type check when running from a checkout.
   gate(): Promise<{ readonly ok: boolean; readonly output: string }>;
-  // Blocks new reloads and swaps, but does not interrupt a database handover already in progress.
+  // Blocks new reloads and swaps, but does not interrupt a database handover already in progress: a deploy holds the
+  // tree, or an update is prepared and waits for the person to choose when it activates (update-apply.ts).
   paused(): boolean;
   delay(ms: number): Promise<void>;
   log(line: string): void;
@@ -228,7 +229,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
   function changeBlocked(reason: string): boolean {
     if (stopped) return true;
     if (!deps.paused()) return false;
-    deps.log(`pivot-supervisor: ${reason} while deploy holds the pause marker; not applying it`);
+    deps.log(`pivot-supervisor: ${reason} while a pause marker holds this tree (a deploy, or an update waiting for its restart); not applying it`);
     return true;
   }
 
