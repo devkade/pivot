@@ -10,7 +10,8 @@ export interface ActionDeps {
   readonly store: Store;
   /** The only way out to the server (`client.ts`). */
   readonly client: Client;
-  /** Keeps drafts and choices between visits (a `localStorage`). */
+  /** Text shares the tab lifetime of held pastes. */
+  readonly drafts?: ActionDeps["storage"];
   readonly storage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   /** Schedules a follow's retry. */
   readonly setTimeout: (callback: () => void, ms: number) => unknown;
@@ -39,6 +40,7 @@ export interface Context {
   readonly recalling: Map<string, { count: number; bytes: number }>;
   readonly client: Client;
   readonly storage: ActionDeps["storage"];
+  readonly drafts: ActionDeps["storage"];
   readonly setTimeout: ActionDeps["setTimeout"];
   readonly randomId: () => string;
   readonly now: () => number;
@@ -61,6 +63,7 @@ export function createContext(deps: ActionDeps): Context {
     recalling: new Map(),
     client: deps.client,
     storage: deps.storage,
+    drafts: deps.drafts ?? deps.storage,
     setTimeout: deps.setTimeout,
     randomId: deps.randomId,
     now: deps.now ?? (() => Date.now()),

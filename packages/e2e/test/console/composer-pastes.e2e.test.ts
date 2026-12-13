@@ -160,6 +160,7 @@ test("sending in one tab cannot erase another tab's unsent log on reload", async
     await page.reload();
     await field(page).waitFor();
     assert.equal(await chips(page).count(), 0);
+    assert.equal(await field(page).inputValue(), "");
     await other.reload();
     await field(other).waitFor();
     assert.equal(await chips(other).count(), 1);

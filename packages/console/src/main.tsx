@@ -17,7 +17,7 @@ const saved = savedChoices(localStorage, { hash: location.hash, emptyWorkspace }
 applyTheme(saved.theme ?? "system");
 const store = createStore(initialState(saved));
 const client = createClient({ fetch: (...args) => fetch(...args), EventSource, origin: location.origin });
-const actions = createActions({ store, client, storage: localStorage, setTimeout: (fn, ms) => setTimeout(fn, ms), randomId: () => crypto.randomUUID(), copy: (text) => navigator.clipboard.writeText(text), reload: () => location.reload() });
+const actions = createActions({ store, client, storage: localStorage, drafts: sessionStorage, setTimeout: (fn, ms) => setTimeout(fn, ms), randomId: () => crypto.randomUUID(), copy: (text) => navigator.clipboard.writeText(text), reload: () => location.reload() });
 const console = { store, actions };
 
 await boot(console);

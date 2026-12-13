@@ -24,7 +24,7 @@ function addAttachments(ctx: Context, view: View, images: readonly ReadImage[]):
   const room = IMAGES_MAX - kept.length - (reserved?.count ?? 0);
   if (room <= 0) return [];
   const added: Attachment[] = [];
-  let label = nextLabel(kept, ctx.storage.getItem(draftKey(view)) ?? "");
+  let label = nextLabel(kept, ctx.drafts.getItem(draftKey(view)) ?? "");
   let remaining = MESSAGE_MAX_BASE64 - encodedSize(kept) - (reserved?.bytes ?? 0);
   for (const image of images) {
     if (added.length === room) break;
@@ -74,10 +74,10 @@ export function clearAttachments(ctx: Context, view: View, sent: readonly Attach
   const left = kept.filter((item) => !ids.has(item.id)).map((item, i) => ({ ...item, label: i + 1 }));
   // Removing a tile changes the read-only field too. Compare the words without the labels each draft owns.
   const withoutPictures = (value: string, images: readonly Attachment[]) => images.reduceRight((draft, item) => dropLabel(draft, item.label), value);
-  const draft = ctx.storage.getItem(draftKey(view)) ?? "";
+  const draft = ctx.drafts.getItem(draftKey(view)) ?? "";
   if (withoutPictures(draft, kept) === withoutPictures(text, sent)) {
-    if (left.length === 0) ctx.storage.removeItem(draftKey(view));
-    else ctx.storage.setItem(draftKey(view), left.map((item) => imageLabel(item.label)).join(" "));
+    if (left.length === 0) ctx.drafts.removeItem(draftKey(view));
+    else ctx.drafts.setItem(draftKey(view), left.map((item) => imageLabel(item.label)).join(" "));
   }
   if (left.length === 0) ctx.state.attachments.delete(key);
   else ctx.state.attachments.set(key, left);
