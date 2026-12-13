@@ -22,7 +22,16 @@ const settingsSchema = obj({
 });
 type Settings = Static<typeof settingsSchema>;
 type Event = Activity | { kind: "update" | "resources"; id: string; ticketId?: never };
-const labels = { question: "답변이 필요합니다", blocked: "작업이 답변을 기다립니다", failed: "작업 실패", faulted: "작업 중단", ready: "작업 완료", scheduled: "예약 실행", update: "업데이트 가능", resources: "호스트 메모리 사용량 높음" };
+const labels = {
+  question: ["새 질문", "질문을 열고 답변해 주세요."],
+  blocked: ["답변 대기", "답변을 보내면 작업을 이어갈 수 있습니다."],
+  ready: ["작업 완료", "보고서에서 결과를 확인하세요."],
+  failed: ["작업 실패", "티켓에서 실패 원인을 확인하세요."],
+  faulted: ["작업 중단", "티켓을 열어 다시 시도할 수 있습니다."],
+  scheduled: ["예약 실행", "예약한 작업을 시작했습니다."],
+  update: ["업데이트 가능", "새 버전을 설치할 수 있습니다."],
+  resources: ["메모리 경고", "호스트의 메모리 사용량이 기준에 도달했습니다."],
+} as const;
 
 function silent(quiet: string | undefined, services: HostServices): boolean {
   if (!quiet) return false;
@@ -66,11 +75,13 @@ export function notifications(settings: Settings, services: HostServices, send =
             return first ? { ...old, [tag]: true } : old;
           });
           if (!first || signal.aborted || silent(settings.quiet, services)) return;
-          const title = event.ticketId ? `${labels[event.kind]} · ${event.ticketId}` : labels[event.kind];
+          const [label, body] = labels[event.kind];
+          const displayId = "displayId" in event ? event.displayId : undefined;
+          const title = `Pivot · ${label}${displayId ? ` · ${displayId}` : ""}`;
           const id = encodeURIComponent(event.ticketId ?? "");
           const path = !id ? "#/main" : (kind === "ready" || kind === "failed") && "seq" in event && event.seq ? `#/report/${id}/${event.seq}` : `#/ticket/${id}`;
-          if (settings.mac) track("macOS", send.desktop(title, path, services.consolePort?.(), signal));
-          if (settings.browser !== false) track("browser", send.broadcast(store, JSON.stringify({ title, path, tag })));
+          if (settings.mac) track("macOS", send.desktop(title, body, path, services.consolePort?.(), signal));
+          if (settings.browser !== false) track("browser", send.broadcast(store, JSON.stringify({ title, body, path, tag })));
         }
         const unsubscribe = context.observe((event) => {
           if (event.version === 1 && Object.hasOwn(labels, event.kind)) track("activity", deliver(event));

@@ -28,7 +28,7 @@ type Committed = {
   readonly settle?: number;
   // A non-ending Report changed open items or their blocking flags.
   readonly attention?: boolean;
-  readonly activity?: { kind: "question" | "blocked" | "ready" | "failed"; id: string; seq: number };
+  readonly activity?: { kind: "question" | "blocked" | "ready" | "failed"; id: string; seq: number; displayId: string };
 };
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
@@ -214,10 +214,11 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
             ...effect.withdrawn.map((item) => `question ${item.id} withdrawn: ${oneLine(item.text)}`),
           ]
         : [];
+    const displayId = await shownIn(tx, input.ticketId);
     await rt.root.admit(tx, {
       type: "input",
       content: [
-        `[report ticket ${await shownIn(tx, input.ticketId)}] state: ${input.state}; ${answerHow(startThread, hasChannel)}`,
+        `[report ticket ${displayId}] state: ${input.state}; ${answerHow(startThread, hasChannel)}`,
         input.text,
         ...(evidence === null ? [] : [`evidence: ${evidence}`]),
         ...(input.state === "ready" ? [`verification: ${verification}`] : []),
@@ -236,7 +237,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const kind = input.state === "ready" || input.state === "failed" || input.state === "blocked" ? input.state
       : effect.openedQuestions.length || effect.escalated.length ? "question" : undefined;
     return {
-      ...(kind ? { activity: { kind, id: requestId, seq } } : {}),
+      ...(kind ? { activity: { kind, id: requestId, seq, displayId } } : {}),
       kind: "accepted",
       stage: ending === undefined ? "open" : endedStage(ending),
       settle: ending === undefined ? undefined : settle,

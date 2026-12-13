@@ -1,29 +1,34 @@
-// Notification preferences and explicit enrollment of the current browser.
-import { useState } from "react";
+// Preferences for the host and enrollment of the current browser have separate lifetimes.
+import { useEffect, useState } from "react";
+import { Icon } from "./icons.tsx";
 
-/** Editable settings only. Subscription material goes directly to the running extension. */
+/** Only settings shared across devices go into the settings file. */
 export type Preferences = Record<string, boolean | string | number>;
-const switches = [
-  ["browser", "브라우저 푸시", true], ["mac", "호스트 Mac", false],
-  ["question", "질문", true], ["blocked", "답변 대기", true], ["ready", "완료", true], ["failed", "실패·중단", true],
+const events = [
+  ["question", "새 질문", true], ["blocked", "답변 대기", true], ["ready", "작업 완료", true], ["failed", "실패·중단", true],
   ["scheduled", "예약 실행", false], ["update", "업데이트 가능", false], ["resources", "메모리 경고", false],
 ] as const;
 
-async function register(id: string, remove: boolean): Promise<string> {
+const defaults: Preferences = {
+  browser: true, mac: false, quiet: "", memoryPercent: 90,
+  ...Object.fromEntries(events.map(([key, , checked]) => [key, checked])),
+};
+
+async function register(id: string, remove: boolean): Promise<{ message: string; registered?: boolean }> {
   if (!window.isSecureContext || !("serviceWorker" in navigator) || !("Notification" in window) || !("PushManager" in window)) {
-    return "HTTPS에서 푸시를 지원하는 브라우저로 여세요. iPhone은 홈 화면에 추가한 뒤 실행하세요.";
+    return { message: "HTTPS에서 푸시를 지원하는 브라우저로 여세요. iPhone은 홈 화면에 추가한 뒤 실행하세요." };
   }
-  if (!remove && await Notification.requestPermission() !== "granted") return "알림 권한이 없습니다. 브라우저의 사이트 설정에서 알림을 허용하세요.";
+  if (!remove && await Notification.requestPermission() !== "granted") return { message: "알림 권한이 없습니다. 브라우저의 사이트 설정에서 알림을 허용하세요." };
   const url = `/webhooks/${encodeURIComponent(id)}/devices`;
   const headers = { "x-pivot-device": "1" };
   const retry = "등록 정보를 저장할 수 없습니다. 설정 적용 후 다시 시도하세요.";
   await navigator.serviceWorker.register("/push.js");
   const { pushManager } = await navigator.serviceWorker.ready;
   let subscription = await pushManager.getSubscription();
-  if (remove && !subscription) return "등록된 기기가 아닙니다.";
+  if (remove && !subscription) return { message: "등록된 기기가 아닙니다.", registered: false };
   if (!remove) {
     const response = await fetch(url, { headers, cache: "no-store" });
-    if (!response.ok) return retry;
+    if (!response.ok) return { message: retry };
     const { publicKey } = await response.json();
     const bytes = Uint8Array.from(atob(publicKey.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
     if (subscription && String(new Uint8Array(subscription.options.applicationServerKey ?? [])) !== String(bytes)) {
@@ -33,21 +38,29 @@ async function register(id: string, remove: boolean): Promise<string> {
     subscription ??= await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
   }
   const response = await fetch(remove ? `${url}?remove=1` : url, { method: "POST", headers, body: JSON.stringify(subscription) });
-  if (!response.ok) return retry;
+  if (!response.ok) return { message: retry };
   if (remove) await subscription?.unsubscribe();
-  return remove ? "이 기기 등록을 해제했습니다." : "이 기기로 알림을 받습니다.";
+  return { registered: !remove, message: remove ? "이 기기 등록을 해제했습니다." : "이 기기로 알림을 받습니다." };
 }
-
-/** Separate device permission from saving host-wide settings. */
-export function Notifications({ id, saved, save, busy }: { id: string; saved: Preferences; save: (value: Preferences) => void; busy: boolean }) {
-  const [value, setValue] = useState(saved);
-  const [note, setNote] = useState("");
+function Device({ id, available }: { id: string; available: boolean }) {
+  const [registered, setRegistered] = useState(false);
   const [pending, setPending] = useState(false);
-  const button = "rounded-sm border border-soft bg-paper px-3 py-2 text-ink";
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    let live = true;
+    if ("serviceWorker" in navigator) {
+      void navigator.serviceWorker.getRegistration("/").then((worker) => worker?.pushManager?.getSubscription()).then((subscription) => {
+        if (live) setRegistered(Boolean(subscription));
+      }).catch(() => {});
+    }
+    return () => { live = false; };
+  }, []);
   async function device(remove: boolean) {
     setPending(true);
     try {
-      setNote(await register(id, remove));
+      const result = await register(id, remove);
+      setNote(result.message);
+      if (result.registered !== undefined) setRegistered(result.registered);
     } catch {
       setNote("푸시 연결에 실패했습니다. 브라우저 권한과 네트워크를 확인하세요.");
     } finally {
@@ -55,26 +68,89 @@ export function Notifications({ id, saved, save, busy }: { id: string; saved: Pr
     }
   }
   return (
-    <fieldset disabled={busy || pending} className="mb-4 grid min-w-0 gap-3 rounded-sm border border-hair p-3 text-sm text-ink">
-      <legend>기기 알림</legend>
-      <div className="grid grid-cols-2 gap-3">
-        {switches.map(([key, name, fallback]) => (
-          <label key={key} className="flex items-center gap-2"><input type="checkbox" checked={Boolean(value[key] ?? fallback)} onChange={(event) => setValue({ ...value, [key]: event.currentTarget.checked })} />{name}</label>
-        ))}
+    <div className="mb-2 ml-6 text-xs text-mute">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <button type="button" disabled={pending || !available} className="rounded-md border border-soft bg-paper px-3 py-1 font-semibold text-brand hover:bg-block disabled:opacity-60" onClick={() => void device(false)}>
+          {pending ? "처리 중…" : registered ? "다시 등록" : "이 기기 등록"}
+        </button>
+        {registered && <button type="button" disabled={pending} className="hover:underline" onClick={() => void device(true)}>등록 해제</button>}
       </div>
-      {value.resources && <label>메모리 기준 (%) <input className="w-20 border border-soft" type="number" min={1} max={100} value={Number(value.memoryPercent ?? 90)} onChange={(event) => setValue({ ...value, memoryPercent: Number(event.currentTarget.value) })} /></label>}
-      <label className="grid gap-1">방해 금지 시간 (Pivot 시간대, 비우면 해제)
-        <input className="min-w-0 rounded-sm border border-soft bg-paper p-2 phone:text-[16px]" placeholder="22:00-07:00" value={String(value.quiet ?? "")} onChange={(event) => setValue({ ...value, quiet: event.currentTarget.value })} />
-      </label>
-      <button type="button" className={button} onClick={() => save(value)}>알림 설정 저장</button>
-      {saved.browser !== false && <>
-        <p className="text-mute">설정이 적용되면 푸시를 받을 기기마다 등록하세요. iPhone은 홈 화면에서 실행하세요.</p>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className={button} onClick={() => void device(false)}>이 기기 등록</button>
-          <button type="button" className={button} onClick={() => void device(true)}>등록 해제</button>
+      {note ? <p role="status" className="mb-0 mt-2">{note}</p> : <p className="mb-0 mt-2">{!available ? "설정을 저장하고 적용한 뒤 등록하세요." : registered ? "이 브라우저에 푸시 구독이 있습니다." : "iPhone은 홈 화면에 추가한 뒤 등록하세요."}</p>}
+    </div>
+  );
+}
+
+function Toggle({ name, checked, change, icon }: { name: string; checked: boolean; change: (on: boolean) => void; icon: "moon" | "browser" | "monitor" }) {
+  return (
+    <label className="relative flex min-h-10 cursor-pointer items-center gap-2 phone:min-h-11">
+      <Icon name={icon} size={16} />
+      <span className="flex-1 font-medium">{name}</span>
+      <input type="checkbox" className="peer absolute inset-0 m-0 size-full cursor-pointer opacity-0" checked={checked} onChange={(event) => change(event.currentTarget.checked)} />
+      <span className="pointer-events-none flex h-5 w-8 items-center rounded-full bg-soft after:ml-1 after:size-3 after:rounded-full after:bg-paper after:transition-transform after:content-[''] peer-checked:bg-brand peer-checked:after:translate-x-3 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus" />
+    </label>
+  );
+}
+
+/** Separate device permission from saving host-wide settings. */
+export function Notifications({ id, saved, save, busy }: { id: string; saved: Preferences; save: (value: Preferences) => void; busy: boolean }) {
+  const [value, setValue] = useState(saved);
+  const [times, setTimes] = useState(String(saved.quiet || "22:00-07:00").split("-"));
+  const set = (key: string, next: boolean | string | number) => setValue({ ...value, [key]: next });
+  const enabled = (key: string, fallback: boolean) => Boolean(value[key] ?? fallback);
+  const browser = enabled("browser", true);
+  const dirty = Object.keys(value).some((key) => value[key] !== (saved[key] ?? defaults[key]));
+  const invalidTime = Boolean(value.quiet && (!times[0] || !times[1] || times[0] === times[1]));
+  const percent = Number(value.memoryPercent ?? defaults.memoryPercent);
+  const invalidMemory = !Number.isInteger(percent) || percent < 1 || percent > 100;
+  const field = "rounded-md border border-soft bg-paper px-2 py-1 text-sm tabular-nums text-ink phone:text-[16px]";
+  return (
+    <fieldset aria-label="기기 알림" disabled={busy} className="mx-0 mt-0 mb-3 min-w-0 rounded-b-lg border border-t-0 border-hair bg-paper p-0 text-sm text-ink">
+      <div className="grid desktop:grid-cols-2">
+        <div className="min-w-0 p-4 desktop:border-r desktop:border-hair">
+          <strong className="text-xs font-semibold text-mute">알림 받을 기기</strong>
+          <Toggle icon="browser" name="브라우저 푸시" checked={browser} change={(on) => set("browser", on)} />
+          {browser && <Device id={id} available={saved.browser !== false} />}
+          <Toggle icon="monitor" name="호스트 Mac" checked={enabled("mac", false)} change={(on) => set("mac", on)} />
+          <div className="mt-2 border-t border-hair pt-2">
+            <Toggle icon="moon" name="방해 금지 시간" checked={Boolean(value.quiet)} change={(on) => set("quiet", on ? times.join("-") : "")} />
+            {Boolean(value.quiet) && <>
+              <div className="grid grid-cols-2 gap-2 max-[360px]:grid-cols-1">
+                {times.map((time, index) => <label key={index === 0 ? "start" : "end"} className="grid min-w-0 gap-1 text-xs text-mute max-[360px]:grid-cols-[40px_1fr] max-[360px]:items-center">
+                  {index === 0 ? "시작" : "종료"}
+                  <input aria-label={index === 0 ? "방해 금지 시작" : "방해 금지 종료"} type="time" className={field} value={time} onChange={(event) => {
+                    const next = [...times];
+                    next[index] = event.currentTarget.value;
+                    setTimes(next);
+                    set("quiet", next.join("-"));
+                  }} />
+                </label>)}
+              </div>
+              <div className="mt-1 text-xs text-mute">{invalidTime ? "시작과 종료를 다르게 지정하세요." : (times[0] ?? "") > (times[1] ?? "") ? "다음 날 종료 · Pivot 시간대 기준" : "Pivot 시간대 기준"}</div>
+            </>}
+          </div>
         </div>
-      </>}
-      {note && <p role="status">{note}</p>}
+        <div className="min-w-0 p-4 phone:border-t phone:border-hair">
+          <strong className="text-xs font-semibold text-mute">알림 받을 활동</strong>
+          <div className="mt-1 grid grid-cols-2 gap-x-2">
+            {events.map(([key, name, fallback]) => (
+              <label key={key} className="relative flex min-h-10 cursor-pointer items-center gap-2 phone:min-h-11">
+                <input type="checkbox" className="peer absolute inset-0 m-0 size-full cursor-pointer opacity-0" checked={enabled(key, fallback)} onChange={(event) => {
+                  const checked = event.currentTarget.checked;
+                  if (key === "resources" && !checked && invalidMemory) setValue({ ...value, resources: false, memoryPercent: saved.memoryPercent ?? 90 });
+                  else set(key, checked);
+                }} />
+                <span className="pointer-events-none grid size-4 shrink-0 place-items-center rounded-sm border border-line text-transparent peer-checked:border-brand peer-checked:bg-brand peer-checked:text-on-brand peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus"><Icon name="check" size={14} /></span>
+                {name}
+              </label>
+            ))}
+            {value.resources && <label className="flex items-center gap-1"><input aria-label="메모리 기준 (%)" className={`${field} w-16`} type="number" min={1} max={100} value={value.memoryPercent === "" ? "" : percent} onChange={(event) => set("memoryPercent", event.currentTarget.value ? Number(event.currentTarget.value) : "")} />%</label>}
+          </div>
+        </div>
+      </div>
+      <div className="flex items-center justify-between gap-3 rounded-b-lg border-t border-hair bg-page px-4 py-3">
+        <span className="text-xs text-mute">{invalidMemory ? "메모리 기준은 1~100 사이의 정수로 입력하세요." : !browser && !value.mac ? "알림 받을 기기가 없습니다." : "알림에 작업 내용은 표시하지 않습니다."}</span>
+        <button type="button" disabled={!dirty || invalidTime || invalidMemory || busy} className="shrink-0 rounded-md bg-brand px-4 py-2 font-semibold text-on-brand disabled:bg-block disabled:text-mute" onClick={() => save(value)}>설정 저장</button>
+      </div>
     </fieldset>
   );
 }

@@ -3,6 +3,9 @@
 
 const PATHS = {
   // The Ticket list: the phone's top bar.
+  bell: "M18 9a6 6 0 0 0-12 0c0 6-2 6-2 8h16c0-2-2-2-2-8M10 20a2.5 2.5 0 0 0 4 0M12 2v1",
+  browser: "M3 5h18v14H3zM3 9h18M6 7h.1M9 7h.1",
+  monitor: "M3 4h18v12H3zM12 16v4M8 20h8",
   tickets: "M4 5h16M4 12h16M4 19h10",
   // The Inbox workspace: a box with its letter slot.
   inbox: "M4 4h16v16H4zM4 13h4l2 3h4l2-3h4",

@@ -16,6 +16,7 @@ test("committed reports reach one device adapter across reload and SQLite reopen
   let messenger = createFakeMessenger();
   let executor = createFakeExecutor();
   const paths: string[] = [];
+  const titles: string[] = [];
   for (const generation of ["on", "off", "again"]) {
     const main = scripted((last) => {
       const trigger = parseTrigger(last.text);
@@ -24,7 +25,11 @@ test("committed reports reach one device adapter across reload and SQLite reopen
     const extensionSet = () => {
       const triggerApi = notifications({}, createFakeHostServices(), {
         async desktop() { assert.fail(); },
-        async broadcast(_store, message) { paths.push(JSON.parse(message).path); },
+        async broadcast(_store, message) {
+          const banner = JSON.parse(message);
+          paths.push(banner.path);
+          titles.push(banner.title);
+        },
       }).trigger!;
       const off = generation === "off";
       return {
@@ -58,6 +63,7 @@ test("committed reports reach one device adapter across reload and SQLite reopen
         if (generation !== "off") assert.equal(paths.at(-1), input.question ? `#/ticket/${ticketId}` : `#/report/${ticketId}/1`);
       }
       assert.equal(paths.length, generation === "again" ? 5 : 4);
+      assert.deepEqual(titles.slice(0, 4), ["Pivot · 새 질문 · T-1", "Pivot · 답변 대기 · T-2", "Pivot · 작업 완료 · T-3", "Pivot · 작업 실패 · T-4"]);
     } finally {
       await host.close();
     }
