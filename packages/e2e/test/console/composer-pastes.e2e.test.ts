@@ -137,6 +137,31 @@ test("a message that is only a paste is still a message", async () => {
   }
 });
 
+test("sending in one tab cannot erase another tab's unsent log on reload", async () => {
+  const url = `${server.url}#/main`;
+  const { context, page } = await openConsole(browser, url, DESKTOP);
+  try {
+    const other = await context.newPage();
+    await other.goto(url);
+    await field(other).waitFor();
+    await pasteText(page, LOG);
+    await chips(page).waitFor();
+    await pasteText(other, `unsent ${LOG}`);
+    await chips(other).waitFor();
+    const before = server.sent.length;
+    await composer(page).locator(".composer-send").click();
+    assert.equal(await sentText(page, before), LOG);
+    await chips(page).waitFor({ state: "detached" });
+    await other.reload();
+    await field(other).waitFor();
+    assert.equal(await chips(other).count(), 1);
+    await chips(other).locator(".paste-take").click();
+    assert.equal(await field(other).inputValue(), `unsent ${LOG}`);
+  } finally {
+    await context.close();
+  }
+});
+
 test("a full draft store warns and keeps the unsaved log available", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
   try {
