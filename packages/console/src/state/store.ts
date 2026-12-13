@@ -187,8 +187,6 @@ export interface State {
   mainShown: boolean;
   // What slash commands wrote into each conversation, oldest first, keyed by viewKey.
   echoes: Map<string, readonly Echo[]>;
-  // How many follow-up requests this page sent Main from a Report's document; Main's head counts them (v29p). Not kept.
-  followUps: number;
 }
 
 /**
@@ -278,7 +276,6 @@ export function initialState(saved: SavedChoices = {}): State {
     mainUnread: 0,
     mainShown: true,
     echoes: new Map(),
-    followUps: 0,
   };
 }
 
@@ -287,12 +284,11 @@ export function initialState(saved: SavedChoices = {}): State {
  * (viewKey; a row or a card was opened or shut), `connection`, `health`, `access`, `update`, `agent` (viewKey), `composer`
  * (viewKey), `sent` (viewKey), `picker`, `settings`, `theme`, `sidebar`, `frame`, `query`, `palette`, `workspace`, `inbox`,
  * `inbox`, `jobs` (the job list is asked for), `inbox-list`, `inbox-shown`, `inbox-marks`, `report-focus`, `visit`, `sheet`, `diagram`, `status`, `main-news`,
- * `echo` (viewKey), `follow-ups`.
+ * `echo` (viewKey).
  */
 export type Topic =
   | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access" | "update"
-  | "agent" | "composer" | "sent" | "picker" | "settings" | "theme" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "jobs" | "inbox-list" | "inbox-shown" | "inbox-marks" | "report-focus" | "visit" | "sheet" | "picture" | "status" | "main-news" | "echo"
-  | "follow-ups";
+  | "agent" | "composer" | "sent" | "picker" | "settings" | "theme" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "jobs" | "inbox-list" | "inbox-shown" | "inbox-marks" | "report-focus" | "visit" | "sheet" | "picture" | "status" | "main-news" | "echo";
 
 export interface Store {
   readonly state: State;

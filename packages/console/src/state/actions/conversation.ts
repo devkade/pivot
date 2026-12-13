@@ -8,7 +8,7 @@ import { conversationParam, MAIN, viewKey } from "../store.ts";
 import { stateLabel } from "../tools.ts";
 import type { Attachment } from "../attachments.ts";
 import { withPastes } from "../pastes.ts";
-import type { Caret, Entry, InboxReportRef, Page, ScrollPosition, View } from "../types.ts";
+import type { Caret, Entry, InboxReportRef, MessageChoice, MessageMode, Page, PendingInput, ScrollPosition, View } from "../types.ts";
 import { addEntries } from "./follow.ts";
 import { announce } from "./connection.ts";
 import { message, setError, type Context } from "./context.ts";
@@ -37,21 +37,46 @@ type Destination = { readonly executor: true } | { readonly executor: false; rea
  * message to Main from a Ticket or one of its Reports names that Ticket, and one from a Report's document names that
  * Report too, so Main reads which of the Ticket's Reports it follows up.
  */
-async function post(ctx: Context, view: View, body: string, clientMessageId: string, to: Destination, images: readonly Attachment[]): Promise<boolean> {
+async function post(
+  ctx: Context,
+  view: View,
+  body: string,
+  clientMessageId: string,
+  to: Destination,
+  images: readonly Attachment[],
+  mode: MessageChoice | undefined,
+): Promise<{ readonly resumed: boolean; readonly accepted: boolean; readonly inputMode?: MessageMode }> {
+  const choice = mode === undefined ? {} : { mode };
   if (!to.executor) {
     const about = view.kind === "ticket" ? view.id : view.kind === "report" ? view.ticketId : undefined;
     const report = about === undefined ? undefined : to.report;
-    await ctx.client.post("/api/say", {
+    const answered = await ctx.client.post<{ result?: string; inputMode?: MessageMode } | undefined>("/api/say", {
       text: body,
       clientMessageId,
+      ...choice,
       ...(images.length === 0 ? {} : { images: images.map((image) => ({ data: image.data, mimeType: image.mimeType })) }),
       ...(about === undefined ? {} : { ticketId: about }),
       ...(report === undefined ? {} : { report }),
     });
-    return false;
+    return { resumed: false, accepted: answered?.result !== "duplicate", ...(answered?.inputMode === undefined ? {} : { inputMode: answered.inputMode }) };
   }
-  const delivered = await ctx.client.post<{ delivery?: string } | undefined>("/api/deliver", { ticketId: view.kind === "ticket" ? view.id : undefined, text: body, clientMessageId });
-  return delivered?.delivery === "resumed";
+  const delivered = await ctx.client.post<{ result?: string; delivery?: string; inputMode?: MessageMode } | undefined>("/api/deliver", {
+    ticketId: view.kind === "ticket" ? view.id : undefined,
+    text: body,
+    clientMessageId,
+    ...choice,
+  });
+  return { resumed: delivered?.delivery === "resumed", accepted: delivered?.result !== "duplicate", ...(delivered?.inputMode === undefined ? {} : { inputMode: delivered.inputMode }) };
+}
+
+/** The most messages a conversation says are waiting at once; older ones still reach it, they just stop being listed. */
+const PENDING_MAX = 20;
+
+/** Records that a message this page sent has not reached `destination`'s conversation yet. */
+async function awaitPending(ctx: Context, destination: View, input: PendingInput): Promise<void> {
+  const conversation = conversationIn(ctx.state, destination);
+  conversation.pending = [...(conversation.pending ?? []).filter((each) => each.id !== input.id), input].slice(-PENDING_MAX);
+  ctx.store.emit("conversation", viewKey(destination));
 }
 
 /**
@@ -86,7 +111,7 @@ let echoCount = 0;
  * stored draft is the one source every mounted composer reloads on `sent` (a shell swap may have replaced the one
  * that sent it), so the sent text leaves it, and only if nothing was typed since. A slash command runs instead.
  */
-async function send(ctx: Context, view: View, text: string): Promise<boolean> {
+async function send(ctx: Context, view: View, text: string, options: { readonly mode?: MessageChoice } = {}): Promise<boolean> {
   const { state, store, storage } = ctx;
   const key = viewKey(view);
   const body = text.trim();
@@ -134,7 +159,11 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
       ? previous.slice(0, separator)
       : ctx.randomId();
     if (toExecutor) storage.setItem(retryKey, `${clientMessageId}\n${sent}`);
-    const resumed = await post(ctx, view, sent, clientMessageId, toExecutor ? { executor: true } : { executor: false, report: reportRef }, attached);
+    const answered = await post(ctx, view, sent, clientMessageId, toExecutor ? { executor: true } : { executor: false, report: reportRef }, attached, options.mode);
+    const resumed = answered.resumed;
+    // What this message is still waiting for: the row stays until the conversation takes its entry (`follow.ts`), so an
+    // acknowledged-but-not-yet-read message says so, in the mode the host answered with.
+    if (answered.accepted) awaitPending(ctx, destination, { id: clientMessageId, text: sent, ...(answered.inputMode === undefined ? {} : { mode: answered.inputMode }), at: ctx.now() });
     // The pictures and pastes that went with the message leave the composer; one pasted while the request was out stays.
     clearAttachments(ctx, key, attached);
     clearPastes(ctx, key, pastes);
@@ -144,13 +173,9 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
     // A message to Main from a Report the person opened is the reply the Report was waiting for.
     if (reply !== undefined) replyHandled(ctx, reply);
     // The conversation that was written to shows its newest entry, where the answer will land: a Report's follow-up
-    // lands in Main, whose head counts the follow-ups this page sent.
+    // lands in Main, so both parts hear that this composer sent.
     store.emit("sent", key);
-    if (view.kind === "report") {
-      state.followUps += 1;
-      store.emit("sent", viewKey(MAIN));
-      store.emit("follow-ups");
-    }
+    if (view.kind === "report") store.emit("sent", viewKey(MAIN));
     announce(ctx, resumed ? "보냈고, 이 Ticket이 다시 열렸습니다" : toExecutor ? "이 Ticket의 Executor에게 보냈습니다" : view.kind === "report" ? "후속 요청 → Main · Report 참조 포함 · 보고 처리됨" : reply !== undefined ? "Main에게 보냈고, 이 보고는 처리됩니다" : "Main에게 보냈습니다");
     if (resumed) void refreshTickets(ctx);
     return true;
@@ -227,7 +252,7 @@ async function stopTicket(ctx: Context, view: View & { kind: "ticket" }): Promis
 export function conversationActions(ctx: Context) {
   const { state, storage, store } = ctx;
   return {
-    send: (view: View, text: string) => send(ctx, view, text),
+    send: (view: View, text: string, options?: { readonly mode?: MessageChoice }) => send(ctx, view, text, options),
     loadOlder: (view: View) => loadOlder(ctx, view),
     readMainBack: (found: () => boolean, wanted: () => boolean) => readMainBack(ctx, found, wanted),
     stopMain: () => stopMain(ctx),

@@ -351,8 +351,30 @@ export type Working =
   | (StreamingActivity & { readonly since: number })
   | { readonly kind: "error"; readonly name: string; readonly since: number; readonly id?: undefined };
 
+/** How a message reaches a run that is already going, as the settings file names it (`input.mode`). */
+export type MessageMode = "queue" | "steer";
+
+/** One message's own pick: a mode, or `other` for whichever one the setting does not use (the composer's Option+Enter). */
+export type MessageChoice = MessageMode | "other";
+
+/** A message this page sent that the conversation has not taken yet: the mode the host answered with, and its words. */
+export interface PendingInput {
+  /** The id the page posted it under; unique per message, so two identical texts stay two rows. */
+  readonly id: string;
+  readonly text: string;
+  /** How the host said this message will reach a running turn; absent when the host did not say. */
+  readonly mode?: MessageMode;
+  readonly at: number;
+}
+
 export interface ConversationState {
   working?: Working;
+  /**
+   * Messages this page sent that have not reached the conversation yet, oldest first: a queued one waits for the running
+   * turn to end and a steered one for the next tool boundary, and each stays here until its entry arrives. Not kept: a
+   * reload forgets them, and the conversation then simply shows what actually arrived.
+   */
+  pending?: readonly PendingInput[];
   /** The last composer destination, so feedback stays visible even if its target chip changes. */
   sentTo?: View;
   readonly entries: Map<string, Entry>;

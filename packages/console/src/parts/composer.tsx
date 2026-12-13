@@ -10,10 +10,12 @@ import { dropLabel, imageLabel, IMAGES_MAX, insertLabels } from "../state/attach
 import { pasteHint, pasteLabel } from "../state/pastes.ts";
 import { type State, viewKey } from "../state/store.ts";
 import { readImages } from "../lib/images.ts";
-import type { Agent, CatalogueItem, OpenPicker, View } from "../state/types.ts";
+import type { Agent, CatalogueItem, MessageChoice, OpenPicker, View } from "../state/types.ts";
 import { useCommandMenu } from "./command-menu.tsx";
 import { Icon } from "./icons.tsx";
 import { answeringQuestion, stagedChoice } from "../state/actions/answer.ts";
+import { isOtherModeSendKey } from "./shortcuts.ts";
+import { shortcutKeys } from "../state/shortcuts.ts";
 
 const INPUT_MAX_PX = 320;
 const mono = "font-mono text-xs leading-auto";
@@ -201,12 +203,14 @@ function AgentBar({ view, agent, open, actions }: { view: View; agent: Agent | u
 
 // v29p's one composer (.cmp): who it goes to and what rides along sit inside the box as chips, the arrow sends, and the
 // line under the field says how. Main's own composer has no chips: its place says where it sends.
-function Destination({ view, inputId, input, actions, state }: {
+function Destination({ view, inputId, input, actions, state, submit }: {
   view: View;
   inputId: string;
   input: RefObject<HTMLTextAreaElement | null>;
   actions: Actions;
   state: State;
+  /** Sends what the field holds, with this message's own mode when the person asked for one. */
+  submit: (mode?: MessageChoice) => Promise<void>;
 }) {
   const key = viewKey(view);
   // The chip, label, hint and placeholder all name one destination. All is several Tickets, so it has no composer.
@@ -320,7 +324,14 @@ function Destination({ view, inputId, input, actions, state }: {
             actions.setDraft(view, currentTarget.value);
             slash.onText(currentTarget.value);
           }}
-          onKeyDown={({ nativeEvent }) => slash.onKey(nativeEvent)}
+          onKeyDown={({ nativeEvent }) => {
+            if (isOtherModeSendKey(nativeEvent) && !state.sending.has(key)) {
+              nativeEvent.preventDefault();
+              void submit("other");
+              return;
+            }
+            slash.onKey(nativeEvent);
+          }}
           onPaste={(event) => {
             const files = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith("image/"));
             if (files.length > 0) {
@@ -449,7 +460,7 @@ function Destination({ view, inputId, input, actions, state }: {
         ) : null}
         <AgentBar view={view} agent={state.agents.get(key)} open={state.openPicker?.key === key ? state.openPicker.which : undefined} actions={actions} />
         <button type="button" className={cx("composer-hints min-w-0 flex-[0_1_auto] truncate text-faint [&:hover]:text-ink", mono, view.kind === "ticket" && "phone:hidden")} title="모든 단축키" onClick={() => actions.setSheetOpen(true)}>
-          {`${slash.escapeStops ? "Esc 중지 \u00b7 " : ""}Enter 보내기 \u00b7 Shift+Enter 줄바꿈${view.kind === "report" ? question ? "" : " \u00b7 보내면 이 보고도 처리됩니다" : ""}`}
+          {`${slash.escapeStops ? "Esc 중지 \u00b7 " : ""}Enter 보내기 \u00b7 ${shortcutKeys("send-other").join("")} 이번만 반대 \u00b7 Shift+Enter 줄바꿈${view.kind === "report" ? question ? "" : " \u00b7 보내면 이 보고도 처리됩니다" : ""}`}
         </button>
         <span className={cx("composer-error min-w-0 flex-1 truncate text-error", mono, view.kind === "ticket" && "phone:order-last phone:basis-full phone:empty:hidden")}>{state.errors.get(key)}</span>
       </div>
@@ -468,6 +479,15 @@ export function Composer({ view }: { readonly view: View }) {
   const input = useDraft(view, key, actions, state);
   // Each input has its own id so its label names it however many composers the shell places.
   const inputId = `composer-input-${useId()}`;
+  // Sends what the field holds: the conversation's default mode, or the other one for this message alone when the person
+  // held Option (Alt) as they pressed Enter.
+  const submit = async (mode?: MessageChoice) => {
+    const node = input.current;
+    if (!node) return;
+    if (answeringQuestion(state, view)) await actions.sendAnswer(view, node.value, mode);
+    else await actions.send(view, node.value, mode === undefined ? undefined : { mode });
+    node.focus();
+  };
   return (
     <form
       className="composer flex flex-col border-t border-hair px-3 pt-2 pb-[calc(12px+env(safe-area-inset-bottom))] phone:pt-1 phone:pb-[calc(4px+env(safe-area-inset-bottom))]"
@@ -475,14 +495,10 @@ export function Composer({ view }: { readonly view: View }) {
       hidden={view.kind === "all"}
       onSubmit={async (event) => {
         event.preventDefault();
-        const node = input.current;
-        if (!node) return;
-        if (answeringQuestion(state, view)) await actions.sendAnswer(view, node.value);
-        else await actions.send(view, node.value);
-        node.focus();
+        await submit();
       }}
     >
-      <Destination view={view} inputId={inputId} input={input} actions={actions} state={state} />
+      <Destination view={view} inputId={inputId} input={input} actions={actions} state={state} submit={submit} />
     </form>
   );
 }

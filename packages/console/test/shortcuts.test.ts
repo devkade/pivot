@@ -149,7 +149,7 @@ test("topmost overlays and dedicated controls win over editor and global dispatc
 
 test("a search keeps the matching rows, a group name keeps the whole group, and nothing matching says so", () => {
   assert.deepEqual(filterShortcuts("사고 수준").map((group) => [group.group, group.items.map((item) => item.label)]), [["모델", ["사고 수준 순환 (전체를 제외한 대화)"]]]);
-  assert.deepEqual(filterShortcuts("메시지 작성").map((group) => group.items.length), [4]);
+  assert.deepEqual(filterShortcuts("메시지 작성").map((group) => group.items.length), [5], "send, the other-mode send, newline, slash and stop");
   const empty = list("zzz", true);
   assert.equal(tagged(empty, "shortcut").length, 0);
   assert.match(empty.textContent, /일치하는 단축키가 없습니다/);
@@ -160,4 +160,7 @@ test("the modifiers are drawn as the platform labels them", () => {
   assert.equal(tagged(list("설정", false), "shortcut-keys")[0]!.textContent, "Ctrl,");
   assert.equal(tagged(list("Main으로 (있는 영역으로 포커스)", true), "shortcut-keys")[0]!.textContent, "\u2325M");
   assert.equal(tagged(list("Main으로 (있는 영역으로 포커스)", false), "shortcut-keys")[0]!.textContent, "AltM");
+  // Option+Enter is the one key a person has to find without reading a document: the sheet draws it as the platform does.
+  assert.equal(tagged(list("이번 메시지만 반대 방식으로 보내기", true), "shortcut-keys")[0]!.textContent, "\u2325\u21b5");
+  assert.equal(tagged(list("이번 메시지만 반대 방식으로 보내기", false), "shortcut-keys")[0]!.textContent, "Alt\u21b5");
 });

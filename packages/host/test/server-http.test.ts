@@ -633,6 +633,29 @@ test("the Input route reads the mode and writes it back, needing an Origin; a re
   });
 });
 
+test("a message's own mode reaches the core on every route that carries a person's words", async () => {
+  const seen: { readonly path: string; readonly inputMode?: string }[] = [];
+  const core = {
+    ...fakeCore(),
+    read: async (query: { kind: string; ticketId?: string }) => (query.kind === "ticket" ? { ticketId: query.ticketId, status: "working", startThread: "user:t", start: { source: { entry: "console" } } } : undefined),
+    receive: async (_trigger: unknown, options?: { readonly inputMode?: string }) => {
+      seen.push({ path: "receive", ...(options?.inputMode === undefined ? {} : { inputMode: options.inputMode }) });
+      return { result: "accepted", disposition: { kind: "main-session", candidates: [], started: [], delivered: [] }, ...(options?.inputMode === undefined ? {} : { inputMode: options.inputMode }) };
+    },
+  } as unknown as ConsoleCore;
+  await withServer({ core: () => core }, async (server) => {
+    const origin = { "content-type": "application/json", origin: `http://127.0.0.1:${server.port}` };
+    const post = (path: string, body: unknown) => send(server.port, path, { method: "POST", headers: loopback(server, origin), body: JSON.stringify(body) });
+    const said = await post("/api/say", { text: "now please", clientMessageId: "m1", mode: "other" });
+    assert.equal(said.status, 200);
+    assert.equal((said.json() as { inputMode?: string }).inputMode, "other", "the answer says which mode the host resolved");
+    assert.equal((await post("/api/deliver", { ticketId: "t-1", text: "and this", clientMessageId: "m2", mode: "steer" })).status, 200);
+    assert.equal((await post("/api/answer", { ticketId: "t-1", answers: [{ questionId: "q1", text: "x" }], clientMessageId: "m3", mode: "queue" })).status, 200);
+    assert.equal((await post("/api/say", { text: "as usual", clientMessageId: "m4" })).status, 200);
+    assert.deepEqual(seen, [{ path: "receive", inputMode: "other" }, { path: "receive", inputMode: "steer" }, { path: "receive", inputMode: "queue" }, { path: "receive" }], "a message without a mode leaves the settings file to decide");
+  });
+});
+
 test("the compaction routes: a read of the size, a request and an abort reach the core, and the writes need an Origin", async () => {
   jobCalls.length = 0;
   await withServer({}, async (server) => {

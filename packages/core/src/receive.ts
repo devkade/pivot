@@ -9,7 +9,7 @@ import { CTX } from "./ctx.ts";
 import { deliver, deliverLanded } from "./deliver.ts";
 import { type DispositionState, type ReplyState, ThreadDoc, threadChannelOf, TicketStateDoc, type TicketStateValue, TriggerDoc, type TriggerState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
-import { whenBusyOf } from "./input-mode.ts";
+import { modeFor, whenBusyOf } from "./input-mode.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { answerLine, clearedText, executorsLine, handoverNoticeText, replyLine } from "./messages.ts";
 import { reply as sendReply } from "./reply.ts";
@@ -237,6 +237,9 @@ function relayData(trigger: Trigger, hasChannel: boolean, fromWatchdog: boolean,
 export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveOptions = {}): Promise<ReceiveResult> {
   validate(trigger);
   const deliverTo = options.deliverTo;
+  // One mode for this message, resolved once: `other` is the opposite of the setting as it stands now, and the same mode
+  // rides with a hand-over to a Ticket, so a person's one press means one thing on both surfaces.
+  const inputMode = modeFor(options.inputMode, rt.options.inputMode);
   // Before the commit and before anything is stored: an image the core cannot vouch for is refused whole, so no entry
   // ever holds one that would fail every later request. A repeat of a Trigger already received re-checks its images
   // here, so only a limit tightened between versions can turn a retry from `duplicate` into `invalid_input`.
@@ -332,7 +335,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
             // caller's retry with the same triggerId is a duplicate, and the duplicate path below runs `deliver` again.
             doc.disposition = { kind: "ticket", ticketId: deliverTo };
             route.setAttributes({ disposition: "ticket", candidates: 0 });
-            return { result: "accepted", disposition: { kind: "ticket", ticketId: deliverTo } };
+            return { result: "accepted", disposition: { kind: "ticket", ticketId: deliverTo }, inputMode };
           }
 
           const disposition: DispositionState = { kind: "main-session", candidates: candidates.map((candidate) => candidate.ticketId), started: [], delivered: [] };
@@ -347,14 +350,14 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
               { type: "text", text: relayText(trigger, candidates, canAttach, channel !== undefined, executorsCard(rt), images) },
             ],
             requestId: `relay:${key}`,
-            // The person's own message: `input.mode` decides whether it joins a Main run that is still going.
-            whenBusy: whenBusyOf(rt.options.inputMode), onAbort: "keep",
+            // The person's own message: this message's mode, or the setting's, decides whether it joins a Main run going.
+            whenBusy: whenBusyOf(inputMode), onAbort: "keep",
             entry: {
               kind: "pivot.trigger",
               data: relayData(trigger, channel !== undefined, options[FROM_WATCHDOG] === true, images),
             },
           });
-          return { result: "accepted", disposition: toDisposition(disposition) };
+          return { result: "accepted", disposition: toDisposition(disposition), inputMode };
         });
       }, CTX);
 
@@ -381,6 +384,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
             source: trigger.source,
             triggerId: trigger.triggerId,
             ...(options.answers === undefined ? {} : { answers: options.answers }),
+            inputMode,
           });
           finalResult = { ...finalResult, delivery: handed.result };
         } catch (error) {

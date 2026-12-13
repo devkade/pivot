@@ -448,7 +448,6 @@ test("a cold Report send is refused without clearing its draft or claiming succe
   assert.equal(await actions.send(view, "Keep this follow-up"), false);
   assert.equal(calls.length, 0, "neither say nor handle is posted without a Report reference");
   assert.equal(actions.draftOf(view), "Keep this follow-up");
-  assert.equal(store.state.followUps, 0);
   assert.equal(store.state.sending.size, 0);
   assert.equal(store.state.errors.get(viewKey(view)), "Report를 불러온 뒤 보내 주세요");
 });

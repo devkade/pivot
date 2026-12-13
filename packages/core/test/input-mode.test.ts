@@ -73,6 +73,37 @@ test("reconfigure applies input.mode to the next message the person sends", OPTI
   });
 });
 
+// `inputMode` on the call is this one message's own pick; `other` is whichever mode the setting does not use, which is what
+// the console's Option+Enter sends.
+async function modeOfOneMessage(choice: "queue" | "steer" | "other", setting: "queue" | "steer"): Promise<string> {
+  const { main, gate, started } = gatedMain();
+  return withPivot({ main, executor: createFakeExecutor(), inputMode: setting }, async ({ core }) => {
+    await core.receive(consoleTrigger("first", "apple"));
+    await withTimeout(started.promise, "the first Main request");
+    const second = await core.receive(consoleTrigger("second", "banana"), { inputMode: choice });
+    gate.resolve();
+    const wanted = second.inputMode === "steer" ? 2 : 3;
+    await withTimeout(
+      (async () => {
+        while (main.calls.length < wanted) await main.whenCalls(main.calls.length + 1);
+      })(),
+      `the ${wanted} Main calls`,
+    );
+    const steered = read(main.conversations[1] ?? []).includes("banana");
+    assert.equal(steered, second.inputMode === "steer", "the message joined the run exactly when its mode said steer");
+    assert.equal(main.calls.length, wanted);
+    return second.inputMode ?? "none";
+  });
+}
+
+test("one message can take the other mode than the setting, and the call says which it took", OPTIONS, async () => {
+  assert.equal(await modeOfOneMessage("steer", "queue"), "steer", "this message steers although the setting queues");
+  assert.equal(await modeOfOneMessage("queue", "steer"), "queue", "and this one queues although the setting steers");
+  assert.equal(await modeOfOneMessage("other", "queue"), "steer", "Option+Enter is the opposite of the setting");
+  assert.equal(await modeOfOneMessage("other", "steer"), "queue");
+  assert.equal(await modeOfOneMessage("steer", "steer"), "steer", "naming the setting's own mode changes nothing");
+});
+
 test("a delivery to a Ticket's Executor carries the person's mode", OPTIONS, async () => {
   const main: Scripted = scripted((last) => {
     const trigger = parseTrigger(last.text);
@@ -99,5 +130,17 @@ test("a delivery to a Ticket's Executor carries the person's mode", OPTIONS, asy
       "the delivery to reach the Executor",
     );
     assert.equal(executor.delivered[0]?.whenBusy, "followUp", "queue hands the Executor a follow-up that waits for its run");
+
+    // The same per-message pick on the hand-over: this message steers although the setting queues.
+    const steering = consoleTrigger("steer-this", "cherry");
+    await core.receive(steering);
+    await core.deliver({ ticketId: ticket!.ticketId, source: CONSOLE_SOURCE, triggerId: steering.triggerId, inputMode: "steer" });
+    await withTimeout(
+      (async () => {
+        while (executor.delivered.length < 2) await new Promise((resolve) => setTimeout(resolve, 5));
+      })(),
+      "the second delivery to reach the Executor",
+    );
+    assert.equal(executor.delivered[1]?.whenBusy, "steer", "a message that named its own mode hands it to the Executor");
   });
 });

@@ -293,7 +293,7 @@ const reportLanguageSchema = str({
     "Language tag for Reports, questions and progress notes, leaving code, identifiers, commands and quoted output unchanged; applies by automatic swap. Default: the language of the message that opened each Ticket.",
 });
 
-/** The two modes `input.mode` takes, in the order the settings screen offers them. */
+/** The two modes `input.mode` takes, in the order the settings screen offers them (a message may also say `other`). */
 export const INPUT_MODES = ["queue", "steer"] as const satisfies readonly InputMode[];
 
 /** How a person's own message reaches a turn that is already going (`input.mode`), in the Main Session and in a Ticket's

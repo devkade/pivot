@@ -6,7 +6,7 @@ export { answerInterview, type InterviewAnswer } from "./answer-delivery.ts";
 import { message } from "./context.ts";
 import { destinationOf, reportEntry, ticketOf } from "./selectors.ts";
 import { type State, viewKey } from "../store.ts";
-import type { View } from "../types.ts";
+import type { MessageChoice, View } from "../types.ts";
 import { draftKey } from "./saved.ts";
 import { inboxActions } from "./inbox.ts";
 import { belongsToReport } from "../inbox.ts";
@@ -40,7 +40,7 @@ export function answeringQuestion(state: State, view: View) {
   return questions.find((question) => question.id === selected) ?? questions.findLast((question) => question.id !== undefined);
 }
 
-async function sendAnswer(ctx: Context, view: View, text: string): Promise<boolean> {
+async function sendAnswer(ctx: Context, view: View, text: string, mode?: MessageChoice): Promise<boolean> {
   const ticket = ticketOf(ctx.state, view);
   const question = answeringQuestion(ctx.state, view);
   if (!ticket || !question?.id) return false;
@@ -69,7 +69,7 @@ async function sendAnswer(ctx: Context, view: View, text: string): Promise<boole
       const remaining = (ticket.questions ?? []).flatMap((item) => item.id && item.id !== question.id && belongsToReport(item, view, entry) ? [item.id] : []);
       await inboxActions(ctx).answerReport(view, answers, id, remaining);
     } else {
-      await answerInterview(ctx, ticket.ticketId, answers, id);
+      await answerInterview(ctx, ticket.ticketId, answers, id, mode);
     }
     ctx.storage.removeItem(retryKey);
     if (ctx.state.answerChoices.get(choiceKey) === choice) ctx.state.answerChoices.delete(choiceKey);
@@ -89,7 +89,7 @@ async function sendAnswer(ctx: Context, view: View, text: string): Promise<boole
 
 export function answerActions(ctx: Context) {
   return {
-    sendAnswer: (view: View, text: string) => sendAnswer(ctx, view, text),
+    sendAnswer: (view: View, text: string, mode?: MessageChoice) => sendAnswer(ctx, view, text, mode),
     selectAnswer: (ticketId: string, questionId: string | null | undefined) => {
       if (questionId === undefined) ctx.state.answerTargets.delete(ticketId);
       else ctx.state.answerTargets.set(ticketId, questionId);
