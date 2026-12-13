@@ -1,5 +1,6 @@
 export { preparePivotHost, ReloadNeedsRestart, startPivotHost, workDirEnv, type HostConfig, type PivotHost, type PreparedHost, type ExtensionSet } from "./assemble.ts";
 export { createPortProxy, DEFAULT_MAX_PENDING, type PortProxy, type PortProxyOptions, type Stall } from "./proxy.ts";
+export { pageHashes, publishPage } from "./console-page.ts";
 export type { ChildProcess } from "./supervisor-child.ts";
 export { classifyChange, createSupervisor, type ProxyControl, type Supervisor, type SupervisorDeps } from "./supervisor.ts";
 export { isChildMessage, isSupervisorMessage, type ChildMessage, type ReloadResult, type SupervisorMessage } from "./supervisor-protocol.ts";

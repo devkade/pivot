@@ -31,6 +31,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- Compatible Console saves update open tabs without restarting the host. Each tab waits for drafts and sends to be safe, keeps its original assets, and returns once to the previous page if the new one cannot boot.
 - Supervised restarts wait for replies, jobs and scheduled deliveries to finish. New requests may receive a retryable response during handover. If the replacement fails its checks, the supervisor starts the saved host and Console after confirming the replacement has exited.
 - Checkout updates prepare the approved commit and dependencies separately. Restart reuses the verified Console build.
   Canceling preparation leaves the running checkout alone. Dependency changes require a manual update.

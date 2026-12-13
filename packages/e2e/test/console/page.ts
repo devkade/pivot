@@ -24,7 +24,7 @@ const VITE = join(dirname(createRequire(join(CONSOLE_DIR, "package.json")).resol
 
 let builtDir: Promise<string> | undefined;
 /** The page the source builds to, built once per process into a directory of its own: never a stale `dist/`. */
-function builtPage(): Promise<string> {
+export function builtPage(): Promise<string> {
   builtDir ??= (async () => {
     const out = await mkdtemp(join(tmpdir(), "pivot-console-"));
     process.once("exit", () => rmSync(out, { recursive: true, force: true }));

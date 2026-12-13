@@ -23,7 +23,7 @@ export interface ActionDeps {
   /** Puts text on the clipboard (/copy); absent, there is none to write to. */
   readonly copy?: (text: string) => Promise<void>;
   /** Loads the page again on new code; absent (a test), the page never reloads itself. */
-  readonly reload?: () => void;
+  readonly reload?: (version?: string) => boolean | void;
   /** The build this module belongs to (the host names it on the page's bundle); a test that needs one gives it. */
   readonly runningBuild?: () => string | undefined;
 }
@@ -46,11 +46,11 @@ export interface Context {
   readonly randomId: () => string;
   readonly now: () => number;
   readonly copy: (text: string) => Promise<void>;
-  readonly reload: () => void;
+  readonly reload: (version?: string) => boolean | void;
   readonly runningBuild: () => string | undefined;
   // The served page's build id (`build.ts`): the first read records the one this page booted with, and a changed one
   // reloads once it held for a second read.
-  readonly build: { seen: string | undefined; pending: string | undefined };
+  readonly build: { seen: string | undefined; pending: string | undefined; navigating?: boolean };
   // keyed by viewKey: { count, holder } for each conversation followed now.
   readonly follows: Map<string, { count: number; holder: Holder }>;
   // Each read of the list starts over; only the newest one started is applied.

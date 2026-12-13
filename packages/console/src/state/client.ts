@@ -17,11 +17,8 @@ export interface Client {
   post<T = unknown>(path: string, body: unknown): Promise<T>;
   /** Opens the follow stream of one conversation after entry `after`; returns `{ close() }`. */
   follow(conversation: string, after: string | undefined, handlers: FollowHandlers): { close(): void };
-  /**
-   * The served bundle's build id: `app.js`'s ETag digest, revalidated each call; undefined when it cannot be read. It is
-   * compared with the id the page names for itself (`/app.js?v=<digest>`), so both are the digest without its quotes.
-   */
-  buildTag(): Promise<string | undefined>;
+  /** Revalidate the active page and its app.js digest. Only legacy pages accept an ETag alone. */
+  buildTag(versioned?: boolean): Promise<string | undefined>;
 }
 
 interface ClientDeps {
@@ -39,13 +36,22 @@ export function createClient({ fetch, EventSource, origin }: ClientDeps): Client
     return body;
   }
   // The page's own bundle's ETag, as the digest its quotes wrap; undefined when it cannot be read, never a throw.
-  async function appTag(): Promise<string | undefined> {
+  async function appTag(versioned = false): Promise<string | undefined> {
     try {
       // `no-cache` revalidates the page's own bundle: a 304 costs a request, a rebuild answers with the new ETag and the
       // browser keeps the bytes either way (`assets.ts` sends the same ETag).
       const res = await fetch(new URL("/app.js", origin), { cache: "no-cache" });
       const etag = res.headers.get("etag");
-      return res.ok && etag !== null ? etag.replace(/^W\//, "").replace(/^"|"$/g, "") : undefined;
+      if (!res.ok || !etag) return undefined;
+      const tag = etag.replace(/^W\//, "").replace(/^"|"$/g, "");
+      const active = res.headers.get("x-pivot-page");
+      if (!versioned && !active) return tag;
+      const api = /^(\d+)\/(\d+)-(\d+)$/.exec(res.headers.get("x-pivot-api") ?? "");
+      if (!api) return undefined;
+      const [current, min, max] = api.slice(1).map(Number);
+      if (!current || !min || !max || !Number.isSafeInteger(max) || current < min || current > max) return undefined;
+      if (!active || !/^[a-f0-9]{64}\.[\w-]{43}$/.test(active) || active.slice(65) !== tag) return undefined;
+      return active;
     } catch {
       return undefined;
     }
@@ -53,7 +59,7 @@ export function createClient({ fetch, EventSource, origin }: ClientDeps): Client
   return {
     request,
     post: (path, body) => request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-    buildTag: () => appTag(),
+    buildTag: appTag,
     follow(conversation, after, { onOpen, onEntries, onPartial, onBlock, onActivity, onError }) {
       // `blocks=1` asks a host that knows block events; an older host ignores it and keeps sending `partial` snapshots.
       const source = new EventSource(new URL(`/api/follow?conversation=${encodeURIComponent(conversation)}${after ? `&after=${encodeURIComponent(after)}` : ""}&blocks=1`, origin).href);

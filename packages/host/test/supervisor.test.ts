@@ -19,6 +19,7 @@ interface FakeChild extends ChildProcess {
 function harness(
   options: {
     gate?: boolean;
+    handover?: SupervisorDeps["handover"];
     installOwed?: () => Promise<boolean>;
     paused?: boolean;
     reloadAnswer?: "reloaded" | "restart" | "failed" | "none";
@@ -51,6 +52,7 @@ function harness(
   };
   const deps: SupervisorDeps = {
     proxy,
+    ...(options.handover && { handover: options.handover }),
     ...(options.restartOnlySettingsChanged === undefined ? {} : { restartOnlySettingsChanged: options.restartOnlySettingsChanged }),
     spawn(start) {
       starts.push(start);
@@ -95,7 +97,7 @@ function harness(
       pageBuilds.push(build);
       gates++;
       await options.gateWait;
-      return state.gate ? { ok: true, output: "", ...(options.publish && { publish: options.publish }) } : { ok: false, output: "src/x.ts(1,1): error TS1005" };
+      return state.gate ? { ok: true, output: "", ...(options.handover && { api: [2, 3] as const }), ...(options.publish && { publish: options.publish }) } : { ok: false, output: "src/x.ts(1,1): error TS1005" };
     },
     paused: () => state.paused,
     delay(ms) {
@@ -162,6 +164,34 @@ test("Console changes share one gate with extension changes and never request a 
   await h.supervisor.idle();
   assert.deepEqual(h.pageBuilds, [true, true]);
   assert.deepEqual(h.children[0]!.sent.map((message) => message.type), ["reload-extensions"]);
+});
+
+test("a page outside the running API waits for a compatible generation before publishing", async () => {
+  const events: string[] = [];
+  const h = harness({
+    publish: async () => { events.push("publish"); },
+    handover: {
+      backup: "saved",
+      async compatible(_port, generation, [min, max]) { return min <= generation && generation <= max; },
+      async record(stage) { events.push(stage); },
+      async probe() {},
+    },
+  });
+  h.supervisor.start();
+  h.children[0]!.open(5001);
+  h.supervisor.changed("packages/console/index.html");
+  await h.flush();
+  assert.deepEqual(events, ["preparing"]);
+  h.children[1]!.emit({ type: "prepared", generation: 2, version: "v2", listenPort: 5002 });
+  await h.flush();
+  assert.deepEqual(events, ["preparing", "draining", "releasing", "publish"]);
+  h.children[1]!.open(5002);
+  await h.supervisor.idle();
+  assert.deepEqual(events, ["preparing", "draining", "releasing", "publish", "routing", "active"]);
+  h.supervisor.changed("packages/console/index.html");
+  await h.supervisor.idle();
+  assert.deepEqual(events.slice(6), ["preparing", "publish", "active"]);
+  assert.equal(h.children.length, 2);
 });
 
 test("a local lock change holds the entire batch until the installed lock catches up", async () => {
