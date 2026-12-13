@@ -629,6 +629,7 @@ test("the skip link redirects area shortcuts to the centre", async () => {
     await page.click(RIGHT_TAB);
     await page.focus(".skip-link");
     await page.keyboard.press("Enter");
+    assert.ok(await focusedIs(page, ".body"));
     await page.keyboard.press("Control+w");
     await oneTabLeft(page);
     assert.equal(await page.locator(RIGHT_TAB).count(), 1);
