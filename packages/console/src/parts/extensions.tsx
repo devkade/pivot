@@ -1,5 +1,6 @@
 // A change is written after the boot's own check and applies when the supervisor's new process opens.
 import { useImperativeHandle, useState } from "react";
+import { Notifications, type Preferences } from "./notifications.tsx";
 import { cx } from "../lib/cx.ts";
 import { message } from "../state/actions/context.ts";
 import { panelStyles, type PanelSectionProps } from "./panel-section.ts";
@@ -18,11 +19,13 @@ interface Entry {
   readonly scope?: string;
   readonly scopes: readonly string[];
   readonly builtin: boolean;
-  readonly setup?: "messenger" | "notify";
+  readonly setup?: "messenger" | "notify" | "notifications";
+  readonly preferences?: Preferences;
   readonly channels?: readonly string[];
 }
 
 interface EntryChange {
+  readonly preferences?: Preferences;
   readonly notify?: string;
   readonly enabled?: boolean;
   readonly scope?: string;
@@ -149,6 +152,9 @@ export function Extensions({ api, announce, ref }: PanelSectionProps) {
       {items.map((item) => (
         <div key={item.id}>
           <ExtensionRow item={item} busy={busy !== undefined} change={change} />
+          {item.setup === "notifications" && (item.enabled
+            ? <Notifications id={item.id} saved={item.preferences ?? {}} busy={busy !== undefined} save={(preferences) => void change(item.id, { preferences })} />
+            : <p className={panelStyles.lead}>브라우저·Mac 알림을 켜고 이 기기를 등록하세요.</p>)}
           {feedback?.id === item.id && (
             <p className={feedback.failed ? panelStyles.error : panelStyles.note}>{item.id}: {feedback.message}</p>
           )}

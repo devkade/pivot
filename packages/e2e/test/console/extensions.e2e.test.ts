@@ -13,6 +13,7 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
     let saved = false;
     try {
       await page.route(/\/api\/entries$/, (route) => route.fulfill({ json: { items: [
+        { ...missing, id: "notifications", enabled: true, package: "@pivot/extension-notify", setup: "notifications", preferences: {} },
         { ...missing, id: "messenger", package: "@pivot/extension-messenger", setup: "messenger" },
         { ...missing, id: "watchdog", package: "@pivot/extension-watchdog", setup: "notify", channels: [] },
         saved ? { ...schedule, enabled: true } : { ...schedule, setup: "notify", channels: ["chat", "office"] },
@@ -44,6 +45,14 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
       assert.match((await section.textContent()) ?? "", /다음 시작 시/);
       assert.equal(await toggle.isChecked(), true);
       assert.deepEqual(sent, Array(2).fill({ enabled: true, notify: "office" }));
+      assert.ok(await section.getByLabel("브라우저 푸시").isChecked());
+      assert.equal(await section.getByLabel("호스트 Mac").isChecked(), false);
+      assert.equal(await section.getByLabel("메모리 경고").isChecked(), false);
+      await section.getByLabel("메모리 경고").check();
+      assert.equal(await section.getByLabel("메모리 기준 (%)").inputValue(), "90");
+      await page.evaluate(() => Object.defineProperty(Notification, "requestPermission", { value: async () => "denied" }));
+      await section.getByRole("button", { name: "이 기기 등록" }).click();
+      await section.getByText(/사이트 설정에서 알림/).waitFor();
       assert.ok(await section.evaluate((node) => node.scrollWidth <= node.clientWidth));
     } finally {
       await context.close();

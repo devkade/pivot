@@ -1,3 +1,4 @@
+import type { TriggerAPI } from "@pivot/extension-api";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
@@ -102,6 +103,11 @@ async function faultedTickets(storage: Storage): Promise<number> {
 
 test("a Ticket cut off at the restart limit ends faulted: nothing duplicates on the way and Main is told exactly once", TEST_OPTIONS, async () => {
   const LIMIT = 2;
+  const faults: string[] = [];
+  const sources: TriggerAPI[] = [{ name: "audit", async start(_receive, context) {
+    const stop = context.observe!((event) => { if (event.kind === "faulted") faults.push(event.ticketId); });
+    return { async stop() { stop(); } };
+  } }];
   const main = scripted((last) => {
     const trigger = parseTrigger(last.text);
     if (trigger) return call("create_ticket", { triggerRef: trigger.ref, brief: "write hello.txt containing hi" });
@@ -127,7 +133,7 @@ test("a Ticket cut off at the restart limit ends faulted: nothing duplicates on 
     messenger = messenger.restart();
     const crash = crashAt("settle.before-seal");
     const telemetry = observedTelemetry();
-    const opened = await startPivot({ main, exec, executor: extension, messenger, storage: crash.wrap(base), testHooks: crash.hooks, restartLimit: LIMIT, telemetry }).then(
+    const opened = await startPivot({ main, exec, executor: extension, messenger, storage: crash.wrap(base), testHooks: crash.hooks, restartLimit: LIMIT, telemetry, sources }).then(
       (started) => ({ started }),
       (error: unknown) => ({ error }),
     );
@@ -164,9 +170,10 @@ test("a Ticket cut off at the restart limit ends faulted: nothing duplicates on 
     break;
   }
 
-  const again = await startPivot({ main, exec, executor: extension, messenger: messenger.restart(), storage: shield(base), restartLimit: LIMIT });
+  const again = await startPivot({ main, exec, executor: extension, messenger: messenger.restart(), storage: shield(base), restartLimit: LIMIT, sources });
   try {
     await again.probe.sweepOutbox();
+    assert.deepEqual(faults, [TICKET_ID]);
     assert.equal(main.calls.filter((last) => last.text.startsWith("[fault ticket")).length, 1, "a later open does not note the fault again");
     assert.equal(messenger.posts(messenger.openedThreads[0]!.threadKey).length, 2, "the result and the one message about the fault; nothing else (this Main says no start line, and the core posts none)");
   } finally {

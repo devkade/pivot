@@ -9,7 +9,7 @@ import { appendFileSync, existsSync, mkdirSync, openSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { UpdateReply } from "./update-apply.ts";
-import type { UpdateVersion } from "./update-check.ts";
+import type { UpdateState, UpdateVersion } from "./update-check.ts";
 
 /** The release archive and its manifest: a release this tool can install has both. */
 const ARCHIVE = "pivot-runtime.tar.gz";
@@ -42,6 +42,17 @@ function newer(a: Parts, b: Parts): boolean {
     if (left !== right) return left > right;
   }
   return false;
+}
+
+/** Stable identity only while the update panel offers a newer target. */
+export function availableUpdateId(state: UpdateState): string | undefined {
+  if (state.block || state.problem || state.fetchError || (state.prepare && state.prepare.phase !== "idle")) return undefined;
+  if (state.kind === "checkout") return state.behind > 0 ? state.versions.newest?.commit : undefined;
+  if (state.kind !== "release") return undefined;
+  const tag = state.versions.newest?.tag;
+  const remote = partsOf(tag ?? "");
+  const local = partsOf(state.versions.installed?.tag ?? "");
+  return remote && local && newer(remote, local) ? tag : undefined;
 }
 
 /**

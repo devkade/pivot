@@ -4,6 +4,7 @@
 // written through the one settings writer the Models view shares (settings-file.ts). The running process
 // keeps what it composed: which bundle an agent entry joins is fixed when Pivot opens, so the change applies through a
 // new process (the supervisor's swap), and the panel says so instead of pretending it is live.
+import { isDeepStrictEqual } from "node:util";
 import { compile } from "@earendil-works/pi-schema";
 import { BUNDLED_ENTRIES, DEFAULT_AGENT_ENTRIES, packageIdentity } from "../agent-entries.ts";
 import { composeFromConfig, type Composed } from "../compose.ts";
@@ -27,7 +28,8 @@ interface EntryRow {
   readonly scopes: readonly Scope[];
   // True when the settings file names no such entry and the host supplies it (agent-entries.ts).
   readonly builtin: boolean;
-  readonly setup?: "messenger" | "notify";
+  readonly setup?: "messenger" | "notify" | "notifications";
+  readonly preferences?: Record<string, unknown>;
   // For notify setup, absent means discovery failed. An empty list means no channel is enabled.
   readonly channels?: readonly string[];
 }
@@ -37,6 +39,7 @@ export interface EntryChange {
   readonly enabled?: boolean;
   readonly scope?: Scope;
   readonly notify?: string;
+  readonly preferences?: Record<string, unknown>;
 }
 
 // `swapping`: the supervisor was asked for a new process (it still runs its gate and honours deploy's pause marker). `restart`: no supervisor runs this process; the change waits
@@ -98,6 +101,8 @@ export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
         id: entry.entryId,
         package: entry.packageName,
         enabled: entry.enabled !== false,
+        ...(packageIdentity(entry.packageName) === packageIdentity(BUNDLED_ENTRIES.notifications.package)
+          ? { setup: "notifications" as const, preferences: settings } : {}),
         ...scopeOf(settings.scope, schema.properties?.scope?.default),
         scopes,
         builtin: configured[entry.entryId] === undefined && DEFAULT_AGENT_ENTRIES[entry.entryId] !== undefined,
@@ -136,6 +141,8 @@ export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
       throw new EntryChangeError("invalid_input", "notify is only accepted when setting up a new notification source");
     }
     let current = root.extensions?.[id] ?? DEFAULT_AGENT_ENTRIES[id];
+    if (request.preferences !== undefined && before.setup !== "notifications") throw new EntryChangeError("invalid_input", "this entry has no notification preferences");
+    if (!current && before.setup === "notifications" && request.enabled) current = { package: before.package, settings: {} };
     if (current === undefined) {
       if (request.enabled !== true) return { entry: before, applied: "unchanged" };
       if (before.setup === "messenger") throw new EntryChangeError("invalid_input", "run messenger setup first");
@@ -149,7 +156,8 @@ export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
     if (request.enabled === true) delete next.enabled;
     if (request.enabled === false) next.enabled = false;
     if (request.scope !== undefined) next.settings = { ...((current.settings ?? {}) as object), scope: request.scope };
-    if ((request.enabled ?? before.enabled) === before.enabled && (request.scope ?? before.scope) === before.scope) return { entry: before, applied: "unchanged" };
+    if (request.preferences) next.settings = { ...(current.settings as object), ...request.preferences };
+    if ((!request.preferences || isDeepStrictEqual(current.settings, next.settings)) && (request.enabled ?? before.enabled) === before.enabled && (request.scope ?? before.scope) === before.scope) return { entry: before, applied: "unchanged" };
 
     const nextRoot: RawRoot = { ...root, extensions: { ...(root.extensions ?? {}), [id]: next } };
     let entry: EntryRow | undefined;

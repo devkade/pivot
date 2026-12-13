@@ -14,7 +14,7 @@ import type { InputPanel } from "../panels/input-panel.ts";
 import type { ModelsPanel } from "../panels/models-panel.ts";
 import { BOUNDS, parseRequest, statusOf, webhookRequest, type ApiError, type Request } from "./request.ts";
 import { openStream, type OpenStream } from "./stream.ts";
-import { mountWebhooks } from "./webhooks.ts";
+import { mountWebhooks, type MountedWebhooks } from "./webhooks.ts";
 import type { UsagePanel } from "../panels/usage-panel.ts";
 import type { UpdateAction, UpdateReply } from "../panels/update-apply.ts";
 import type { UpdateState } from "../panels/update-check.ts";
@@ -69,6 +69,7 @@ export interface HostServer {
   readonly port: number;
   /** Every webhook path this server answers, in mount order. */
   readonly webhookPaths: readonly string[];
+  replaceWebhooks(routes: MountedWebhooks): void;
   close(): Promise<void>;
 }
 
@@ -151,7 +152,7 @@ async function serveFollow(res: ServerResponse, opening: Promise<OpenStream>, re
 }
 
 export async function startHostServer(options: HostServerOptions): Promise<HostServer> {
-  const mounted = mountWebhooks(options.webhooks ?? new Map());
+  let mounted = mountWebhooks(options.webhooks ?? new Map());
   let door: Door = options.door;
   const maxStreams = options.maxStreams ?? MAX_STREAMS_DEFAULT;
   const log = options.log ?? ((): void => undefined);
@@ -308,7 +309,8 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
 
   return {
     port,
-    webhookPaths: mounted.paths,
+    get webhookPaths() { return mounted.paths; },
+    replaceWebhooks(routes) { mounted = routes; },
     // Three steps, in this order: stop accepting; let go of the keep-alive sockets that owe nothing, so a client's
     // next request reaches the supervisor's hold queue instead of a server on its way out; answer what is still
     // owed. Only then are the rest destroyed, because a follow is a live SSE connection and `close` alone would wait

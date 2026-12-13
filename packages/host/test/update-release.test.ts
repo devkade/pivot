@@ -8,12 +8,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import {
+  availableUpdateId,
   createReleaseWatch,
   launchReleaseUpdate,
   newestPublishedRelease,
   releasePathsOf,
   type Command,
 } from "../src/panels/update-release.ts";
+import { updateOff } from "../src/panels/update-check.ts";
+
+test("an idle panel exposes only an applicable update identity", () => {
+  const state = { ...updateOff(), kind: "checkout", behind: 2, versions: { newest: { commit: "next" } }, prepare: { phase: "idle", at: 0, did: [], channel: "dev" } } as const;
+  assert.equal(availableUpdateId(state), "next");
+  assert.equal(availableUpdateId({ ...state, behind: 0 }), undefined);
+  const release = { ...state, kind: "release", versions: { installed: { tag: "v1.0.0" }, newest: { tag: "v1.1.0" } } } as const;
+  assert.equal(availableUpdateId(release), "v1.1.0");
+  assert.equal(availableUpdateId({ ...release, versions: { ...release.versions, installed: { tag: "v1.2.0" } } }), undefined);
+});
 
 const dir = mkdtempSync(join(tmpdir(), "pivot-update-release-"));
 after(() => rmSync(dir, { recursive: true, force: true }));

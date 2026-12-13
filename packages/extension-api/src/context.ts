@@ -69,7 +69,17 @@ export type SourceDelivery =
   | { readonly kind: "resumed" }
   | { readonly kind: "refused"; readonly why: DeliveryRefusal };
 
+/** Live v1 facts only. Ignore unknown versions and kinds. IDs survive replay, no text or credentials cross entries. */
+export type Activity = { readonly version: 1 } & (
+  | { readonly kind: "question" | "blocked" | "ready" | "failed" | "faulted"; readonly seq?: number; readonly id: string; readonly ticketId: string }
+  | { readonly kind: "scheduled"; readonly id: string; readonly ticketId?: string }
+);
+
 export interface SourceContext extends ExtensionContext {
+  /** Returns a disposer. A source releases it on stop. */
+  observe?(listener: (event: Activity) => void): () => void;
+  /** Report a successful occurrence under this source's own identity. */
+  scheduled?(triggerId: string, ticketId?: string): void;
   readonly cursors: SourceCursors;
   // What this entry remembers between restarts, stored by the core (C1).
   readonly store: ExtensionStore;

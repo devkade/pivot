@@ -15,8 +15,8 @@ export default defineConfig({
     configResolved(config) {
       // An already-running supervisor retains its old publisher across child swaps. Its staging build must fail
       // before that three-file publisher can silently discard the new lazy renderer and replace the live page.
-      if (basename(config.build.outDir).startsWith(".dist-next-") && !process.env.PIVOT_CONSOLE_PUBLISH_FILES?.split(",").includes("diagram.js")) {
-        throw new Error("Restart the Pivot supervisor from the updated checkout before staging this console: its publisher must include diagram.js.");
+      if (basename(config.build.outDir).startsWith(".dist-next-") && !["diagram.js", "push.js", "manifest.webmanifest"].every((name) => process.env.PIVOT_CONSOLE_PUBLISH_FILES?.split(",").includes(name))) {
+        throw new Error("Restart the Pivot supervisor from the updated checkout before staging this console: its publisher must include diagram.js, push.js and manifest.webmanifest.");
       }
     },
   }],

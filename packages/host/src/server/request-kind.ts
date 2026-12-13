@@ -17,7 +17,7 @@ export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 export type Request =
   | { readonly kind: "asset"; readonly name: string }
   | { readonly kind: "entries" }
-  | { readonly kind: "entry"; readonly id: string; readonly enabled?: boolean; readonly scope?: Scope; readonly notify?: string }
+  | { readonly kind: "entry"; readonly id: string; readonly enabled?: boolean; readonly scope?: Scope; readonly notify?: string; readonly preferences?: Record<string, unknown> }
   | { readonly kind: "access" }
   // This tree's stand against its update channel: read-only, and nothing an update would do.
   | { readonly kind: "update" }

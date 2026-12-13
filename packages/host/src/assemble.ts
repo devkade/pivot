@@ -5,6 +5,7 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { NOOP_TELEMETRY_CONTEXT, type TelemetryContext } from "@earendil-works/pi-telemetry";
 import { createPivotCore, type BuiltinExecutorOptions, type DoneChecks, type ExecutorEntryOptions, type Workspaces, type IdentityResolution, type InputMode, type LiveSettings, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
 import type { WatchdogFactory } from "@pivot/extension-api";
+import { mountWebhooks } from "./server/webhooks.ts";
 import { startHostServer, type HostServer, type HostServerOptions } from "./server/index.ts";
 import { runPivot, type RunPivotOptions } from "./open-loop.ts";
 import { loadPivotRegistry, type NamedFacet, type PivotRegistry } from "./registry.ts";
@@ -115,6 +116,7 @@ export interface PreparedHost {
 
 // What an extension reload installs; the same fields as HostConfig's.
 export interface ExtensionSet {
+  readonly webhooks?: HostServerOptions["webhooks"];
   readonly extensions: readonly NamedFacet[];
   readonly messengers: readonly string[];
   readonly executors?: Readonly<Record<string, ExecutorEntryOptions>>;
@@ -305,7 +307,9 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
         if (change !== undefined) throw new ReloadNeedsRestart(`the extension reload changes ${change}; only a restart applies it`);
         const running = current;
         if (closing || running === undefined) throw new ReloadNeedsRestart("Pivot is not open");
+        const routes = next.webhooks && mountWebhooks(next.webhooks);
         await replaceExtensions(loaded, running, installed, next);
+        if (routes) server?.replaceWebhooks(routes);
         installed = next;
       });
       reloading = run.catch(() => undefined);

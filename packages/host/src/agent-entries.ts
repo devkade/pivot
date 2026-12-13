@@ -23,6 +23,7 @@ export const BUNDLED_ENTRIES = {
   messenger: { package: "@pivot/extension-messenger", setup: "messenger" },
   schedule: { package: "@pivot/extension-schedule", setup: "notify" },
   watchdog: { package: "@pivot/extension-watchdog", setup: "notify" },
+  notifications: { package: "@pivot/extension-notify", setup: "notifications" },
 } as const;
 
 // Each coding tool has its own entry so disabling one leaves the others untouched.

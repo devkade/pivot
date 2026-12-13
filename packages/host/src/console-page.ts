@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 // (A reader can still pair a new `index.html` with the old `app.js` for the instant between two renames; the host sends
 // `no-cache`, so the tab's next load revalidates and settles on one build. A failure between the renames is undone.)
 
-export const PAGE_FILES = ["app.js", "app.css", "diagram.js", "index.html"] as const;
+export const PAGE_FILES = ["app.js", "app.css", "diagram.js", "push.js", "manifest.webmanifest", "index.html"] as const;
 
 interface StagedPage {
   readonly ok: boolean;

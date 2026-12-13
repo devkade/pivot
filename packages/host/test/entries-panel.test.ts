@@ -78,7 +78,7 @@ test("the panel lists every entry, the host's own included, with the scopes its 
   const byId = new Map(rows.map((row) => [row.id, row]));
   assert.deepEqual(
     rows.map((row) => row.id),
-    ["room", "tool-bash", "tool-read", "tool-write", "tool-edit", "tool-codemode", "skills", "messenger", "schedule", "watchdog"],
+    ["room", "tool-bash", "tool-read", "tool-write", "tool-edit", "tool-codemode", "skills", "messenger", "schedule", "watchdog", "notifications"],
   );
   assert.deepEqual(byId.get("tool-codemode"), { id: "tool-codemode", package: "@pivot/coding-tools", enabled: true, scope: "both", scopes: ["both", "main", "executor"], builtin: true });
   assert.deepEqual(byId.get("room")?.scopes, [], "a package with no scope setting offers no scope");
@@ -101,7 +101,7 @@ test("every shipped extension resolves from the host and is discoverable without
   }
   const rows = await panel.list();
   assert.deepEqual(new Set(rows.map((row) => row.package)), shipped);
-  assert.deepEqual(rows.filter((row) => !row.enabled).map((row) => row.id), ["messenger", "schedule", "watchdog"]);
+  assert.deepEqual(rows.filter((row) => !row.enabled).map((row) => row.id), ["messenger", "schedule", "watchdog", "notifications"]);
   for (const id of ["messenger", "schedule", "watchdog"]) {
     await assert.rejects(panel.set(id, { enabled: true }), EntryChangeError);
   }

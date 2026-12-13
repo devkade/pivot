@@ -58,6 +58,7 @@ export type {
   ExtensionCore,
   ExtensionStateValue,
   ExtensionStore,
+  Activity,
   SourceContext,
   SourceCursors,
   SourceDelivery,

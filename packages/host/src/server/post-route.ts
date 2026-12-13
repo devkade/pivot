@@ -137,15 +137,17 @@ const POST_ROUTES: readonly PostRoute[] = [
     build: (match, _query, body) => {
       const id = pathId(captured(match, 1), "entry");
       if (id.length > BOUNDS.id) throw new RequestError("invalid_input", `the entry id must be at most ${BOUNDS.id} characters`);
-      if (Object.keys(body).some((key) => !["enabled", "scope", "notify"].includes(key))) throw new RequestError("invalid_input", "only enabled, scope and notify can be changed here");
+      if (Object.keys(body).some((key) => !["enabled", "scope", "notify", "preferences"].includes(key))) throw new RequestError("invalid_input", "only enabled, scope, preferences and notify can be changed here");
       const enabled = body.enabled;
       if (enabled !== undefined && typeof enabled !== "boolean") throw new RequestError("invalid_input", "enabled must be true or false");
       const scope = body.scope;
       if (scope !== undefined && !(SCOPES as readonly unknown[]).includes(scope)) throw new RequestError("invalid_input", `scope must be one of ${SCOPES.join(", ")}`);
-      if (enabled === undefined && scope === undefined) throw new RequestError("invalid_input", "say enabled, scope or both");
+      const preferences = body.preferences;
+      if (preferences !== undefined && (!preferences || typeof preferences !== "object" || Array.isArray(preferences))) throw new RequestError("invalid_input", "preferences must be an object");
+      if (preferences === undefined && enabled === undefined && scope === undefined) throw new RequestError("invalid_input", "say enabled, scope or both");
       const notify = body.notify;
       if (notify !== undefined && (typeof notify !== "string" || !isEntryId(notify) || enabled !== true)) throw new RequestError("invalid_input", "notify requires an entry id and enabled true");
-      return { kind: "entry", id, ...(enabled === undefined ? {} : { enabled }), ...(scope === undefined ? {} : { scope: scope as Scope }), ...(notify === undefined ? {} : { notify }) };
+      return { kind: "entry", id, ...(preferences ? { preferences: preferences as Record<string, unknown> } : {}), ...(enabled === undefined ? {} : { enabled }), ...(scope === undefined ? {} : { scope: scope as Scope }), ...(notify === undefined ? {} : { notify }) };
     },
   },
   { pattern: /^\/api\/jobs\/([^/]+)\/kill$/, build: (match) => ({ kind: "kill-job", jobId: boundedPathId(captured(match, 1), "job") }) },
