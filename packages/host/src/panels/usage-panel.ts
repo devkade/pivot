@@ -64,7 +64,7 @@ function fieldOf(row: Metric, kind: unknown): Field | undefined {
 }
 
 function summarize(rows: Metric[]) {
-  type Group = { provider: string | null; model: string | null; role: UsageRole | null; calls: number; values: Partial<Record<Field, { count: number; sum: number }>> };
+  type Group = { provider: string | null; model: string | null; role: UsageRole | null; calls: number; required: number; values: Partial<Record<Field, { count: number; sum: number }>> };
   const groups = new Map<string, Group>();
   for (const row of rows) {
     const attrs = JSON.parse(row.attributes ?? "{}") as Record<string, unknown>;
@@ -72,9 +72,13 @@ function summarize(rows: Metric[]) {
     const model = typeof attrs.model === "string" ? attrs.model : null;
     const role = attrs.role === "main" || attrs.role === "executor" ? attrs.role : null;
     const key = JSON.stringify([provider, model, role]);
-    const group: Group = groups.get(key) ?? { provider, model, role, calls: 0, values: {} };
+    const group: Group = groups.get(key) ?? { provider, model, role, calls: 0, required: 0, values: {} };
     groups.set(key, group);
-    if (row.name === "pi.ai.request.duration") group.calls += Number(row.count);
+    if (row.name === "pi.ai.request.duration") {
+      group.calls += Number(row.count);
+      // A pending poll or thrown failure contributes duration alone. A submission or returned error can still carry usage.
+      if (attrs.stop !== "pending" && attrs.stop !== "deferred" && attrs.stop !== "error") group.required += Number(row.count);
+    }
     else {
       const field = fieldOf(row, attrs.kind);
       if (!field) continue;
@@ -84,8 +88,9 @@ function summarize(rows: Metric[]) {
       value.sum += Number(row.sum);
     }
   }
-  return [...groups.values()].map(({ provider, model, role, calls, values }) => {
-    const total = (field: Field) => calls && values[field]?.count === calls ? values[field].sum : null;
+  return [...groups.values()].map(({ provider, model, role, calls, required, values }) => {
+    const observations = Math.max(required, ...Object.values(values).map((value) => value.count));
+    const total = (field: Field) => calls && observations <= calls && values[field]?.count === observations ? values[field].sum : null;
     return { provider, model, role, calls: calls || null, input: total("input"), output: total("output"), cacheRead: total("cacheRead"), cacheWrite: total("cacheWrite"), cost: total("cost") };
   }).sort((a, b) => (b.calls ?? 0) - (a.calls ?? 0));
 }
