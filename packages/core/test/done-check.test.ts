@@ -63,7 +63,7 @@ async function startedTicket(config: Omit<StartConfig, "main" | "executor" | "me
 
 test("the gate measures the ticket's command, refuses the failing report, then accepts the passing one with Pivot's own line", OPTIONS, async () => {
   const { runner, calls } = scripted([failed, passed]);
-  const { pivot, ticketId } = await startedTicket({ doneChecks: runner }, "pnpm test");
+  const { pivot, ticketId, main } = await startedTicket({ doneChecks: runner }, "pnpm test");
   try {
     const refused = await pivot.core.report({ ticketId, state: "ready", text: "done", evidence: "ran the tests by hand" });
     assert.ok(refused.result === "refused", "a failing check refuses the ready report");
@@ -84,6 +84,8 @@ test("the gate measures the ticket's command, refuses the failing report, then a
     assert.match(view?.outcome?.evidence ?? "", /ran the tests by hand/, "the session's own evidence is kept beside the measured line");
     assert.deepEqual(calls.map((call) => call.command), ["pnpm test", "pnpm test"]);
     assert.equal(calls[0]?.ticketId, ticketId);
+    await waitUntil(() => main.calls.some((call) => call.text.includes("verification:")), "Main to receive both sources");
+    assert.match(main.calls.at(-1)!.text, /Pivot measured the done-when command only; additional Executor evidence/);
   } finally {
     await pivot.stop();
   }
@@ -106,6 +108,44 @@ test("after the last refusal the next ready report is accepted with the failure 
     assert.equal(calls.length, 5);
     assert.match(view?.outcome?.evidence ?? "", /fifth failure/);
   } finally {
+    await pivot.stop();
+  }
+});
+
+test("overlapping ready reports share the fifth run and cannot replace its evidence", OPTIONS, async () => {
+  const fifth = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let calls = 0;
+  const runner: DoneChecks = {
+    async run() {
+      const round = ++calls;
+      if (round === 5) {
+        fifth.resolve();
+        await release.promise;
+      }
+      return { ...failed, output: `failure ${round}` };
+    },
+  };
+  const { pivot, ticketId } = await startedTicket({ doneChecks: runner }, "check");
+  const ready = { ticketId, state: "ready", text: "done" } as const;
+  try {
+    for (let i = 0; i < 4; i++) await pivot.core.report(ready);
+    const first = pivot.core.report(ready);
+    await fifth.promise;
+    const second = pivot.core.report(ready);
+    // Let the second submission read the period before completing the held measurement.
+    await pivot.core.report({ ticketId, state: "progress", text: "finishing" });
+    release.resolve();
+    const results = await Promise.all([first, second]);
+    assert.equal(calls, 5);
+    for (const result of results) {
+      assert.ok(result.result === "refused");
+      assert.equal(result.check.round, 5);
+    }
+    assert.equal((await pivot.core.report(ready)).result, "accepted");
+    assert.match((await pivot.core.read({ kind: "ticket", ticketId }))?.outcome?.evidence ?? "", /failure 5/);
+  } finally {
+    release.resolve();
     await pivot.stop();
   }
 });
@@ -240,6 +280,10 @@ test("a check runs only for a ready report", OPTIONS, async () => {
     const progress = await pivot.core.report({ ticketId, state: "progress", text: "still working", question: "carry on?" });
     assert.equal(progress.result, "accepted");
     assert.deepEqual(calls, [], "a question is not a completion claim");
+    await pivot.core.report({ ticketId, state: "failed", text: "period ended" });
+    const late = await pivot.core.report({ ticketId, state: "ready", text: "late" });
+    assert.equal(late.result, "ignored");
+    assert.deepEqual(calls, [], "a late report cannot start a check");
   } finally {
     await pivot.stop();
   }
