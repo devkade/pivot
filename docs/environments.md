@@ -57,12 +57,23 @@ A boundary with tools ends that run `unanswered` and what waited behind the rese
 
 ## Updating a running instance
 
-The header's update chip follows one channel: `main` for an installed release, `dev` for a development checkout
-(`update.channel: auto`). A release installation reads the published release set from the releases REST API (the
-listing that carries each release's assets), compares its installed tag with the newest installable one, and hands an
-update to `pivot update`, which stages the artifact, verifies its pin and commit, migrates the settings under a backup,
-restarts the LaunchAgent and rolls back when readiness fails. A published set that cannot be read is said as such
-rather than drawn as an installation with nothing to update. A checkout compares itself
+Installed copies always follow `main`. The Console uses the external launcher's `pivot check --json` to select the newest
+published stable tag carrying both release assets. If the launcher is missing or too old, replace it from a verified
+commit before updating. A foreground Host or an incompatible supervisor cannot start the switch from the Console.
+
+Update passes the displayed tag, tag object, commit and SHA-256 hashes of the runtime and manifest to `pivot update`.
+The launcher takes `.install-lock`, verifies the active installation and checks the publication again after staging.
+A newer publication never redirects a press. Manifest format 1 covers one archive and does not certify independently
+loadable UI or extension layers. To keep the release root and `current` together the launcher switches the whole
+installation and restarts the LaunchAgent and supervisor. This can interrupt work. No checkout or local build is used.
+
+The external launcher writes `bot/state/release-update.json` atomically. Run `pivot update --result` to see the same
+last operation the Console reads after a restart. The Host reads Tickets and health before resuming, and when its
+server is enabled verifies the generation's health response and exact Console bundle on loopback. The launcher checks
+the running tag and commit, `current` and the recovery transaction before reporting success. A failed switch can restore
+the previous installation only before work resumes. See the recovery rules below.
+
+A checkout compares itself
 with `origin/dev` (or `origin/main` when `update.channel` says so) and is updated in two steps.
 
 1. **Prepare.** A press fetches, fast-forwards, runs `pnpm install --frozen-lockfile` when the lock changed, and builds

@@ -81,6 +81,18 @@ async function openPopover(page: Page, bar: string): Promise<void> {
 }
 const colourOf = (page: Page) => page.$eval(".update-summary", (element) => getComputedStyle(element).color);
 
+test("release restart is disclosed before submitting exactly the displayed pin", async () => {
+  const versions = { installed: { tag: "v1.0.0" }, newest: { tag: "v1.1.0", pin: "chosen" } };
+  const { page, close } = await withChip(state({ kind: "release", channel: "main", versions }), DESKTOP);
+  try {
+    await openPopover(page, ".tabbar");
+    assert.match(String(await page.textContent(".update-popover")), /LaunchAgent 서비스와 supervisor가 재시작/);
+    const posted = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith("/api/update"));
+    await page.locator(".update-popover").getByRole("button", { name: "업데이트", exact: true }).click();
+    assert.deepEqual((await posted).postDataJSON(), { action: "release-v1", pin: "chosen" });
+  } finally { await close(); }
+});
+
 test("desktop: the chip counts the commits behind, and its popover lists what a person gets and what an update needs", async () => {
   const { page, close } = await withChip(BEHIND, DESKTOP);
   try {

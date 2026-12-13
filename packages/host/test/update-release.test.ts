@@ -1,7 +1,3 @@
-// The `main` channel of a release installation, against the command line it drives: which published release is read
-// (the releases REST listing, because `gh release list` carries no assets), and how the launcher that deploys it is
-// started — as a command and as a refusal. Nothing here reaches the network or a real installation.
-
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -29,84 +25,44 @@ test("an idle panel exposes only an applicable update identity", () => {
 const dir = mkdtempSync(join(tmpdir(), "pivot-update-release-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
-/** One release as the REST listing answers it. */
-const release = (tag: string, over: { readonly draft?: boolean; readonly prerelease?: boolean; readonly assets?: readonly string[] } = {}): unknown => ({
-  tag_name: tag,
-  draft: over.draft ?? false,
-  prerelease: over.prerelease ?? false,
-  assets: (over.assets ?? ["pivot-runtime.tar.gz", "pivot-release.json"]).map((name) => ({ name })),
-});
+const launcher = join(dir, "pivot");
+const version = { tag: "v0.4.5", commit: "b".repeat(40), pin: "chosen", version: "0.4.5" };
 
-/** A `gh` that answers one listing, and records what it was asked. */
-function gh(answer: string, ok = true): Command & { readonly calls: string[][] } {
+test("the external selector must match this running installation and cache the answer", async () => {
   const calls: string[][] = [];
-  const command = (async (name: string, args: readonly string[]) => {
+  const run: Command = async (name, args) => {
     calls.push([name, ...args]);
-    return { ok, output: answer };
-  }) as Command & { calls: string[][] };
-  command.calls = calls;
-  return command;
-}
-
-test("the newest published release is read from the releases listing, which carries the assets a deployment needs", async () => {
-  const listing = JSON.stringify([release("v0.4.3"), release("v0.4.10"), release("v0.4.9", { prerelease: true }), release("v0.5.0", { assets: ["pivot-runtime.tar.gz"] })]);
-  const command = gh(listing);
-  const newest = await newestPublishedRelease(command);
-  assert.deepEqual(newest, { version: "0.4.10", tag: "v0.4.10" }, "the highest stable tag that carries both files");
-  assert.deepEqual(command.calls, [["gh", "api", "repos/devkade/pivot/releases?per_page=30"]], "the listing that answers assets, not `release list`");
-});
-
-test("a draft, a prerelease, a release missing a file and a tag that is not stable are each left out", async () => {
-  const listing = JSON.stringify([release("v0.4.2", { draft: true }), release("v0.4.1", { prerelease: true }), release("v0.4.0", { assets: ["pivot-release.json"] }), release("nightly"), release("v0.3.9")]);
-  assert.deepEqual(await newestPublishedRelease(gh(listing)), { version: "0.3.9", tag: "v0.3.9" });
-  assert.equal(await newestPublishedRelease(gh(JSON.stringify([release("v0.4.0", { draft: true })]))), undefined, "nothing installable is no target");
-});
-
-test("a listing that fails is the error itself, and the standing read keeps saying so for the hour", async () => {
-  const command = gh("gh: HTTP 502", false);
-  await assert.rejects(newestPublishedRelease(command), /HTTP 502/);
-  let asked = command.calls.length;
-  const watch = createReleaseWatch({ gh: command, now: () => 1_000 });
-  await assert.rejects(watch.read(), /HTTP 502/, "a page is told why nothing was compared, not shown an empty target");
-  assert.equal(command.calls.length, asked + 1);
-  asked = command.calls.length;
-  await assert.rejects(watch.read(), /HTTP 502/, "the standing error is answered again inside the hour");
-  assert.equal(command.calls.length, asked, "without reaching `gh` again");
-  watch.forget();
-  await assert.rejects(watch.read(), /HTTP 502/);
-  assert.equal(command.calls.length, asked + 1, "and a forgotten read asks again");
-});
-
-test("a release installation adds the idle hour to the read, and names this instance's log", async () => {
-  const command = gh(JSON.stringify([release("v0.4.5")]));
-  const watch = createReleaseWatch({ gh: command, now: () => 1_000, everyMs: 60_000 });
-  assert.deepEqual(await watch.read(), { version: "0.4.5", tag: "v0.4.5" });
-  assert.deepEqual(await watch.read(), { version: "0.4.5", tag: "v0.4.5" });
-  assert.equal(command.calls.length, 1, "one read an hour, however often the chip polls");
-
+    return { ok: true, output: JSON.stringify({ ...version, root: dir }) };
+  };
+  const watch = createReleaseWatch({ run, launcher, root: dir });
+  assert.deepEqual(await watch.read(), version);
+  assert.deepEqual(await watch.read(), version);
+  assert.deepEqual(calls, [[launcher, "check", "--json"]]);
+  await assert.rejects(newestPublishedRelease(run, launcher, "elsewhere"), /설치 경로/);
   const home = join(dir, "home");
   assert.deepEqual(releasePathsOf({ env: {}, home }), { launcher: join(home, ".local/bin/pivot"), log: join(home, ".pivot/bot/state/logs/pivot-update.log") });
-  assert.equal(releasePathsOf({ env: {}, home, log: join(dir, "lab.log") }).log, join(dir, "lab.log"), "a lab home writes its own log");
-  assert.equal(releasePathsOf({ env: { PIVOT_LAUNCHER: join(dir, "pivot") }, home }).launcher, join(dir, "pivot"), "a launcher named for the machine wins");
+  assert.equal(releasePathsOf({ env: { PIVOT_LAUNCHER: launcher }, home }).launcher, launcher);
 });
 
-test("the launcher is started detached with its own log, and a launcher that is not there is refused in words", () => {
-  const log = join(dir, "pivot-update.log");
-  writeFileSync(log, "");
-  const started: string[][] = [];
-  const launcher = join(dir, "bin/pivot");
-  const answer = launchReleaseUpdate({
-    paths: { launcher, log },
-    detach: (command, args) => {
-      started.push([command, ...args]);
-    },
-    exists: () => true,
-  });
-  assert.deepEqual(answer, { result: "started", detail: log });
-  assert.deepEqual(started, [[launcher, "update"]], "the one tool that stages, verifies and activates a release");
+test("the standing error stays visible until the next check", async () => {
+  let calls = 0;
+  const run = async () => { calls++; return { ok: false, output: "gh: HTTP 502" }; };
+  const watch = createReleaseWatch({ run, launcher, root: dir });
+  await assert.rejects(watch.read(), /HTTP 502/);
+  await assert.rejects(watch.read(), /HTTP 502/);
+  assert.equal(calls, 1);
+  watch.forget();
+  await assert.rejects(watch.read(), /HTTP 502/);
+  assert.equal(calls, 2);
+});
 
-  const missing = launchReleaseUpdate({ paths: { launcher, log }, detach: () => undefined, exists: () => false });
-  assert.equal(missing.result, "refused");
-  assert.match(missing.detail ?? "", /릴리스 런처를 찾지 못했습니다/);
-  assert.equal(readFileSync(log, "utf8"), "", "a refusal writes nothing to the tool's log");
+test("the detached launcher must acknowledge ownership before the panel reports started", async () => {
+  const log = join(dir, "pivot-update.log");
+  const launch = () => launchReleaseUpdate({ launcher, log }, version.tag, version.pin, process.env);
+  assert.equal((await launch()).result, "refused");
+  writeFileSync(launcher, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  assert.equal((await launch()).result, "refused");
+  writeFileSync(launcher, '#!/bin/sh\necho "$@"\necho started >&3\n');
+  assert.equal((await launch()).result, "started");
+  assert.equal(readFileSync(log, "utf8").trim(), "update v0.4.5 --pin chosen");
 });

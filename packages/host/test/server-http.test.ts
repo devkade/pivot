@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -8,6 +8,7 @@ import type { Models } from "@earendil-works/pi-ai";
 import { CoreError, type ConsoleCore } from "@pivot/core";
 import { entryId, threadKey, verifyHmac, type WebhookAPI, type WebhookTrigger } from "@pivot/extension-api";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { probeGeneration } from "../src/supervisor-handover.ts";
 import { startPivotHost } from "../src/assemble.ts";
 import { startHostServer, type HostServer, type HostServerOptions } from "../src/server/index.ts";
 import { EntryChangeError } from "../src/panels/entries-panel.ts";
@@ -233,6 +234,22 @@ test("a Ticket's stop route reaches the core's stop once, answers 404 for an unk
     const unknown = await post("/api/tickets/T404/stop", own);
     assert.equal(unknown.status, 404);
     assert.equal((unknown.json() as { error: string }).error, "unknown_ticket");
+  });
+});
+
+test("before admission a release can prove health, generation and exact Console bytes", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "pivot-probe-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dist = join(root, "packages/console/dist");
+  await mkdir(dist, { recursive: true });
+  await writeFile(join(dist, "app.js"), "console.log(1)");
+  await writeFile(join(root, "app.js"), "console.log(2)");
+  await withServer({ generation: 7, accepting: () => false, staticDir: dist }, async ({ port }) => {
+    await probeGeneration(port, port, 7, root);
+    await assert.rejects(probeGeneration(port, port, 6, root), /wrong generation/);
+  });
+  await withServer({ generation: 7, accepting: () => false, staticDir: root }, async ({ port }) => {
+    await assert.rejects(probeGeneration(port, port, 7, root), /wrong Console bundle/);
   });
 });
 
@@ -782,7 +799,10 @@ test("POST /api/update hands one action to the host, and refuses a body it canno
       assert.equal((await post({ action: "apply" })).status, 403, "a write with no Origin");
       assert.equal((await post({ action: "install-everything" }, { origin: `http://127.0.0.1:${server.port}` })).status, 400);
       assert.equal((await post({ action: "restart", when: "tomorrow" }, { origin: `http://127.0.0.1:${server.port}` })).status, 400);
+      assert.equal((await post({ action: "release-v1" }, headers)).status, 400);
       assert.equal(asked.length, 4, "a refused body starts nothing");
+      await post({ action: "release-v1", pin: "chosen" }, headers);
+      assert.deepEqual(asked[4], { kind: "release-v1", pin: "chosen" });
     },
   );
   await withServer({}, async (server) => {

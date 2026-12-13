@@ -23,6 +23,14 @@ async function request(port: number, host: number, generation: number, path: str
   });
 }
 
+/** Check a generation's API and the exact Console it serves through either listener. */
+export async function probeGeneration(endpoint: number, port: number, generation: number, root: string) {
+  const { body: health } = await request(endpoint, port, generation, "/api/health");
+  if (!Array.isArray(JSON.parse(health.toString()).entries)) throw new Error("invalid health reply");
+  const { body: asset } = await request(endpoint, port, generation, "/app.js");
+  if (!asset.length || !asset.equals(await readFile(join(root, "packages/console/dist/app.js")))) throw new Error("wrong Console bundle");
+}
+
 // Keep a private executable before the watcher can observe the next edit. Relative
 // workspace and pnpm links must continue to resolve inside this copy.
 async function preserve(repo: string, parent: string, version: string) {
@@ -125,11 +133,8 @@ export async function handoverFiles(repo: string, parent: string, version: strin
       if (privatePort === null && port === undefined) return;
       if (!privatePort || !port) throw new Error("candidate server configuration changed");
       const endpoint = publicPath ? port : privatePort;
-      const { body: health } = await request(endpoint, port, generation, "/api/health");
-      if (!Array.isArray(JSON.parse(health.toString()).entries)) throw new Error("invalid health reply");
-      const { body: asset } = await request(endpoint, port, generation, "/app.js");
       const expected = recovery ? previous.root : saved ? (publicPath ? saved.root : source) : live;
-      if (!asset.length || digest(asset) !== await ui(expected)) throw new Error("wrong Console bundle");
+      await probeGeneration(endpoint, port, generation, expected);
     },
   };
   return handover;

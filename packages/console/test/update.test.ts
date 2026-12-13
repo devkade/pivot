@@ -164,13 +164,19 @@ test("a release, an unread channel and a git that failed each say why nothing is
   assert.equal(blind.state, "unknown", "a release whose published set was never read is not called checked");
   assert.equal(blind.label, "확인 못 함");
   assert.equal(blind.attention, true, "an installation that could not be compared is not drawn as the quiet 최신");
-  const newer = updateChip(info({ kind: "release", versions: { installed: { tag: "v0.4.3", version: "0.4.3" }, newest: { tag: "v0.4.5", version: "0.4.5" } } }), NOW);
+  const newer = updateChip(info({ kind: "release", versions: { installed: { tag: "v0.4.3", version: "0.4.3" }, newest: { tag: "v0.4.5", version: "0.4.5", pin: "chosen" } } }), NOW);
   assert.equal(newer.state, "release", "a release that was read is its own stand, not a checkout that matches its origin");
   assert.equal(newer.label, "새 릴리스");
   assert.equal(newer.channel, "main · 게시된 릴리스");
   assert.match(newer.heading, /서비스와 supervisor가 재시작됩니다/);
   assert.match(newer.heading, /main 채널에 v0\.4\.5가 게시되어 있습니다/);
   assert.equal(newer.actions.apply, true, "the only press a release installation offers runs the release tool");
+  const blocked = updateChip(info({ kind: "release", releaseBlocked: "supervisor 확인 필요", versions: {
+    installed: { tag: "v0.4.3" }, newest: { tag: "v0.4.5", pin: "chosen" },
+  }, releaseResult: { tag: "v0.4.5", stage: "failed", detail: "rollback completed" } }), NOW);
+  assert.equal(blocked.actions.apply, false);
+  assert.equal(blocked.state, "failed");
+  assert.deepEqual(blocked.progress, ["v0.4.5 · 업데이트 실패", "rollback completed", "supervisor 확인 필요"]);
   const same = updateChip(info({ kind: "release", versions: { installed: { tag: "v0.4.5", version: "0.4.5" }, newest: { tag: "v0.4.5", version: "0.4.5" } } }), NOW);
   assert.equal(same.actions.apply, false, "a release installation on the newest release offers no press");
 

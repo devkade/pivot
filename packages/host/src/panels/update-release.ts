@@ -1,23 +1,14 @@
-// The `main` channel of a release installation: which release is published, and the tool that deploys it. A release
-// installation has no git history to count, so its remote side is the published release set, read through `gh`; and its
-// write side is `pivot update`, which stages the artifact from the release, verifies its pin and commit, migrates the
-// settings under a backup, restarts the LaunchAgent and rolls back when readiness fails. This module adds no second
-// deploy path: it reads the one `pivot update` would select and starts that tool.
-
+// The external launcher owns selection, locking, activation and the durable result.
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, openSync } from "node:fs";
+import { closeSync, mkdirSync, openSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { UpdateReply } from "./update-apply.ts";
-import type { UpdateState, UpdateVersion } from "./update-check.ts";
+import type { ReleaseResult, UpdateState, UpdateVersion } from "./update-check.ts";
 
-/** The release archive and its manifest: a release this tool can install has both. */
-const ARCHIVE = "pivot-runtime.tar.gz";
-const MANIFEST = "pivot-release.json";
 const STABLE_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 /** One read of the published set an hour: `gh` is a network call and the chip polls every minute. */
 const PUBLISHED_EVERY_MS = 60 * 60_000;
-const GITHUB_REPO = "devkade/pivot";
 
 /** One command's answer, as the caller reads it. */
 export interface CommandAnswer {
@@ -55,31 +46,15 @@ export function availableUpdateId(state: UpdateState): string | undefined {
   return remote && local && newer(remote, local) ? tag : undefined;
 }
 
-/**
- * The newest published stable release that carries a runtime artifact: the same set `pivot update` selects from.
- * `gh release list` cannot name a release's assets (its JSON fields stop at the release's own metadata), so this reads
- * the releases REST API, the one listing that carries both the tag and the files a release installation needs. Drafts
- * and prereleases are left out, and a release missing either file cannot be installed.
- */
-export async function newestPublishedRelease(gh: Command): Promise<UpdateVersion | undefined> {
-  const answer = await gh("gh", ["api", `repos/${GITHUB_REPO}/releases?per_page=30`]);
-  if (!answer.ok) throw new Error(answer.output.trim() || "gh api releases failed");
-  const released = JSON.parse(answer.output) as readonly {
-    readonly tag_name?: unknown;
-    readonly draft?: unknown;
-    readonly prerelease?: unknown;
-    readonly assets?: readonly { readonly name?: unknown }[];
-  }[];
-  let best: { readonly tag: string; readonly parts: Parts } | undefined;
-  for (const entry of released) {
-    const tag = typeof entry.tag_name === "string" ? entry.tag_name : "";
-    const parts = partsOf(tag);
-    if (parts === undefined || entry.draft === true || entry.prerelease === true) continue;
-    const names = (entry.assets ?? []).map((asset) => asset.name);
-    if (!names.includes(ARCHIVE) || !names.includes(MANIFEST)) continue;
-    if (best === undefined || newer(parts, best.parts)) best = { tag, parts };
+/** A pin is opaque to the browser. The launcher recomputes it under the installation lock. */
+export async function newestPublishedRelease(run: Command, launcher: string, root: string): Promise<UpdateVersion> {
+  const answer = await run(launcher, ["check", "--json"]);
+  if (!answer.ok) throw new Error(answer.output || "pivot check --json failed");
+  const value = JSON.parse(answer.output);
+  if (typeof value.tag !== "string" || !STABLE_TAG.test(value.tag) || typeof value.pin !== "string" || !value.pin || value.root !== root) {
+    throw new Error("릴리스 런처와 실행 중인 설치 경로를 확인하세요");
   }
-  return best === undefined ? undefined : { version: best.tag.slice(1), tag: best.tag };
+  return { version: value.tag.slice(1), tag: value.tag, commit: value.commit, pin: value.pin };
 }
 
 /**
@@ -92,7 +67,7 @@ export interface ReleaseWatch {
 }
 
 /** One standing read of the newest published release, for a release installation's `main` channel. */
-export function createReleaseWatch({ gh, now = Date.now, everyMs = PUBLISHED_EVERY_MS }: { readonly gh: Command; readonly now?: () => number; readonly everyMs?: number }): ReleaseWatch {
+export function createReleaseWatch({ run, launcher, root, now = Date.now, everyMs = PUBLISHED_EVERY_MS }: { readonly run: Command; readonly launcher: string; readonly root: string; readonly now?: () => number; readonly everyMs?: number }): ReleaseWatch {
   let last: { readonly at: number; readonly release?: UpdateVersion; readonly error?: string } | undefined;
   return {
     async read() {
@@ -101,7 +76,7 @@ export function createReleaseWatch({ gh, now = Date.now, everyMs = PUBLISHED_EVE
         return last.release;
       }
       try {
-        const release = await newestPublishedRelease(gh);
+        const release = await newestPublishedRelease(run, launcher, root);
         last = { at: now(), release };
         return release;
       } catch (error) {
@@ -137,37 +112,43 @@ export function releasePathsOf({
   };
 }
 
-/** Starts one command in the background, its output going to `log`; a test passes its own instead of spawning. */
-export type Detach = (command: string, args: readonly string[], log: string) => void;
+type LaunchReply = { readonly result: "started" | "refused"; readonly detail: string };
 
-const spawnDetached: Detach = (command, args, log) => {
-  mkdirSync(dirname(log), { recursive: true });
-  const out = openSync(log, "a");
-  const child = spawn(command, [...args], { detached: true, stdio: ["ignore", out, out] });
-  // A launcher that cannot start writes its own words where the tool's output goes: nobody is left guessing why the
-  // service came back on the same release.
-  child.on("error", (error: Error) => {
-    try {
-      appendFileSync(log, `${new Date().toISOString()} pivot update could not start: ${error.message}\n`);
-    } catch {
-      // The log itself is unwritable: the service is still serving, which is what matters.
-    }
-  });
-  child.unref();
-};
+/** Read the launcher’s atomic result independently of the cached release listing. */
+export async function releaseResult(state: string): Promise<ReleaseResult | undefined> {
+  try {
+    const result = JSON.parse(await readFile(join(state, "release-update.json"), "utf8"));
+    if (!Number.isFinite(result?.at) || !["running", "complete", "failed"].includes(result.stage) ||
+        (result.tag !== undefined && (typeof result.tag !== "string" || !STABLE_TAG.test(result.tag))) ||
+        (result.detail !== undefined && typeof result.detail !== "string")) throw new Error("invalid release update result");
+    return result;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return undefined;
+  }
+}
 
-/**
- * Starts `pivot update` from the console. It is started detached because the release tool stops this very service before
- * it activates a release, so its parent may be gone before it finishes; its own output goes to a file a person can read
- * while the service is down. The tool selects, verifies, migrates and activates the release itself. A launcher that is
- * not there is refused in words rather than answered with a start that never happens.
- */
-export function launchReleaseUpdate({
-  paths = releasePathsOf(),
-  detach = spawnDetached,
-  exists = existsSync,
-}: { readonly paths?: ReleasePaths; readonly detach?: Detach; readonly exists?: (path: string) => boolean } = {}): UpdateReply {
-  if (!exists(paths.launcher)) return { result: "refused", detail: `릴리스 런처를 찾지 못했습니다: ${paths.launcher}` };
-  detach(paths.launcher, ["update"], paths.log);
-  return { result: "started", detail: paths.log };
+/** Acknowledge only once the detached launcher has taken the lock and recorded the job. */
+export async function launchReleaseUpdate(paths: ReleasePaths, tag: string, pin: string, env: NodeJS.ProcessEnv): Promise<LaunchReply> {
+  mkdirSync(dirname(paths.log), { recursive: true });
+  const out = openSync(paths.log, "a", 0o600);
+  try {
+    return await new Promise<LaunchReply>((resolve) => {
+      const child = spawn(paths.launcher, ["update", tag, "--pin", pin], {
+        env: { ...env, PIVOT_UPDATE_ACK: "3" }, detached: true, stdio: ["ignore", out, out, "pipe"],
+      });
+      const ack = child.stdio[3];
+      const refuse = () => resolve({ result: "refused", detail: `런처 또는 설치 잠금을 확인하세요. ${paths.log}` });
+      child.once("error", refuse);
+      child.once("exit", refuse);
+      ack?.once("error", refuse);
+      ack?.once("data", () => {
+        ack.destroy();
+        child.unref();
+        resolve({ result: "started", detail: paths.log });
+      });
+    });
+  } finally {
+    closeSync(out);
+  }
 }

@@ -93,6 +93,7 @@ function answersField(args: Args): readonly { readonly questionId: string; reado
 // The update chip's actions: `apply` pulls, installs and builds; `restart` activates what that prepared; `cancel` sets a
 // prepared update aside. Nothing else is accepted, so a route can never start work an action did not name.
 function updateActionField(args: Args): UpdateAction {
+  if (args.action === "release-v1") return { kind: "release-v1", pin: textField(args, "pin", 512) };
   if (args.action === "check-dev") return { kind: "check-dev" };
   if (args.action === "dev-v2" || (args.action === "cancel" && args.requestId !== undefined)) {
     const requestId = textField(args, "requestId", BOUNDS.id);
@@ -103,7 +104,6 @@ function updateActionField(args: Args): UpdateAction {
     return { kind: "dev-v2", requestId, base: range.base, target: range.target };
   }
   if (args.action === "apply") {
-    // Release installations have no checkout range. The panel requires both commits on a checkout.
     if (args.base === undefined && args.target === undefined) return { kind: "apply" };
     const base = textField(args, "base", BOUNDS.id);
     const target = textField(args, "target", BOUNDS.id);

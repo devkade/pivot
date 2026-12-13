@@ -97,7 +97,7 @@ export function UpdatePopover({ chip, place, onPress }: { readonly chip: ReturnT
   const retry = chip.state === "failed" || chip.actions.cancel;
   const presses = [
     ...(chip.check ? [{ key: "check", label: "업데이트 확인", title: "origin/dev의 최신 버전을 확인합니다", run: { kind: "check" } as const }] : []),
-    ...(chip.actions.apply ? [{ key: "apply", label: chip.dev && prepared ? "준비한 업데이트 이어서 적용" : retry ? "다시 시도" : "업데이트", title: chip.dev ? "검사와 준비를 마치고 작업 종료 후 적용한 다음 정상 작동을 확인합니다" : "채널을 당겨오고, 필요한 의존성을 설치하고, 콘솔을 빌드합니다. 실행 중인 프로세스는 그대로 둡니다", run: { kind: "apply" } as const }] : []),
+    ...(chip.actions.apply ? [{ key: "apply", label: chip.dev && prepared ? "준비한 업데이트 이어서 적용" : retry ? "다시 시도" : "업데이트", title: chip.release ? "게시된 릴리스로 전체 설치를 전환하고 서비스를 재시작합니다" : chip.dev ? "검사와 준비를 마치고 작업 종료 후 적용한 다음 정상 작동을 확인합니다" : "채널을 당겨오고, 필요한 의존성을 설치하고, 콘솔을 빌드합니다. 실행 중인 프로세스는 그대로 둡니다", run: { kind: "apply" } as const }] : []),
     ...(chip.actions.restartNow ? [{ key: "now", label: prepared ? "지금 적용" : "지금 재시작", title: "새 프로세스를 바로 시작합니다. 진행 중인 Main의 답변은 중단됩니다", run: { kind: "restart", when: "now" } as const }] : []),
     ...(chip.actions.restartAfterWork ? [{ key: "after", label: prepared ? "작업 종료 후 적용" : "작업 종료 후 재시작", title: "작업 중인 Ticket과 Main의 압축이 끝나면 재시작합니다", run: { kind: "restart", when: "after-work" } as const }] : []),
     ...(chip.actions.cancel ? [{ key: "cancel", label: "나중에", title: "준비된 업데이트를 그만두고 지금 코드로 계속 실행합니다", run: { kind: "cancel" } as const }] : []),
