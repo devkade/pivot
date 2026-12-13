@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +19,32 @@ async function homeWith(files: Readonly<Record<string, string>>): Promise<string
   for (const [name, content] of Object.entries(files)) await writeFile(join(homeDir, name), content);
   return homeDir;
 }
+
+test("prompts lists each role's own skills alias when the default is off", async () => {
+  const home = await homeWith({});
+  const path = join(home, "config.json");
+  const model = { provider: "prov", model: "mod" };
+  const pkg = "@pivot/agent-skills";
+  for (const name of ["alpha", "beta"]) {
+    await mkdir(join(home, name));
+    await writeFile(join(home, name, "SKILL.md"), `---\nname: ${name}\ndescription: Example skill\n---\nBody`);
+  }
+  const extensions = {
+    skills: { package: pkg, enabled: false, settings: {} },
+    first: { package: pkg, provides: ["agent"], settings: { scope: "main", paths: [home], include: ["alpha"] } },
+    second: { package: pkg, settings: { paths: [home], include: ["beta"] } },
+  };
+  await writeFile(path, JSON.stringify({ version: 1, instance: "test", models: { main: model, executor: model }, extensions }));
+  const output = execFileSync(process.execPath, [join(import.meta.dirname, "../src/cli/prompts-cli.ts")], {
+    env: { ...process.env, PIVOT_HOME: home, PIVOT_CONFIG: path }, encoding: "utf8",
+  });
+  assert.match(output, /when that role holds read or bash/);
+  const [, main, executor] = output.split(/== (?:main|executor) skills ==/);
+  assert.match(main!, /alpha/);
+  assert.doesNotMatch(main!, /beta/);
+  assert.match(executor!, /beta/);
+  assert.doesNotMatch(executor!, /alpha/);
+});
 
 const facts = { instance: "dev", stateDir: "/bot/state", workRoot: "/agent/tickets", mainModel: "prov/main-1", executorModel: "prov/exec-1" };
 
