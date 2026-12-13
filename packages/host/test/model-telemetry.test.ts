@@ -250,8 +250,10 @@ test("a deferred poll is a pi.ai.poll span, and a poll that has not answered add
     db.close();
     const [row] = (await recorded.usage.models(7)).items;
     assert.equal(row?.calls, 3);
-    assert.equal(row?.input, usage.input);
-    assert.equal(row?.cost, usage.cost.total);
+    assert.ok(opened.final.usage.input > 0);
+    assert.equal(row?.input, opened.submitted.usage.input + opened.final.usage.input);
+    assert.equal(row?.output, opened.submitted.usage.output + opened.final.usage.output);
+    assert.equal(row?.cost, opened.submitted.usage.cost.total + opened.final.usage.cost.total);
     now += 86_400_000;
     await recorded.rollUp();
     assert.deepEqual((await recorded.usage.models(7)).items, [row]);
