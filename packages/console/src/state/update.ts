@@ -145,7 +145,7 @@ function prepareOf(info: UpdateInfo, now: number): UpdateChip["prepare"] {
   if (prepare.phase === "preparing") return { phase: prepare.phase, lines: ["동기화, 의존성 설치, 콘솔 빌드를 진행하고 있습니다"] };
   if (prepare.phase === "restarting") {
     const asked = prepare.restart;
-    if (asked === undefined) return { phase: prepare.phase, lines: ["재시작을 기다리고 있습니다"] };
+    if (asked === undefined) return { phase: prepare.phase, lines: [prepare.error ?? "재시작을 기다리고 있습니다"] };
     return {
       phase: prepare.phase,
       lines: [
@@ -157,7 +157,7 @@ function prepareOf(info: UpdateInfo, now: number): UpdateChip["prepare"] {
   if (prepare.phase === "failed") return { phase: prepare.phase, lines: [`업데이트가 실패했습니다: ${prepare.error ?? "이유를 읽지 못했습니다"}`, ...(did.length === 0 ? [] : [`이미 끝난 단계: ${did.join(", ")}`])] };
   const lines = [range === "" ? "새 코드를 준비했습니다" : `새 코드를 준비했습니다:${range}`, ...(did.length === 0 ? [] : [`한 일: ${did.join(", ")}`])];
   const restart = prepare.restart;
-  if (restart === undefined) return { phase: prepare.phase, lines };
+  if (restart === undefined) return { phase: prepare.phase, lines: prepare.error ? [...lines, prepare.error] : lines };
   if (restart.when === "after-work") {
     return { phase: prepare.phase, lines: [...lines, `작업이 끝나면 재시작합니다${restart.waiting === undefined ? "" : ` (${restart.waiting})`}`] };
   }
