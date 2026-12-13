@@ -165,6 +165,34 @@ test("a Report its own area still shows is not closed under another area's tab, 
   assert.equal(viewKey(store.state.view), "ticket:T3");
 });
 
+test("a send that lands after the person pinned the Report keeps its tab", async () => {
+  const held = heldSay();
+  const { store, actions } = consoleOf(() => held.say());
+  actions.open(REPORT);
+  actions.toggleTabPin(REPORT);
+  const sent = actions.send(REPORT, "지시");
+  actions.open(ticket("T2"));
+  held.release(SENT);
+  assert.equal(await sent, true);
+  assert.ok(keysIn(store.state, "center").includes(KEY), "a pinned tab is the person's own choice: a late acknowledgement does not close it");
+  assert.equal(viewKey(store.state.view), "ticket:T2", "and the page stays where they went");
+});
+
+test("a pane's width, and every other layout change, leaves a Report its own area still shows", async () => {
+  const { store, actions } = consoleOf();
+  actions.open(REPORT, "right");
+  actions.open(ticket("T2"), "center");
+  assert.equal(await actions.send(REPORT, "지시"), true);
+  actions.setPaneWidth("right", 420);
+  assert.deepEqual(keysIn(store.state, "right"), [KEY], "a width change is no departure: the Report its area shows keeps its tab");
+  assert.equal(store.state.layout.rightCollapsed, false, "and the area it lives in is still open");
+
+  actions.open(REPORT, "right");
+  assert.deepEqual(keysIn(store.state, "right"), [KEY], "re-selecting it closes nothing");
+  actions.open(ticket("T4"), "right");
+  assert.deepEqual(keysIn(store.state, "right"), ["ticket:T4"], "its own area moving on is still what closes it");
+});
+
 test("a draft in another tab survives the cleanup, and is still the one that tab sends", async () => {
   const { store, actions, stored } = consoleOf();
   actions.open(ticket("T2"));
