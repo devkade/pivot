@@ -1,5 +1,5 @@
 // Reports read Main's admitted history; their questions share the Ticket chat's answer selection and composer.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { useStore } from "../lib/hooks.ts";
 import { reportEntry, ticketOf } from "../state/actions/index.ts";
@@ -29,14 +29,19 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
   const { readFile, openQuestions } = useReportReaders(actions, state);
   const entry = reportEntry(state, view);
   const missing = entry === undefined;
+  const [attempt, retry] = useState(0);
+  const [failed, setFailed] = useState<string>();
   const mainLoaded = state.conversations.get("main")?.loaded === true;
   useEffect(() => actions.watch(view), [actions, view]);
   useEffect(() => {
     if (!missing || !mainLoaded) return;
     let open = true;
-    actions.readMainBack(() => reportEntry(store.state, view) !== undefined, () => open).catch(() => undefined);
+    const request = `${key}:${attempt}`;
+    actions.readMainBack(() => reportEntry(store.state, view) !== undefined, () => open).catch(() => {
+      if (open) setFailed(request);
+    });
     return () => { open = false; };
-  }, [actions, store, view, missing, mainLoaded]);
+  }, [actions, store, view, missing, mainLoaded, key, attempt]);
   const read = useRef<string>(undefined);
   useEffect(() => {
     if (missing || read.current === key) return;
@@ -82,7 +87,7 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
               </dl>
             )}
           </header>
-          {row === undefined ? <p className={cx("report-missing py-7 text-center", META)}>{state.conversations.get("main")?.exhausted ? "Main 기록에 이 보고가 없습니다" : "Main 기록에서 이 보고를 불러오는 중…"}</p> : (
+          {row === undefined ? <p className={cx("report-missing py-7 text-center", META)}>{state.conversations.get("main")?.exhausted ? "Main 기록에 이 보고가 없습니다" : failed === `${key}:${attempt}` ? <>기록을 불러오지 못했습니다. <button type="button" className="underline" onClick={() => retry((n) => n + 1)}>다시 시도</button></> : "Main 기록에서 이 보고를 불러오는 중…"}</p> : (
             <div className="report-body mt-3 flex flex-col gap-3 text-base"><ReportContent row={row} markdownKey={`${key}:${row.key ?? row.id}`} readFile={readFile} openQuestions={openQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} afterLead={gate} /></div>
           )}
           <WorkingIndicator view={view} />

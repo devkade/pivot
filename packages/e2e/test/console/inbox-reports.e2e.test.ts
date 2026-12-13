@@ -317,6 +317,7 @@ test("an arrival beyond Main's loaded window is read back into its document, the
 
     await page.route("**/api/history?*before=*", (route) => route.fulfill({ status: 503 }), { times: 1 });
     await page.click('.inbox-report[data-inbox-report="T1"]');
+    await page.locator(".report-missing").filter({ hasText: "기록을 불러오지 못했습니다" }).waitFor({ timeout: 5000 });
     await page.locator(".report-missing").getByRole("button", { name: "다시 시도" }).click({ timeout: 3000 });
     const doc = page.locator('.report-page[data-report-view="report:T1:1"] .report-body');
     await doc.waitFor();
