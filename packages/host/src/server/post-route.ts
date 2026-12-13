@@ -223,10 +223,10 @@ const POST_ROUTES: readonly PostRoute[] = [
   },
   // A role's model is the settings file's `models.main` / `models.executor`: the choice a restart reads back.
   { pattern: /^\/api\/models$/, build: (_match, _query, body) => modelChange(body) },
-  // The update chip's own two steps: the pull with its install and page build, then the restart a person chooses.
-  { pattern: /^\/api\/update$/, build: (_match, _query, body) => ({ kind: "update-write", action: updateActionField(body) }) },
   // How a person's own message reaches a turn that is already going, written to the settings file's `input.mode`.
   { pattern: /^\/api\/input$/, build: (_match, _query, body) => ({ kind: "input-mode", mode: modeField(body) }) },
+  // The update chip's own two steps: the pull with its install and page build, then the restart a person chooses.
+  { pattern: /^\/api\/update$/, build: (_match, _query, body) => ({ kind: "update-write", action: updateActionField(body) }) },
 ];
 
 /** The request a POST path names, or `undefined` when no row matches. */
