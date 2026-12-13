@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createECDH, randomBytes } from "node:crypto";
+import { createECDH, createHash, randomBytes } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import { test } from "node:test";
 import type { Activity, WebhookRequest } from "@pivot/extension-api";
@@ -22,11 +22,59 @@ function fixture() {
   return { context, send, emit, services, paths, listeners };
 }
 
+async function enroll(api: ReturnType<typeof notifications>, name = "test") {
+  const route = api.webhook!.routes[0]!;
+  const keys = { p256dh: createECDH("prime256v1").generateKeys().toString("base64url"), auth: randomBytes(16).toString("base64url") };
+  const reply = await route.handle({
+    path: route.path, method: "POST", query: {}, headers: { "x-pivot-device": "1", "sec-fetch-site": "same-origin" },
+    raw: Buffer.from(JSON.stringify({ endpoint: `https://fcm.googleapis.com/fcm/send/${name}`, keys })),
+  });
+  assert.equal(reply.status, 200);
+}
+
+test("bounded claims leave space for enrollment and new delivery after turnover and reopen", async () => {
+  const { context, send, emit, services, paths } = fixture();
+  const api = notifications({}, services, send);
+  const handle = await api.trigger!.start(async () => {}, context);
+  const report = (id: string) => emit({ version: 1, kind: "ready", ticketId: id, id });
+  report("no-device");
+  await setImmediate();
+  assert.deepEqual(context.stored.keys, []);
+  await enroll(api);
+  // Exercise one bucket past capacity, while all other buckets are full too.
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  for (const prefix of alphabet) {
+    await context.store.commit(`sent-${prefix}`, () => ({ version: 1, tags: Array.from({ length: 128 }, (_, i) => prefix + String(i).padStart(21, "0")) }));
+  }
+  let last = "";
+  for (let i = 0, sent = 0; sent < 130; i++) {
+    const id = String(i);
+    if (!createHash("sha256").update(JSON.stringify(["ready", id])).digest("base64url").startsWith("A")) continue;
+    report(id);
+    last = id;
+    sent++;
+  }
+  await setImmediate();
+  assert.equal(paths.length, 130);
+  assert.equal(((await context.store.read("sent-A"))!.tags as string[]).length, 128);
+  await enroll(api, "another");
+  await handle?.stop();
+  const reopened = await notifications({}, services, send).trigger!.start(async () => {}, context);
+  report(last);
+  report("new");
+  await setImmediate();
+  assert.equal(paths.length, 131);
+  assert.equal(paths.at(-1), "#/ticket/new");
+  await reopened?.stop();
+});
+
 test("default events, duplicate delivery, stop and restart share one durable claim per event", async () => {
   const { context, send, emit, services, paths, listeners } = fixture();
   for (let generation = 0; generation < 2; generation++) {
-    const trigger = notifications({ mac: true }, services, send).trigger!;
+    const api = notifications({ mac: true }, services, send);
+    const trigger = api.trigger!;
     const handle = await trigger.start(async () => {}, context);
+    await enroll(api);
     for (const kind of ["question", "blocked", "ready", "failed", "faulted", "scheduled"] as const) {
       const event = { version: 1, kind, ticketId: "a/b", id: kind } as const;
       emit(event);
@@ -51,10 +99,11 @@ test("overnight quiet time suppresses delivery, opt-in events run once and relea
     timer = fn;
     return { cancel() { timer = undefined; } };
   } };
-  const trigger = notifications({ update: true, scheduled: true, quiet: "22:00-07:00", failed: false }, {
+  const api = notifications({ update: true, scheduled: true, quiet: "22:00-07:00", failed: false }, {
     ...services, clock, availableUpdate: async () => hour === 7 ? "v2" : "v1",
-  }, send).trigger!;
-  const handle = await trigger.start(async () => {}, context);
+  }, send);
+  const handle = await api.trigger!.start(async () => {}, context);
+  await enroll(api);
   emit({ version: 1, kind: "ready", ticketId: "x", id: "a" });
   await setImmediate();
   hour = 7;
