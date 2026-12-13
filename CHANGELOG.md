@@ -119,6 +119,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Settings / Models identifies the built-in Executor's model and offers its supported thinking levels when it inherits
+  the Executor level. Changing the level keeps both model settings intact (#535).
 - A schedule set from a Ticket wakes that Ticket: the hand-over resolves the id a person reads (`T-<number>`) before the
   record lookup, as every other core tool does, so a live fire delivers where it used to end as `unknown_ticket`
   (`packages/core/test/extension-delivery.test.ts`).

@@ -18,6 +18,7 @@ interface RoleRow {
   readonly model: ModelRef;
   readonly thinkingLevel?: string;
   readonly inheritedThinkingLevel?: string;
+  readonly builtinModel?: ModelRef;
   readonly builtinThinkingLevel?: string;
   readonly path: string;
   readonly inEffect: boolean;
@@ -57,7 +58,8 @@ function modelOptions(row: Pick<RoleRow, "model">, catalogue: readonly Catalogue
 
 // Clearing a level removes only that role's key; the Executor then inherits the shared default.
 function levelOptions(row: RoleRow, catalogue: readonly CatalogueItem[]) {
-  const model = catalogue.find((item) => item.provider === row.model.provider && item.model === row.model.model);
+  const target = row.builtinThinkingLevel === undefined ? row.builtinModel ?? row.model : row.model;
+  const model = catalogue.find((item) => item.provider === target.provider && item.model === target.model);
   const level = row.thinkingLevel;
   const fallback = { value: "", label: row.role === "executor" ? `상속 (${row.inheritedThinkingLevel === undefined ? "기본값" : thinkingLabel(row.inheritedThinkingLevel)})` : `기본 사고 수준${level === undefined ? "" : ` (${thinkingLabel(level)})`}` };
   const levels = model?.thinkingLevels ?? [];
@@ -115,7 +117,14 @@ function ModelRow({ row, catalogue, busy, send }: { readonly row: RoleRow; reado
           </select>
         )}
       </div>
-      {row.builtinThinkingLevel !== undefined && <p className={panelStyles.meta}>실제 built-in Executor에는 executors.builtin.thinking ({thinkingLabel(row.builtinThinkingLevel)})이 우선 적용됩니다.</p>}
+      {row.builtinModel && (
+        <p className="wrap-anywhere text-xs text-mute">
+          모델 선택은 Executor 기본값을 변경합니다. {row.builtinThinkingLevel === undefined
+            ? `사고 수준 목록은 내장 모델 ${modelName(row.builtinModel)} 기준입니다.`
+            : `내장 모델은 ${modelName(row.builtinModel)}입니다. 사고 수준 목록은 기본 모델 기준입니다.`}
+        </p>
+      )}
+      {row.builtinThinkingLevel !== undefined && <p className="wrap-anywhere text-xs text-mute">실제 built-in Executor에는 executors.builtin.thinking ({thinkingLabel(row.builtinThinkingLevel)})이 우선 적용됩니다.</p>}
     </div>
   );
 }
@@ -144,7 +153,7 @@ export function ModelsView({ roles, catalogue, note, error, busy, send }: ViewPr
       {note && <p className={panelStyles.note}>{note}</p>}
       {error && <p className={panelStyles.error}>{error}</p>}
       {roles.map((row) => <ModelRow key={row.role} row={row} catalogue={catalogue} busy={busy} send={send} />)}
-      <p className={panelStyles.lead}>이미 실행 중인 Ticket은 현재 실행의 모델을 유지합니다. 여기서 고른 Executor 모델은 이 Ticket의 다음 실행과 모든 새 Ticket에 적용됩니다.</p>
+      <p className={panelStyles.lead}>이미 실행 중인 Ticket은 현재 실행의 모델을 유지합니다. 여기서 고른 Executor 기본 모델은 별도 모델을 지정하지 않은 Executor의 다음 실행부터 적용됩니다.</p>
     </>
   );
 }
