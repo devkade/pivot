@@ -60,6 +60,8 @@ test("only one contender takes an expired lock and its predecessor cannot renew 
 // Run from a git hook, GIT_DIR and its kin point at the repository being committed: every fixture command would then
 // commit into it. The fixtures run with none of them (this file runs in its own process).
 for (const key of Object.keys(process.env)) if (key.startsWith("GIT_")) delete process.env[key];
+// Keep non-repository fixtures isolated even when TMPDIR is inside a checkout.
+process.env.GIT_CEILING_DIRECTORIES = dir;
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync("git", ["-C", cwd, "-c", "user.email=t@example.com", "-c", "user.name=t", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();

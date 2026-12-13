@@ -23,8 +23,9 @@ import { createEntriesPanel } from "./panels/entries-panel.ts";
 import { createInputPanel } from "./panels/input-panel.ts";
 import { createModelsPanel } from "./panels/models-panel.ts";
 import { createSettingsFile } from "./settings-file.ts";
-import { AGENT_DIR, BOT_DIR, LOG_DIR, PID_PATH, paths, STATE_DIR, STORAGE_PATH, TELEMETRY_PATH, UPDATE_HOLD_PATH, ticketWorkRoot } from "./paths.ts";
-import { backupBeforeUpgrade, claimHome, openSqliteStorage, requireCurrentSchema } from "./storage.ts";
+import { AGENT_DIR, BOT_DIR, LOG_DIR, PID_PATH, paths, STATE_DIR, STORAGE_PATH, UPDATE_HOLD_PATH, ticketWorkRoot } from "./paths.ts";
+import { claimHome, openSqliteStorage, requireCurrentSchema } from "./storage.ts";
+import { beginOpen } from "./update/recovery.ts";
 import { serverIdentityOf } from "./server/identity.ts";
 import { extensionContract, extensionModules } from "./extension-modules.ts";
 import { liveOf, reloadLive } from "./reload.ts";
@@ -74,6 +75,11 @@ let stopping = false;
 let draining: { id: number; controller: AbortController; started: boolean } | undefined;
 const start = processStartOf(process.env[PROCESS_START_ENV]);
 const standby = start?.cause === "swap";
+const canSwap = process.send !== undefined && process.env.PIVOT_SUPERVISOR_PROTOCOL === "1";
+if (standby && !canSwap) {
+  logError("A separate supervisor restart is required before a child swap");
+  process.exit(CONFIG_EXIT_CODE);
+}
 let activated = !standby;
 if (!standby) {
   await mkdir(BOT_DIR, { recursive: true, mode: 0o700 });
@@ -180,7 +186,7 @@ let host: PivotHost | undefined;
 // A new process from the supervisor: the same request the page's Extensions panel makes, through the gate a code change
 // passes. Without a supervisor nothing listens, and a person restarts Pivot themselves.
 function requestSwap(reason: string): boolean {
-  if (!supervised || !process.connected) return false;
+  if (!canSwap || !process.connected) return false;
   log(`pivot: ${reason}; asking the supervisor for a new process`);
   send({ type: "swap-requested", reason });
   return true;
@@ -198,7 +204,7 @@ if (config.update.check && !standby) await updateHold.clear();
 // A release installation's `main` channel is the published release set; a checkout has no `gh` read to make.
 const released = (await installedRelease(REPO)) !== undefined;
 const releaseWatch = released ? createReleaseWatch({ gh: ghRunner }) : undefined;
-const checkout = supervised && !released ? process.env.PIVOT_DEV_CHECKOUT : undefined;
+const checkout = canSwap && !released ? process.env.PIVOT_DEV_CHECKOUT : undefined;
 const updatePanel =
   config.update.check
     ? createUpdatePanel({
@@ -209,7 +215,7 @@ const updatePanel =
         running,
         run: runInCheckout,
         hold: updateHold,
-        ...(supervised ? { swap: requestSwap } : {}),
+        ...(canSwap ? { swap: requestSwap } : {}),
         busy: async () => {
           const current = host?.current();
           if (!checkout || !current) return busy(current?.core);
@@ -218,7 +224,7 @@ const updatePanel =
           return Object.entries(counts).filter(([, n]) => n > 0).map(([key, n]) => `${names[key]} ${n}건`).join(" · ") || undefined;
         },
         ...(releaseWatch === undefined ? {} : { newest: () => releaseWatch.read() }),
-        ...(released ? { releaseUpdate: async () => launchReleaseUpdate({ paths: releasePathsOf({ log: join(LOG_DIR, "pivot-update.log") }) }) } : {}),
+        ...(released && canSwap ? { releaseUpdate: async () => launchReleaseUpdate({ paths: releasePathsOf({ log: join(LOG_DIR, "pivot-update.log") }) }) } : {}),
         log,
       })
     : undefined;
@@ -283,7 +289,7 @@ const prepared = await preparePivotHost({
             compose: (snapshot) => isDeepStrictEqual(snapshot.root, config.root) ? composed : compose(snapshot),
             validate: async (path) => void agentBundles(compose(await loadPivotConfig({ path })).agents),
             apply: (reason) => {
-              if (!supervised) return "restart";
+              if (!canSwap) return "restart";
               log(`pivot: ${reason}; asking the supervisor for a new process`);
               send({ type: "swap-requested", reason });
               return "swapping";
@@ -325,7 +331,7 @@ const prepared = await preparePivotHost({
   },
   loop: {
     onOpen: (_running, attempt) => {
-      log(`pivot: open (attempt ${attempt})`);
+      if (!resume) log(`pivot: open (attempt ${attempt})`);
     },
     onFailure: (error, attempt, delayMs) => {
       if (!activated || draining) throw new Error("session failed during handover", { cause: error });
@@ -480,13 +486,12 @@ process.once("SIGTERM", () => void shutdown("SIGTERM").then(() => process.exit(0
 // The one place storage opens, and the supervisor holds it back until the previous generation has let go.
 if (supervised) await told;
 if (stopping) process.exit(0);
+let resume: ReturnType<typeof beginOpen>;
 try {
   releaseHome = claimHome(BOT_DIR);
+  resume = beginOpen(STATE_DIR, REPO, canSwap && released && !standby);
   if (standby) requireCurrentSchema(STORAGE_PATH);
-  else {
-    const backup = await backupBeforeUpgrade(STORAGE_PATH, TELEMETRY_PATH, config);
-    if (backup) log(`pivot: verified pre-upgrade backup at ${backup}`);
-  }
+  if (resume) activated = false;
 } catch (error) {
   logError(`pivot: ownership, schema or pre-upgrade backup failed, refusing to open: ${error instanceof Error ? error.message : "unknown error"}`);
   await prepared.close();
@@ -495,7 +500,7 @@ try {
 if (stopping) process.exit(0);
 telemetry = await openTelemetry(undefined, config.telemetry.retentionDays);
 const countEvent = eventCounter(telemetry.context.metrics);
-host = await prepared.go(standby);
+host = await prepared.go(standby || !!resume);
 // What this generation runs on, as fingerprints of what it parsed and applied (never a re-read of the file), with why the
 // supervisor started it. A record that fails is not a reason to stop serving.
 recordProcessOpen(telemetry.context, processStartOf(process.env[PROCESS_START_ENV]), {
@@ -509,11 +514,18 @@ effective = liveOf(config.models, config.builtin?.maxTurns, config.input.mode);
 // The marker is visible only while this process holds both stores and the home lock.
 await writeFile(PID_PATH, String(process.pid));
 marked = true;
-if (standby) {
+if (standby || resume) {
   const current = host.current();
   if (!current) throw new Error("candidate has no core");
   await current.core.read({ kind: "tickets", limit: 1 });
   await current.core.read({ kind: "health" });
+  if (resume) {
+    resume();
+    await current.activate();
+    activated = true;
+    resume = undefined;
+    log("pivot: open (attempt 1) after maintenance");
+  }
 }
 send({ type: "ready", listenPort });
 
@@ -532,8 +544,8 @@ hotReload = startHotReload({
   reconfigure,
   restartNeeded: (keys) => {
     const reason = `the settings file changed keys only a new process applies (${keys.join(", ")})`;
-    if (!supervised) {
-      log(`pivot: ${reason}; restart Pivot to apply them`);
+    if (!canSwap) {
+      log(`pivot: ${reason}; restart Pivot and its supervisor manually to apply them`);
       return;
     }
     log(`pivot: ${reason}; asking the supervisor for a new process`);

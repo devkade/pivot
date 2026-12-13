@@ -33,6 +33,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- Supervisor code, protocol and boot settings changes require a separate service restart. An installed update announces the restart before activation.
 - Compatible Console saves update open tabs without restarting the host. Each tab waits for drafts and sends to be safe, keeps its original assets, and returns once to the previous page if the new one cannot boot.
 - Supervised restarts wait for replies, jobs and scheduled deliveries to finish. New requests may receive a retryable response during handover. If the replacement fails its checks, the supervisor starts the saved host and Console after confirming the replacement has exited.
 - Checkout updates prepare the approved commit and dependencies separately. Restart reuses the verified Console build.
@@ -45,9 +46,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
   that refusal can compact first. When a stream failure also says the request exceeds the model's context window,
   Main and Executors compact if possible and never retry the unchanged oversized request. A stream failure alone still
   gets Pi's normal retries. Check configured models before switching (`radius/balanced` was retired).
-  Finish open Tickets and pause inputs first. Before conversion the host now saves and verifies `pivot.sqlite`,
-  `telemetry.sqlite` when present and settings under `bot/state/backups/pre-upgrade-*`. A failed backup stops startup.
-  The log gives the exact directory for [manual recovery](docs/environments.md#recovering-a-checkout-after-the-pi-110-upgrade).
+  Finish every open Ticket and pause inputs first. An ordinary restart refuses a pending database upgrade. Approve the
+  offline conversion separately. Pivot backs up both databases and settings, then migrates and reopens private copies
+  before it touches the originals. See [recovery instructions](docs/environments.md#recovering-a-checkout-after-the-pi-110-upgrade).
   Opening `pivot.sqlite` upgrades its schema from 2 to 3. Durable also advances `pi.live` to 4 and `pi.tool` to 5.
   Pi 1.7.0 refuses the upgraded database. To go back, restore the pre-upgrade snapshot with the previous release while
   stopped. `pivot rollback` alone cannot restore that snapshot. Later changes are lost on restore.

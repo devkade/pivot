@@ -280,7 +280,7 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
 
   let release: (() => void) | undefined;
   try {
-    if (!deps.settingsOnly) release = claimHome(botDir);
+    release = claimHome(botDir);
   } catch (error) {
     deps.error(`refusing: cannot establish exclusive access to ${botDir} (${String(error)})`);
     return 1;

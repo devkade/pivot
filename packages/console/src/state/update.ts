@@ -117,7 +117,7 @@ function headingOf(info: UpdateInfo): string {
     const newest = info.versions.newest;
     if (newest === undefined) return `${installed} 릴리스입니다. 게시된 릴리스를 확인하지 못했습니다 (pivot check)`;
     return tagNewer(newest.tag, info.versions.installed?.tag)
-      ? `${installed} 릴리스이고 main 채널에 ${versionWords(newest)}가 게시되어 있습니다`
+      ? `${installed} 릴리스이고 main 채널에 ${versionWords(newest)}가 게시되어 있습니다. 외부 런처로 적용하면 서비스와 supervisor가 재시작됩니다`
       : `${installed} 릴리스가 main 채널의 최신입니다`;
   }
   if (info.problem !== undefined) return PROBLEMS[info.problem] ?? "origin과 비교하지 않았습니다";

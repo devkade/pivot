@@ -89,9 +89,9 @@ export interface UpdatePanel {
 /** The words a block is answered with: the reason an update cannot run here, for a person to act on. */
 const BLOCK_TEXT: Readonly<Record<UpdateBlock, string>> = {
   "not-tracking": "대상 채널의 원격 브랜치를 추적하지 않습니다",
-  schema: "스키마 변경은 수동 확인이 필요합니다",
-  supervisor: "supervisor 자체 변경은 수동 업데이트가 필요합니다",
-  protocol: "프로토콜 변경은 수동 확인이 필요합니다",
+  schema: "단방향 DB 전환은 열린 Ticket이 0일 때 별도 동의와 백업이 필요합니다. 복구 시 백업 이후 기록이 사라질 수 있습니다",
+  supervisor: "실행 중인 작업을 유지합니다. supervisor를 별도로 재시작하세요",
+  protocol: "통신 규약이 변경됐습니다. supervisor를 별도로 재시작하세요",
   unknown: "적용 방법을 확인할 수 없는 파일이 있습니다",
   install: "의존성 설치를 먼저 확인하세요",
   detached: "브랜치에 있지 않은 checkout이라 업데이트할 수 없습니다",
@@ -205,7 +205,7 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
   let lastSeen: string | undefined;
 
   const stale = (intent: number): boolean => closed || intent !== restartIntent;
-  const manual = "supervisor 없이 실행 중인 경우 Pivot을 직접 재시작하세요";
+  const manual = "호환되는 supervisor 없이 실행 중인 경우 Pivot을 직접 재시작하세요";
 
   async function requestRestart(channel: UpdateChannel, intent: number): Promise<UpdateReply> {
     if (!options.swap) return { result: "refused", detail: manual };
@@ -467,7 +467,7 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     if (state.kind === "off") return { result: "refused", detail: "update.check가 꺼져 있습니다" };
     if (applying || prepare?.phase === "preparing") return { result: "refused", detail: "이미 업데이트를 준비하고 있습니다" };
     if (state.kind === "release") {
-      if (options.releaseUpdate === undefined) return { result: "refused", detail: "릴리스 업데이트를 시작할 수 없습니다" };
+      if (options.releaseUpdate === undefined) return { result: "refused", detail: `릴리스 업데이트를 시작할 수 없습니다. ${manual}` };
       prepare = { phase: "preparing", channel: state.channel, at: now(), did: [] };
       const attempt = prepare;
       const reply = await options.releaseUpdate().catch((error: unknown): UpdateReply => ({ result: "refused", detail: messageOf(error) }));

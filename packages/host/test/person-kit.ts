@@ -72,7 +72,7 @@ export interface Populated {
 // start line (Main's own reply, which the messenger refused once) is still a pending Receipt, and one unaddressed message. The host is closed when this returns.
 export const START_LINE = "started on it";
 
-export async function populate(path: string, extra: { readonly onEvent?: (event: PivotEvent) => void } = {}): Promise<Populated> {
+export async function populate(path: string, extra: { readonly secondState?: "ready" | "idle" | "blocked"; readonly onEvent?: (event: PivotEvent) => void } = {}): Promise<Populated> {
   const log = eventLog();
   const messenger = createFakeMessenger();
   const executor = createFakeExecutor();
@@ -91,6 +91,7 @@ export async function populate(path: string, extra: { readonly onEvent?: (event:
   });
   const host = await startPivotHost({
     ...fauxModels(main),
+    ...(extra.secondState === "ready" && { compaction: { enabled: false, keepRecentTokens: 100 } }),
     openStorage: () => openNodeSqliteStorage(path),
     extensions: [
       { name: "@pivot/test-messenger", facet: definePivotExtensionFacet(messenger, { entryId: messenger.name }) },
@@ -125,8 +126,20 @@ export async function populate(path: string, extra: { readonly onEvent?: (event:
     const refused = await log.waitFor((event) => event.kind === "receipt" && event.result === "failed", "Main's second start line to fail");
     if (refused.kind !== "receipt") throw new Error("unreachable");
 
+    if (extra.secondState) {
+      await running.core.report({ ticketId: second.ticketId, state: extra.secondState, text: RESULT, evidence: "checked", ...(extra.secondState === "blocked" && { question: "Continue?" }) });
+    }
     const chatter = await messenger.emit({ text: CHATTER, addressed: false });
     await log.waitFor((event) => event.kind === "disposition" && event.outcome === "filtered", "the unaddressed message to be filtered");
+    if (extra.secondState === "ready") {
+      await running.core.compact({ requestId: "migration", instructions: "retain across migration" });
+      for (let attempt = 0; ; attempt++) {
+        const view = await running.core.read({ kind: "compaction", conversation: "main" });
+        if (view?.last?.state === "compacted") break;
+        if (attempt === 100 || view?.last?.state !== "running") throw new Error(`compaction did not complete: ${view?.last?.state}`);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    }
     return { log, completed, open: second.ticketId, chatter: chatter.triggerId, startSent: start.messageId, startPending: refused.messageId };
   } finally {
     await host.close();

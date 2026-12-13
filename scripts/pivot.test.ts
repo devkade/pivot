@@ -109,6 +109,10 @@ function seedRuntime(f: Sandbox) {
   const launchd = join(host, "launchd");
   for (const dir of [entries, join(entries, "cli"), launchd, join(host, "test"), join(f.repo, "extensions/sample"), join(f.repo, "scripts")]) mkdirSync(dir, { recursive: true });
   copyFileSync(source("./deploy.sh"), join(f.repo, "scripts/deploy.sh"));
+  mkdirSync(join(entries, "update"));
+  for (const file of ["recovery.ts", "recovery.lazy.ts"]) copyFileSync(source(`../packages/host/src/update/${file}`), join(entries, "update", file));
+  writeFileSync(join(entries, "storage.ts"), `export * from ${JSON.stringify(new URL("../packages/host/src/storage.ts", import.meta.url).href)};`);
+  writeFileSync(join(entries, "status.ts"), `import { databaseCounts } from './storage.ts'; export function readStatusOf(path) { return databaseCounts(path); }`);
   for (const path of ["src/cli/launchd-cli.ts", "src/launchd.ts", "src/paths.ts", "launchd/ai.pivot.bot.plist.in"]) {
     copyFileSync(source(`../packages/host/${path}`), join(host, path));
   }
@@ -175,6 +179,9 @@ if [ "$(cat "$working/packages/host/src/behavior")" = never-open ] || [ "$(readl
   node --input-type=module -e 'import { DatabaseSync } from "node:sqlite"; for (const path of [process.env.DB, process.env.TELEMETRY_DB]) new DatabaseSync(path).prepare("insert into events values(?)").run("failed-release-write");'
   echo starting >> "$log"
 else
+  node --input-type=module -e 'import { join } from "node:path"; import { pathToFileURL } from "node:url";
+    const root = process.argv[1]; const {beginOpen} = await import(pathToFileURL(join(root, "packages/host/src/update/recovery.ts")));
+    beginOpen(join(process.env.HOME, ".pivot/bot/state"), root, true)?.();' "$working"
   echo 'pivot: open (attempt 1)' >> "$log"
 fi`);
   // Use the system plist parser on macOS; the fixture emits a deterministic XML template.
@@ -358,7 +365,9 @@ test("preview is read-only and update keeps the previous release; an explicit li
   const preview = f.pivot(["update", "--dry-run"]);
   assert.equal(preview.status, 0, preview.stderr);
   assert.deepEqual(preview.stdout.trim().split("\n"), [
-    `installed: v0.10.0 (${f.stable.commit})`, `target: v0.11.0 (${next.commit}; tag object ${next.oid})`,
+    `installed: v0.10.0 (${f.stable.commit})`,
+    "Activation will restart the LaunchAgent and supervisor. One-way migrations need separate approval and zero open Tickets. A restore may lose records since backup.",
+    `target: v0.11.0 (${next.commit}; tag object ${next.oid})`,
   ]);
   assert.equal(f.serviceCalls(), before);
   assert.equal(readFileSync(f.plist, "utf8"), plist);
@@ -610,6 +619,10 @@ test("a config failure restarts the old release and a readiness failure also res
   f.publish("v0.12.0", "never-open");
   const config = '{"plugins":{},"ownedBy":"operator"}\n';
   writeFileSync(f.config, config);
+  const before = f.serviceCalls();
+  const refused = f.pivot(["update", "v0.11.0", "--approve-migration", "v0.12.0"]);
+  assert.match(refused.stderr, /approval does not match/);
+  assert.equal(f.serviceCalls(), before);
   const stopped = f.pivot(["update", "v0.11.0"]);
   assert.equal(stopped.status, 78, stopped.stderr);
   assert.match(stopped.stderr, /rollback completed/);
@@ -627,6 +640,10 @@ test("a config failure restarts the old release and a readiness failure also res
   assert.ok(backup);
   assert.deepEqual(f.rows(join(backup, "pivot.sqlite")), ["before"]);
   assert.deepEqual(f.rows(join(backup, "telemetry.sqlite")), ["before"]);
+  for (const name of ["pivot.sqlite", "telemetry.sqlite"]) {
+    assert.deepEqual(f.rows(join(backup, "isolated", name)), ["before", "failed-release-write"]);
+  }
+  assert.equal(JSON.parse(readFileSync(join(backup, "recovery.json"), "utf8")).phase, "restored");
 });
 
 test("a prepared install can replace a stopped legacy checkout without moving instance state", (t) => {

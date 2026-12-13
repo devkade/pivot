@@ -9,7 +9,7 @@ import { gunzipSync } from "node:zlib";
 
 const commands = {
   install: [" [vX.Y.Z] [--prepare]", "Prepare or install a stable release and its LaunchAgent"],
-  update: [" [vX.Y.Z | --from <folder>] [--dry-run]", "Deploy a stable release or preview the target"],
+  update: [" [vX.Y.Z | --from <folder>] [--dry-run] [--approve-migration vX.Y.Z]", "Deploy a stable release or preview the target"],
   check: [" [--tag vX.Y.Z]", "Check for a newer release without changing the installation (0: current, 3: newer, 1: error)"],
   rollback: [" [--expect vX.Y.Z]", "Activate the previous release with the same checks and recovery as update"],
   uninstall: [" --yes [--stop]", "Remove the release installation and launcher; keep config and state"],
@@ -68,9 +68,11 @@ function releaseArgs(name, args) {
   let requested;
   let from;
   let preview = false;
+  let approval;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === flag && !preview) preview = true;
+    else if (name === "update" && arg === "--approve-migration" && !approval && stableTag.test(args[i + 1])) approval = args[++i];
     else if (name === "update" && arg === "--no-restart") {
       throw new CliError("--no-restart is not supported: activation must stop the service before migrating settings and checking readiness", 2);
     } else if (name === "update" && arg === "--from" && from === undefined && args[i + 1] && !args[i + 1].startsWith("--")) {
@@ -79,7 +81,7 @@ function releaseArgs(name, args) {
     else throw new CliError(`usage: pivot ${name}${commands[name][0]}`, 2);
   }
   if (from && requested) throw new CliError("choose a release tag or --from, not both", 2);
-  return { requested, from, preview };
+  return { requested, from, preview, approval };
 }
 
 function optionalTag(name, flag, args) {
@@ -152,7 +154,7 @@ function parseManifest(text) {
     throw new CliError("invalid release manifest");
   }
   const { format, tag, oid, commit, sha256: checksum } = value;
-  return { format, tag, oid, commit, sha256: checksum };
+  return { format, tag, oid, commit, sha256: checksum, recoveryProtocol: value.recoveryProtocol };
 }
 
 function readManifest(path) {
@@ -329,9 +331,12 @@ function withInstallLock(paths, operation) {
   }
 }
 
-function deploy(paths, mode, release, engine = release.dir) {
+function deploy(paths, mode, release, approval) {
+  const engine = release.dir;
+  if (readManifest(join(engine, manifest)).recoveryProtocol !== 1 || !existsSync(join(engine, "packages/host/src/update/recovery.ts"))) throw new CliError("release lacks the recovery protocol, use a manual supervised transition");
+  if (mode === "update") console.log(`Activating ${release.tag} will restart the LaunchAgent and supervisor.`);
   process.exitCode = execute("bash", [join(engine, "scripts/deploy.sh"), mode, paths.root, release.tag, release.oid, release.commit], {
-    cwd: release.dir, env: { ...process.env, PIVOT_LAUNCH_AGENT_LABEL: paths.label, PIVOT_DEPLOY_NODE: process.execPath },
+    cwd: release.dir, env: { ...process.env, PIVOT_LAUNCH_AGENT_LABEL: paths.label, PIVOT_DEPLOY_NODE: process.execPath, PIVOT_DEPLOY_APPROVED: release.commit, PIVOT_MIGRATION_APPROVED: approval === release.tag ? release.dir : "" },
   }).code;
 }
 
@@ -359,14 +364,16 @@ function printVersion(release) {
   console.log(`installed: ${release.tag} (${release.commit})`);
 }
 
-function update(paths, { requested, from, preview }) {
+function update(paths, { requested, from, preview, approval }) {
   const current = linkedRelease(paths, paths.current);
   if (!current) throw new CliError("no installed release; run pivot install first");
   const supplied = from ? readManifest(join(from, manifest)) : undefined;
   const expected = selectRelease(supplied?.tag ?? requested);
+  if (approval && approval !== expected.tag) throw new CliError(`migration approval does not match ${expected.tag}`);
   const local = from ? verifiedArchive(from, publishedManifest(expected)) : undefined;
   if (preview) {
     printVersion(current);
+    if (current.tag !== expected.tag) console.log("Activation will restart the LaunchAgent and supervisor. One-way migrations need separate approval and zero open Tickets. A restore may lose records since backup.");
     console.log(`target: ${expected.tag} (${expected.commit}; tag object ${expected.oid})`);
     return;
   }
@@ -378,8 +385,9 @@ function update(paths, { requested, from, preview }) {
     return printVersion(current);
   }
   linkedRelease(paths, paths.previous);
+  verifyInstalled(current);
   const dir = stageRelease(paths, expected, local);
-  deploy(paths, "update", { dir, ...expected });
+  deploy(paths, "update", { dir, ...expected }, approval);
 }
 
 function rollback(paths, expected) {
@@ -390,7 +398,7 @@ function rollback(paths, expected) {
   if (expected && previous.tag !== expected) throw new CliError(`expected previous release ${expected}, found ${previous.tag}`);
   verifyInstalled(current);
   verifyInstalled(previous);
-  deploy(paths, "update", previous, current.dir);
+  deploy(paths, "update", previous);
 }
 
 function sourceCheckout(paths) {
