@@ -621,6 +621,22 @@ async function tabTo(page: Page, selector: string): Promise<boolean> {
 /** Waits until one of the two tabs is gone, so a wrong area fails the assertion below instead of timing out. */
 const oneTabLeft = (page: Page) => page.waitForFunction(() => document.querySelectorAll('.tab-label[data-view="main"], .tab-label[data-view="ticket:T1"]').length === 1);
 
+test("the skip link redirects area shortcuts to the centre", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, WIDE);
+  try {
+    await page.waitForSelector('.tab-label[data-view="ticket:T1"]');
+    await moveTabToArea(page, "main", "right");
+    await page.click(RIGHT_TAB);
+    await page.focus(".skip-link");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Control+w");
+    await oneTabLeft(page);
+    assert.equal(await page.locator(RIGHT_TAB).count(), 1);
+  } finally {
+    await context.close();
+  }
+});
+
 test("Ctrl+W closes the tab in the area keyboard focus entered, not the one the mouse last touched", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, WIDE);
   try {
