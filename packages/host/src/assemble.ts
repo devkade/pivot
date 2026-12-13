@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 import type { ModelThinkingLevel, Models } from "@earendil-works/pi-ai";
 import type { CompactionSettings, HarnessOptions, ModelRef, Storage } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
-import type { TelemetryContext } from "@earendil-works/pi-telemetry";
+import { NOOP_TELEMETRY_CONTEXT, type TelemetryContext } from "@earendil-works/pi-telemetry";
 import { createPivotCore, type BuiltinExecutorOptions, type DoneChecks, type ExecutorEntryOptions, type Workspaces, type IdentityResolution, type InputMode, type LiveSettings, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
 import type { WatchdogFactory } from "@pivot/extension-api";
 import { startHostServer, type HostServer, type HostServerOptions } from "./server/index.ts";
@@ -188,7 +188,8 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     executorModel: config.executorModel,
     ...(config.thinkingLevel ? { thinkingLevel: config.thinkingLevel } : {}),
     ...(config.executorThinkingLevel === undefined ? {} : { executorThinkingLevel: config.executorThinkingLevel }),
-    ...(config.telemetry ? { telemetry: config.telemetry } : {}),
+    // A supervised child opens telemetry only after go, once the previous writer has released both databases.
+    get telemetry() { return config.telemetry ?? NOOP_TELEMETRY_CONTEXT; },
     ...(config.executors ? { executors: config.executors } : {}),
     ...(config.defaultExecutor ? { defaultExecutor: config.defaultExecutor } : {}),
     ...(config.builtinExecutor ? { builtinExecutor: config.builtinExecutor } : {}),

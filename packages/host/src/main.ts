@@ -22,8 +22,8 @@ import { createEntriesPanel } from "./panels/entries-panel.ts";
 import { createInputPanel } from "./panels/input-panel.ts";
 import { createModelsPanel } from "./panels/models-panel.ts";
 import { createSettingsFile } from "./settings-file.ts";
-import { AGENT_DIR, BOT_DIR, LOG_DIR, PID_PATH, paths, STATE_DIR, STORAGE_PATH, UPDATE_HOLD_PATH, ticketWorkRoot } from "./paths.ts";
-import { openSqliteStorage } from "./storage.ts";
+import { AGENT_DIR, BOT_DIR, LOG_DIR, PID_PATH, paths, STATE_DIR, STORAGE_PATH, TELEMETRY_PATH, UPDATE_HOLD_PATH, ticketWorkRoot } from "./paths.ts";
+import { backupBeforeUpgrade, openSqliteStorage } from "./storage.ts";
 import { serverIdentityOf } from "./server/identity.ts";
 import { extensionModules } from "./extension-modules.ts";
 import { liveOf, reloadLive } from "./reload.ts";
@@ -35,7 +35,7 @@ import { installedRelease, runningVersion } from "./panels/update-check.ts";
 import { createUpdatePanel, holdAt, type UpdateAction } from "./panels/update-apply.ts";
 import { createReleaseWatch, launchReleaseUpdate, releasePathsOf } from "./panels/update-release.ts";
 import { eventCounter } from "./event-metrics.ts";
-import { openTelemetry } from "./telemetry.ts";
+import { openTelemetry, type HostTelemetry } from "./telemetry.ts";
 
 // The console page: what `pnpm --filter @pivot/console run build` writes (a checkout builds it; a release carries it).
 const STATIC_DIR = fileURLToPath(new URL("../../console/dist/", import.meta.url));
@@ -130,8 +130,7 @@ try {
 }
 // The file as the loader read it above, not a second read that could see a later save.
 const startedRoot = config.root;
-const telemetry = await openTelemetry(undefined, config.telemetry.retentionDays);
-const countEvent = eventCounter(telemetry.context.metrics);
+let telemetry: HostTelemetry;
 
 // Under the supervisor (supervisor.ts) this process has an IPC channel: it reports what it has prepared and when
 // Pivot is open, opens the database when the supervisor says `go`, releases it on `release`, and reloads the
@@ -215,7 +214,7 @@ let effective: Live | undefined;
 const prepared = await preparePivotHost({
   openStorage: () => openSqliteStorage(STORAGE_PATH),
   ...models,
-  telemetry: telemetry.context,
+  get telemetry() { return telemetry.context; },
   extensions: composed.extensions,
   executors: composed.executors,
   ...(composed.defaultExecutor ? { defaultExecutor: composed.defaultExecutor } : {}),
@@ -319,8 +318,7 @@ async function releasePidFile(): Promise<void> {
   const holder = await readFile(PID_PATH, "utf8").catch(() => undefined);
   if (holder === String(process.pid)) await rm(PID_PATH, { force: true });
 }
-// `released` goes out between closing the core and the rest of the teardown: the database is free from that moment,
-// which is the only thing the next generation waits for.
+// The next generation may snapshot both databases as soon as it receives `released`.
 async function shutdown(signal: string, onReleased?: () => void): Promise<void> {
   if (stopping) return;
   stopping = true;
@@ -330,9 +328,9 @@ async function shutdown(signal: string, onReleased?: () => void): Promise<void> 
   try {
     await (host === undefined ? prepared.close() : host.close());
   } finally {
-    onReleased?.();
+    await telemetry?.close();
     await releasePidFile();
-    await telemetry.close();
+    onReleased?.();
   }
 }
 // SIGHUP re-reads the settings file and applies the live part: models, thinking level, executors.maxTurns. The file
@@ -402,6 +400,17 @@ process.once("SIGTERM", () => void shutdown("SIGTERM").then(() => process.exit(0
 // The one place storage opens, and the supervisor holds it back until the previous generation has let go.
 if (supervised) await told;
 if (stopping) process.exit(0);
+try {
+  const backup = await backupBeforeUpgrade(STORAGE_PATH, TELEMETRY_PATH, config);
+  if (backup) log(`pivot: verified pre-upgrade backup at ${backup}`);
+} catch (error) {
+  logError(`pivot: pre-upgrade backup failed, refusing to open: ${error instanceof Error ? error.message : "unknown error"}`);
+  await prepared.close();
+  process.exit(CONFIG_EXIT_CODE);
+}
+if (stopping) process.exit(0);
+telemetry = await openTelemetry(undefined, config.telemetry.retentionDays);
+const countEvent = eventCounter(telemetry.context.metrics);
 host = await prepared.go();
 // What this generation runs on, as fingerprints of what it parsed and applied (never a re-read of the file), with why the
 // supervisor started it. A record that fails is not a reason to stop serving.
