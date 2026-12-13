@@ -98,6 +98,17 @@ function phaseOf(telemetry: InMemoryTelemetryContext): RecordedTelemetrySpan {
   return telemetry.getSpans().find((span) => span.name === "pi.durable.phase")!;
 }
 
+test("reusing the Host's models for another settings pass keeps one request span", async () => {
+  const { models, model, faux } = await shipped();
+  faux.setResponses([fauxAssistantMessage("hi")]);
+  const choice = { provider: "faux-main", model: "m1" };
+  const next = await buildModels({ path: "settings.json", models: { main: choice, executor: choice } }, models);
+  const telemetry = new InMemoryTelemetryContext();
+  await telemetry.startSpan({ name: "pi.durable.phase" }, (phase) => next.models.streamSimple(model, context, { telemetry: phase }).result());
+  await settledSpans(telemetry, REQUEST_SPAN, 1);
+  assert.equal(next.models, models);
+});
+
 test("a model call is one pi.ai.request span with the terminal usage, cost and stop, under the caller's span", async () => {
   const message = { ...fauxAssistantMessage("hi", { responseId: "stub-response" }), usage };
   const models = withRequestTelemetry(scripted(message));
