@@ -32,6 +32,7 @@ type Stage = "preparing" | "draining" | "releasing" | "routing" | "active" | "re
 interface GateResult {
   readonly ok: boolean;
   readonly output: string;
+  readonly api?: readonly [number, number];
   readonly publish?: (stillCurrent: () => boolean) => Promise<void>;
   readonly discard?: () => Promise<void>;
   readonly target?: string;
@@ -43,6 +44,7 @@ export interface SupervisorDeps {
   readonly handover?: {
     record(stage: Stage, generation: number, gate: GateResult, failure?: string): Promise<void>;
     readonly version?: string;
+    compatible?(port: number | null, generation: number, api: readonly [number, number]): Promise<boolean>;
     refresh?(): Promise<void>;
     probe(port: number | null, publicPath: boolean, recovery: boolean, generation: number): Promise<void>;
     readonly backup: string;
@@ -309,6 +311,9 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     };
     try {
       if (gate.target && gate.target !== candidate.version) throw new Error("candidate version mismatch");
+      if (gate.api && deps.handover?.compatible && !await deps.handover.compatible(candidate.listenPort ?? null, candidate.generation, gate.api)) {
+        throw new Error("candidate does not support the Console API range");
+      }
       if (changeBlocked(reason)) throw new Error("handover paused");
       await record("draining", old.generation);
       if (next !== candidate || running !== old || changeBlocked(reason)) throw new Error("candidate changed during preparation");
@@ -446,13 +451,27 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       return;
     }
     const entry = running;
-    const restart = recovered || plan.needs.includes("restart");
+    const restart = recovered || plan.needs.includes("restart") || (entry?.ready && gate.api && deps.handover?.compatible &&
+      !await deps.handover.compatible(entry.listenPort ?? null, entry.generation, gate.api));
     if (restart || entry === undefined || !entry.ready) {
       await swap(restart ? "the core changed" : entry === undefined ? "no process is running" : "the process is not open yet", gate);
       return;
     }
+    const publishInPlace = async () => {
+      const files = deps.handover;
+      if (gate.api) await files?.record("preparing", entry.generation, gate);
+      if (!await publish(gate)) {
+        if (gate.api) await files?.record("cancelled", entry.generation, gate, "page publication failed");
+        return;
+      }
+      await files?.refresh?.();
+      if (gate.api && files) {
+        await files.probe(entry.listenPort ?? null, true, false, entry.generation);
+        await files.record("active", entry.generation, gate);
+      }
+    };
     if (!plan.needs.includes("reload")) {
-      if (await publish(gate)) await deps.handover?.refresh?.();
+      await publishInPlace();
       return;
     }
     if (changeBlocked("an extension change arrived")) return;
@@ -460,8 +479,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     if (result.type !== "reload-result") return;
     if (result.outcome === "reloaded") {
       deps.log(`pivot-supervisor: extensions reloaded in process ${entry.generation}`);
-      await publish(gate);
-      await deps.handover?.refresh?.();
+      await publishInPlace();
     } else if (result.outcome === "restart") await swap(`the extension change needs a new process (${result.detail ?? "no detail"})`, gate);
     else deps.logError(`pivot-supervisor: the extension reload failed; the previous extensions keep running (${result.detail ?? "no detail"})`);
   }

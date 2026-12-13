@@ -1,16 +1,22 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { copyFile, link, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm } from "node:fs/promises";
+import { copyFile, link, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
-// The console page is four files with fixed names (server/assets.ts) that the host reads from `packages/console/dist/`
-// on every request. The gate builds a change into a directory of its own, checks it whole, and only after every other
-// check has passed puts the four files into `dist/`, each by a write beside it and a rename onto it: the host reads
-// either the old file or the new one, never half of one, and a change that fails the gate never touches `dist/`.
-// (A reader can still pair a new `index.html` with the old `app.js` for the instant between two renames; the host sends
-// `no-cache`, so the tab's next load revalidates and settles on one build. A failure between the renames is undone.)
+/** Atomic pointer to the supervised build. Fixed names remain for older hosts and packaging. */
+export const ACTIVE_PAGE = ".active-page";
+
+/** The range of read and write contracts the page can use. Pre-versioned pages speak v1. */
+export function pageApi(html: string): readonly [number, number] {
+  if (!html.includes('name="pivot-api"')) return [1, 1];
+  const match = /<meta name="pivot-api" content="(\d+)-(\d+)"/.exec(html);
+  const min = Number(match?.[1]);
+  const max = Number(match?.[2]);
+  if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min < 1 || min > max) throw new Error("invalid Console API range");
+  return [min, max];
+}
 
 export const PAGE_FILES = ["app.js", "app.css", "diagram.js", "push.js", "manifest.webmanifest", "index.html"] as const;
 
@@ -104,6 +110,23 @@ function unlessMissing(error: NodeJS.ErrnoException): void {
   if (error.code !== "ENOENT") throw error;
 }
 
+async function archivePage(live: string, source: (name: string) => string, proof: Record<string, string>): Promise<string> {
+  const id = digest(JSON.stringify(PAGE_FILES.map((name) => proof[name])));
+  const archive = join(live, `.page-${id}`);
+  const temp = await mkdtemp(join(live, ".archive-"));
+  try {
+    for (const name of PAGE_FILES) await copyFile(source(name), join(temp, name));
+    await rename(temp, archive).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOTEMPTY" && error.code !== "EEXIST") throw error;
+    });
+    const hashes = await pageHashes(archive);
+    if (PAGE_FILES.some((name) => hashes[name] !== proof[name])) throw new Error("Console archive changed");
+    return id;
+  } finally {
+    await discardPage(temp);
+  }
+}
+
 /** The file operations a publish makes; a test passes ones that fail where it says. */
 export interface PageFs {
   copyFile(from: string, to: string): Promise<void>;
@@ -152,6 +175,10 @@ export async function publishPage(stagedDir: string, liveDir: string, fs: PageFs
         if (digest(await readFile(beside(name))) !== proof[name]) throw new Error(`page changed before publication: ${name}`);
       }
     }
+    if (proof) {
+      const id = await archivePage(liveDir, beside, proof);
+      await writeFile(beside(ACTIVE_PAGE), id, { flag: "wx" });
+    }
     await check?.();
     for (const name of PAGE_FILES) await settleBackup(fs, kept(name), live(name));
     for (const name of PAGE_FILES) {
@@ -161,6 +188,7 @@ export async function publishPage(stagedDir: string, liveDir: string, fs: PageFs
       await fs.rename(beside(name), live(name));
       replaced.push(name);
     }
+    if (proof) await fs.rename(beside(ACTIVE_PAGE), live(ACTIVE_PAGE));
   } catch (error) {
     // Best effort: a restore that fails must not hide the failure that started it, nor stop the files after it.
     for (const name of replaced.reverse()) {
@@ -175,6 +203,7 @@ export async function publishPage(stagedDir: string, liveDir: string, fs: PageFs
   } finally {
     // A file that could not be put back keeps its `.old` name, the one copy of the page that was live.
     await Promise.allSettled([
+      ...(proof ? [fs.rm(beside(ACTIVE_PAGE), { force: true })] : []),
       ...PAGE_FILES.flatMap((name) => [fs.rm(beside(name), { force: true }), ...(made.has(name) && !unrestoredBackups.has(kept(name)) ? [fs.rm(kept(name), { force: true })] : [])]),
       fs.rm(stagedDir, { recursive: true, force: true }),
     ]);

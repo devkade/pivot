@@ -3,5 +3,8 @@
 
 export function buildOfModuleUrl(url: string): string | undefined {
   const parsed = new URL(url);
-  return parsed.pathname.endsWith("/app.js") ? (parsed.searchParams.get("v") ?? undefined) : undefined;
+  if (!parsed.pathname.endsWith("/app.js")) return undefined;
+  const tag = parsed.searchParams.get("v");
+  const version = /^\/([a-f0-9]{64})\/app\.js$/.exec(parsed.pathname)?.[1];
+  return version && tag ? `${version}.${tag}` : tag ?? undefined;
 }

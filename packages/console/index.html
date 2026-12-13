@@ -4,7 +4,37 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <link rel="manifest" href="/manifest.webmanifest" />
+<meta name="pivot-api" content="1-1" />
 <title>Pivot</title>
+<script>
+// Run before the module so even a failed download can restore the tab's checkpoint.
+(() => {
+  const { previous, version, ...checkpoint } = history.state ?? {};
+  if (!/^\/[a-f0-9]{64}\/index\.html$/.test(location.pathname)) return;
+  const path = location.pathname;
+  const suffix = location.search + location.hash;
+  history.replaceState(checkpoint, "", "/" + suffix);
+  if (path !== `/${version}/index.html` || !/^[a-f0-9]{64}$/.test(previous)) return;
+  const timeout = setTimeout(rollback, 30000);
+  function rollback() {
+    clearTimeout(timeout);
+    window.removeEventListener("error", failed, true);
+    window.removeEventListener("pivot-ready", ready);
+    history.replaceState(checkpoint, "", `/${previous}/index.html${suffix}`);
+    location.reload();
+  }
+  function failed(event) {
+    if (event.target instanceof HTMLScriptElement || event.target instanceof HTMLLinkElement && event.target.rel === "stylesheet") rollback();
+  }
+  function ready() {
+    clearTimeout(timeout);
+    window.removeEventListener("error", failed, true);
+    sessionStorage.removeItem("pivot.failedPage");
+  }
+  window.addEventListener("error", failed, true);
+  window.addEventListener("pivot-ready", ready, { once: true });
+})();
+</script>
 </head>
 <body>
 <div id="root"></div>

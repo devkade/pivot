@@ -5,10 +5,10 @@ import { promisify } from "node:util";
 import { cp, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { get } from "node:http";
 import { join } from "node:path";
-import { digest } from "./console-page.ts";
+import { ACTIVE_PAGE, digest } from "./console-page.ts";
 import type { SupervisorDeps } from "./supervisor.ts";
 
-async function request(port: number, host: number, generation: number, path: string): Promise<Buffer> {
+async function request(port: number, host: number, generation: number, path: string): Promise<{ body: Buffer; api: number }> {
   return new Promise((resolve, reject) => {
     const req = get({ host: "127.0.0.1", port, path, agent: false, headers: { host: `127.0.0.1:${host}` }, signal: AbortSignal.timeout(5000) }, (response) => {
       const chunks: Buffer[] = [];
@@ -16,7 +16,7 @@ async function request(port: number, host: number, generation: number, path: str
       response.on("data", (data) => chunks.push(data));
       response.on("end", () => {
         if (response.statusCode !== 200 || response.headers["x-pivot-generation"] !== String(generation)) reject(new Error(`wrong generation or status for ${path}`));
-        else resolve(Buffer.concat(chunks));
+        else resolve({ body: Buffer.concat(chunks), api: Number(response.headers["x-pivot-contract"]) });
       });
     });
     req.on("error", reject);
@@ -92,6 +92,10 @@ export async function handoverFiles(repo: string, parent: string, version: strin
       const record = {
         requestId, target, time: Date.now(), stage, previousRoot: previous.root, candidateRoot: repo,
         generation, uiDigest: await ui(active.root), extensionVersion: active.extensionVersion,
+        uiVersion: port === undefined ? null : await readFile(join(active.root, "packages/console/dist", ACTIVE_PAGE), "utf8").catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "ENOENT") throw error;
+          return null;
+        }),
         failure: failure ?? null,
       };
       const temp = join(parent, `${randomUUID()}.tmp`);
@@ -104,13 +108,19 @@ export async function handoverFiles(repo: string, parent: string, version: strin
         await rm(retired.root, { recursive: true, force: true });
       }
     },
+    async compatible(privatePort, generation, [min]) {
+      if (port === undefined) return true;
+      if (!privatePort) return false;
+      const { api } = await request(privatePort, port, generation, "/app.js");
+      return min <= api;
+    },
     async probe(privatePort, publicPath, recovery, generation) {
       if (privatePort === null && port === undefined) return;
       if (!privatePort || !port) throw new Error("candidate server configuration changed");
       const endpoint = publicPath ? port : privatePort;
-      const health = await request(endpoint, port, generation, "/api/health");
+      const { body: health } = await request(endpoint, port, generation, "/api/health");
       if (!Array.isArray(JSON.parse(health.toString()).entries)) throw new Error("invalid health reply");
-      const asset = await request(endpoint, port, generation, "/app.js");
+      const { body: asset } = await request(endpoint, port, generation, "/app.js");
       const expected = recovery ? previous.root : publicPath && saved ? saved.root : repo;
       if (!asset.length || digest(asset) !== await ui(expected)) throw new Error("wrong Console bundle");
     },

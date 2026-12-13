@@ -1,3 +1,4 @@
+import { useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app.tsx";
 import { boot, reloadConsole } from "./boot.ts";
@@ -19,15 +20,21 @@ const saved = savedChoices(localStorage, { hash: location.hash, emptyWorkspace, 
 applyTheme(saved.theme ?? "system");
 const store = createStore(initialState(saved));
 const client = createClient({ fetch: (...args) => fetch(...args), EventSource, origin: location.origin });
-const actions = createActions({ store, client, storage: localStorage, drafts: sessionStorage, setTimeout: (fn, ms) => setTimeout(fn, ms), randomId: () => crypto.randomUUID(), copy: (text) => navigator.clipboard.writeText(text), reload: () => reloadConsole(store) });
+const actions = createActions({ store, client, storage: localStorage, drafts: sessionStorage, setTimeout: (fn, ms) => setTimeout(fn, ms), randomId: () => crypto.randomUUID(), copy: (text) => navigator.clipboard.writeText(text), reload: (version) => reloadConsole(store, version) });
 const console = { store, actions };
 
 await boot(console, resume);
 const rootElement = document.getElementById("root");
 if (rootElement === null) throw new Error("Missing console root");
 rootElement.className = "h-full";
+function Booted() {
+  useLayoutEffect(() => { window.dispatchEvent(new Event("pivot-ready")); }, []);
+  return null;
+}
+
 createRoot(rootElement).render(
   <ConsoleProvider value={console}>
     <App />
+    <Booted />
   </ConsoleProvider>,
 );

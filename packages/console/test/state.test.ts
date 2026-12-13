@@ -57,7 +57,7 @@ class FakeEventSource {
   }
 }
 
-type Answer = { status: number; body: unknown; etag?: string } | undefined;
+type Answer = { status: number; body: unknown; etag?: string; headers?: Record<string, string> } | undefined;
 // A route may answer later (a promise), as a slow server would.
 type Route = (call: Call) => Answer | Promise<Answer>;
 
@@ -88,7 +88,7 @@ function harness(route: Route = () => undefined, randomId = () => "m-1", stored 
       ok: answer.status < 400,
       status: answer.status,
       json: async () => answer.body,
-      headers: { get: (name: string) => (name.toLowerCase() === "etag" ? (answer.etag ?? null) : null) },
+      headers: { get: (name: string) => (name.toLowerCase() === "etag" ? (answer.etag ?? null) : answer.headers?.[name] ?? null) },
     };
   };
   const client = createClient({ fetch: fetch as never, EventSource: FakeEventSource as never, origin: "http://console.test" });
@@ -959,6 +959,29 @@ test("a page reloads itself when the host serves a new build, and not for the bu
   assert.equal(reloads.count, 0, "a changed id waits for a second read: a build being written is not a finished one");
   await actions.refreshBuild();
   assert.equal(reloads.count, 1, "a rebuilt bundle that held reloads the page");
+});
+
+test("only two consecutive compatible active digests can navigate a versioned tab once", async () => {
+  const version = "a".repeat(64);
+  const digest = "b".repeat(43);
+  const headers: Record<string, string> = {};
+  const { actions, reloads } = harness(() => ({ status: 200, body: null, etag: `"${digest}"`, headers }), undefined, undefined,
+    () => buildOfModuleUrl(`http://console.test/${"c".repeat(64)}/app.js?v=${digest}`));
+  await actions.baselineBuild();
+  const twice = async () => { await actions.refreshBuild(); await actions.refreshBuild(); };
+  await twice();
+  headers["x-pivot-page"] = `${version}.${digest}`;
+  headers["x-pivot-api"] = "1/2-3";
+  await twice();
+  headers["x-pivot-api"] = "2/2-3";
+  await actions.refreshBuild();
+  headers["x-pivot-page"] = `${version}.${"d".repeat(43)}`;
+  await twice();
+  headers["x-pivot-page"] = `${version}.${digest}`;
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0);
+  await Promise.all([actions.refreshBuild(), actions.refreshBuild()]);
+  assert.equal(reloads.count, 1);
 });
 
 test("the baseline is the bundle the page is running, so a rebuild before the first check is still a change", async () => {

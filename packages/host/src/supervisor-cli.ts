@@ -1,10 +1,11 @@
 import { execFile, fork } from "node:child_process";
-import { existsSync, readFileSync, watch } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, watch, type FSWatcher } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gitIn } from "./panels/update-check.ts";
 import { discard, owned, registerWatcher, stageRoot, withLease } from "./update/journal.ts";
-import { checkCandidate, checkRange, loadCandidate, publishVerified, verifiedPage } from "./update/stage.ts";
+import { pageApi } from "./console-page.ts";
+import { checkCandidate, checkPage, checkRange, loadCandidate, publishVerified, verifiedPage } from "./update/stage.ts";
 import { installOwedNow } from "./update/plan.ts";
 import { logRotationOf, rotateLog } from "./log-rotate.ts";
 import { CONFIG_PATH, LOG_DIR, SUPERVISOR_PAUSE_PATH, UPDATE_HOLD_PATH } from "./paths.ts";
@@ -175,6 +176,7 @@ async function gate(build = true, reason = "") {
       return result;
     }
     const page = job ? job.page : build ? await verifiedPage(root, REPO, target) : undefined;
+    const api = page && pageApi(readFileSync(join(await checkPage(root, source, target, page), "index.html"), "utf8"));
     if (job) {
       await withLease(git, Date.now, async (check) => {
         await checkCandidate(root, job);
@@ -196,7 +198,7 @@ async function gate(build = true, reason = "") {
       });
     }
     return {
-      ok: true, output: "", target, ...(job && { requestId: job.id }),
+      ok: true, output: "", target, ...(api && { api }), ...(job && { requestId: job.id }),
       ...(cleanup && { discard: cleanup }),
       async publish(stillCurrent: () => boolean) {
         await withLease(git, Date.now, async (assertOwner) => {
@@ -236,6 +238,10 @@ const supervisor = createSupervisor({
       if (!files) throw new Error("no saved generation");
       await files.record(...args);
     },
+    async compatible(...args) {
+      if (!files?.compatible) throw new Error("no saved generation");
+      return files.compatible(...args);
+    },
     async probe(...args) {
       if (!files) throw new Error("no saved generation");
       await files.probe(...args);
@@ -252,9 +258,7 @@ const supervisor = createSupervisor({
   logError: (line) => console.error(stamp(line)),
 });
 
-const watcher = installed ? undefined : watch(REPO, { recursive: true }, (_event, file) => {
-  if (!file) return;
-  const path = relative(REPO, join(REPO, file.toString())).split(sep).join("/");
+function changed(path: string) {
   const target = ownChanges.get(path);
   if (!target) supervisor.changed(path);
   else void Promise.resolve(merging).then(() => Promise.all([head(), git("status", "--porcelain", "--", path)])).then(([current, status]) => {
@@ -263,7 +267,53 @@ const watcher = installed ? undefined : watch(REPO, { recursive: true }, (_event
       supervisor.changed(path);
     }
   }, () => supervisor.changed(path));
+}
+
+// On macOS a recursive directory watch can report replacements but miss writes to an existing
+// inode. Watch Console inputs directly too. A replacement rebinds the watch to the new inode.
+const inputs = new Map<string, { watcher: FSWatcher; inode: number; modified: number }>();
+function consoleInput(path: string): boolean {
+  const file = join(REPO, path);
+  const previous = inputs.get(path);
+  const stat = lstatSync(file, { throwIfNoEntry: false });
+  if (previous && stat?.ino === previous.inode) {
+    if (previous.modified === stat.mtimeMs) return false;
+    previous.modified = stat.mtimeMs;
+    return true;
+  }
+  previous?.watcher.close();
+  inputs.delete(path);
+  if (stat?.isFile()) {
+    const watcher = watch(file, () => observe(path));
+    inputs.set(path, { watcher, inode: stat.ino, modified: stat.mtimeMs });
+    watcher.on("error", () => {
+      if (inputs.get(path)?.watcher === watcher) inputs.delete(path);
+      watcher.close();
+    });
+  }
+  return true;
+}
+
+const direct = !installed && process.platform === "darwin";
+function observe(path: string, initial = false) {
+  if (direct && /^packages\/console\/(src\/|public\/|index\.html$|vite\.config\.ts$)/.test(path)) {
+    try {
+      if (!consoleInput(path)) return;
+    } catch (error) {
+      console.error(stamp(`pivot-supervisor: cannot watch ${path} directly (${String(error)})`));
+    }
+  }
+  if (!initial) changed(path);
+}
+const watcher = installed ? undefined : watch(REPO, { recursive: true }, (_event, file) => {
+  if (file) observe(relative(REPO, join(REPO, file.toString())).split(sep).join("/"));
 });
+if (direct) {
+  for (const dir of ["packages/console/src", "packages/console/public"]) {
+    if (existsSync(join(REPO, dir))) for (const name of readdirSync(join(REPO, dir), { recursive: true })) observe(`${dir}/${name}`, true);
+  }
+  for (const name of ["index.html", "vite.config.ts"]) observe(`packages/console/${name}`, true);
+}
 watcher?.on("error", (error) => console.error(stamp(`pivot-supervisor: the file watcher failed (${error.name}); changes are no longer applied`)));
 
 let stopping = false;
@@ -272,6 +322,7 @@ async function shutdown(signal: string): Promise<void> {
   stopping = true;
   console.log(stamp(`pivot-supervisor: ${signal}, closing`));
   watcher?.close();
+  for (const input of inputs.values()) input.watcher.close();
   await supervisor.stop();
   await tailnet?.close();
   await proxy?.close();

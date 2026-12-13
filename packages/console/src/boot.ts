@@ -19,8 +19,21 @@ function savePlace(store: Console["store"]): boolean {
 }
 
 /** An automatic replacement needs a successful checkpoint before navigation starts. */
-export function reloadConsole(store: Console["store"]): void {
-  if (savePlace(store)) location.reload();
+export function reloadConsole(store: Console["store"], version?: string): boolean {
+  if (version) {
+    try {
+      if (sessionStorage.getItem("pivot.failedPage") === version) return false;
+      if (!savePlace(store)) return false;
+      const previous = new URL(import.meta.url).pathname.split("/")[1];
+      const state = { ...history.state, previous, version };
+      sessionStorage.setItem("pivot.failedPage", version);
+      history.replaceState(state, "", `/${version}/index.html${location.search}${location.hash}`);
+    } catch {
+      return false;
+    }
+  } else if (!savePlace(store)) return false;
+  location.reload();
+  return true;
 }
 
 export async function boot({ store, actions }: Console, resume?: ReturnType<typeof resumeSnapshot>): Promise<void> {

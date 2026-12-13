@@ -1,13 +1,11 @@
-import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
 import type { Models } from "@earendil-works/pi-ai";
 import type { ImageLimits, ImageProcessor } from "@earendil-works/pi-durable/tools";
 import { CoreError, type ConsoleCore, type ConversationRef } from "@pivot/core";
 import { IMAGE_REQUEST_MAX_BYTES, WEBHOOK_BODY_BYTES, WEBHOOK_MAX_HEADERS, type EntryId, type WebhookAPI, type WebhookTrigger } from "@pivot/extension-api";
 import { admit, allowed, type Door, type Headers } from "./admit.ts";
-import { assetOf, assetReply, buildIdOf } from "./assets.ts";
+import { assetOf, CONSOLE_API, readAsset } from "./assets.ts";
 import { handle, type HandleDeps, type ServerIdentity } from "./handle.ts";
 import type { EntriesPanel } from "../panels/entries-panel.ts";
 import type { InputPanel } from "../panels/input-panel.ts";
@@ -176,24 +174,11 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
   };
   let streams = 0;
 
-  // The page names the bundle that came with it, as `/app.js?v=<digest>`: a console then knows which build it is
-  // running from its own module URL, with no request and whatever its HTTP cache answers (`build.ts` in the console).
-  const namedPage = async (dir: string, body: Buffer): Promise<Buffer> => {
-    try {
-      const id = buildIdOf(await readFile(join(dir, "app.js")));
-      return Buffer.from(body.toString("utf8").replace(/(<script[^>]*\ssrc="\/app\.js)"/, `$1?v=${id}"`));
-    } catch {
-      return body;
-    }
-  };
-
   const serveAsset = async (req: IncomingMessage, res: ServerResponse, name: string): Promise<void> => {
     const asset = options.staticDir === undefined ? undefined : assetOf(name);
     if (asset === undefined) return sendError(res, { code: "not_found", message: "no such route" });
     try {
-      const body = await readFile(join(options.staticDir!, asset.name));
-      const page = asset.name === "index.html" ? await namedPage(options.staticDir!, body) : body;
-      const reply = assetReply(asset, page, req.headers["if-none-match"]);
+      const reply = await readAsset(options.staticDir!, asset, req.headers["if-none-match"]);
       res.writeHead(reply.status, reply.headers).end(reply.body);
     } catch {
       sendError(res, { code: "not_found", message: `no static file ${asset.name}` });
@@ -273,6 +258,7 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
         const url = new URL(req.url ?? "/", "http://localhost");
         const admission = admit(headersOf(req), door);
         if (admission.kind === "refused") return void sendError(res, { code: "forbidden", message: admission.why });
+        res.setHeader("x-pivot-contract", String(CONSOLE_API));
         if (options.generation !== undefined) res.setHeader("x-pivot-generation", String(options.generation));
         if (options.accepting && !options.accepting() && !(req.method === "GET" && (url.pathname === "/api/health" || assetOf(url.pathname.slice(1))))) {
           res.setHeader("retry-after", "1");

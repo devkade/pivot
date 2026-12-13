@@ -36,6 +36,7 @@ const prepared = await preparePivotHost({
   messengers: [],
   builtinExecutor: { workRoot: join(dir, "work"), agentHome: join(dir, "home") },
   server: {
+    staticDir: join(dir, "dist"),
     identity: { instance: name, home: dir, defaultHome: false },
     door: { kind: "loopback", port: Number(process.env.PIVOT_PUBLIC_PORT) },
   },
