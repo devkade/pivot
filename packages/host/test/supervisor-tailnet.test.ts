@@ -17,7 +17,7 @@ const DNS = "fox.tailnet-abc.ts.net";
 const LOGIN = "alice@example.com";
 
 const FAKE_TAILSCALE = `#!/usr/bin/env node
-import { readFileSync, writeFileSync, appendFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync, appendFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 const dir = dirname(fileURLToPath(import.meta.url));
@@ -48,7 +48,9 @@ if (args[0] === "serve") {
     control.serve.Web[authority] = { Handlers: { "/": { Proxy: args.at(-1) } } };
     control.serve.TCP[port] = { HTTPS: true };
   }
-  writeFileSync(controlPath, JSON.stringify(control));
+  const next = controlPath + "." + process.pid;
+  writeFileSync(next, JSON.stringify(control));
+  renameSync(next, controlPath);
   process.exit(0);
 }
 process.exit(1);
