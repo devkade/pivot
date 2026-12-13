@@ -8,6 +8,7 @@ import { compile } from "@earendil-works/pi-schema";
 import { BUNDLED_ENTRIES, DEFAULT_AGENT_ENTRIES, packageIdentity } from "../agent-entries.ts";
 import { composeFromConfig, type Composed } from "../compose.ts";
 import { loadConfigSnapshot, type LoadedConfig } from "../config.ts";
+import { ConfigError } from "../config-error.ts";
 import { AGENT_DIR } from "../paths.ts";
 import { SettingsRefused, type SettingsFile } from "../settings-file.ts";
 
@@ -27,6 +28,7 @@ interface EntryRow {
   // True when the settings file names no such entry and the host supplies it (agent-entries.ts).
   readonly builtin: boolean;
   readonly setup?: "messenger" | "notify";
+  // For notify setup, absent means discovery failed. An empty list means no channel is enabled.
   readonly channels?: readonly string[];
 }
 
@@ -103,14 +105,19 @@ export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
     });
     if (!includeSetup) return result;
     const packages = new Set(loaded.map((entry) => packageIdentity(entry.packageName)));
-    // Only composition knows the effective attach points when a package omits `provides`.
-    const composed = deps.compose?.(config) ?? composeFromConfig({ config, agentDir: AGENT_DIR });
-    const channels = [...composed.channels.keys()];
+    // A file edited outside the panel can have a broken reference. Keep its toggles usable for repair.
+    let channels: readonly string[] | undefined;
+    try {
+      const composed = deps.compose?.(config) ?? composeFromConfig({ config, agentDir: AGENT_DIR });
+      channels = [...composed.channels.keys()];
+    } catch (error) {
+      if (!(error instanceof ConfigError)) throw error;
+    }
     for (const [base, item] of Object.entries(BUNDLED_ENTRIES)) {
       if (!("setup" in item) || packages.has(packageIdentity(item.package))) continue;
       let id = base;
       for (let suffix = 2; Object.hasOwn(configured, id); suffix++) id = `${base}-${suffix}`;
-      result.push({ id, ...item, enabled: false, builtin: true, scopes: [], ...(item.setup === "notify" ? { channels } : {}) });
+      result.push({ id, ...item, enabled: false, builtin: true, scopes: [], ...(item.setup === "notify" && channels !== undefined ? { channels } : {}) });
     }
     return result;
   }
@@ -132,7 +139,8 @@ export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
     if (current === undefined) {
       if (request.enabled !== true) return { entry: before, applied: "unchanged" };
       if (before.setup === "messenger") throw new EntryChangeError("invalid_input", "run messenger setup first");
-      const channels = before.channels ?? [];
+      const channels = before.channels;
+      if (!channels) throw new EntryChangeError("invalid_input", "repair the extension configuration before selecting a notification channel");
       const notify = request.notify ?? (channels.length === 1 ? channels[0] : undefined);
       if (notify === undefined || !channels.includes(notify)) throw new EntryChangeError("invalid_input", "select an enabled messenger channel");
       current = { package: before.package, settings: { notify } };
