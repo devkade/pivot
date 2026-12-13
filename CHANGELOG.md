@@ -86,6 +86,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Bash reports `(no output, exit 1)` with the actual exit code when a command fails silently. This keeps an empty error result from blocking later messages in the conversation. Silent successes show `(no output)`.
 - “Apply after work” restarts once working Tickets and Main compaction finish. If Pivot cannot check the work,
   the update panel explains why and lets you retry.
 - Withdrawing or editing a queued follow-up leaves the Report unanswered. A Report can retry loading older history,

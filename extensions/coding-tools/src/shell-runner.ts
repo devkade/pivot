@@ -149,6 +149,26 @@ const parameters = obj(
   { open: true },
 );
 
+function bashText(text: string, code: number): string {
+  if (text.trim() !== "") return text;
+  return code === 0 ? "(no output)" : `(no output, exit ${code})`;
+}
+
+/** Durable's plain bash normally leaves the model text implicit in the streamed output. */
+export function plainBash(plain: ToolRegistration): ToolRegistration {
+  return {
+    ...plain,
+    async execute(args, api, context) {
+      const result = await plain.execute(args, api, context);
+      if (result.kind !== undefined || result.output !== undefined) return result;
+      const data = result.structuredOutput;
+      if (!data || typeof data !== "object" || Array.isArray(data) || typeof data.output !== "string" || typeof data.exitCode !== "number") return result;
+      const text = bashText(data.output, data.exitCode);
+      return text === data.output ? result : { ...result, output: [{ type: "text", text }] };
+    },
+  };
+}
+
 /**
  * The `bash` tool of every Pivot role. `plain` is Durable's own bash, which still serves a conversation outside Pivot
  * (no core to own a job there).
@@ -246,7 +266,7 @@ async function follow(
   await remove(job);
   const retained = api.retainedOutput();
   const result: ToolExecutionResult = {
-    output: [{ type: "text", text: retained.text }],
+    output: [{ type: "text", text: bashText(retained.text, code) }],
     structuredOutput: { output: retained.text, truncated: output.truncated() || retained.truncated, exitCode: code },
     ...(code === 0 ? {} : { isError: true as const }),
   };
