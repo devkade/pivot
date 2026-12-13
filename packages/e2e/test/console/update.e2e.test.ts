@@ -110,6 +110,18 @@ test("desktop: the chip counts the commits behind, and its popover lists what a 
   }
 });
 
+test("Apply sends the full checkout range displayed by this tab", async () => {
+  const { page, close } = await withChip(BEHIND, DESKTOP);
+  try {
+    await openPopover(page, ".tabbar");
+    const request = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/update"));
+    await page.locator(".update-popover").getByRole("button", { name: "업데이트", exact: true }).click();
+    assert.deepEqual((await request).postDataJSON(), { action: "apply", base: "a".repeat(40), target: "b".repeat(40) });
+  } finally {
+    await close();
+  }
+});
+
 for (const viewport of [DESKTOP, PHONE]) {
   test(`${viewport.width}px: a prepared update asks only when to restart and sends the chosen action`, async () => {
     const { page, close } = await withChip(PREPARED, viewport);
