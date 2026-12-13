@@ -91,7 +91,7 @@ describe("B2: a fire whose commit failed is repeated, with the same key", () => 
     const failing = { ...running.recorder.context.store, commit: async () => Promise.reject(new Error("store is closed")) };
     const original = running.recorder.context.store;
     (running.recorder.context as { store: typeof original }).store = failing as never;
-    await running.schedule.sweep();
+    assert.equal((await running.schedule.sweep()).status, "store-failed");
     (running.recorder.context as { store: typeof original }).store = original;
     // The next look finds the same slot still due and fires it again, under the same id: the core records one.
     running.clock.advance(10_000);
