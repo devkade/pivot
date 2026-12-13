@@ -31,6 +31,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
   (`report-language.test.ts`).
 - The update chip's popover closes when a person clicks anywhere else on the page, or presses Escape, instead of only from
   its own summary; a click inside it still keeps it open (`packages/e2e/test/console/update.e2e.test.ts`).
+- A person's own message can join a turn that is already going instead of waiting for it: `input.mode` in the settings
+  file is `queue` (wait for the run to end, the default and what every message did before) or `steer` (be read at that
+  run's next tool boundary, so the words change the course of the run being watched), the Settings page's Input section
+  writes the same key and applies it without a restart, and the choice reaches the Main Session and a Ticket's Executor
+  alike. A delivery to an Executor carries the mode in `Delivery.whenBusy` of the extension API, so an Executor that owns
+  a Durable conversation hands it to `submit` rather than deciding for the person
+  (`packages/core/test/input-mode.test.ts`, `packages/host/test/input-panel.test.ts`).
 
 ## 0.4.3 — 2026-12-13
 
