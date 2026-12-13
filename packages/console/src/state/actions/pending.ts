@@ -107,7 +107,7 @@ export function pendingActions(ctx: Context) {
         return false;
       }
       if (!outcome.row) return false;
-      const existing = ctx.storage.getItem(draftKey(composer)) ?? "";
+      const existing = ctx.drafts.getItem(draftKey(composer)) ?? "";
       let recalled = outcome.row.text;
       if (outcome.row.images?.length) {
         const kept = state.attachments.get(key) ?? [];
@@ -118,8 +118,8 @@ export function pendingActions(ctx: Context) {
         store.emit("composer", key);
       }
       const merged = existing === "" ? recalled : `${existing}\n${recalled}`;
-      if (merged === "") ctx.storage.removeItem(draftKey(composer));
-      else ctx.storage.setItem(draftKey(composer), merged);
+      if (merged === "") ctx.drafts.removeItem(draftKey(composer));
+      else ctx.drafts.setItem(draftKey(composer), merged);
       // The composer reloads its draft on this topic and takes the focus, so the person edits what they just recalled.
       store.emit("compose", key);
       announce(ctx, "대기 중인 메시지를 입력창으로 가져왔습니다");

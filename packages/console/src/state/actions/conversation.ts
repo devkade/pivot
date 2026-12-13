@@ -106,7 +106,7 @@ function command(ctx: Context, view: View, text: string, parsed: Exclude<ReturnT
   setError(ctx, view, undefined);
   // The rows the same view draws, folded the same way: what a slash command placed after a row is found by that row's key.
   const after = buildRows(entriesOfView(ctx.state, view), { groups: view.kind === "main" }).rows.at(-1)?.key;
-  if (ctx.storage.getItem(draftKey(view)) === text) ctx.storage.removeItem(draftKey(view));
+  if (ctx.drafts.getItem(draftKey(view)) === text) ctx.drafts.removeItem(draftKey(view));
   ctx.store.emit("sent", viewKey(view));
   echoCount += 1;
   void parsed.command.run(ctx, view, parsed.args, { id: `echo-${echoCount}`, after, typed: text.trim() });
@@ -186,7 +186,7 @@ async function send(ctx: Context, view: View, text: string, options: { readonly 
     clearPastes(ctx, key, pastes);
     if (conversation.working === sending) conversation.working = { kind: "waiting", since: sending.since };
     if (toExecutor && storage.getItem(retryKey) === `${clientMessageId}\n${sent}`) storage.removeItem(retryKey);
-    if (attached.length === 0 && storage.getItem(draftKey(view)) === text) storage.removeItem(draftKey(view));
+    if (attached.length === 0 && ctx.drafts.getItem(draftKey(view)) === text) ctx.drafts.removeItem(draftKey(view));
     // A message to Main from a Report the person opened is the reply the Report was waiting for.
     if (reply !== undefined) replyHandled(ctx, reply);
     // The Report stays where that answer was written from, so another instruction can follow it (frame.ts).
@@ -269,7 +269,7 @@ async function stopTicket(ctx: Context, view: View & { kind: "ticket" }): Promis
 }
 
 export function conversationActions(ctx: Context) {
-  const { state, storage, store } = ctx;
+  const { state, store } = ctx;
   return {
     send: (view: View, text: string, options?: { readonly mode?: MessageChoice }) => send(ctx, view, text, options),
     loadOlder: (view: View) => loadOlder(ctx, view),
@@ -281,13 +281,13 @@ export function conversationActions(ctx: Context) {
       state.targets.set(viewKey(view), targetOf(state, view) === "ticket" ? "main" : "ticket");
       store.emit("composer", viewKey(view));
     },
-    draftOf: (view: View): string => storage.getItem(draftKey(view)) ?? "",
+    draftOf: (view: View): string => ctx.drafts.getItem(draftKey(view)) ?? "",
     /** What a part found wrong with what it was handed, said under the composer: a paste it cannot take, a message it cannot
      * send. The next send clears it. */
     setComposerError: (view: View, text: string | undefined) => setError(ctx, view, text),
     setDraft(view: View, text: string) {
-      if (text === "") storage.removeItem(draftKey(view));
-      else storage.setItem(draftKey(view), text);
+      if (text === "") ctx.drafts.removeItem(draftKey(view));
+      else ctx.drafts.setItem(draftKey(view), text);
     },
   };
 }

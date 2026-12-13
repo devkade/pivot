@@ -82,7 +82,7 @@ async function sendAnswer(ctx: Context, view: View, text: string, mode?: Message
     ctx.storage.removeItem(retryKey);
     if (ctx.state.answerChoices.get(choiceKey) === choice) ctx.state.answerChoices.delete(choiceKey);
     ctx.state.answerTargets.delete(ticket.ticketId);
-    if (ctx.storage.getItem(draftKey(view)) === text) ctx.storage.removeItem(draftKey(view));
+    if (ctx.drafts.getItem(draftKey(view)) === text) ctx.drafts.removeItem(draftKey(view));
     ctx.store.emit("sent", key);
     return true;
   } catch (error) {
