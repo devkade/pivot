@@ -151,6 +151,35 @@ test("an apply pulls, installs what the lock needs, builds the page and leaves t
   assert.equal((await one.panel.read()).behind, 0);
 });
 
+function approval(state: UpdateState) {
+  const base = state.versions.installed?.commit;
+  const target = state.versions.newest?.commit;
+  assert.ok(base && target);
+  return { kind: "apply", base, target } as const;
+}
+
+test("a second tab cannot approve its newer target for a stale tab", async () => {
+  const { seed, clone } = world();
+  let now = Date.now();
+  const one = createUpdatePanel({ root: clone, now: () => now });
+  commit(seed, "first", { "docs/one.md": "one" });
+  git(seed, "push", "-q", "origin", "dev");
+  const first = approval(await one.read());
+  commit(seed, "second", { "docs/two.md": "two" });
+  git(seed, "push", "-q", "origin", "dev");
+  now += 2 * 60 * 60_000;
+  const second = approval(await one.read());
+  assert.notEqual(first.target, second.target);
+  assert.equal((await one.act(first)).result, "refused");
+  assert.equal((await one.act({ kind: "apply" })).result, "refused");
+  const staleBase = { ...second, base: first.target };
+  assert.equal((await one.act(staleBase)).result, "refused");
+  assert.equal(git(clone, "rev-parse", "HEAD"), first.base);
+  assert.equal((await one.act(second)).result, "started");
+  assert.equal((await settled(one)).prepare?.phase, "prepared");
+  assert.equal(git(clone, "rev-parse", "HEAD"), second.target);
+});
+
 test("a count that expires during the press cannot replace the displayed target", async () => {
   const { seed, clone } = world();
   let now = Date.now();
