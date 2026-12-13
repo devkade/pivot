@@ -171,7 +171,6 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
 
   let prepare: UpdatePrepareState | undefined;
   let applying = false;
-  let waiting = false;
   let closed = false;
   // Once an apply has moved the tree, this process owes it an activation: the marker stays for every later failure too, so
   // a retry that fails before it touches anything cannot unlock a checkout the running generation is already behind.
@@ -187,21 +186,29 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     return { ...state, prepare: record(state) };
   }
 
-  /** What the next read says a restart would be for: the prepared update, or code on disk the process has not loaded. */
-  async function restartWanted(state: UpdateState): Promise<boolean> {
-    return prepare?.phase === "prepared" || state.restartNeeded;
-  }
+  const stale = (intent: number): boolean => closed || intent !== restartIntent;
+  const manual = "supervisor 없이 실행 중인 경우 Pivot을 직접 재시작하세요";
 
-  /**
-   * Asks the supervisor for the new process. The marker comes down first, or the supervisor refuses the swap it was asked
-   * for; and it goes back up when no supervisor took the request, so the marker still means "this tree waits for a person".
-   */
-  async function requestRestart(reason: string, channel: UpdateChannel): Promise<boolean> {
-    if (options.swap === undefined) return false;
-    await options.hold?.clear();
-    if (options.swap(reason)) return true;
-    await options.hold?.set(`an update to ${channel} waits for a restart`);
-    return false;
+  async function requestRestart(channel: UpdateChannel, intent: number): Promise<UpdateReply> {
+    if (!options.swap) return { result: "refused", detail: manual };
+    let detail = `재시작 요청이 거절됐습니다. ${manual}`;
+    try {
+      await options.hold?.clear();
+      if (stale(intent)) return { result: "canceled" };
+      if (options.swap(reasonOf())) {
+        markRestart("now", channel);
+        return { result: "restarting" };
+      }
+      await options.hold?.set(`an update to ${channel} waits for a restart`);
+    } catch (error) {
+      detail = `재시작 요청에 실패했습니다: ${messageOf(error)}`;
+    }
+    if (stale(intent)) return { result: "canceled" };
+    if (prepare?.restart) {
+      const { restart, ...base } = prepare;
+      prepare = { ...base, error: detail };
+    }
+    return { result: "refused", detail };
   }
 
   // A restart is a fact about the prepared update (or about code on disk the process has not loaded); the record keeps
@@ -210,7 +217,8 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     // A restart of code this process never prepared carries no prepared update with it: its own phase keeps the chip from
     // claiming an update was installed.
     const base = prepare === undefined || prepare.phase === "idle" ? { phase: "restarting" as const, channel, did: [], at: now() } : prepare;
-    prepare = { ...base, restart: { when, requestedAt: now(), ...(waitingFor === undefined ? {} : { waiting: waitingFor }) } };
+    const { error, ...ready } = base;
+    prepare = { ...ready, restart: { when, requestedAt: now(), ...(waitingFor === undefined ? {} : { waiting: waitingFor }) } };
   }
 
   async function applyCheckout(state: UpdateState): Promise<void> {
@@ -222,7 +230,7 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       const common = (await git("rev-parse", "--path-format=absolute", "--git-common-dir")).trim();
       lock = await takeUpdateLock(updateLockPath(common), now());
       if (!lock.taken) throw new Error("다른 Pivot이 같은 checkout을 만지고 있습니다. 잠시 뒤 다시 시도하세요");
-      beat = setInterval(() => void lock?.refresh(), LOCK_REFRESH_MS);
+      beat = setInterval(() => void lock?.refresh(now()), LOCK_REFRESH_MS);
       beat.unref();
       // The marker goes down before anything writes: the supervisor watches this tree, and the pull's own files are not a
       // change a person chose to apply.
@@ -296,59 +304,50 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
    * nothing, and so does one whose host is closing.
    */
   async function waitForWork(channel: UpdateChannel, intent: number): Promise<void> {
-    const stale = (): boolean => closed || intent !== restartIntent;
-    waiting = true;
-    try {
-      while (!stale()) {
-        await delay(everyMs);
-        if (stale()) return;
-        // What cannot be read cannot be called idle: a failed probe keeps waiting with its words rather than restarting
-        // in the middle of work nobody measured.
-        const busy = await options.busy?.().catch((error: unknown) => `작업 상태를 읽지 못했습니다: ${messageOf(error)}`);
-        if (busy !== undefined) {
-          if (prepare?.restart !== undefined) prepare = { ...prepare, restart: { ...prepare.restart, waiting: busy } };
-          continue;
-        }
-        if (stale()) return;
-        markRestart("after-work", channel);
-        await requestRestart(reasonOf(), channel);
+    while (!stale(intent)) {
+      await delay(everyMs);
+      if (stale(intent)) return;
+      const busy = await workInProgress();
+      if (stale(intent)) return;
+      if (busy === undefined) {
+        await requestRestart(channel, intent);
         return;
       }
-    } finally {
-      waiting = false;
+      if (prepare?.restart) prepare = { ...prepare, restart: { ...prepare.restart, waiting: busy } };
     }
+  }
+
+  async function workInProgress(): Promise<string | undefined> {
+    return options.busy?.().catch((error: unknown) => `작업 상태를 읽지 못했습니다: ${messageOf(error)}`);
   }
 
   async function act(action: UpdateAction): Promise<UpdateReply> {
     if (closed) return { result: "refused", detail: "the host is closing" };
-    const state = await read();
     if (action.kind === "cancel") {
-      // The queued intent dies here, before anything is awaited, so no waiter can act on it afterwards.
       restartIntent += 1;
-      await options.hold?.clear();
       prepare = undefined;
       moved = false;
+      await options.hold?.clear();
       return { result: "canceled" };
     }
+    const generation = restartIntent;
+    const state = await read();
     if (action.kind === "restart") {
-      if (!(await restartWanted(state))) return { result: "refused", detail: "재시작할 업데이트가 없습니다" };
+      if (stale(generation)) return { result: "canceled" };
+      if (prepare?.phase !== "prepared" && !state.restartNeeded) return { result: "refused", detail: "재시작할 업데이트가 없습니다" };
       if (prepare?.restart?.when === "now") return { result: "restarting" };
-      const reason = reasonOf();
+      if (!options.swap) return { result: "refused", detail: manual };
+      const intent = ++restartIntent;
       if (action.when === "after-work") {
-        const busy = await options.busy?.().catch((error: unknown) => `작업 상태를 읽지 못했습니다: ${messageOf(error)}`);
+        const busy = await workInProgress();
+        if (stale(intent)) return { result: "canceled" };
         if (busy !== undefined) {
-          restartIntent += 1;
           markRestart("after-work", state.channel, busy);
-          if (!waiting) void waitForWork(state.channel, restartIntent);
+          void waitForWork(state.channel, intent);
           return { result: "queued", detail: busy };
         }
       }
-      restartIntent += 1;
-      if (!(await requestRestart(reason, state.channel))) {
-        return { result: "refused", detail: "이 Pivot은 supervisor 없이 실행 중이라 스스로 재시작할 수 없습니다" };
-      }
-      markRestart("now", state.channel);
-      return { result: "restarting" };
+      return requestRestart(state.channel, intent);
     }
 
     // apply
@@ -357,7 +356,10 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     if (state.kind === "release") {
       if (options.releaseUpdate === undefined) return { result: "refused", detail: "릴리스 업데이트를 시작할 수 없습니다" };
       prepare = { phase: "preparing", channel: state.channel, at: now(), did: [] };
-      return options.releaseUpdate();
+      const attempt = prepare;
+      const reply = await options.releaseUpdate().catch((error: unknown): UpdateReply => ({ result: "refused", detail: messageOf(error) }));
+      if (reply.result === "refused" && prepare === attempt) prepare = undefined;
+      return reply;
     }
     if (state.kind !== "checkout") return { result: "refused", detail: "이 트리에서는 업데이트할 수 없습니다" };
     if (state.block !== undefined) return { result: "refused", detail: BLOCK_TEXT[state.block] };
@@ -375,7 +377,7 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       restartIntent += 1;
       // A queued restart that never ran must not outlive the process that queued it: the next boot starts on what is on
       // disk, and the marker would only keep the supervisor from applying anything.
-      if (waiting) await options.hold?.clear();
+      if (prepare?.restart?.when === "after-work") await options.hold?.clear();
     },
   };
 }

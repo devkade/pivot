@@ -46,13 +46,13 @@ test("only one contender takes an expired lock and its predecessor cannot renew 
   const at = start + 601_000;
   const contenders = await Promise.all(Array.from({ length: 8 }, () => takeUpdateLock(path, at)));
   assert.equal(contenders.filter((lock) => lock.taken).length, 1);
-  await old.refresh();
+  await old.refresh(at + 590_000);
   assert.equal((await takeUpdateLock(path, at + 1)).taken, false);
   await old.release();
   assert.equal((await takeUpdateLock(path, at + 2)).taken, false);
+  const next = await takeUpdateLock(path, at + 601_000);
+  assert.ok(next.taken, "the former owner did not extend the replacement lease");
   await Promise.all(contenders.map((lock) => lock.release()));
-  const next = await takeUpdateLock(path, at + 3);
-  assert.ok(next.taken);
   await next.release();
 });
 
