@@ -178,6 +178,13 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
   // Every cancel and every new request replaces the queued intent, so a waiter that wakes up late cannot act on an
   // instruction a person has already taken back.
   let restartIntent = 0;
+  // A cancellation must clear the marker after any in-flight restoration, before a newer apply takes it.
+  let marker = Promise.resolve();
+  function changeMarker(reason?: string): Promise<void> {
+    const next = marker.then(() => reason === undefined ? options.hold?.clear() : options.hold?.set(reason));
+    marker = next.catch(() => undefined);
+    return next;
+  }
 
   const record = (state: UpdateState): UpdatePrepareState => prepare ?? { phase: "idle", channel: state.channel, did: [], at: 0 };
 
@@ -193,13 +200,13 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     if (!options.swap) return { result: "refused", detail: manual };
     let detail = `재시작 요청이 거절됐습니다. ${manual}`;
     try {
-      await options.hold?.clear();
+      await changeMarker();
       if (stale(intent)) return { result: "canceled" };
       if (options.swap(reasonOf())) {
         markRestart("now", channel);
         return { result: "restarting" };
       }
-      await options.hold?.set(`an update to ${channel} waits for a restart`);
+      await changeMarker(`an update to ${channel} waits for a restart`);
     } catch (error) {
       detail = `재시작 요청에 실패했습니다: ${messageOf(error)}`;
     }
@@ -234,7 +241,7 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       beat.unref();
       // The marker goes down before anything writes: the supervisor watches this tree, and the pull's own files are not a
       // change a person chose to apply.
-      await options.hold?.set(`an update to ${state.channel} is being prepared`);
+      await changeMarker(`an update to ${state.channel} is being prepared`);
 
       const from = (await git("rev-parse", "HEAD")).trim();
       // Checked again under the lock: the press read this tree a moment ago, and a branch switched in between is not a
@@ -275,13 +282,13 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       const untouched = to === from && did.length === 0;
       prepare = untouched ? { phase: "idle", channel: state.channel, did: [], at: now() } : { phase: "prepared", channel: state.channel, from, to, did, at: now() };
       // Nothing moved and nothing ran: there is no prepared update for the marker to hold anything back for.
-      if (untouched) await options.hold?.clear();
+      if (untouched) await changeMarker();
       watch.forget();
       log(`pivot: update to ${state.channel} ${to === from ? "changed nothing" : `moved ${from.slice(0, 7)}..${to.slice(0, 7)}`}`);
     } catch (error) {
       // A tree that never moved owes nothing to the running process, so nothing has to be held back; one that moved keeps
       // the marker until a person restarts or sets the update aside, so the supervisor cannot swap it in behind them.
-      if (!moved) await options.hold?.clear();
+      if (!moved) await changeMarker();
       prepare = { phase: "failed", channel: state.channel, at: now(), did: [], error: messageOf(error) };
       log(`pivot: the update to ${state.channel} failed: ${messageOf(error)}`);
     } finally {
@@ -327,7 +334,7 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       restartIntent += 1;
       prepare = undefined;
       moved = false;
-      await options.hold?.clear();
+      await changeMarker();
       return { result: "canceled" };
     }
     const generation = restartIntent;
@@ -377,7 +384,7 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       restartIntent += 1;
       // A queued restart that never ran must not outlive the process that queued it: the next boot starts on what is on
       // disk, and the marker would only keep the supervisor from applying anything.
-      if (prepare?.restart?.when === "after-work") await options.hold?.clear();
+      if (prepare?.restart?.when === "after-work") await changeMarker();
     },
   };
 }
