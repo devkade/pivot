@@ -1,5 +1,5 @@
 import type { Models } from "@earendil-works/pi-ai";
-import type { LiveSettings } from "@pivot/core";
+import type { InputMode, LiveSettings } from "@pivot/core";
 import { loadLiveConfig, type ModelChoice, type ModelsConfig, type PromptSource } from "./config.ts";
 import { ConfigError } from "./config-error.ts";
 import { DEFAULT_THINKING_LEVEL } from "./models.ts";
@@ -32,13 +32,14 @@ export interface LiveReload {
 
 // The live part of a settings file as the core takes it. The one mapping, so what a reload applies and what the
 // process started with are the same values.
-export function liveOf(models: ModelsConfig, maxTurns: number | undefined): LiveSettings {
+export function liveOf(models: ModelsConfig, maxTurns: number | undefined, inputMode: InputMode): LiveSettings {
   return {
     mainModel: { provider: models.main.provider, modelId: models.main.model },
     executorModel: { provider: models.executor.provider, modelId: models.executor.model },
     thinkingLevel: models.thinkingLevel ?? DEFAULT_THINKING_LEVEL,
     executorThinkingLevel: models.executor.thinkingLevel ?? models.thinkingLevel ?? DEFAULT_THINKING_LEVEL,
     maxTurns: maxTurns ?? null,
+    inputMode,
   };
 }
 
@@ -57,7 +58,7 @@ export async function applyLive(input: ReloadInput): Promise<LiveReload> {
     await Promise.all([checkChoice(input.models, "models.main", next.models.main), checkChoice(input.models, "models.executor", next.models.executor)])
   ).filter((problem): problem is string => problem !== undefined);
   if (problems.length > 0) throw new ConfigError("invalid", problems.join("; "));
-  const live = liveOf(next.models, next.maxTurns);
+  const live = liveOf(next.models, next.maxTurns, next.input.mode);
   await input.apply(live);
   return { live, restartKeys: next.restartKeys, promptSource: next.promptSource };
 }

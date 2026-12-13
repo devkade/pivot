@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { arr, bool, compile, int, lit, map, obj, oneOf, opt, str, unknown, type Static, type ValidationError, type Validator } from "@earendil-works/pi-schema";
-import { BUILTIN_EXECUTOR_ID } from "@pivot/core";
+import { BUILTIN_EXECUTOR_ID, type InputMode } from "@pivot/core";
 import { ATTACH_POINTS, DEFAULT_TIME_ZONE, isEntryId, isTimeZone } from "@pivot/extension-api";
 import { definePivotExtensionDefinition, type AttachPoint, type PivotExtensionDefinition } from "@pivot/extension-api";
 import { isDefaultAgentEntry, withDefaultAgentEntries } from "./agent-entries.ts";
@@ -67,6 +67,8 @@ export interface LoadedConfig {
   // `reportLanguage`: the language every Report, question and progress note is written in, as a language tag such as `ko`.
   // Absent: each Ticket reads it off the message that opened it (core language.ts), which is the default a person expects.
   readonly reportLanguage?: string;
+  // `input`: how a person's own message reaches a turn that is already going.
+  readonly input: InputConfig;
 }
 
 // Everything the prompt layers are composed from (prompts.ts), and nothing an extension package has to be imported
@@ -291,6 +293,25 @@ const reportLanguageSchema = str({
     "Language tag for Reports, questions and progress notes, leaving code, identifiers, commands and quoted output unchanged; applies by automatic swap. Default: the language of the message that opened each Ticket.",
 });
 
+/** The two modes `input.mode` takes, in the order the settings screen offers them. */
+export const INPUT_MODES = ["queue", "steer"] as const satisfies readonly InputMode[];
+
+/** How a person's own message reaches a turn that is already going (`input.mode`), in the Main Session and in a Ticket's
+ * Executor. The core reads it at each admission, so a change reaches the next message the person sends. */
+export const inputSchema = obj({
+  mode: opt(
+    oneOf(INPUT_MODES, {
+      description:
+        "How a person's message reaches a turn that is already going: queue waits for it to end, steer joins it at its next request so the words change the course of the run they are watching; applies by automatic swap. Default: queue.",
+    }),
+  ),
+});
+
+/** `input` as the rest of the host reads it: the mode in force, with the default applied. */
+export interface InputConfig {
+  readonly mode: InputMode;
+}
+
 /** The loader's shape of one settings entry, which the editor schema reuses instead of a copy. */
 export const extensionEntrySchema = obj({
   package: str({ minLength: 1, description: "Extension package to load; applies by automatic swap. Default: none (required)." }),
@@ -318,6 +339,7 @@ export const rootSchema = obj({
   telemetry: opt(telemetrySchema),
   timeZone: opt(timeZoneSchema),
   reportLanguage: opt(reportLanguageSchema),
+  input: opt(inputSchema),
   extensions: map(extensionEntrySchema, { description: "Extension entries indexed by entry id; applies by automatic swap. Default: none (required)." }),
 });
 const validateRoot = compile(rootSchema);
@@ -495,6 +517,8 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
     runtime: runtimeOf(root, path), telemetry: root.telemetry ?? {},
     timeZone: promptSource.timeZone,
     ...(root.reportLanguage === undefined ? {} : { reportLanguage: root.reportLanguage }),
+    // The core's own default too, but named here so the page and the core can never disagree about the absent key.
+    input: { mode: root.input?.mode ?? "queue" },
   };
 }
 
@@ -509,13 +533,15 @@ function promptSourceOf(root: Static<typeof rootSchema>, path: string): PromptSo
 interface LiveConfig {
   readonly models: ModelsConfig;
   readonly maxTurns?: number;
+  // `input.mode`, with the absent key read as its default.
+  readonly input: { readonly mode: InputMode };
   readonly restartKeys: readonly string[];
   // What the prompt layers are composed from now: the instance and the models the environment layer names. A reload
   // recomposes the prompts from this.
   readonly promptSource: PromptSource;
 }
 
-const LIVE_KEYS = new Set(["models", "$schema"]);
+const LIVE_KEYS = new Set(["models", "input", "$schema"]);
 
 export async function loadLiveConfig(path: string, previousRoot: Readonly<Record<string, unknown>>): Promise<LiveConfig> {
   const root = await readValidatedRoot(path);
@@ -536,6 +562,7 @@ export async function loadLiveConfig(path: string, previousRoot: Readonly<Record
   return {
     models: root.models,
     ...(root.executors?.builtin?.maxTurns === undefined ? {} : { maxTurns: root.executors.builtin.maxTurns }),
+    input: { mode: root.input?.mode ?? "queue" },
     restartKeys,
     promptSource: promptSourceOf(root, path),
   };

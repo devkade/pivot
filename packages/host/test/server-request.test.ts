@@ -223,6 +223,18 @@ test("parseRequest: the Models view reads both roles and changes one, and a role
   assert.equal(refused({ role: "main", model: { provider: "p", model: "m2" }, thinkingLevel: "loud" }), "invalid_input");
 });
 
+test("parseRequest: the Input view reads and writes the one key it owns, and refuses any other word", () => {
+  assert.deepEqual(get("/api/input"), { ok: true, request: { kind: "input" } });
+  assert.deepEqual(post("/api/input", { mode: "steer" }), { ok: true, request: { kind: "input-mode", mode: "steer" } });
+  assert.deepEqual(post("/api/input", { mode: "queue" }), { ok: true, request: { kind: "input-mode", mode: "queue" } });
+  const refused = (body: unknown) => {
+    const parsed = post("/api/input", body);
+    return parsed.ok === false ? parsed.error.code : "accepted";
+  };
+  assert.equal(refused({ mode: "join" }), "invalid_input");
+  assert.equal(refused({}), "invalid_input");
+});
+
 // The route table, as a table: every route a person has, in one place. The parser may be split across files, but this
 // list is what a reader checks against `WRITES` — a Record over every kind, so a new kind fails here until it has a row.
 // A split that drops a route, or lets a broader pattern shadow a narrower one, fails this test.
@@ -248,6 +260,8 @@ test("parseRequest: one row per route, and every kind in the union has one", () 
     ["GET", "/api/agent?conversation=main", undefined, "agent"],
     ["GET", "/api/models", undefined, "models"],
     ["POST", "/api/models", { role: "main", model: { provider: "p", model: "m" } }, "model"],
+    ["GET", "/api/input", undefined, "input"],
+    ["POST", "/api/input", { mode: "steer" }, "input-mode"],
     ["GET", "/api/jobs", undefined, "jobs"],
     ["POST", "/api/jobs/j1/kill", {}, "kill-job"],
     ["POST", "/api/receipts/r1/dismiss", {}, "dismiss-receipt"],

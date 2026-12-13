@@ -1,7 +1,7 @@
 // What a person's HTTP request becomes: the Request union, and the two Records over its kinds that say what each one may
 // do. The parser (request.ts) and the two route tables (get-route.ts, post-route.ts) both read this module, so a table
 // can name the union without the union's module importing a table back.
-import type { ConversationRef, InboxAction, InboxReportRef, TicketStatus } from "@pivot/core";
+import type { ConversationRef, InboxAction, InboxReportRef, InputMode, TicketStatus } from "@pivot/core";
 import type { EntryId, WebhookRoute } from "@pivot/extension-api";
 import type { THINKING_LEVELS } from "../config.ts";
 import type { ModelChoice } from "../config.ts";
@@ -44,6 +44,9 @@ export type Request =
       readonly model?: ModelChoice;
       readonly thinkingLevel?: ThinkingLevel | null;
     }
+  // How a person's own message reaches a turn that is already going, read from the settings file and written back to it.
+  | { readonly kind: "input" }
+  | { readonly kind: "input-mode"; readonly mode: InputMode }
   | { readonly kind: "jobs" }
   | { readonly kind: "kill-job"; readonly jobId: string }
   // A person closes an answer that never arrived: the core's `dismissReceipt`. Nothing is sent.
@@ -104,6 +107,8 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   agent: false,
   models: false,
   model: true,
+  input: false,
+  "input-mode": true,
   jobs: false,
   "kill-job": true,
   "dismiss-receipt": true,
@@ -145,6 +150,8 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   agent: "person",
   models: "person",
   model: "person",
+  input: "person",
+  "input-mode": "person",
   jobs: "person",
   "kill-job": "person",
   "dismiss-receipt": "person",

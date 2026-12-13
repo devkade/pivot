@@ -108,6 +108,7 @@ const GET_ROUTES: readonly GetRoute[] = [
   { pattern: /^\/api\/agents$/, build: (_match, query) => ({ kind: "agents", conversation: conversationOfString(query.get("conversation")) }) },
   { pattern: /^\/api\/agent$/, build: (_match, query) => ({ kind: "agent", conversation: conversationOfString(query.get("conversation")) }) },
   { pattern: /^\/api\/models$/, build: () => ({ kind: "models" }) },
+  { pattern: /^\/api\/input$/, build: () => ({ kind: "input" }) },
 ];
 
 /** The request a GET path names, or `undefined` when no row matches. */
