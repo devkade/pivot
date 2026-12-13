@@ -34,9 +34,12 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
       await section.getByLabel("schedule 알림 대상").selectOption("office");
       await toggle.click();
       await section.locator(".ext-error").waitFor();
+      assert.equal(await section.getByRole("alert").count(), 0);
       assert.equal(await toggle.isChecked(), false);
       await toggle.click();
       await section.locator(".ext-note").waitFor();
+      await page.getByRole("status").filter({ hasText: "다음 시작 시" }).waitFor();
+      assert.equal(await page.getByRole("status").count(), 1);
       assert.match((await section.textContent()) ?? "", /다음 시작 시/);
       assert.equal(await toggle.isChecked(), true);
       assert.deepEqual(sent, Array(2).fill({ enabled: true, notify: "office" }));

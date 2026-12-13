@@ -80,7 +80,7 @@ export function SettingsPage({ shell }: { readonly shell: "phone" | "desktop" })
             <h3 id="settings-extensions" className="m-0 mb-2 text-xs font-semibold text-mute">
               Extension
             </h3>
-            <Extensions ref={extensions} api={actions.request} />
+            <Extensions ref={extensions} api={actions.request} announce={actions.announce} />
           </section>
         </div>
       </div>
