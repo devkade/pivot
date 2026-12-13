@@ -108,6 +108,19 @@ test("a stream failure carrying the relay's size refusal compacts before the nex
   });
 });
 
+test("Main does not resend a mixed refusal when there is nothing to compact", OPTIONS, async () => {
+  await inTempDir(async (dir) => {
+    const main = scripted(() => fauxAssistantMessage([], { stopReason: "error", errorMessage: `${STREAM_FAILURE}: ${OVERFLOW}` }));
+    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
+    await withPivot({ main, builtin, env: workDirEnv, messengerless: true, compaction: { enabled: false } }, async ({ core, probe }) => {
+      await core.receive(consoleTrigger("mixed-main", "hello"));
+      await probe.mainIdle();
+      assert.equal(main.calls.length, 1);
+      assert.equal(await probe.mainCompactions(), 0);
+    });
+  });
+});
+
 test("a stream failure alone lets Durable retry without compaction", OPTIONS, async () => {
   await inTempDir(async (dir) => {
     const telemetry = observedTelemetry();
