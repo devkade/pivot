@@ -59,6 +59,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
   change nothing, and 확인함 still closes its Report on the press
   (`packages/console/test/report-tab-close.test.ts`, `packages/e2e/test/console/report-tab-close.e2e.test.ts`).
 
+### Fixed
+
+- Discord now retries a channel's first live message if Pivot could not accept it after a failed startup read.
+  A pending retry of that read no longer blocks delivery or leaves the channel marked behind
+  (`extensions/messenger/test/catch-up.test.ts`, #587).
+
 ## 0.4.3 — 2026-12-13
 
 ### Added
