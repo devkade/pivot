@@ -123,15 +123,23 @@ test("a release, an unread channel and a git that failed each say why nothing is
   const blind = updateChip(info({ kind: "release", versions: { installed: { tag: "v0.4.3", version: "0.4.3" } } }), NOW);
   assert.equal(blind.heading, "v0.4.3 릴리스입니다. 게시된 릴리스를 확인하지 못했습니다 (pivot check)");
   assert.equal(blind.checked, "2분 전 확인", "a release has no fetch of its own to report");
-  assert.equal(blind.state, "release", "an installed release is its own stand, not a checkout that matches its origin");
+  assert.equal(blind.state, "unknown", "a release whose published set was never read is not called checked");
+  assert.equal(blind.label, "확인 못 함");
   assert.equal(blind.attention, true, "an installation that could not be compared is not drawn as the quiet 최신");
   const newer = updateChip(info({ kind: "release", versions: { installed: { tag: "v0.4.3", version: "0.4.3" }, newest: { tag: "v0.4.5", version: "0.4.5" } } }), NOW);
+  assert.equal(newer.state, "release", "a release that was read is its own stand, not a checkout that matches its origin");
   assert.equal(newer.label, "새 릴리스");
   assert.equal(newer.channel, "main · 게시된 릴리스");
   assert.match(newer.heading, /main 채널에 v0\.4\.5가 게시되어 있습니다/);
   assert.equal(newer.actions.apply, true, "the only press a release installation offers runs the release tool");
   const same = updateChip(info({ kind: "release", versions: { installed: { tag: "v0.4.5", version: "0.4.5" }, newest: { tag: "v0.4.5", version: "0.4.5" } } }), NOW);
   assert.equal(same.actions.apply, false, "a release installation on the newest release offers no press");
+
+  // A release installation whose published set could not be read says why, in its own words rather than the checkout's.
+  const unread = updateChip(info({ kind: "release", versions: { installed: { tag: "v0.4.3", version: "0.4.3" } }, fetchError: "gh: HTTP 502" }), NOW);
+  assert.equal(unread.warning, "게시된 릴리스를 읽지 못했습니다: gh: HTTP 502");
+  assert.equal(unread.actions.apply, false, "nothing is offered on a target that was never read");
+  assert.equal(unread.state, "unknown", "and the chip does not call it checked");
   for (const [problem, heading] of [
     ["detached", "브랜치에 있지 않아 origin과 비교하지 않았습니다"],
     ["no-upstream", "이 브랜치의 짝이 origin에 없어 비교하지 않았습니다"],

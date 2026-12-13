@@ -58,15 +58,20 @@ A boundary with tools ends that run `unanswered` and what waited behind the rese
 ## Updating a running instance
 
 The header's update chip follows one channel: `main` for an installed release, `dev` for a development checkout
-(`update.channel: auto`). A release installation compares its installed tag with the newest release published on
-`main` and hands an update to `pivot update`, which stages the artifact, verifies its pin and commit, migrates the
-settings under a backup, restarts the LaunchAgent and rolls back when readiness fails. A checkout compares itself
+(`update.channel: auto`). A release installation reads the published release set from the releases REST API (the
+listing that carries each release's assets), compares its installed tag with the newest installable one, and hands an
+update to `pivot update`, which stages the artifact, verifies its pin and commit, migrates the settings under a backup,
+restarts the LaunchAgent and rolls back when readiness fails. A published set that cannot be read is said as such
+rather than drawn as an installation with nothing to update. A checkout compares itself
 with `origin/dev` (or `origin/main` when `update.channel` says so) and is updated in two steps.
 
 1. **Prepare.** A press fetches, fast-forwards, runs `pnpm install --frozen-lockfile` when the lock changed, and builds
-   the page. The running process is untouched. While the prepared update waits, `<PIVOT_HOME>/bot/state/update.hold`
-   keeps the supervisor from applying the pull's own files, so nothing is swapped in behind the person's choice; the
-   page does not reload onto the new bundle either.
+   the page into a staging directory it then discards: the build proves itself, and `packages/console/dist` stays the page
+   the running host serves, so a second tab or a refresh before the restart cannot load a new console in front of the old
+   API. The running process is untouched. While the prepared update waits, `<PIVOT_HOME>/bot/state/update.hold` keeps
+   the supervisor from applying the pull's own files, so nothing is swapped in behind the person's choice; the page does
+   not reload onto the new bundle either. The marker outlives a failed retry once the pull has moved the tree: the
+   generation being served is behind it until a person restarts or sets the update aside.
 2. **Activate.** The popover offers 지금 재시작, 작업 종료 후 재시작 (waiting until no Ticket is `working` and no Main
    compaction runs) and 나중에. A restart is the supervisor's own swap, so it runs the gate: a change that fails it
    leaves the running process as it was. `nil` supervisor (a foreground `main.ts`) cannot restart itself, and the chip

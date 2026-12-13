@@ -5,23 +5,16 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
-### Changed
-
-- An Executor's Report language is now one line of the Ticket's own prompt (`Report language: Korean (ko).`) instead of a
-  full instruction carried on every Assignment and every follow-up message, and the rule it serves is written once in the
-  Executor's prompt. A Ticket keeps its language through a compaction, a resume, a retry on another Executor and a restart,
-  the follow-up reaches the Executor byte for byte as the person wrote it, and two Tickets never share one language: the
-  line lives in each Ticket's own conversation, which every model call reads and no compaction takes away
-  (`report-language.test.ts`).
 ### Added
 
 - The header's update chip now updates a checkout by a person's own choice, in two steps. It follows one channel —
   `main` for an installed release, `dev` for a development checkout, or whichever `update.channel` names — and shows the
   channel's newest version, what is installed or checked out here, and the version the running process was started from,
   so a checkout that is current while the process runs older code says 재시작 필요 instead of 새 커밋. A press fetches,
-  fast-forwards, runs `pnpm install --frozen-lockfile` when the lock changed and builds the page, and the running process
-  is untouched: the popover then offers 지금 재시작, 작업 종료 후 재시작 (which waits until no Ticket is `working` and no
-  compaction runs) or 나중에. The pull's own files are held off the supervisor by
+  fast-forwards, runs `pnpm install --frozen-lockfile` when the lock changed and builds the page into a staging directory
+  it discards, so the live page stays the one the running host serves, and the running process is untouched: the popover
+  then offers 지금 재시작, 작업 종료 후 재시작 (which waits until no Ticket is `working` and no compaction runs) or 나중에,
+  which takes a queued restart back. The pull's own files are held off the supervisor by
   `<PIVOT_HOME>/bot/state/update.hold`, so nothing is swapped in before the choice, and a failed install or build keeps the
   running process and reports the command's own words to retry. A tree on another branch, with local changes, or with
   commits of its own is refused with the reason; a release installation hands its update to `pivot update`, which stages
@@ -30,6 +23,12 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- An Executor's Report language is now one line of the Ticket's own prompt (`Report language: Korean (ko).`) instead of a
+  full instruction carried on every Assignment and every follow-up message, and the rule it serves is written once in the
+  Executor's prompt. A Ticket keeps its language through a compaction, a resume, a retry on another Executor and a restart,
+  the follow-up reaches the Executor byte for byte as the person wrote it, and two Tickets never share one language: the
+  line lives in each Ticket's own conversation, which every model call reads and no compaction takes away
+  (`report-language.test.ts`).
 - The update chip's popover closes when a person clicks anywhere else on the page, or presses Escape, instead of only from
   its own summary; a click inside it still keeps it open (`packages/e2e/test/console/update.e2e.test.ts`).
 
