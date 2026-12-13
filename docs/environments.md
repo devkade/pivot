@@ -55,6 +55,29 @@ Main has no tool to compact itself: when to give up the verbatim context is a pe
 
 A boundary with tools ends that run `unanswered` and what waited behind the reset answers in the fresh context, so an answer Main was still writing is left unfinished — what it already committed stays in the transcript, which is what a person asking to start over is asking for.
 
+## Updating a running instance
+
+The header's update chip follows one channel: `main` for an installed release, `dev` for a development checkout
+(`update.channel: auto`). A release installation compares its installed tag with the newest release published on
+`main` and hands an update to `pivot update`, which stages the artifact, verifies its pin and commit, migrates the
+settings under a backup, restarts the LaunchAgent and rolls back when readiness fails. A checkout compares itself
+with `origin/dev` (or `origin/main` when `update.channel` says so) and is updated in two steps.
+
+1. **Prepare.** A press fetches, fast-forwards, runs `pnpm install --frozen-lockfile` when the lock changed, and builds
+   the page. The running process is untouched. While the prepared update waits, `<PIVOT_HOME>/bot/state/update.hold`
+   keeps the supervisor from applying the pull's own files, so nothing is swapped in behind the person's choice; the
+   page does not reload onto the new bundle either.
+2. **Activate.** The popover offers 지금 재시작, 작업 종료 후 재시작 (waiting until no Ticket is `working` and no Main
+   compaction runs) and 나중에. A restart is the supervisor's own swap, so it runs the gate: a change that fails it
+   leaves the running process as it was. `nil` supervisor (a foreground `main.ts`) cannot restart itself, and the chip
+   says so.
+
+A tree that is not on the channel's branch, has local changes, or has commits of its own is not updated in place: the
+popover says which, and the count is still read. Every press is a person's write: it needs the same Origin and door as
+any other, and the hourly fetch is shared by every Pivot on one clone through `pivot-update.lock`. The three versions a
+person reads are the channel's newest, what is installed or checked out here, and what the running process was started
+from: a checkout that is current while the process runs older code says 재시작 필요, not 새 커밋.
+
 ## The host's own HTTP server
 
 A swap overlaps: the next generation loads its settings, composes its extensions, mounts its webhook routes and binds its own loopback port before the old one is asked to release the database, so a settings, compose or bind failure is caught while the old generation still serves.
