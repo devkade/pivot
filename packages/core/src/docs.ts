@@ -368,7 +368,9 @@ export type TicketStateValue = {
   sourceDeliveries?: Record<string, number>;
   // Follow-ups handed to this period's Executor, append-only (the delivery ledger). Absent before S4.
   // `context`/`pointsAt` are Main's additions, kept beside the rendered `text` so a reader can tell them apart.
-  deliveries: { key: string; threadKey: string; text: string; images?: ImageState[]; at: number; answers?: string[]; context?: string; pointsAt?: string }[];
+  // `whenBusy` is how a person's message reaches a run that is still going (`input.mode`), kept here so Recovery drives
+  // a crash's missed delivery the way the person sent it; absent on a job's end, which carries no person's choice.
+  deliveries: { key: string; threadKey: string; text: string; images?: ImageState[]; at: number; answers?: string[]; context?: string; pointsAt?: string; whenBusy?: "steer" | "followUp" }[];
   // reportSeq at the first submission of each submissionKey: "did this run report?" is reportSeq > submissions[key].
   submissions: Record<string, number>;
   // Set by the intent commit of a stop (S6) and never cleared: nothing new reaches the Executor or Main for this period.

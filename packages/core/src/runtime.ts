@@ -163,6 +163,8 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     if (live.thinkingLevel) options.thinkingLevel = live.thinkingLevel;
     if (live.executorThinkingLevel) options.executorThinkingLevel = live.executorThinkingLevel;
     if (live.maxTurns !== undefined && options.builtinExecutor) options.builtinExecutor = { ...options.builtinExecutor, maxTurns: live.maxTurns ?? undefined };
+    // Read at each admission a person starts (receive.ts, deliver.ts), so a reload reaches the next message they send.
+    if (live.inputMode !== undefined) options.inputMode = live.inputMode;
     // ticket-task.ts reads `options.executorPromptSuffix` at each Assignment, so this reaches Tickets that start later.
     if (live.mainPromptSuffix !== undefined) options.mainPromptSuffix = live.mainPromptSuffix;
     if (live.executorPromptSuffix !== undefined) options.executorPromptSuffix = live.executorPromptSuffix;

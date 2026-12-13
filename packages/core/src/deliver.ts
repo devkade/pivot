@@ -9,6 +9,7 @@ import { CoreError } from "./errors.ts";
 import { executorContextFor } from "./executor-context.ts";
 import { replyMessageId, threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { executorInput } from "./executor-images.ts";
+import { whenBusyOf } from "./input-mode.ts";
 import { type DeliveryContext, type ResumedAfter, answerText, deliveryText, openQuestionsLine, resumeText } from "./messages.ts";
 import { deliverReceipt } from "./outbox.ts";
 import { createNextPeriod } from "./period.ts";
@@ -132,7 +133,10 @@ export async function driveDeliveries(rt: Runtime, ticketId: string, period?: Ta
         if (!executor) throw new CoreError("unavailable", `deliver: the Executor "${rt.executors.idOf(open.input)}" of this Ticket is not available; the delivery waits until it is back`);
         const lane = (open.lane ?? undefined) as ConversationId | undefined;
         const content = entry.images?.length ? await executorInput(rt, open.input, entry.text, entry.images, lane) : entry.text;
-        await executor.extension.deliver(ticketId, content, executorContextFor(rt, open.input, lane), { key: entry.key });
+        await executor.extension.deliver(ticketId, content, executorContextFor(rt, open.input, lane), {
+          key: entry.key,
+          ...(entry.whenBusy === undefined ? {} : { whenBusy: entry.whenBusy }),
+        });
       } catch (error) {
         rt.reportExtension(error);
         await noticeHandoffFailure(rt, ticketId, entry);
@@ -298,6 +302,8 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
               ...(trigger.images?.length ? { images: trigger.images.map((image) => ({ ...image })) } : {}),
               at: now,
               ...(answered === undefined ? {} : { answers: [...answered] }),
+              // The person's own message: `input.mode` as it stands now, read here so a crash's re-drive repeats it.
+              whenBusy: whenBusyOf(rt.options.inputMode),
               ...record,
             });
             kind = "live";

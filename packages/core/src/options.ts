@@ -8,6 +8,7 @@ import type { PivotEvent } from "./events.ts";
 import type { PivotTestHooks } from "./failpoints.ts";
 import type { MainCompactionPolicy } from "./harness-settings.ts";
 import type { IdentityResolution } from "./migrate-identity.ts";
+import type { InputMode } from "./input-mode.ts";
 
 // A Ticket's repository as create_ticket stored it: the repository's root, the branch the Ticket's worktree takes, and
 // the commit it starts from (null: the remote's default branch, fetched when the worktree is made).
@@ -90,6 +91,9 @@ export interface PivotCoreOptions {
   // every new Ticket is named in it and detection is skipped (language.ts). Absent: the message that opens each Ticket
   // decides, by its script.
   reportLanguage?: string;
+  // `input.mode`: how a person's own message reaches a turn that is already going, in the Main Session and in a Ticket's
+  // Executor. Absent or "queue": it waits for the turn to end, which is what Pivot did before the setting existed.
+  inputMode?: InputMode;
   // Main's thinking level, and the level every Executor falls back to.
   thinkingLevel?: ModelThinkingLevel;
   // The level every Executor's Tickets run at, when the settings file gives the Executor one of its own
@@ -181,6 +185,8 @@ export interface LiveSettings {
   readonly executorThinkingLevel?: ModelThinkingLevel;
   /** Null clears the override and restores the built-in default. */
   readonly maxTurns?: number | null;
+  // `input.mode`: read at each admission a person starts, so the next message the person sends follows it.
+  readonly inputMode?: InputMode;
   // Main's composed layers. Written to the Main Session at once, so its next turn carries them; an empty string drops them.
   readonly mainPromptSuffix?: string;
   // The Executors' composed layers. Read at each Assignment, so a Ticket that starts after the change gets them and a

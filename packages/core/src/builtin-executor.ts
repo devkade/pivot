@@ -186,10 +186,12 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions, core: Bui
 
     async deliver(ticketId, input, context, delivery) {
       const conversation = requireConversation(context, ticketId);
-      // Steer: the follow-up joins a run that is still going. The key dedupes in the core across restarts, so a delivery
-      // driven twice is written once. The person's words go in exactly as they arrived: the Ticket's language is a line of
-      // the conversation's instructions (place.ts `instructionsOf`), not a sentence appended to every message.
-      const run = await conversation.submit(input, `deliver:${delivery.key}`, { whenBusy: "steer" });
+      // `delivery.whenBusy` is the person's own choice (`input.mode`, through deliver.ts); absent is a handoff the core did
+      // not attribute to the person, such as a job's end, and that joins a run that is still going as it always has. The key
+      // dedupes in the core across restarts, so a delivery driven twice is written once. The person's words go in exactly as
+      // they arrived: the Ticket's language is a line of the conversation's instructions (place.ts `instructionsOf`), not a
+      // sentence appended to every message.
+      const run = await conversation.submit(input, `deliver:${delivery.key}`, { whenBusy: delivery.whenBusy ?? "steer" });
       const current = running.get(ticketId);
       if (current) cancel(current);
       const entry = { conversation, number: current?.number ?? 0, cancelled: false, wake: new AbortController() };
