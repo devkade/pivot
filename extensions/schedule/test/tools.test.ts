@@ -60,6 +60,24 @@ async function call(world: World, name: string, args: Record<string, unknown>): 
   return JSON.parse(answer.output[0]!.text) as Record<string, unknown>;
 }
 
+describe("a newer schedule schema", () => {
+  for (const [name, args] of [
+    ["schedule_set", { when: "in 30m", brief: "check" }],
+    ["schedule_set", { id: "s1", state: "paused" }],
+    ["schedule_list", {}],
+    ["schedule_cancel", { id: "s1" }],
+  ] as const) {
+    it(`explains why ${name} ${JSON.stringify(args)} cannot proceed`, async () => {
+      const world = await startEntry();
+      const newer = { version: 2, seq: 3, items: [], future: true };
+      await world.recorder.store.commit("schedules", () => newer);
+      const answer = await call(world, name, args);
+      assert.deepEqual(answer, { ok: false, reason: "the stored schedule data is newer than this Pivot build" });
+      assert.deepEqual(await world.recorder.store.read("schedules"), newer);
+    });
+  }
+});
+
 describe("schedule_set", () => {
   it("creates a schedule from the person's words and answers with what it read", async () => {
     const world = await startEntry();

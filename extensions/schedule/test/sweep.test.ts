@@ -241,6 +241,20 @@ describe("a look's own limits", () => {
     assert.equal(running.recorder.received.length, 1);
   });
 
+  it("refuses a heartbeat when a newer schema lands after the read", async () => {
+    const { recorder, schedule } = await start();
+    const newer = { version: 2, seq: 3, items: [], future: true };
+    const store = recorder.context.store;
+    const snapshot = await store.read("schedules");
+    await store.commit("schedules", () => newer);
+    const stale = { ...store, read: async () => snapshot };
+    (recorder.context as { store: typeof store }).store = stale;
+    const summary = await schedule.sweep();
+    assert.deepEqual(await store.read("schedules"), newer);
+    assert.equal(summary.status, "version-mismatch");
+    assert.equal(schedule.health?.().find((entry) => entry.key === "store")?.status, "down");
+  });
+
   it("writes nothing when nothing was due, inside its heartbeat interval", async () => {
     const running = await start();
     await running.put({ id: "s1", rule: interval(10 * MINUTE), nextDueMs: START_MS + 10 * MINUTE });
