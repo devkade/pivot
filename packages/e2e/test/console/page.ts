@@ -10,7 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { Models } from "@earendil-works/pi-ai";
-import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
+import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
 import type { BlockEvent } from "@pivot/extension-api";
 import { CoreError, type ConsoleCore, type ConversationActivity, type PartialAnswer } from "@pivot/core";
 import { startHostServer, updateOff, type HostServer, type HostServerOptions, type UpdateState } from "@pivot/host";
@@ -382,9 +382,9 @@ function fakeCore(
  * The picture processor a running host builds: message image intake is the host's own work, so the console's page reaches
  * it only when the fixture can prepare a picture too. Built once per process, as the host builds it once.
  */
-let pictures: ReturnType<typeof createNodePhotonImages> | undefined;
-function preparedPictures(): ReturnType<typeof createNodePhotonImages> {
-  pictures ??= createNodePhotonImages();
+let pictures: ReturnType<typeof createNodePiImages> | undefined;
+function preparedPictures(): ReturnType<typeof createNodePiImages> {
+  pictures ??= createNodePiImages();
   return pictures;
 }
 

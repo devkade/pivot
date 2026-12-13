@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DEFAULT_IMAGE_LIMITS } from "@earendil-works/pi-durable/tools";
-import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
+import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { IMAGE_REQUEST_MAX_BYTES, imageDimensions } from "@pivot/extension-api";
@@ -28,7 +28,7 @@ class IntakeStorage extends MemoryStorage {
 for (const enabled of [true, false]) test(`say image intake prepares before Main and refuses without writes (images=${enabled})`, async () => {
   const dir = await mkdtemp(join(tmpdir(), "pivot-image-intake-"));
   const main = scripted(() => say("ok"));
-  const images = await createNodePhotonImages();
+  const images = await createNodePiImages();
   const storage = new IntakeStorage();
   let liveLimits = DEFAULT_IMAGE_LIMITS;
   const host = await startPivotHost({
@@ -103,7 +103,7 @@ for (const enabled of [true, false]) test(`say image intake prepares before Main
 test("an image message retried after its settings narrowed is still a duplicate, and a new id is still refused", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pivot-image-retry-"));
   const main = scripted(() => say("ok"));
-  const processor = await createNodePhotonImages();
+  const processor = await createNodePiImages();
   const storage = new IntakeStorage();
   let liveLimits = DEFAULT_IMAGE_LIMITS;
   const host = await startPivotHost({

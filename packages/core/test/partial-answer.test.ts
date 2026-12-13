@@ -36,7 +36,7 @@ test("a growing last text part is open; a message with no text is no partial ans
 test("a retry or a finished generation has no partial answer", () => {
   assert.equal(partialAnswerOf(undefined), undefined);
   assert.equal(partialAnswerOf(live(undefined)), undefined);
-  assert.equal(partialAnswerOf(live(undefined, { generation: { attempt: 2, retry: { at: 10, error: "rate limited" } } })), undefined);
+  assert.equal(partialAnswerOf(live(undefined, { generation: { attempt: 2, retry: { from: 1, at: 10, error: "rate limited" } } })), undefined);
   // A generation without run control is not an answer either; the minimal document stands in for the shape Durable allows.
   const noRun = { generation: { attempt: 1, message: fauxAssistantMessage([fauxText("half")]) } } as unknown as LiveState;
   assert.equal(partialAnswerOf(noRun), undefined);

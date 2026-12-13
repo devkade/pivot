@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
+import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
 import { preparePivotHost, ReloadNeedsRestart, type PivotHost } from "./assemble.ts";
 import { agentBundles, type AgentBundles } from "./agent-entries.ts";
@@ -80,13 +80,13 @@ try {
 } catch (error) {
   exitOnConfigError(error);
 }
-// Built once per process: Photon for message image intake and large images in `read` (`executors.builtin.images`, on by default),
+// Built once per process: Pi Images for message image intake and large images in `read` (`executors.builtin.images`, on by default),
 // and the skill section's renderer, which re-reads `executors.builtin.skills` before every Executor request.
 // The pnpm store this tree was installed from is read once too: a shell that runs pnpm is told it rather than resolving
 // one from its own HOME (pnpm-store.ts).
-let images: Awaited<ReturnType<typeof createNodePhotonImages>> | undefined;
+let images: Awaited<ReturnType<typeof createNodePiImages>> | undefined;
 try {
-  if (config.builtin?.images !== false) images = await createNodePhotonImages();
+  if (config.builtin?.images !== false) images = await createNodePiImages();
 } catch (error) {
   logError(`pivot: the image processor could not start (${error instanceof Error ? error.name : "error"}); read sends an image only within the model's limits`);
 }

@@ -1,5 +1,4 @@
-import { isRetryableAssistantError, type AssistantMessage } from "@earendil-works/pi-ai";
-import { isOverflow } from "./overflow.ts";
+import { modelFailure } from "./overflow.ts";
 import { readPrompt } from "./prompt-files.ts";
 import type { ExecutorConversation, ExecutorRun, ExtensionCore } from "@pivot/extension-api";
 
@@ -31,14 +30,6 @@ const CONTINUE_REASON = "turn_limit";
 // connection) is resumed after these waits, one resume per entry; any other, a context overflow above all, is not resumed:
 // the same prompt gets the same refusal (#341: 25 refusals in two minutes) and the Ticket ends with a failed Report.
 export const RESUME_AFTER_MINUTES: readonly number[] = [1, 5, 15, 30];
-
-// pi-ai's own judgement of the provider's words, the one Durable's retry uses, plus the wording of #341's relay (overflow.ts).
-// An overflow is never a passing failure: only a compaction makes the next request fit, which a retry does before it sends one.
-function mayPass(detail: string | undefined): boolean {
-  if (detail === undefined) return false;
-  const message = { stopReason: "error", errorMessage: detail } as AssistantMessage;
-  return isRetryableAssistantError(message) && !isOverflow(detail);
-}
 
 export interface SelfCheckInput {
   readonly ticketId: string;
@@ -93,7 +84,7 @@ export async function runSelfCheck(input: SelfCheckInput): Promise<void> {
       continue;
     }
     if (outcome.status === "unanswered" && outcome.reason === "model_error") {
-      const wait = mayPass(outcome.detail) ? RESUME_AFTER_MINUTES[resumes] : undefined;
+      const wait = modelFailure(outcome.detail) === "transient" ? RESUME_AFTER_MINUTES[resumes] : undefined;
       if (wait === undefined) {
         await input.core.report({
           ticketId: input.ticketId,

@@ -26,6 +26,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- Pivot now uses Pi 1.10.0. Large photos use Pi Images for decoding and shrinking. Tiny images still get a short edge of
+  at least 200 pixels. Pi recognizes more transient failures and OpenCode Go's request size limit, so a retry after
+  that refusal can compact first. Check configured models before switching (`radius/balanced` was retired).
+  Finish open Tickets, stop writers and back up `pivot.sqlite`, `telemetry.sqlite` and settings before the first start.
+  Opening `pivot.sqlite` upgrades its schema from 2 to 3. Durable also advances `pi.live` to 4 and `pi.tool` to 5.
+  Pi 1.7.0 refuses the upgraded database. To go back, restore the pre-upgrade snapshot with the previous release while
+  stopped. `pivot rollback` alone cannot restore that snapshot. Later changes are lost on restore.
 - After a rollback, Schedule leaves reservations from a newer schema untouched. It stops firing them, reports the store
   as down and explains the version mismatch in its tools (#605).
 - The chat box now sits directly on the Main, Ticket and Report pages without a full-width divider or a separate Report footer background.
