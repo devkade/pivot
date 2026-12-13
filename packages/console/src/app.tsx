@@ -169,6 +169,7 @@ export function App() {
           event.preventDefault();
           const content = contentOf(kind, store.state);
           if (!content) return;
+          if (kind === "desktop") actions.focusArea("center");
           content.tabIndex = -1;
           content.focus();
         }}
