@@ -140,7 +140,7 @@ function setDrawer(ctx: Context, drawer: Drawer): void {
   state.drawer = drawer;
   // The right drawer on Main is Main in sight: what came while it was shut has been looked at. The same drawer on
   // another tab shows no conversation, so Main's answers are still unread.
-  if (drawer === "right" && areaView(state.layout, "right")?.kind === "main") clearMainUnread(ctx);
+  if ((drawer === "right" && areaView(state.layout, "right")?.kind === "main") || (drawer === undefined && areaView(state.layout, "center")?.kind === "main")) clearMainUnread(ctx);
   store.emit("frame");
 }
 
