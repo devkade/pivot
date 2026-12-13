@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createElement } from "react";
 import type * as HeaderModule from "../src/parts/header.tsx";
+import { refreshUpdate } from "../src/state/actions/lists.ts";
 import type { UpdateInfo } from "../src/state/types.ts";
 import { updateChip } from "../src/state/update.ts";
 import { closeLoader, draw, load, only, tagged, walk } from "./tree.ts";
@@ -36,6 +37,29 @@ const info = (over: Partial<UpdateInfo> = {}): UpdateInfo => ({
   fetchedAt: NOW - 20 * MINUTE,
   checkedAt: NOW - 2 * MINUTE,
   ...over,
+});
+
+for (const kind of ["checkout", "release"]) {
+  test(`rollback to the read-only ${kind} API removes the chip and its actions`, async () => {
+    const previous = { kind, checkedAt: NOW, behind: 0, ahead: 0, commits: [], notes: [], needs: [], installOwed: false, buildOwed: false };
+    const state = { update: info({ behind: 1 }) };
+    const events: string[] = [];
+    await refreshUpdate({
+      state,
+      client: { request: async () => previous },
+      store: { emit: (event: string) => events.push(event) },
+    } as unknown as Parameters<typeof refreshUpdate>[0]);
+    assert.equal(state.update, undefined);
+    assert.deepEqual(events, ["update"]);
+  });
+}
+
+test("a rejected handoff shows the reason alongside both restart actions", () => {
+  for (const phase of ["prepared", "restarting"] as const) {
+    const chip = updateChip(info({ prepare: { phase, channel: "dev", did: [], at: NOW, error: "수동으로 재시작하세요" } }), NOW);
+    assert.ok(chip.prepare?.lines.includes("수동으로 재시작하세요"));
+    assert.ok(chip.actions.restartNow && chip.actions.restartAfterWork);
+  }
 });
 
 test("the notes list is headed for what it holds, not for when a bullet landed", () => {
