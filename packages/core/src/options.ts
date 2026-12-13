@@ -1,3 +1,4 @@
+import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { Models, ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { HarnessOptions, ModelRef, RegistryReader, Storage } from "@earendil-works/pi-durable";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
@@ -84,6 +85,7 @@ export interface ExecutorEntryOptions {
 
 export interface PivotCoreOptions {
   models: Models | (() => Models);
+  readonly executorImages?: ImageProcessor;
   mainModel: ModelRef;
   // The model of every Executor without a model of its own: the built-in one and entries that name none.
   executorModel: ModelRef;

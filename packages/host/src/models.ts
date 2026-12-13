@@ -68,7 +68,7 @@ export async function buildModels(config: Pick<LoadedConfig, "path" | "models"> 
   return {
     // Wrapped once here, where every host path takes its models: Durable calls `streamSimple`/`completeSimple` and the
     // deferred poll on this object, and pi-coding-agent's `ModelRuntime` opens no `pi.ai.request` span itself.
-    models: withRequestTelemetry(models),
+    models: models instanceof ModelRuntime ? withRequestTelemetry(models) : models,
     mainModel: { provider: config.models.main.provider, modelId: config.models.main.model },
     executorModel: { provider: config.models.executor.provider, modelId: config.models.executor.model },
     thinkingLevel: config.models.thinkingLevel ?? DEFAULT_THINKING_LEVEL,

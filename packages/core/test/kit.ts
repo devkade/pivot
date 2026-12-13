@@ -288,6 +288,7 @@ export const workDirEnv: NonNullable<HarnessOptions["env"]> = async (target) => 
 };
 
 export interface StartConfig {
+  readonly executorImages?: import("@earendil-works/pi-durable/tools").ImageProcessor;
   readonly main: Scripted;
   readonly exec?: Scripted;
   // The `api` both faux providers report, "faux-main" and "faux-exec" when absent: a hook that keys on the provider's API sees it.
@@ -442,6 +443,7 @@ export async function startPivot(config: StartConfig) {
   const entries: Record<string, ExecutorExtension> = { ...(config.executor ? { [TEST_EXECUTOR_ID]: config.executor } : {}), ...config.executors };
   const core = createPivotCore({
     models,
+    ...(config.executorImages && { executorImages: config.executorImages }),
     mainModel: config.mainModel ?? { provider: "faux-main", modelId: "main-1" },
     executorModel: config.executorModel ?? { provider: "faux-exec", modelId: "exec-1" },
     ...(config.thinkingLevel ? { thinkingLevel: config.thinkingLevel } : {}),

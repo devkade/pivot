@@ -1,4 +1,5 @@
 import { mkdir } from "node:fs/promises";
+import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { ModelThinkingLevel, Models } from "@earendil-works/pi-ai";
 import type { CompactionSettings, HarnessOptions, ModelRef, Storage } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
@@ -22,6 +23,7 @@ export interface HostConfig {
   // Called once per open: the same storage location every time (a reopen after a failed session).
   readonly openStorage: () => Promise<Storage>;
   readonly models: Models | (() => Models);
+  readonly executorImages?: ImageProcessor;
   readonly mainModel: ModelRef;
   readonly executorModel: ModelRef;
   readonly thinkingLevel?: ModelThinkingLevel;
@@ -191,6 +193,7 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
 export async function preparePivotHost(config: HostConfig): Promise<PreparedHost> {
   const core = createPivotCore({
     models: config.models,
+    ...(config.executorImages && { executorImages: config.executorImages }),
     mainModel: config.mainModel,
     executorModel: config.executorModel,
     ...(config.thinkingLevel ? { thinkingLevel: config.thinkingLevel } : {}),

@@ -10,15 +10,14 @@ const TARGET_BASE64_BYTES = 1_000_000;
 let photonReady: Promise<void> | undefined;
 type Image = { readonly data: string; readonly mimeType: string };
 
-async function enlarge(bytes: Uint8Array, maxBytes: number): Promise<Image> {
+async function enlarge(bytes: Uint8Array, width: number, height: number, maxBytes: number): Promise<Image> {
   photonReady ??= readFile(createRequire(import.meta.url).resolve("@silvia-odwyer/photon/photon_rs_bg.wasm")).then((wasm) => {
     initSync({ module: wasm });
   });
   await photonReady;
   const source = PhotonImage.new_from_byteslice(bytes);
   try {
-    const scale = MIN_SHORT_EDGE / Math.min(source.get_width(), source.get_height());
-    const target = resize(source, Math.ceil(source.get_width() * scale), Math.ceil(source.get_height() * scale), SamplingFilter.Lanczos3);
+    const target = resize(source, width, height, SamplingFilter.Lanczos3);
     try {
       const png = { data: Buffer.from(target.get_bytes()).toString("base64"), mimeType: "image/png" };
       if (png.data.length <= Math.min(maxBytes, TARGET_BASE64_BYTES)) return png;
@@ -72,11 +71,13 @@ export async function prepareImage(bytes: Uint8Array, processor: ImageProcessor,
   // persistence, so tiny inputs do not poison every later provider request. Impossible aspect ratios are refused.
   if (Math.min(size.width, size.height) < MIN_SHORT_EDGE) {
     const scale = MIN_SHORT_EDGE / Math.min(size.width, size.height);
-    if (Math.ceil(size.width * scale) > caps.maxWidth || Math.ceil(size.height * scale) > caps.maxHeight) {
+    const width = Math.ceil(size.width * scale);
+    const height = Math.ceil(size.height * scale);
+    if (width > caps.maxWidth || height > caps.maxHeight) {
       throw new Error("image cannot fit the maximum edge and minimum short edge of 200 px");
     }
     try {
-      result = await enlarge(output, caps.maxBytes);
+      result = await enlarge(output, width, height, caps.maxBytes);
     } catch {
       throw new Error("image could not be enlarged within the image limits");
     }
