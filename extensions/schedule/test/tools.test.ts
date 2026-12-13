@@ -53,7 +53,7 @@ const toolOf = (agent: AgentAPI, name: string) => {
 
 // A tool's answer as the JSON a model reads: one text part, parsed.
 async function call(world: World, name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const tool = toolOf(world.agent, `${name}_schedule`);
+  const tool = toolOf(world.agent, name);
   const answer = (await tool.execute(args as never, {} as never, BACKGROUND_CONTEXT)) as { output: { type: string; text: string }[] };
   assert.equal(answer.output.length, 1);
   assert.equal(answer.output[0]!.type, "text");
@@ -136,7 +136,7 @@ describe("schedule_set", () => {
     // A config with a small limit is the only way to reach this cheaply: the entry's own settings decide it.
     const small = { ...runtime, config: { ...runtime.config, maxSchedules: 1 } } as ScheduleRuntime;
     const agent = scheduleTools(small);
-    const set = (args: Record<string, unknown>) => toolOf(agent, "schedule_set_schedule").execute(args as never, {} as never, BACKGROUND_CONTEXT) as Promise<{ output: { text: string }[] }>;
+    const set = (args: Record<string, unknown>) => toolOf(agent, "schedule_set").execute(args as never, {} as never, BACKGROUND_CONTEXT) as Promise<{ output: { text: string }[] }>;
     await set({ when: "in 30m", brief: "one" });
     const refused = JSON.parse((await set({ when: "in 45m", brief: "two" })).output[0]!.text) as Record<string, unknown>;
     assert.equal(refused.ok, false);
@@ -152,7 +152,7 @@ describe("schedule_set", () => {
       config: resolveScheduleConfig({ entry: "schedule", timeZone: ZONE }),
     };
     const agent = scheduleTools(runtime);
-    await assert.rejects(toolOf(agent, "schedule_set_schedule").execute({ when: "in 30m", brief: "x" } as never, {} as never, BACKGROUND_CONTEXT), /not running yet/);
+    await assert.rejects(toolOf(agent, "schedule_set").execute({ when: "in 30m", brief: "x" } as never, {} as never, BACKGROUND_CONTEXT), /not running yet/);
   });
 });
 
@@ -201,7 +201,7 @@ describe("what the model reads", () => {
     const world = await startEntry();
     const asset = (name: string): string => readFileSync(new URL(`../prompts/tools/${name}.md`, import.meta.url), "utf8").replace(/\n$/, "");
     for (const name of ["schedule_set", "schedule_list", "schedule_cancel"]) {
-      const description = toolOf(world.agent, `${name}_schedule`).description ?? "";
+      const description = toolOf(world.agent, name).description ?? "";
       assert.ok(description.includes(asset(name)), `${name}'s description does not carry its asset`);
     }
   });
@@ -211,7 +211,7 @@ describe("what the model reads", () => {
     assert.equal(world.agent.scope, "main");
     assert.deepEqual(
       (world.agent.durable.tools ?? []).map((tool) => tool.name).sort(),
-      ["schedule_cancel_schedule", "schedule_list_schedule", "schedule_set_schedule"],
+      ["schedule_cancel", "schedule_list", "schedule_set"],
     );
   });
 
