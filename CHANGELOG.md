@@ -41,6 +41,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
   Opening `pivot.sqlite` upgrades its schema from 2 to 3. Durable also advances `pi.live` to 4 and `pi.tool` to 5.
   Pi 1.7.0 refuses the upgraded database. To go back, restore the pre-upgrade snapshot with the previous release while
   stopped. `pivot rollback` alone cannot restore that snapshot. Later changes are lost on restore.
+- Once an update is ready, the console explains the restart once and lets you apply it now, after work, or later.
 - After a rollback, Schedule leaves reservations from a newer schema untouched. It stops firing them, reports the store
   as down and explains the version mismatch in its tools (#605).
 - The chat box now sits directly on the Main, Ticket and Report pages without a full-width divider or a separate Report footer background.

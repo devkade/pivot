@@ -11,7 +11,7 @@ import type { UpdateInfo, UpdatePrepareInfo, UpdateVersionInfo } from "./types.t
  * comparison. `unknown` is the honest state when nothing could be compared with the channel, and `release` is the same
  * honesty for an installation whose published release could not be read.
  */
-type UpdateChipState = "current" | "behind" | "install" | "build" | "restart" | "prepared" | "preparing" | "failed" | "release" | "unknown";
+type UpdateChipState = "current" | "behind" | "install" | "build" | "restart" | "changed" | "prepared" | "preparing" | "failed" | "release" | "unknown";
 
 /** The one word each state sorts under, and the words of the three versions. */
 export interface UpdateChip {
@@ -137,114 +137,93 @@ function versionsOf(info: UpdateInfo): readonly string[] {
   ];
 }
 
-function prepareOf(info: UpdateInfo, now: number): UpdateChip["prepare"] {
+function prepareOf(info: UpdateInfo, state: UpdateChipState, now: number): UpdateChip["prepare"] {
   const prepare = info.prepare;
   if (prepare === undefined || prepare.phase === "idle") return undefined;
-  const range = prepare.from === undefined || prepare.to === undefined ? "" : ` ${short(prepare.from)}..${short(prepare.to)}`;
-  const did = prepare.did.map((need) => DONE[need] ?? need);
+  if (prepare.phase === "failed") {
+    const did = prepare.did.map((need) => DONE[need] ?? need);
+    return { phase: prepare.phase, lines: [`업데이트가 실패했습니다: ${prepare.error ?? "이유를 읽지 못했습니다"}`, ...(did.length === 0 ? [] : [`이미 끝난 단계: ${did.join(", ")}`])] };
+  }
   if (prepare.phase === "preparing") return { phase: prepare.phase, lines: ["동기화, 의존성 설치, 콘솔 빌드를 진행하고 있습니다"] };
-  if (prepare.phase === "restarting") {
-    const asked = prepare.restart;
-    if (asked === undefined) return { phase: prepare.phase, lines: [prepare.error ?? "재시작을 기다리고 있습니다"] };
+  const asked = prepare.restart;
+  if (asked !== undefined) {
     return {
       phase: prepare.phase,
       lines: [
         asked.when === "after-work" ? `작업이 끝나면 재시작합니다${asked.waiting === undefined ? "" : ` (${asked.waiting})`}` : "재시작을 요청했습니다",
-        ...(now - asked.requestedAt > RESTART_SLOW_MS ? ["프로세스가 아직 바뀌지 않았습니다. 로그를 확인하거나 다시 시도하세요"] : []),
+        ...(asked.when === "now" && now - asked.requestedAt > RESTART_SLOW_MS ? ["프로세스가 아직 바뀌지 않았습니다. 로그를 확인하거나 다시 시도하세요"] : []),
       ],
     };
   }
-  if (prepare.phase === "failed") return { phase: prepare.phase, lines: [`업데이트가 실패했습니다: ${prepare.error ?? "이유를 읽지 못했습니다"}`, ...(did.length === 0 ? [] : [`이미 끝난 단계: ${did.join(", ")}`])] };
-  const lines = [range === "" ? "새 코드를 준비했습니다" : `새 코드를 준비했습니다:${range}`, ...(did.length === 0 ? [] : [`한 일: ${did.join(", ")}`])];
-  const restart = prepare.restart;
-  if (restart === undefined) return { phase: prepare.phase, lines: prepare.error ? [...lines, prepare.error] : lines };
-  if (restart.when === "after-work") {
-    return { phase: prepare.phase, lines: [...lines, `작업이 끝나면 재시작합니다${restart.waiting === undefined ? "" : ` (${restart.waiting})`}`] };
-  }
-  if (now - restart.requestedAt > RESTART_SLOW_MS) {
-    return { phase: prepare.phase, lines: [...lines, "재시작을 요청했지만 프로세스가 아직 바뀌지 않았습니다. 로그를 확인하거나 다시 시도하세요"] };
-  }
-  return { phase: prepare.phase, lines: [...lines, "재시작을 요청했습니다"] };
+  if (prepare.phase === "restarting") return { phase: prepare.phase, lines: [prepare.error ?? "재시작을 기다리고 있습니다"] };
+  if (state !== "prepared") return prepare.error ? { phase: prepare.phase, lines: [prepare.error] } : undefined;
+  return { phase: prepare.phase, lines: [...(prepare.error ? [prepare.error] : []), "적용하면 Pivot이 재시작됩니다. 지금 적용하면 Main이 작성 중인 답변이 중단됩니다."] };
 }
 
-/**
- * The chip for one state. A prepared update first, then a process older than the disk, then the two debts, then the
- * comparison: each names the one thing a person should do, and the actions say what pressing each button would run.
- */
+function stateOf(info: UpdateInfo): UpdateChipState {
+  const target = info.prepare;
+  if (target?.phase === "failed" || target?.phase === "preparing") return target.phase;
+  if (target?.phase === "restarting") return "restart";
+  if (target?.phase === "prepared") {
+    const installed = info.versions.installed?.commit;
+    if (target.channel !== info.channel || info.block === "dirty" || info.block === "other-branch" || info.block === "detached") return "changed";
+    if (!installed) return "unknown";
+    if (target.to !== undefined && target.to !== installed) return "changed";
+    // Preparation builds in isolation. The live dist can still be old until the chosen restart.
+    if (!info.installOwed && (!info.buildOwed || (target.to && target.did.includes("console")))) return "prepared";
+  }
+  if (info.installOwed) return "install";
+  if (info.buildOwed) return "build";
+  if (info.restartNeeded) return "restart";
+  if (info.problem !== undefined || (info.fetchError !== undefined && !info.behind)) return "unknown";
+  if (info.kind === "release") return info.versions.newest === undefined ? "unknown" : "release";
+  return info.behind > 0 ? "behind" : "current";
+}
+
+/** Describe the next update decision and offer only actions that apply to the current checkout. */
 export function updateChip(info: UpdateInfo, now: number): UpdateChip {
-  // A release installation compares through the published set alone: without it nothing was read, and "최신" would be a
-  // guess dressed as a result.
-  const comparing =
-    info.problem === undefined && (info.fetchError === undefined || info.behind > 0) && (info.kind !== "release" || info.versions.newest !== undefined);
-  const prepare = prepareOf(info, now);
+  const state = stateOf(info);
+  const prepare = prepareOf(info, state, now);
   const newerRelease = tagNewer(info.versions.newest?.tag, info.versions.installed?.tag);
-  // A restart is already on its way when a prepared update or a bare restart carries one.
-  const pending = prepare?.phase === "prepared" || prepare?.phase === "restarting";
   const restartAsked = info.prepare?.restart !== undefined;
-  // A restart is what a prepared update needs, and what code on disk the process never loaded needs: never an update
-  // whose own install failed, which the gate would refuse and which the person should retry instead.
-  const restartWanted = pending || (info.restartNeeded && prepare?.phase !== "failed");
-  const state: UpdateChipState =
-    prepare?.phase === "failed"
-      ? "failed"
-      : prepare?.phase === "preparing"
-        ? "preparing"
-        : prepare?.phase === "prepared"
-          ? "prepared"
-          : restartWanted
-            ? "restart"
-            : info.installOwed
-              ? "install"
-              : info.buildOwed
-                ? "build"
-                : !comparing
-                  ? "unknown"
-                  : info.kind === "release"
-                    ? "release"
-                    : info.behind > 0
-                      ? "behind"
-                      : "current";
+  const pending = info.prepare?.phase === "prepared" || info.prepare?.phase === "restarting";
+  const restartWanted = state === "prepared" || state === "restart";
   const owed = info.behind > 0 ? ` · ${info.behind}개 뒤` : "";
-  const label =
-    state === "failed"
-      ? "업데이트 실패"
-      : state === "preparing"
-        ? "업데이트 중"
-        : state === "prepared"
-          ? `업데이트 준비됨${owed}`
-          : state === "restart"
-            ? restartAsked
-              ? "재시작 요청됨"
-              : `재시작 필요${owed}`
-            : state === "install"
-              ? `설치 필요${owed}`
-              : state === "build"
-                ? `빌드 필요${owed}`
-                : state === "release"
-                  ? newerRelease
-                    ? "새 릴리스"
-                    : "최신"
-                  : state === "unknown"
-                    ? "확인 못 함"
-                    : state === "behind"
-                      ? `새 커밋 ${info.behind}개`
-                      : "최신";
+  const labels: Record<UpdateChipState, string> = {
+    changed: "적용 대상 변경",
+    failed: "업데이트 실패",
+    preparing: "업데이트 중",
+    prepared: restartAsked ? "재시작 요청됨" : info.prepare?.error ? "재시작 실패" : `업데이트 준비됨${owed}`,
+    restart: restartAsked ? "재시작 요청됨" : `재시작 필요${owed}`,
+    install: `설치 필요${owed}`,
+    build: `빌드 필요${owed}`,
+    release: newerRelease ? "새 릴리스" : "최신",
+    unknown: "확인 못 함",
+    behind: `새 커밋 ${info.behind}개`,
+    current: "최신",
+  };
   const fetched = info.fetchedAt === undefined ? "origin에서 가져온 적이 없습니다" : `origin은 ${ago(info.fetchedAt, now)} 가져왔습니다`;
   // One press is offered only where it would do something: an update that would find nothing is not a button.
   const wantsWork = info.behind > 0 || info.installOwed || info.buildOwed;
-  const canApply = state !== "preparing" && !pending && info.kind === "checkout" && info.block === undefined && info.problem === undefined && (wantsWork || state === "failed");
+  const canApply =
+    info.kind === "checkout" && info.block === undefined && info.problem === undefined &&
+    state !== "preparing" && !restartAsked && state !== "prepared" && info.prepare?.phase !== "restarting" && (wantsWork || state === "failed");
+  let heading = headingOf(info);
+  if (state === "changed") heading = "준비 후 적용 대상이 바뀌었습니다";
+  if (state === "unknown" && pending) heading = "준비한 버전과 현재 적용 대상을 비교할 수 없습니다";
+  if (state === "prepared" && !restartAsked && !info.prepare?.error) heading = "준비 완료 · 적용하면 새 화면으로 전환됩니다";
   return {
     state,
-    label,
+    label: labels[state],
     attention: state !== "current",
-    heading: headingOf(info),
+    heading,
     channel: info.kind === "release" ? "main · 게시된 릴리스" : info.kind === "checkout" ? `${info.channel} · origin/${info.channel}` : `${info.channel} · 확인 안 함`,
     versions: versionsOf(info),
     notes: info.notes,
     commits: info.commits,
-    needs: info.needs.map((need) => NEEDS[need] ?? need),
-    owed: [
-      ...(info.restartNeeded ? [`실행 중인 코드가 checkout보다 오래됐습니다: 재시작하면 ${versionWords(info.versions.installed) ?? "이 checkout"}을 실행합니다`] : []),
+    needs: state === "prepared" && !info.behind ? [] : info.needs.map((need) => NEEDS[need] ?? need),
+    owed: state === "prepared" ? [] : [
+      ...(info.restartNeeded && restartWanted && !restartAsked ? [`실행 중인 코드가 checkout보다 오래됐습니다: 재시작하면 ${versionWords(info.versions.installed) ?? "이 checkout"}을 실행합니다`] : []),
       ...(info.installOwed ? ["설치가 필요합니다: pnpm-lock.yaml로 설치된 상태가 아닙니다"] : []),
       ...(info.buildOwed ? ["콘솔 빌드가 필요합니다: dist가 packages/console의 소스보다 오래됐습니다"] : []),
     ],

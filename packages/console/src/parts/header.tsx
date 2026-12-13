@@ -90,10 +90,12 @@ export function Update() {
  * is only offered when the caller can carry it out.
  */
 export function UpdatePopover({ chip, place, onPress }: { readonly chip: ReturnType<typeof updateChip>; readonly place?: Place; readonly onPress?: (action: UpdatePress) => void }) {
+  const prepared = chip.state === "prepared";
+  const retry = chip.state === "failed" || chip.actions.cancel;
   const presses = [
-    ...(chip.actions.apply ? [{ key: "apply", label: "업데이트", title: "채널을 당겨오고, 필요한 의존성을 설치하고, 콘솔을 빌드합니다. 실행 중인 프로세스는 그대로 둡니다", run: { kind: "apply" } as const }] : []),
-    ...(chip.actions.restartNow ? [{ key: "now", label: "지금 재시작", title: "새 프로세스를 바로 시작합니다. 진행 중인 Main의 답변은 중단됩니다", run: { kind: "restart", when: "now" } as const }] : []),
-    ...(chip.actions.restartAfterWork ? [{ key: "after", label: "작업 종료 후 재시작", title: "작업 중인 Ticket과 Main의 압축이 끝나면 재시작합니다", run: { kind: "restart", when: "after-work" } as const }] : []),
+    ...(chip.actions.apply ? [{ key: "apply", label: retry ? "다시 시도" : "업데이트", title: "채널을 당겨오고, 필요한 의존성을 설치하고, 콘솔을 빌드합니다. 실행 중인 프로세스는 그대로 둡니다", run: { kind: "apply" } as const }] : []),
+    ...(chip.actions.restartNow ? [{ key: "now", label: prepared ? "지금 적용" : "지금 재시작", title: "새 프로세스를 바로 시작합니다. 진행 중인 Main의 답변은 중단됩니다", run: { kind: "restart", when: "now" } as const }] : []),
+    ...(chip.actions.restartAfterWork ? [{ key: "after", label: prepared ? "작업 종료 후 적용" : "작업 종료 후 재시작", title: "작업 중인 Ticket과 Main의 압축이 끝나면 재시작합니다", run: { kind: "restart", when: "after-work" } as const }] : []),
     ...(chip.actions.cancel ? [{ key: "cancel", label: "나중에", title: "준비된 업데이트를 그만두고 지금 코드로 계속 실행합니다", run: { kind: "cancel" } as const }] : []),
   ];
   return (
@@ -113,7 +115,11 @@ export function UpdatePopover({ chip, place, onPress }: { readonly chip: ReturnT
         </ul>
       )}
       {chip.block === undefined ? null : <span className="update-block text-warn">{chip.block}</span>}
-      {chip.prepare === undefined ? null : (
+      {chip.prepare === undefined ? null : prepared ? (
+        <section className="update-prepare flex flex-col gap-1 text-mute">
+          {chip.prepare.lines.map((line) => <span key={line}>{line}</span>)}
+        </section>
+      ) : (
         <section className="update-section update-prepare flex flex-col gap-1">
           <span className="font-semibold text-mute">{chip.prepare.phase === "failed" ? "업데이트" : "업데이트 진행"}</span>
           <ul className="m-0 list-disc pl-4">
@@ -181,7 +187,7 @@ export function UpdatePopover({ chip, place, onPress }: { readonly chip: ReturnT
             <button
               key={entry.key}
               type="button"
-              className="update-action rounded-sm border border-solid border-soft px-2 text-xs leading-auto text-ink"
+              className={cx("update-action rounded-sm border border-solid border-soft px-2 text-xs leading-auto", (prepared && entry.key === "now") || (retry && entry.key === "apply") ? "bg-brand text-on-brand" : "text-ink")}
               title={entry.title}
               onClick={() => onPress(entry.run)}
             >

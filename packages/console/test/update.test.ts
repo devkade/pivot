@@ -58,6 +58,7 @@ test("a rejected handoff shows the reason alongside both restart actions", () =>
   for (const phase of ["prepared", "restarting"] as const) {
     const chip = updateChip(info({ prepare: { phase, channel: "dev", did: [], at: NOW, error: "수동으로 재시작하세요" } }), NOW);
     assert.ok(chip.prepare?.lines.includes("수동으로 재시작하세요"));
+    assert.doesNotMatch(chip.heading, /준비 완료/);
     assert.ok(chip.actions.restartNow && chip.actions.restartAfterWork);
   }
 });
@@ -207,6 +208,9 @@ test("the channel, and the three versions, are what a person reads to tell a res
 
 test("an incomplete or changed checkout cannot use a previous build as proof of readiness", () => {
   const prepare = { phase: "prepared", channel: "dev", to: "a".repeat(40), did: ["console"], at: NOW } as const;
+  const unknown = updateChip(info({ prepare, versions: {} }), NOW);
+  assert.equal(unknown.label, "확인 못 함");
+  assert.equal(unknown.actions.restartNow, false);
   const install = updateChip(info({ prepare, restartNeeded: true, installOwed: true }), NOW);
   const build = updateChip(info({ prepare: { ...prepare, did: [] }, restartNeeded: true, buildOwed: true }), NOW);
   assert.equal(install.label, "설치 필요");
@@ -246,7 +250,8 @@ test("a verified console build and its restart are one decision until a restart 
     NOW,
   );
   assert.match(queued.prepare?.lines.join(" ") ?? "", /작업이 끝나면 재시작합니다 \(작업 중인 Ticket 1개\)/);
-  assert.equal(queued.actions.cancel, true, "a queued restart can be set aside");
+  assert.deepEqual(queued.actions, { apply: false, restartNow: false, restartAfterWork: false, cancel: true });
+  assert.doesNotMatch(queued.heading, /준비 완료/);
 
   const stuck = updateChip(
     info({ prepare: { phase: "prepared", channel: "dev", did: [], at: NOW - 10 * MINUTE, restart: { when: "now", requestedAt: NOW - 5 * MINUTE } } }),
