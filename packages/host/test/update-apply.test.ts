@@ -434,6 +434,7 @@ test("without a supervisor a restart is refused in words, and with one it is ask
   assert.equal(asked.result, "restarting");
   assert.equal(swaps.length, 1);
   assert.equal(existsSync(supervised.hold), false);
+  assert.equal((await supervised.panel.act({ kind: "cancel" })).result, "refused");
   assert.equal((await supervised.panel.read()).prepare?.restart?.when, "now");
 });
 
