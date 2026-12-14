@@ -33,6 +33,12 @@ const supervisorFiles = new Set([
   "paths.ts", "log-stamp.ts", "log-rotate.ts", "update/plan.ts", "update/recovery.ts", "update/recovery.lazy.ts", "update/stage.ts", "update/journal.ts", "update/request.ts", "update/activate.ts", "panels/update-check.ts",
 ]);
 const installInput = /^(?:pnpm-lock\.yaml|pnpm-workspace\.yaml)$|(?:^|\/)package\.json$/;
+// A one-way upgrade is what the schema hold is for: a migration that rewrites stored records, or the storage module
+// that opens the database and reads its schema version. A file named `schema.ts` or `*-schema.ts` is a validation
+// schema for values in JSON or in a Report (settings, stored surfaces, report bodies), and editing one needs the same
+// swap as any other core change. The SQLite schema version itself comes from the Durable dependency, so a version bump
+// arrives as a manifest change and is refused at open by the recovery gate (update/recovery.ts), not by this plan.
+const schemaChange = /^migrate(?:-.*)?\.ts$|^storage\.ts$/;
 
 /** Repository paths, including the old name of a deletion or rename. */
 export function classifyChange(path: string): ChangeKind | undefined {
@@ -53,7 +59,7 @@ export function classifyChange(path: string): ChangeKind | undefined {
     if (supervisorFiles.has(parts.slice(3).join("/"))) return "supervisor";
   }
   if (/^(?:packages\/(?:host|core|extension-api)|extensions\/[^/]+)\//.test(file)) {
-    if (/^(?:.*-)?schema\.ts$|^migrate(?:-.*)?\.ts$|^storage\.ts$/.test(name) || parts.includes("migrations")) return "schema";
+    if (schemaChange.test(name) || parts.includes("migrations")) return "schema";
     if (area === "extensions" && name !== "package.json") return "extension";
     return "core";
   }
