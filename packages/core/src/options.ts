@@ -10,6 +10,7 @@ import type { PivotTestHooks } from "./failpoints.ts";
 import type { MainCompactionPolicy } from "./harness-settings.ts";
 import type { IdentityResolution } from "./migrate-identity.ts";
 import type { InputMode } from "./input-mode.ts";
+import type { ObservationProfile } from "./observe.ts";
 
 /** The provider limit gate's tunable timings (#543, provider-limit.ts); every field has `DEFAULT_PROVIDER_GATE_TIMINGS`'s value when omitted. */
 export interface ProviderGateTimings {
@@ -115,6 +116,9 @@ export interface PivotCoreOptions {
   // Executors follow `thinkingLevel` exactly as before.
   executorThinkingLevel?: ModelThinkingLevel;
   telemetry?: TelemetryContext;
+  // `telemetry.profile` (#695, T-350): `dev` lets an investigation record keep a short content sample; `prod`, the
+  // default, keeps lengths and shapes only.
+  observationProfile?: ObservationProfile;
   now?: () => number;
   // The configured Executors by id. Several may be listed; a Ticket stores the id it runs on.
   executors?: Readonly<Record<string, ExecutorEntryOptions>>;

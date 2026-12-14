@@ -8,6 +8,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 ### Added
 
 - Enable **emphasis** in Settings → Extensions to highlight status markers such as `{{Done}}` in the Console and read `[Done]` in messenger replies. Code, links and stored conversations keep their original text. The extension is off by default.
+- Investigation records answer where a message went wrong without reading the databases by hand: each message's chosen and resolved input mode and where it was placed, how long it waited queued, its run's tool result shape, provider retries and why a Ticket sat idle. `telemetry.profile` keeps content out of records by default; `dev` adds a short text sample for test instances.
 
 - The Host API exposes editable extension settings, rejects stale saves and separates panel reads from approval and execution of privileged actions.
 - The built-in Executor now shows decisions, comparisons and observed results inline. Question cards show recent work and each option’s trade-offs. Main can forward the original Report and evidence to a messenger without retyping it.

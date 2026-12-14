@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { arr, bool, compile, int, lit, map, obj, oneOf, opt, str, unknown, type Static, type ValidationError, type Validator } from "@earendil-works/pi-schema";
-import { BUILTIN_EXECUTOR_ID, type InputMode } from "@pivot/core";
+import { BUILTIN_EXECUTOR_ID, type InputMode, type ObservationProfile } from "@pivot/core";
 import { ATTACH_POINTS, DEFAULT_TIME_ZONE, isEntryId, isTimeZone } from "@pivot/extension-api";
 import { definePivotExtensionDefinition, type AttachPoint, type PivotExtensionDefinition } from "@pivot/extension-api";
 import { isDefaultAgentEntry, withDefaultAgentEntries } from "./agent-entries.ts";
@@ -275,8 +275,19 @@ const logsSchema = obj({
   keep: opt(int({ minimum: 1, description: "Rotated copies kept per log file (<name>.1 is newest); read at each check. Default: 5." })),
 });
 
+/** The two observation profiles (#695, T-350): `prod` keeps lengths and shapes only, `dev` also keeps short content samples. */
+export const OBSERVATION_PROFILES = ["prod", "dev"] as const satisfies readonly ObservationProfile[];
+
 // Telemetry storage: days, a wall-clock threshold a person thinks of in days. Only a new process applies it.
-const telemetrySchema = obj({ retentionDays: opt(int({ minimum: 2, description: "Days raw telemetry is kept, at least 2 so a whole ended day remains to summarise; applies by automatic swap. Default: 90." })) });
+const telemetrySchema = obj({
+  retentionDays: opt(int({ minimum: 2, description: "Days raw telemetry is kept, at least 2 so a whole ended day remains to summarise; applies by automatic swap. Default: 90." })),
+  profile: opt(
+    oneOf(OBSERVATION_PROFILES, {
+      description:
+        "Which observation records keep content (#695): prod keeps ids, counts, shapes and durations only; dev also keeps a short text sample for test instances; applies by automatic swap. Default: prod, whatever the home directory is called.",
+    }),
+  ),
+});
 
 // The zone text times are shown in. An IANA name such as "Asia/Seoul"; pi-schema has no enum of them, so the loader
 // checks it with Intl after the schema.
