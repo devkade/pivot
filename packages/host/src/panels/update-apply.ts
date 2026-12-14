@@ -1,4 +1,5 @@
 // Prepare a pinned checkout and hand it over only with explicit activation consent.
+import { DISK_RESTART } from "../supervisor-protocol.ts";
 import { availableUpdateId, policyBlock } from "./update-release.ts";
 import { recommendRelease, type ReleasePolicy } from "../update/policy.ts";
 import { failed, finished, readRequest, saveRequest, type DevRequest } from "../update/request.ts";
@@ -72,7 +73,7 @@ export interface UpdatePanelOptions {
   /** Asks the supervisor for a new process; `false` when it did not take the request. Absent: no supervisor. */
   readonly swap?: (reason: string) => boolean;
   /** What work is running now, in words, or undefined when nothing is: what `after-work` waits for. */
-  readonly busy?: () => Promise<string | undefined>;
+  readonly busy?: (mode?: "handover") => Promise<string | undefined>;
   /** The newest published release, and the release tool's own update, for an installation. */
   readonly newest?: () => Promise<UpdateVersion | undefined>;
   readonly releasePolicy?: ReleasePolicy;
@@ -86,6 +87,7 @@ export interface UpdatePanelOptions {
 
 /** The update chip's whole host side: what the tree is, and what a person's three actions do to it. */
 export interface UpdatePanel {
+  swapFailed(): void;
   read(requestId?: string): Promise<UpdateState>;
   act(action: UpdateAction): Promise<UpdateReply>;
   /** Ends a queued restart's waiting; a closing host calls this. */
@@ -296,8 +298,8 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
         await gitIn(repo)("checkout", "--quiet", "--detach", target);
         const did: UpdateNeed[] = [];
         if (state.installOwed || state.needs.includes("deps")) did.push("deps");
-        if (state.buildOwed || state.needs.includes("console")) did.push("console");
-        const install = request && (state.needs.length || did.length) ? "isolated" : did.includes("deps") ? "manual" : state.needs.length || did.length ? "isolated" : "unchanged";
+        if (state.buildOwed || state.needs.includes("console") || (request && state.restartNeeded)) did.push("console");
+        const install = !request && did.includes("deps") ? "manual" : state.needs.length || did.length ? "isolated" : "unchanged";
         if (install !== "unchanged") {
           await progress("installing");
           const installed = await run("pnpm", ["--dir", repo, "install", "--frozen-lockfile"]);
@@ -306,7 +308,7 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
         if (stale(intent)) return;
         if (did.includes("console")) await progress("building");
         const page = did.includes("console") ? await verifiedPage(root, repo, target, options.build) : undefined;
-        const job: Candidate = { id, base, target, channel, install, ...(request && { requestId: request.requestId }), ...(page && { page }) };
+        const job: Candidate = { id, base, target, channel, install, ...(request && { requestId: request.requestId, restart: state.restartNeeded }), ...(page && { page }) };
         await writeFile(join(dir, "candidate.json"), JSON.stringify(job), { flag: "wx" });
         await checkCandidate(root, job);
         await checkRange(git, job);
@@ -317,12 +319,13 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       if (ready && !stale(intent)) {
         if (request && dev) {
           await progress("checking");
+          const deadline = now() + 5_000;
           while (!stale(intent)) {
-            const waiting = await options.busy?.();
+            const waiting = await options.busy?.("handover");
             if (stale(intent)) return;
-            if (waiting) {
+            if (waiting && now() < deadline) {
               if (request.waiting !== waiting) await progress("waiting", waiting);
-              await Promise.race([delay(everyMs), withdrawn.promise]);
+              await Promise.race([delay(Math.min(500, everyMs)), withdrawn.promise]);
               continue;
             }
             await progress("checking");
@@ -332,7 +335,7 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
               await checkCandidate(dev, ready.job);
               await check();
             });
-            if (!await options.busy?.()) break;
+            break;
           }
           if (stale(intent)) return;
           transferring = true;
@@ -347,6 +350,11 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
         prepare = { phase: "prepared", channel, from: base, to: target, did: ready.did, at: now() };
       }
     } catch (error) {
+      // A failed status enables retry. Finish retiring this candidate before exposing it.
+      if (inactive) {
+        await discard(inactive.root, inactive.id).catch((failure) => log(messageOf(failure)));
+        inactive = undefined;
+      }
       if (!stale(intent)) {
         await changeMarker().catch((failure) => log(messageOf(failure)));
         if (request && dev) {
@@ -369,7 +377,7 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
   }
 
   function reasonOf(): string {
-    return candidate ? `update ${candidate.job.id} ${digest(JSON.stringify(candidate.job))}` : "the code on disk changed since this process started";
+    return candidate ? `update ${candidate.job.id} ${digest(JSON.stringify(candidate.job))}` : DISK_RESTART;
   }
 
   /**
@@ -507,6 +515,11 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       const reply = actions.then(() => act(action, policy));
       actions = reply.then(() => undefined, () => undefined);
       return reply;
+    },
+    swapFailed() {
+      if (prepare?.phase !== "restarting") return;
+      prepare = { ...prepare, restart: undefined, error: "프로세스 교체 실패 · 기존 버전으로 계속 실행 중입니다" };
+      watch.forget();
     },
     async close() {
       closed = true;

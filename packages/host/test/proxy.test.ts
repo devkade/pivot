@@ -52,6 +52,13 @@ function get(port: number, path = "/api/health"): Promise<Answer> {
   });
 }
 
+test("a long hold gives the client a retryable answer", { timeout: 8_000 }, async () => {
+  const proxy = await proxyOn();
+  const answer = await get(proxy.port);
+  assert.equal(answer.status, 503);
+  assert.equal(answer.stall, "restarting");
+});
+
 test("a connection that arrives while nothing is live is held, then answered by the generation that opens", async () => {
   const proxy = await proxyOn();
   proxy.hold();

@@ -58,6 +58,14 @@ export async function saveRequest(root: string, request: DevRequest) {
   if (await optional(join(root, "latest")) !== request.requestId) await atomic(root, "latest", request.requestId);
 }
 
+/** A respawn has no preparation task. Only a supervisor restart also ends transfers. */
+export async function interruptUpdate(root: string, owner: "child" | "supervisor") {
+  const request = await readRequest(root);
+  if (!request || finished(request)) return;
+  if (owner === "child" && (request.stage === "handover" || request.stage === "verifying")) return;
+  await saveRequest(root, failed(request, "재시작으로 중단 · 다시 확인하세요"));
+}
+
 /** Preserve the last safe revision and the step that stopped. */
 export function failed(request: DevRequest, recovery = "기존 버전 유지"): DevRequest {
   return { ...request, stage: "failed", failure: { stage: request.stage, recovery } };

@@ -33,14 +33,22 @@ export async function probeGeneration(endpoint: number, port: number, generation
 
 // Keep a private executable before the watcher can observe the next edit. Relative
 // workspace and pnpm links must continue to resolve inside this copy.
-async function preserve(repo: string, parent: string, version: string) {
+async function preserve(repo: string, parent: string, version: string, previous?: string) {
   const root = await mkdtemp(join(parent, "generation-"));
   try {
-    const inputs = ["packages", "extensions", "node_modules", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"];
+    const manifests = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"];
+    // The private pnpm store stays with the rollback copy until activation. Only
+    // transfer it when both installations and their workspace inputs agree.
+    const reuse = !!previous && (await Promise.all([...manifests, "node_modules/.pnpm/lock.yaml"].map(async (file) => {
+      const [before, after] = await Promise.all([previous, repo].map((dir) => readFile(join(dir, file)).catch(() => undefined)));
+      return before && after && before.equals(after);
+    }))).every(Boolean);
+    const inputs = ["packages", "extensions", ...manifests];
+    if (!reuse) inputs.push("node_modules");
     const flags = process.platform === "darwin" ? ["-cR"] : ["-R", "--reflink=auto"];
     await promisify(execFile)("cp", [...flags, ...inputs, root], { cwd: repo });
     await writeFile(join(root, "generation.json"), JSON.stringify({ version }), { flag: "wx" });
-    return { root, version, extensionVersion: await extensionDigest(root) };
+    return { root, version, reuse, extensionVersion: await extensionDigest(root) };
   } catch (error) {
     await rm(root, { recursive: true, force: true });
     throw error;
@@ -95,7 +103,7 @@ export async function handoverFiles(repo: string, parent: string, version: strin
         source = gate.source ?? checkout;
       }
       const target = gate.target ?? previous.version;
-      if (stage === "draining") saved = await preserve(source, parent, target);
+      if (stage === "draining") saved = await preserve(source, parent, target, previous.root);
       if (stage === "routing" && saved && port !== undefined) {
         const assets = "packages/console/dist";
         await cp(join(source, assets), join(saved.root, assets), { recursive: true });
@@ -116,6 +124,7 @@ export async function handoverFiles(repo: string, parent: string, version: strin
       await rename(temp, join(parent, "handover.json"));
       if (saved && (stage === "active" || stage === "restored" || stage === "cancelled")) {
         const retired = candidate ? previous : saved;
+        if (candidate && saved.reuse) await rename(join(retired.root, "node_modules"), join(saved.root, "node_modules"));
         if (candidate) live = source;
         else if (stage === "restored") live = previous.root;
         previous = active;

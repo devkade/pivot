@@ -345,7 +345,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         tasks: tasks.length, calls: work.count, writes: tails.size, sources: handles.filter((handle) => handle.pending).length };
     }
 
-    async function drain(signal: AbortSignal): Promise<void> {
+    async function drain(signal: AbortSignal, mode?: "handover"): Promise<void> {
       if (work.state !== "open") throw new CoreError("unavailable", "Pivot is not open");
       work.state = "draining";
       while (work.state === "draining") {
@@ -353,7 +353,8 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         if (flags.ended || flags.closing) throw new CoreError("unavailable", "Pivot is closing");
         if (!work.count && !tails.size) {
           const revision = work.revision;
-          const active = Object.values(await pendingWork()).some(Boolean);
+          // A fresh owner resumes Durable tasks. In-place reloads still need a fully idle runtime.
+          const active = mode === "handover" ? handles.some((handle) => handle.pending) : Object.values(await pendingWork()).some(Boolean);
           signal.throwIfAborted();
           if (!active && !work.count && !tails.size && revision === work.revision && work.state === "draining") {
             work.state = "sealed";

@@ -147,6 +147,13 @@ export async function createPortProxy(options: PortProxyOptions): Promise<PortPr
     if (route.kind !== "held") return answer(socket, route);
     socket.pause();
     pending.push(socket);
+    const deadline = setTimeout(() => {
+      const index = pending.indexOf(socket);
+      if (index < 0) return;
+      pending.splice(index, 1);
+      if (!socket.destroyed) answer(socket, { kind: "restarting" });
+    }, 3_000).unref();
+    socket.once("close", () => clearTimeout(deadline));
     while (pending.length > maxPending) {
       const oldest = pending.shift();
       if (oldest && !oldest.destroyed) answer(oldest, { kind: "restarting" });

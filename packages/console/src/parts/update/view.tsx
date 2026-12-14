@@ -78,8 +78,8 @@ export function UpdatePopover({ chip, place, commands = {} }: { readonly chip: U
   const retry = chip.state === "failed" || chip.actions.cancel;
   const presses = [
     ...(commands.check ? [{ key: "check", label: "업데이트 확인", title: "origin/dev의 최신 버전을 확인합니다", run: commands.check }] : []),
-    ...(commands.apply ? [{ key: "apply", label: chip.dev && prepared ? "준비한 업데이트 이어서 적용" : retry ? "다시 시도" : "업데이트", title: chip.release ? "게시된 릴리스로 전체 설치를 전환하고 서비스를 재시작합니다" : chip.dev ? "검사와 준비를 마치고 작업 종료 후 적용한 다음 정상 작동을 확인합니다" : "채널을 당겨오고, 필요한 의존성을 설치하고, 콘솔을 빌드합니다. 실행 중인 프로세스는 그대로 둡니다", run: commands.apply }] : []),
-    ...(commands.now ? [{ key: "now", label: prepared ? "지금 적용" : "지금 재시작", title: "새 프로세스를 바로 시작합니다. 진행 중인 Main의 답변은 중단됩니다", run: commands.now }] : []),
+    ...(commands.apply ? [{ key: "apply", label: retry ? "다시 시도" : chip.dev ? "동기화" : "업데이트", title: chip.release ? "게시된 릴리스로 전체 설치를 전환하고 서비스를 재시작합니다" : chip.dev ? "표시된 버전을 검사하고 적용한 다음 정상 작동을 확인합니다" : "채널을 당겨오고, 필요한 의존성을 설치하고, 콘솔을 빌드합니다. 실행 중인 프로세스는 그대로 둡니다", run: commands.apply }] : []),
+    ...(commands.now ? [{ key: "now", label: chip.dev ? retry ? "다시 시도" : "동기화" : prepared ? "지금 적용" : "지금 재시작", title: "현재 checkout으로 재시작합니다", run: commands.now }] : []),
     ...(commands.after ? [{ key: "after", label: prepared ? "작업 종료 후 적용" : "작업 종료 후 재시작", title: "작업 중인 Ticket과 Main의 압축이 끝나면 재시작합니다", run: commands.after }] : []),
     ...(commands.cancel ? [{ key: "cancel", label: "나중에", title: "준비된 업데이트를 그만두고 지금 코드로 계속 실행합니다", run: commands.cancel }] : []),
   ];
@@ -173,7 +173,7 @@ export function UpdatePopover({ chip, place, commands = {} }: { readonly chip: U
             <button
               key={entry.key}
               type="button"
-              className={cx("update-action rounded-sm border border-solid border-soft px-2 text-xs leading-auto", (prepared && entry.key === "now") || (retry && entry.key === "apply") ? "bg-brand text-on-brand" : "text-ink")}
+              className={cx("update-action rounded-sm border border-solid border-soft px-2 text-xs leading-auto", (chip.dev && entry.key !== "cancel") || (prepared && entry.key === "now") || (retry && entry.key === "apply") ? "bg-brand text-on-brand" : "text-ink")}
               title={entry.title}
               onClick={entry.run}
             >
@@ -182,7 +182,7 @@ export function UpdatePopover({ chip, place, commands = {} }: { readonly chip: U
           ))}
         </section>
       )}
-      <span className="update-checked text-mute">{chip.checked}</span>
+      {chip.checked && <span className="update-checked text-mute">{chip.checked}</span>}
     </div>
   );
 }

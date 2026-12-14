@@ -4,12 +4,12 @@ import { cp, rm } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { activateDev, savedRoot } from "./update/activate.ts";
-import { failed, finished, readRequest, saveRequest } from "./update/request.ts";
+import { interruptUpdate } from "./update/request.ts";
 import { gitIn } from "./panels/update-check.ts";
 import { discard, owned, registerWatcher, stageRoot, withLease } from "./update/journal.ts";
 import { pageApi } from "./console-page.ts";
 import { checkCandidate, checkPage, checkRange, loadCandidate, publishVerified, verifiedPage } from "./update/stage.ts";
-import { installOwedNow } from "./update/plan.ts";
+import { installOwedNow, planUpdate } from "./update/plan.ts";
 import { logRotationOf, rotateLog } from "./log-rotate.ts";
 import { CONFIG_PATH, LOG_DIR, SUPERVISOR_PAUSE_PATH, UPDATE_HOLD_PATH } from "./paths.ts";
 import { createPortProxy, type PortProxy } from "./proxy.ts";
@@ -158,15 +158,21 @@ const ownChanges = new Map<string, string>();
 let merging: Promise<string> | undefined;
 const head = async () => (await git("rev-parse", "HEAD")).trim();
 
+async function checkTypes(repo: string) {
+  const projects = installed ? [] : ["tsconfig.json", "packages/console/tsconfig.json"];
+  return Promise.all(projects.map(async (project, index) => {
+    const cache = staging && repo === REPO ? ["--incremental", "--tsBuildInfoFile", join(staging, `types-${index}.tsbuildinfo`)] : [];
+    const types = await run(repo, [join(repo, "node_modules/typescript/bin/tsc"), "-p", project, ...cache]);
+    return types.ok ? "" : `type check failed (${project}):\n${types.output}`;
+  }));
+}
+
+let warming: Promise<unknown> | undefined;
 async function checks(repo: string) {
-  if (!installed) {
-    for (const project of ["tsconfig.json", "packages/console/tsconfig.json"]) {
-      const types = await run(repo, [join(repo, "node_modules/typescript/bin/tsc"), "-p", project]);
-      if (!types.ok) return { ok: false, output: `type check failed (${project}):\n${types.output}` };
-    }
-  }
-  const config = await run(repo, [join(repo, "packages/host/src/cli/check-config-cli.ts")]);
-  return config.ok ? { ok: true, output: "" } : { ok: false, output: `check-config failed:\n${config.output}` };
+  await warming;
+  const [types, config] = await Promise.all([checkTypes(repo), run(repo, [join(repo, "packages/host/src/cli/check-config-cli.ts")])]);
+  const output = [...types, config.ok ? "" : `check-config failed:\n${config.output}`].filter(Boolean).join("\n");
+  return { ok: !output, output };
 }
 
 async function gate(build = true, reason = "") {
@@ -179,6 +185,12 @@ async function gate(build = true, reason = "") {
     if (job) cleanup = () => discard(root, job.id).catch((error) => console.error(stamp(String(error))));
     const source = job ? await checkCandidate(root, job) : REPO;
     const target = job?.target ?? await head();
+    if (!job && files?.version && files.version !== target) {
+      const paths = (await git("diff", "--name-only", "--no-renames", "-z", files.version, target)).split("\0");
+      const plan = planUpdate({ source: "watcher", paths, active: { installOwed: false }, target: {} });
+      if (plan.blocks.length) throw new Error(`change held (${plan.blocks.join(", ")})`);
+      build ||= plan.needs.includes("console");
+    }
     const result = await checks(job?.install === "unchanged" ? REPO : source);
     if (!result.ok) {
       await cleanup?.();
@@ -209,6 +221,7 @@ async function gate(build = true, reason = "") {
     return {
       ok: true, output: "", target, ...(api && { api }), ...(job && { requestId: job.id }),
       ...(cleanup && { discard: cleanup }),
+      current: async () => target === await head(),
       async publish(stillCurrent: () => boolean, replacing?: boolean) {
         await withLease(git, Date.now, async (assertOwner) => {
           const check = async () => {
@@ -236,7 +249,7 @@ async function gate(build = true, reason = "") {
 const supervisor = createSupervisor({
   spawn: spawnMain,
   ...(staging && exclusive && { devUpdate: activateDev({
-    root: staging, git, checks, paused, exclusive, live: () => liveRoot,
+    root: staging, git, checks, paused, exclusive, live: () => liveRoot, version: () => files?.version,
     activated(source) { liveRoot = source; },
     async advance(paths, target) {
       for (const path of paths) ownChanges.set(path, target);
@@ -332,16 +345,19 @@ function observe(path: string, initial = false) {
   }
   if (!initial) changed(path);
 }
-const watcher = installed ? undefined : watch(REPO, { recursive: true }, (_event, file) => {
-  if (file) observe(relative(REPO, join(REPO, file.toString())).split(sep).join("/"));
-});
-if (direct) {
-  for (const dir of ["packages/console/src", "packages/console/public"]) {
-    if (existsSync(join(REPO, dir))) for (const name of readdirSync(join(REPO, dir), { recursive: true })) observe(`${dir}/${name}`, true);
+let watcher: FSWatcher | undefined;
+function watchCheckout() {
+  watcher = watch(REPO, { recursive: true }, (_event, file) => {
+    if (file) observe(relative(REPO, join(REPO, file.toString())).split(sep).join("/"));
+  });
+  if (direct) {
+    for (const dir of ["packages/console/src", "packages/console/public"]) {
+      if (existsSync(join(REPO, dir))) for (const name of readdirSync(join(REPO, dir), { recursive: true })) observe(`${dir}/${name}`, true);
+    }
+    for (const name of ["index.html", "vite.config.ts"]) observe(`packages/console/${name}`, true);
   }
-  for (const name of ["index.html", "vite.config.ts"]) observe(`packages/console/${name}`, true);
+  watcher.on("error", (error) => console.error(stamp(`pivot-supervisor: the file watcher failed (${error.name}); changes are no longer applied`)));
 }
-watcher?.on("error", (error) => console.error(stamp(`pivot-supervisor: the file watcher failed (${error.name}); changes are no longer applied`)));
 
 let stopping = false;
 async function shutdown(signal: string): Promise<void> {
@@ -387,8 +403,7 @@ else {
   if (!installed) {
     try {
       const root = await stageRoot(UPDATE_HOLD_PATH);
-      const request = await readRequest(root);
-      if (request && !finished(request)) await saveRequest(root, failed(request, "재시작으로 중단 · 다시 확인하세요"));
+      await interruptUpdate(root, "supervisor");
       const target = (await gitIn(liveRoot)("rev-parse", "HEAD")).trim();
       const page = await verifiedPage(root, liveRoot, target);
       await publishVerified(root, liveRoot, target, page, async () => {
@@ -400,10 +415,17 @@ else {
   }
   if (!installed && !stopping) {
     try {
+      // Populate the incremental caches while making the initial rollback copy.
+      // Every activation still runs both checks against the selected tree.
+      if (liveRoot === REPO) warming = checkTypes(REPO);
       files = await handoverFiles(liveRoot, await stageRoot(UPDATE_HOLD_PATH), (await gitIn(liveRoot)("rev-parse", "HEAD")).trim(), proxy?.port, REPO);
     } catch (error) {
       console.error(stamp(`pivot-supervisor: handover disabled, cannot preserve the running tree: ${String(error)}`));
     }
   }
-  if (!stopping) supervisor.start();
+  if (!stopping) {
+    // A watcher must never launch a child before its recovery copy and dev panel exist.
+    if (!installed) watchCheckout();
+    supervisor.start();
+  }
 }

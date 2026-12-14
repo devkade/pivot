@@ -2,7 +2,7 @@ import { classifyChange, INSTALLED_LOCK, planUpdate } from "./update/plan.ts";
 export { classifyChange } from "./update/plan.ts";
 import type { Stall } from "./proxy.ts";
 import { type ChildProcess, release, type Running, stopChild } from "./supervisor-child.ts";
-import type { ChildMessage, ProcessStart } from "./supervisor-protocol.ts";
+import { type ChildMessage, DISK_RESTART, type ProcessStart } from "./supervisor-protocol.ts";
 
 // The supervisor keeps one Pivot process (main.ts) running and applies a change to the checkout while it runs:
 // - a change to an extension package's code reloads the extensions inside the running process (main.ts reloadExtensions);
@@ -32,6 +32,7 @@ type Stage = "preparing" | "draining" | "releasing" | "routing" | "active" | "re
 interface GateResult {
   readonly source?: string;
   readonly verify?: () => Promise<void>;
+  readonly current?: () => Promise<boolean>;
   readonly ok: boolean;
   readonly output: string;
   readonly api?: readonly [number, number];
@@ -77,6 +78,8 @@ const PREPARE_WAIT_MS = 60_000;
 const RESTART_DELAYS_MS = [1_000, 2_000, 4_000];
 const FAILED_BOOTS_BEFORE_WAITING = 3;
 const CONFIG_EXIT_CODE = 78;
+const DRAIN_WAIT_MS = 5_000;
+class RetryHandover extends Error {}
 
 interface Signal<T> {
   readonly promise: Promise<T>;
@@ -192,7 +195,14 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       }
       if (message.type === "swap-requested") {
         // Only the generation that serves may ask; one being prepared has nothing to replace.
-        if (running === entry && !stopped) void queue(() => requestedSwap(message.reason));
+        if (running === entry && !stopped) void queue(async () => {
+          if (running !== entry && !message.reason.startsWith("dev-v2 ")) return;
+          try {
+            await requestedSwap(message.reason);
+          } finally {
+            if (running === entry && !stopped && message.reason === DISK_RESTART) child.send({ type: "swap-failed" });
+          }
+        });
         return;
       }
       if (message.type === "activated") return activated.resolve(true);
@@ -278,6 +288,30 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
   }
 
   async function swap(reason: string, gate: GateResult): Promise<void> {
+    let attempt = gate;
+    for (let retry = 0; ; retry++) {
+      try {
+        if (await handover(reason, attempt) !== "retry") return;
+      } finally {
+        if (attempt !== gate) await attempt.discard?.();
+      }
+      if (retry === 2 || stopped || halted || !running?.ready) return;
+      await deps.delay(SETTLE_MS);
+      if (changeBlocked(reason) || deferred.size || await deps.installOwed?.()) return;
+      owner = running;
+      deps.log(`pivot-supervisor: retrying handover (${retry + 1}/2)`);
+      // A tab's candidate stays pinned. Only a disk change can pick up a newer checked tree.
+      if (!gate.requestId) {
+        const batch = planUpdate({ source: "watcher", paths: pending, active: { installOwed: false }, target: {} });
+        if (batch.blocks.length) return;
+        pending.clear();
+        attempt = await deps.gate(true, reason);
+        if (!attempt.ok) return deps.logError(`pivot-supervisor: retry failed the gate: ${attempt.output}`);
+      }
+    }
+  }
+
+  async function handover(reason: string, gate: GateResult): Promise<"retry" | void> {
     if (changeBlocked(reason)) return;
     if (restartRequired()) return;
     deps.log(`pivot-supervisor: ${reason}; swapping the process`);
@@ -288,7 +322,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       if (owner || !(await publish(gate))) return;
       deps.proxy?.hold();
       await stopChild(deps, old);
-      if (stopped) return;
+      if (stopped || running) return;
       waitingForChange = false;
       failedBoots = 0;
       launch("live", "restart", reason);
@@ -305,6 +339,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       const failure = prepared ? "exited after preparing" : "never prepared";
       if (!stopped) deps.logError(`pivot-supervisor: process ${candidate.generation} ${failure}; process ${old.generation} keeps serving`);
       await record("cancelled", old.generation, failure);
+      if (gate.current && !await gate.current()) return "retry";
       return;
     }
     const id = candidate.generation;
@@ -317,20 +352,25 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       deps.proxy?.stall({ kind: "failed", diagnostics });
       await record("failed", old.generation, diagnostics);
     };
+    const checkTarget = async () => {
+      if ((gate.target && gate.target !== candidate.version) || (gate.current && !await gate.current())) throw new RetryHandover("candidate version mismatch");
+    };
     try {
-      if (gate.target && gate.target !== candidate.version) throw new Error("candidate version mismatch");
+      await checkTarget();
       if (gate.api && deps.handover?.compatible && !await deps.handover.compatible(candidate.listenPort ?? null, candidate.generation, gate.api)) {
         throw new Error("candidate does not support the Console API range");
       }
       if (changeBlocked(reason)) throw new Error("handover paused");
       await record("draining", old.generation);
       if (next !== candidate || running !== old || changeBlocked(reason)) throw new Error("candidate changed during preparation");
-      deps.proxy?.hold();
+      await checkTarget();
       old.drain = { id, resolve: drained.resolve };
       old.child.send({ type: "drain", id });
-      if (!await bounded(drained.promise) || next !== candidate || running !== old || changeBlocked(reason)) throw new Error("drain failed or cancelled");
+      if (!await bounded(drained.promise, DRAIN_WAIT_MS) || next !== candidate || running !== old || changeBlocked(reason)) throw new RetryHandover("drain failed or cancelled");
+      await checkTarget();
       await record("releasing", old.generation);
       if (next !== candidate || running !== old || changeBlocked(reason)) throw new Error("handover cancelled");
+      deps.proxy?.hold();
     } catch (error) {
       if (!stopped && running === old && old.drain) {
         old.child.send({ type: "resume", id });
@@ -341,6 +381,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       if (running === old) {
         deps.logError(`handover cancelled: ${String(error)}`);
         await record("cancelled", old.generation, String(error));
+        if (gate.target && error instanceof RetryHandover) return "retry";
         return;
       }
       // Only the exit listener clears running. Recovery below can now take ownership.
@@ -369,12 +410,15 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       route(entry);
       await deps.handover?.probe(entry.listenPort ?? null, true, !!failure, entry.generation);
       check();
+      if (!failure) await checkTarget();
+      check();
       entry.child.send({ type: "activate" });
       if (!await bounded(entry.activated)) throw new Error("candidate did not activate");
       check();
       recovered = !!failure;
       next = undefined;
       running = entry;
+      deps.log(`pivot-supervisor: process ${entry.generation} activated`);
       try {
         await record(failure ? "restored" : "active", entry.generation, failure);
       } catch (error) {
@@ -401,12 +445,14 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       } catch (recovery) {
         await stopChild(deps, next);
         if (!stopped) await fail(`${String(error)}. Recovery failed: ${String(recovery)}`);
+        return;
       }
     }
+    if (!gate.requestId && gate.current && !await gate.current()) return "retry";
   }
 
-  function bounded(result: Promise<boolean>): Promise<boolean> {
-    return Promise.race([result, deps.delay(PREPARE_WAIT_MS).then(() => false)]);
+  function bounded(result: Promise<boolean>, timeout = PREPARE_WAIT_MS): Promise<boolean> {
+    return Promise.race([result, deps.delay(timeout).then(() => false)]);
   }
 
   // The same checks a code change passes: the new process loads whatever code is on disk now, so a change that failed
@@ -469,7 +515,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
   async function apply(): Promise<void> {
     const paths = pending;
     pending = new Set();
-    if (stopped || changeBlocked("a change arrived")) return;
+    if (!paths.size || stopped || changeBlocked("a change arrived")) return;
     for (const path of deferred) paths.add(path);
     const installOwed = (await deps.installOwed?.()) ?? false;
     const plan = planUpdate({ source: "watcher", paths, active: { installOwed }, target: {} });
@@ -522,7 +568,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
 
   return {
     start() {
-      if (stopped) return;
+      if (stopped || running) return;
       deps.proxy?.hold();
       launch("live", "first");
     },
@@ -531,8 +577,10 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       pending.add(path);
       if (settle) return;
       settle = deps.delay(SETTLE_MS).then(() => {
-        settle = undefined;
-        return queue(apply);
+        return queue(async () => {
+          settle = undefined;
+          await apply();
+        });
       });
     },
     async stop() {

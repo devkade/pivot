@@ -31,6 +31,7 @@ export async function pageKey(repo: string): Promise<string> {
 
 /** An approved range and its proof. Paths are always derived from the instance root. */
 export interface Candidate {
+  readonly restart?: boolean;
   readonly requestId?: string;
   readonly id: string;
   readonly base: string;
