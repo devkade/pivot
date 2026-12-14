@@ -19,6 +19,7 @@ import { read } from "./read.ts";
 import { receive } from "./receive.ts";
 import { reply } from "./reply.ts";
 import { report } from "./report.ts";
+import { lookupReport } from "./report-lookup.ts";
 import { retry } from "./retry.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { stop } from "./stop.ts";
@@ -89,6 +90,7 @@ function entryPoints(runtime: Runtime, guarded: Guard, admit: Guard): ConsoleCor
     retry: (request) => admit(async () => retry(runtime, { ...request, ticketId: await resolveTicketId(runtime.harness, request?.ticketId) })),
     read: <Q extends ReadQuery>(query: Q) => guarded(async () => read(runtime, query.kind === "ticket" ? { ...query, ticketId: await resolveTicketId(runtime.harness, query.ticketId) } : query)),
     entries: (query) => guarded(() => readEntries(runtime, query)),
+    lookupReport: (query) => guarded(() => lookupReport(runtime, query)),
     watchEntries: (input, listener, partialListener, blockListener, activityListener) => guarded(() => watchEntries(runtime, input, listener, partialListener, blockListener, activityListener)),
     setAgent: (input) => admit(() => setAgent(runtime, input)),
     abortMain: () => guarded(() => abortMain(runtime)),

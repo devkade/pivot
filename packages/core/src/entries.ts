@@ -45,6 +45,14 @@ function imageRefsOf(value: unknown): readonly ImageRef[] | undefined {
   return refs;
 }
 
+/** The public fields shared by history and direct reads, without Main's relay message. */
+export function reportEntryOf(entry: EntryRecord) {
+  if (entry.kind !== "pivot.report" && entry.kind !== "pivot.status") return undefined;
+  const { report } = reportOf(entry.data);
+  if (!report) return undefined;
+  return { id: String(entry.id), at: report.receivedAt ?? entry.model?.[0]?.timestamp ?? 0, report };
+}
+
 /** One stored entry as rendered lines, oldest first. Bookkeeping entries render to nothing. */
 function renderEntry(entry: EntryRecord): ConversationEntry[] {
   const message = entry.model?.[0];
@@ -60,13 +68,10 @@ function renderEntry(entry: EntryRecord): ConversationEntry[] {
   // The user's message went straight to a Ticket's Executor, not to Main: Main's own conversation holds only the notice, so it
   // reads as a note rather than as something a person said in a thread (pivot.trigger, above).
   if (entry.kind === "pivot.user-input") return [{ id, at, kind: "system", text: textOf(message) }];
-  if (entry.kind === "pivot.status") {
-    const { report } = reportOf(entry.data);
-    return report ? [{ id, at: report.receivedAt ?? at, kind: "report", text: report.text, report }] : [];
-  }
-  if (entry.kind === "pivot.report") {
-    const fields = reportOf(entry.data);
-    return [{ id, at: fields.report?.receivedAt ?? at, kind: "report", text: textOf(message), ...fields }];
+  if (entry.kind === "pivot.status" || entry.kind === "pivot.report") {
+    const fields = reportEntryOf(entry);
+    if (entry.kind === "pivot.status") return fields ? [{ ...fields, kind: "report", text: fields.report.text }] : [];
+    return [{ id, at, kind: "report", text: textOf(message), ...fields }];
   }
   if (entry.kind === "pivot.ticket-created" || entry.kind === "pivot.fault") return [{ id, at, kind: "system", text: textOf(message) }];
   if (UserEntry.is(entry)) {
