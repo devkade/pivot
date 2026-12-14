@@ -19,6 +19,8 @@ export interface Candidate {
   readonly vias: readonly Via[];
   readonly stage: CandidateStage;
   readonly title: string;
+  // The brief's first line, so Main can tell a correction of this deliverable from new work on the same topic.
+  readonly goal?: string;
   readonly model?: { readonly provider: string; readonly modelId: string };
   readonly thinkingLevel?: ModelThinkingLevel;
   readonly latest?: string;
@@ -39,6 +41,16 @@ export interface Found {
 const oneLine = (text: string): string => {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > CARD_TEXT_MAX ? `${flat.slice(0, CARD_TEXT_MAX - 3)}...` : flat;
+};
+
+// A brief opened with a `Goal:` label says so again on a line that is already named goal; anything else stays as written.
+const goalOf = (brief: string): string | undefined => {
+  const line = brief
+    .split("\n")
+    .find((text) => text.trim() !== "")
+    ?.replace(/^goal:\s*/iu, "")
+    .trim();
+  return line === undefined || line === "" ? undefined : oneLine(line);
 };
 
 // A throwing extension means "no references": the Trigger must still be delivered.
@@ -63,7 +75,9 @@ export function attachableOf(channel: ChannelAPI | undefined, key: string): bool
 
 async function cardOf(tx: Tx, record: TicketRecord, linked: { vias: Via[]; at: number }): Promise<Candidate> {
   const input = inputOf(record);
+  const goal = goalOf(input.brief);
   const card = {
+    ...(goal === undefined ? {} : { goal }),
     ...(input.model === undefined ? {} : { model: input.model }),
     ...(input.thinkingLevel === undefined ? {} : { thinkingLevel: input.thinkingLevel }),
     ticketId: input.ticketId,
@@ -125,7 +139,9 @@ export function candidateLines(candidates: readonly Candidate[], options: { read
   const ordered = [...candidates].sort((a, b) => Number(b.stage === "open") - Number(a.stage === "open") || b.at - a.at);
   const lines = ["candidate tickets (found by the router; nothing is connected automatically):"];
   for (const card of ordered.slice(0, MAX_CANDIDATE_CARDS)) {
-    lines.push(`- ticket ${card.displayId} (${card.stage}) "${card.title}"`, `  via: ${card.vias.join(", ")}`);
+    lines.push(`- ticket ${card.displayId} (${card.stage}) "${card.title}"`);
+    if (card.goal !== undefined) lines.push(`  goal: ${card.goal}`);
+    lines.push(`  via: ${card.vias.join(", ")}`);
     if (card.model !== undefined) lines.push(`  model: ${card.model.provider}/${card.model.modelId}`);
     if (card.thinkingLevel !== undefined) lines.push(`  thinking: ${card.thinkingLevel}`);
     if (card.latest !== undefined) lines.push(`  latest: ${card.latest}`);

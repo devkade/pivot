@@ -44,7 +44,11 @@ const PINNED = {
   // One bullet after the last one carries the person's decisions into the brief and attributes a ready Report's
   // verification to the worker that claimed it, on top of the merged progress Report: Main measures 11,282 characters
   // (10,983 before it, +299). Every earlier line of main.md is left byte for byte.
-  main: "c1cd51e6a7163d0ead888386abbc92ad4118a22127710c3860fb2744a81ab88a",
+  // The reopen rule: a completed or dropped Ticket reopens only when the message continues or corrects its deliverable,
+  // new work on the same topic is a new Ticket, and a question's answer or a merge request still goes to that Ticket.
+  // It replaces the "when the person wants more work on it" bullet, which is the only line of main.md that changed;
+  // Main measures 11,107 characters (10,680 before it, +427). The routing eval's goal-rule scenes cover the three cases.
+  main: "3a96e1941d7a3210782f4b795fd4642d6687925d431306790c46a3bbe35b8ef0",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   // Keep Main-only substantive-note guidance without encouraging routine updates, retaining the original core text and the existing note limits.
@@ -92,7 +96,9 @@ const TOOL_PINS: Record<string, string> = {
   // `compaction-long-run.test.ts` LR2's first compaction one filler earlier, which is why its kept window is smaller now.
   create_ticket: "52dc49c2e5252b89788e0f00e2952f5fb05446038355f8d59a8ebac1eb9b6b19",
   // The optional context and pointsAt: when a message points back at something, Main adds its reading beside it.
-  deliver: "52d1f304aa6cf7dde1d00ca02ce6833bf3a52552098cc385972892a4062fad48",
+  // The reopen sentence now says a rejoin continues or corrects that Ticket's deliverable and new work on its topic is
+  // a new Ticket; the description measures 1,064 characters.
+  deliver: "1ec9b815995a7197940fe490948f15ce2d5b2cceb7de2ba05f056fc04f1f40f0",
   reply: "e06e303b620b4a13858d096939c94de1672b8f28f2d9e8a4c82933d26471fa5e",
   stop_ticket: "32512efcbad7fb4a1c6afe26193254aee7f03af95605082e4e67e17ede33f010",
   // find_tickets' wording with read_ticket's folded in (a ticketId reads one ticket) and the activity it now shows.

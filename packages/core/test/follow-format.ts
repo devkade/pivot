@@ -15,6 +15,7 @@ interface CandidateCard {
   readonly ticketId: string;
   readonly stage: CardStage;
   readonly title: string;
+  readonly goal?: string;
   readonly via: readonly string[];
   readonly model?: string;
   readonly thinking?: string;
@@ -75,7 +76,7 @@ export function parseReportLines(relayText: string): ParsedReportLines {
 
 const HEADER = "candidate tickets (";
 const CARD = /^- ticket (\S+) \((open|completed|dropped|stopped|faulted)\) "(.*)"$/;
-const ATTRIBUTE = /^ {2}(via|latest|delivery|attach|status|question|model|thinking): (.*)$/;
+const ATTRIBUTE = /^ {2}(via|goal|latest|delivery|attach|status|question|model|thinking): (.*)$/;
 const QUESTION = /^(\S+) \((blocking|non-blocking)\): (.*)$/;
 const MORE = /^\+(\d+) more candidate tickets: (.*)$/;
 
