@@ -147,13 +147,21 @@ export async function boot({ store, actions }: Console, resume?: ReturnType<type
     }
   });
   writeRoute(false);
-  store.on("view", () => writeRoute(true));
+  let followingHash = false;
+  store.on("view", () => writeRoute(!followingHash));
   store.on("tabs", markEmpty);
   const followHash = hashFollower({
     hash: () => location.hash,
     resolve: actions.resolve,
     shown: () => state.view,
-    open: actions.open,
+    open(view) {
+      followingHash = true;
+      try {
+        actions.open(view);
+      } finally {
+        followingHash = false;
+      }
+    },
     write: () => writeRoute(false),
   });
   window.addEventListener("hashchange", () => {
