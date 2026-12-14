@@ -53,6 +53,7 @@ export const DOC_ALLOW: ReadonlySet<string> = new Set([
   "docs/agents/triage-labels.md",
   "docs/architecture/console-ui-names.md",
   "docs/architecture/extension-points.md",
+  "docs/architecture/execution-nodes.md",
   "docs/architecture/overview.md",
   "docs/ci.md",
   "docs/environments.md",

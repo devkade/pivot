@@ -40,6 +40,10 @@ Figures are SVGs rendered with [Pele](https://pele.run) from the Mermaid sources
 
 The model input is inline in the conversation entry that names the image: Main reads the picture itself, the entry never changes, so the prompt cache prefix stays stable, and compaction keeps the one-line image note in the text it summarises. A Ticket's first Assignment carries the opening Trigger's images, and a delivery or resume its own, read from the attachment documents at handoff (`packages/core/src/executor-images.ts`); ticket inputs and delivery ledgers hold refs only. Nothing sweeps the attachment family yet — conversation entries are the truth and are never deleted, so every ref a person's history holds stays valid.
 
+## Proposed execution model
+
+[Milestone 2 — execution nodes](execution-nodes.md) describes how one Host could place a Ticket on a local or remote computer, keep authority with Core and recover across a handover.
+
 ## Extensions and code layout
 
 ![Executor extension swap](figures/12-extension-swap.svg)
