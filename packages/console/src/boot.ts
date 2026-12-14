@@ -40,9 +40,14 @@ export async function boot({ store, actions }: Console, resume?: ReturnType<type
   const { state } = store;
   // First, before any read that can wait: the bundle this page loaded is what a rebuild is measured against.
   await actions.baselineBuild();
+  // Older hosts may lack the Input panel. Keep the last confirmed mode on a failed refresh.
+  const refreshInput = () => void actions.readInputMode().catch(() => undefined);
+  refreshInput();
+  setInterval(refreshInput, HEALTH_EVERY_MS);
   // A page left open keeps its bundle until it reloads; ask on focus too, since a deploy is most likely to have
   // happened while the person was elsewhere (`build.ts`).
   window.addEventListener("focus", () => {
+    refreshInput();
     void actions.refreshTickets();
     void actions.refreshBuild();
     void actions.refreshUpdate();

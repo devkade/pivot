@@ -1,5 +1,7 @@
 // Keyboard vocabulary shared by dispatch, help and command hints. Local controls own their scopes;
 // the page resolves overlays before allowing editor-safe or non-editable global shortcuts.
+import type { MessageMode } from "./types.ts";
+
 export type KeyEvent = Partial<Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "isComposing" | "keyCode" | "defaultPrevented" | "repeat">>;
 export const isMac = () => /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "");
 export const modKey = (mac = isMac()) => mac ? "⌘" : "Ctrl";
@@ -30,8 +32,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   shortcut("new-workspace", "새 Workspace…", "Workspace", "global", [], []),
   shortcut("pin-tab", "현재 탭 고정", "탭", "global", [], []),
   shortcut("jobs", "작업 목록 열기", "보기", "global", [], []),
-  shortcut("send", "보내기", "메시지 작성", "composer", ["↵"], [key("Enter")], { risk: "send", condition: "Composer can submit" }),
-  shortcut("send-other", "이번 메시지만 반대 방식으로 보내기 (기본이 queue면 steer)", "메시지 작성", "composer", ["alt", "↵"], [key("Enter", { alt: true })], { risk: "send", condition: "Composer can submit" }),
+  shortcut("send", "기본 방식으로 보내기 (queue 또는 steer)", "메시지 작성", "composer", ["↵"], [key("Enter")], { risk: "send", condition: "Composer can submit" }),
+  shortcut("send-other", "기본이 queue면 steer로, steer면 queue로 보내기", "메시지 작성", "composer", ["alt", "↵"], [key("Enter", { alt: true })], { risk: "send", condition: "Composer can submit" }),
   shortcut("newline", "줄바꿈", "메시지 작성", "composer", ["⇧", "↵"], [key("Enter", { shift: true })], { repeat: true }),
   shortcut("slash", "명령 목록 (입력란 맨 앞에서)", "메시지 작성", "composer", ["/"], [key("/")], { condition: "Draft begins with /" }),
   shortcut("stop", "Main 실행 중지 (Main 입력란에서, 실행 중일 때)", "메시지 작성", "composer", ["esc"], [key("Escape")], { risk: "stop", condition: "Main is running and no overlay or slash menu is open" }),
@@ -129,18 +131,28 @@ export function pageShortcut(event: KeyEvent, context: ShortcutContext, mac = is
   return SHORTCUTS.find((entry) => (entry.scope === "global" || (entry.scope === "outside-editor" && !context.editable)) && entry.enabled(context) && matchesShortcut(entry.id, event, mac))?.id;
 }
 export const editableSelector = "input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='textbox']";
-type ShortcutGroup = { readonly group: string; readonly items: readonly { readonly label: string; readonly keys: readonly string[] }[] };
-const groups: ShortcutGroup[] = [];
-for (const entry of SHORTCUTS.filter((entry) => entry.keys.length > 0)) {
-  let group = groups.find((group) => group.group === entry.group);
-  if (!group) {
-    group = { group: entry.group, items: [] };
-    groups.push(group);
-  }
-  (group.items as { label: string; keys: readonly string[] }[]).push({ label: entry.description, keys: entry.keys });
+type ShortcutItem = { readonly label: string; readonly keys: readonly string[] };
+type ShortcutGroup = { readonly group: string; readonly items: readonly ShortcutItem[] };
+
+/** The composer's two send shortcuts, also shown in searchable help. */
+export function sendLabels(mode: MessageMode) {
+  return { send: mode, "send-other": mode === "queue" ? "steer" : "queue" } as const;
 }
+
 /** Help and search are projections of the dispatch registry, never a second list. */
-export function filterShortcuts(query: string, source: readonly ShortcutGroup[] = groups): readonly ShortcutGroup[] {
+export function filterShortcuts(query: string, mode?: MessageMode): readonly ShortcutGroup[] {
+  const labels = mode && sendLabels(mode);
+  const source: { group: string; items: ShortcutItem[] }[] = [];
+  for (const entry of SHORTCUTS) {
+    if (!entry.keys.length) continue;
+    let group = source.find((group) => group.group === entry.group);
+    if (!group) {
+      group = { group: entry.group, items: [] };
+      source.push(group);
+    }
+    const label = labels && (entry.id === "send" || entry.id === "send-other") ? `${labels[entry.id]}로 보내기` : entry.description;
+    group.items.push({ label, keys: entry.keys });
+  }
   const q = query.trim().toLowerCase();
   if (!q) return source;
   return source.map(({ group, items }) => ({ group, items: group.toLowerCase().includes(q) ? items : items.filter((item) => item.label.toLowerCase().includes(q)) })).filter(({ items }) => items.length > 0);

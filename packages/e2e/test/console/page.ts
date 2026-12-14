@@ -412,7 +412,16 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
   let updateState = fixture.update;
   const activities: Record<string, ConversationActivity> = { ...fixture.activity };
   const core = fakeCore({ ...fixture, activity: activities }, tickets, sent, stopped, listeners, backlog, compaction, cleared, aborted, marks, gate, answerFault);
+  let mode: "queue" | "steer" = "queue";
+  const inputRow = () => ({ mode, source: "settings" as const, path: "config.json", inEffect: true });
   const server: HostServer = await startHostServer({
+    input: {
+      list: async () => inputRow(),
+      async set(next) {
+        mode = next;
+        return { row: inputRow(), applied: "live" };
+      },
+    },
     core: () => core,
     models: noModels,
     // The console's picture intake is the host's own work: a pasted image reaches Main only when the host can prepare it,

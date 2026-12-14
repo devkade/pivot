@@ -75,6 +75,23 @@ function harness(answer: (call: Call) => Answer | Promise<Answer> = answerOf) {
   return { store, actions, calls };
 }
 
+test("hints follow the running mode and a save wins over a stale read", async () => {
+  const input = { mode: "queue", path: "config.json", inEffect: false, runningMode: "steer" } as const;
+  const { actions, store, calls } = harness(() => ({ status: 200, body: { input } }));
+  assert.deepEqual(await actions.readInputMode(), input);
+  assert.equal(calls[0]?.path, "/api/input");
+  assert.equal(store.state.inputMode, "steer");
+  const stale = actions.readInputMode();
+  actions.applyInputMode({ mode: "queue", path: input.path, inEffect: true });
+  await stale;
+  assert.equal(store.state.inputMode, "queue");
+});
+
+test("a refused input read preserves the host's reason", async () => {
+  const { actions } = harness(() => { throw new Error("run check-config"); });
+  await assert.rejects(actions.readInputMode(), /check-config/);
+});
+
 const pendingOf = (state: Store["state"], view: View) => state.conversations.get(viewKey(view))?.pending ?? [];
 
 test("Option+Enter is its own shortcut: Alt+Enter, and never plain Enter", () => {

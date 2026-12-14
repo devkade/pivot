@@ -74,7 +74,7 @@ export function SettingsPage({ shell }: { readonly shell: "phone" | "desktop" })
             <h3 id="settings-input" className="m-0 mb-2 text-xs font-semibold text-mute">
               입력
             </h3>
-            <InputMode ref={inputMode} api={actions.request} />
+            <InputMode ref={inputMode} actions={actions} />
           </section>
           <section className="settings-section" aria-labelledby="settings-extensions">
             <h3 id="settings-extensions" className="m-0 mb-2 text-xs font-semibold text-mute">

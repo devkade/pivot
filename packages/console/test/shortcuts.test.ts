@@ -161,6 +161,13 @@ test("the modifiers are drawn as the platform labels them", () => {
   assert.equal(tagged(list("Main으로 (있는 영역으로 포커스)", true), "shortcut-keys")[0]!.textContent, "\u2325M");
   assert.equal(tagged(list("Main으로 (있는 영역으로 포커스)", false), "shortcut-keys")[0]!.textContent, "AltM");
   // Option+Enter is the one key a person has to find without reading a document: the sheet draws it as the platform does.
-  assert.equal(tagged(list("이번 메시지만 반대 방식으로 보내기", true), "shortcut-keys")[0]!.textContent, "\u2325\u21b5");
-  assert.equal(tagged(list("이번 메시지만 반대 방식으로 보내기", false), "shortcut-keys")[0]!.textContent, "Alt\u21b5");
+  assert.equal(tagged(list("기본이 queue면 steer로", true), "shortcut-keys")[0]!.textContent, "\u2325\u21b5");
+  assert.equal(tagged(list("기본이 queue면 steer로", false), "shortcut-keys")[0]!.textContent, "Alt\u21b5");
+});
+
+test("help names the actual Enter and Option+Enter modes for both defaults", () => {
+  for (const [mode, other] of [["queue", "steer"], ["steer", "queue"]] as const) {
+    assert.deepEqual(filterShortcuts(`${mode}로 보내기`, mode)[0]?.items, [{ label: `${mode}로 보내기`, keys: ["↵"] }]);
+    assert.deepEqual(filterShortcuts(`${other}로 보내기`, mode)[0]?.items, [{ label: `${other}로 보내기`, keys: ["alt", "↵"] }]);
+  }
 });

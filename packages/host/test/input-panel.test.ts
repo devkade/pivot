@@ -50,6 +50,11 @@ test("the view names the mode the file holds, the file, and whether the running 
   assert.deepEqual(await panel.list(), { mode: "queue", source: "settings", path, inEffect: true }, "an absent key is the default the loader applies");
 });
 
+test("the view also identifies the active mode when the settings file differs", async () => {
+  const { panel } = await setup({ effective: () => ({ inputMode: "steer" }) });
+  assert.equal((await panel.list()).runningMode, "steer");
+});
+
 test("choosing steer writes input.mode, keeps every other key, backs the old file up and applies the live settings", async () => {
   const { dir, panel, applied } = await setup();
   const result = await panel.set("steer");

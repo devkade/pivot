@@ -1,6 +1,7 @@
 // How a person's own message reaches a turn that is already going: the settings file's `input.mode`, the choice every
 // start applies. Every redraw comes from the host's answer, never from what was clicked; a refused write re-reads the file.
 import { useImperativeHandle, useState } from "react";
+import type { Actions, InputRow } from "../state/actions/index.ts";
 import { message } from "../state/actions/context.ts";
 import { panelStyles, type PanelSectionProps } from "./panel-section.ts";
 
@@ -13,18 +14,6 @@ const APPLIED: Readonly<Record<string, string>> = {
   restart: "저장했습니다. 실행 중인 Pivot이 없어 다음 시작 시 적용됩니다.",
   unchanged: "이미 같은 설정이라 변경하지 않았습니다.",
 };
-
-interface InputRow {
-  readonly mode: string;
-  readonly path: string;
-  readonly inEffect: boolean;
-}
-
-/** The host's answer for the Input section: the mode the settings file holds. */
-export async function readInputMode(api: PanelSectionProps["api"]): Promise<InputRow> {
-  const answer = await api<{ input: InputRow }>("/api/input");
-  return answer.input;
-}
 
 /** One row: the mode the file holds, the file, and the two choices, with what the held mode does. */
 export function InputModeView({ row, note, error, busy, send }: { readonly row: InputRow; readonly note: string; readonly error: string; readonly busy: boolean; readonly send: (mode: string) => Promise<void> }) {
@@ -58,7 +47,7 @@ export function InputModeView({ row, note, error, busy, send }: { readonly row: 
 }
 
 /** The Input section of Settings. */
-export function InputMode({ api, ref }: PanelSectionProps) {
+export function InputMode({ actions, ref }: { actions: Actions; ref: PanelSectionProps["ref"] }) {
   const [row, setRow] = useState<InputRow>();
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
@@ -66,7 +55,7 @@ export function InputMode({ api, ref }: PanelSectionProps) {
 
   async function load() {
     try {
-      setRow(await readInputMode(api));
+      setRow(await actions.readInputMode());
     } catch (failure) {
       setError(message(failure));
       setRow((previous) => previous ?? { mode: "queue", path: "", inEffect: false });
@@ -79,13 +68,14 @@ export function InputMode({ api, ref }: PanelSectionProps) {
     setError("");
     setNote("");
     try {
-      const result = await api<{ row: InputRow; applied: string; warning?: string }>("/api/input", {
+      const result = await actions.request<{ row: InputRow; applied: string; warning?: string }>("/api/input", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ mode }),
       });
       // The row the host answered with is drawn at once, so the control never shows the old mode beside a saved note
       // while the re-read is still out.
+      actions.applyInputMode(result.row);
       setRow(result.row);
       setNote(`${APPLIED[result.applied] ?? result.applied}${result.warning === undefined ? "" : ` — ${result.warning}`}`);
       await load();
