@@ -62,6 +62,7 @@ interface Receiver {
 // cursors and the retry of a channel whose delivery was rejected.
 export function createReceiver(deps: ReceiverDeps): Receiver {
   const { source, transport, topChannels, maxPerThread, retryMs, schedule, now, isOwn, inScope, toTrigger } = deps;
+  const watched = topChannels.map(discordThreadKey);
   const isTop = (channelId: string): boolean => topChannels.includes(channelId);
   let connection: { state: ConnectionState; detail?: string; at: number } = {
     state: "disconnected",
@@ -204,7 +205,7 @@ export function createReceiver(deps: ReceiverDeps): Receiver {
       // Every listed Thread, or only `only` (a retry). A channel with no listed cursor resumes from what this object
       // delivered, else from its start. A channel still waiting for its baseline is skipped: its seed retry owns it.
       async function catchUp(only?: string): Promise<void> {
-        const listed = await context.cursors.list(source);
+        const listed = await context.cursors.list(source, only === undefined ? watched : [discordThreadKey(only)]);
         const targets = new Map<string, string>();
         for (const c of listed) if (c.threadKey.startsWith(KEY_PREFIX)) targets.set(channelOf(c.threadKey), c.after);
         if (only !== undefined) {
@@ -252,7 +253,7 @@ export function createReceiver(deps: ReceiverDeps): Receiver {
       // a channel added later is seeded the same way, and one whose read failed is retried without holding up the
       // others. start resolves after the catch-up, so what was posted while Pivot was down arrives before anything live.
       await enqueue(async () => {
-        const listed = await context.cursors.list(source);
+        const listed = await context.cursors.list(source, watched);
         for (const top of topChannels) {
           if (listed.some((c) => c.threadKey === discordThreadKey(top))) {
             // A stored cursor is a baseline, whoever wrote it: never keep a channel waiting past one.
