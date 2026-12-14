@@ -1,5 +1,6 @@
-import { SURFACE_CATALOGS, type ReportSurface, type SurfaceCatalogId, type SurfaceLimits } from "@pivot/extension-api";
+import { SURFACE_CATALOGS, type ContributionLimits, type ReportSurface, type SurfaceCatalogId, type SurfaceLimits } from "@pivot/extension-api";
 import { isRecord } from "./type-guards.ts";
+import { createViewReader } from "./view.ts";
 
 // The catalog contract a stored surface must satisfy. The core writes these surfaces itself, so a failure here is a
 // tampered or older stored value: the reader drops the whole surface instead of drawing half of it. The renderer keeps
@@ -11,6 +12,11 @@ export const SURFACE_LIMITS: SurfaceLimits = {
   depth: 8,
   dataNodes: 2_000,
 };
+
+/** Live views share the stored surface caps. The Host supplies its request bounds. */
+export function viewReader(bounds: Pick<ContributionLimits, "id" | "text" | "body">) {
+  return createViewReader({ ...bounds, ...SURFACE_LIMITS });
+}
 
 // The shape a surface id and a component id may take. The page keys surfaces and components by them.
 export const SURFACE_ID = /^[A-Za-z0-9:_-]{1,64}$/;
