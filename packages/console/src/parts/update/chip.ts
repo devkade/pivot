@@ -76,6 +76,8 @@ const PROBLEMS: Readonly<Record<string, string>> = {
 };
 
 const BLOCKS: Readonly<Record<string, string>> = {
+  unknown: "자동으로 처리할 수 없는 경로가 변경됐습니다. 변경 사항을 확인하고 수동으로 업데이트하세요",
+  install: "의존성 설치가 필요합니다. checkout에서 pnpm install --frozen-lockfile을 실행하세요",
   "not-tracking": "현재 브랜치가 origin/dev를 추적하지 않습니다",
   schema: "단방향 DB 변경은 열린 Ticket이 없을 때 백업과 별도 동의가 필요합니다",
   supervisor: "서비스의 supervisor를 별도로 재시작하세요",
