@@ -3,6 +3,12 @@
 
 import type { Attachment } from "./attachments.ts";
 
+/** Optional on older Hosts and absent for inactive entries. */
+export interface EntryWeb<Claim> {
+  readonly digest: string;
+  readonly slots: readonly Claim[];
+}
+
 /**
  * The views a person can open: Main, All, one Ticket, the job list as a body tab, one accepted Report as its own
  * document, or a new tab (v29p's 새 탭, a few ways in to the Inbox and Main). A Report is named by its Ticket and its

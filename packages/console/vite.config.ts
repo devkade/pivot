@@ -12,6 +12,20 @@ const HOST = process.env.PIVOT_URL ?? "http://127.0.0.1:4780";
 export default defineConfig({
   plugins: [react(), tailwindcss(), devApi(HOST), {
     name: "pivot-console-publisher",
+    generateBundle(_, bundle) {
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== "chunk") continue;
+        for (const id of chunk.moduleIds) {
+          const root = /^(.*\/extensions\/[^/]+\/web\/)/.exec(id)?.[1];
+          if (!root) continue;
+          const info = this.getModuleInfo(id);
+          if (chunk.fileName !== "app.js" || !info || info.dynamicImporters.length || info.dynamicallyImportedIds.length ||
+            info.importers.some(parent => !parent.startsWith(root) && !parent.endsWith("/packages/console/src/parts/web.ts"))) {
+            this.error(`Only static Console registry imports may include ${id}`);
+          }
+        }
+      }
+    },
     configResolved(config) {
       // An already-running supervisor retains its old publisher across child swaps. Its staging build must fail
       // before that three-file publisher can silently discard the new lazy renderer and replace the live page.

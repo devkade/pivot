@@ -415,7 +415,7 @@ function consoleInput(path: string): boolean {
 const direct = !installed && process.platform === "darwin";
 const startedAt = Date.now() - process.uptime() * 1_000;
 function observe(path: string, initial = false) {
-  if (direct && /^packages\/console\/(src\/|public\/|index\.html$|vite\.config\.ts$)/.test(path)) {
+  if (direct && (/^packages\/console\/(src\/|public\/|index\.html$|vite\.config\.ts$)/.test(path) || /^extensions\/[^/]+\/web\//.test(path))) {
     try {
       if (!consoleInput(path)) return;
     } catch (error) {
@@ -440,7 +440,8 @@ function watchCheckout() {
     if (file) observe(relative(REPO, join(REPO, file.toString())).split(sep).join("/"));
   });
   if (direct) {
-    for (const dir of ["packages/console/src", "packages/console/public"]) {
+    const web = readdirSync(join(REPO, "extensions"), { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => `extensions/${entry.name}/web`);
+    for (const dir of ["packages/console/src", "packages/console/public", ...web]) {
       if (existsSync(join(REPO, dir))) for (const name of readdirSync(join(REPO, dir), { recursive: true })) observe(`${dir}/${name}`, true);
     }
     for (const name of ["index.html", "vite.config.ts"]) observe(`packages/console/${name}`, true);

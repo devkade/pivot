@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
 import { preparePivotHost, ReloadNeedsRestart, ReloadRecoveryFailed, type PivotHost } from "./assemble.ts";
-import { agentBundles, type AgentBundles } from "./agent-entries.ts";
+import { agentBundles, BUNDLED_ENTRIES, type AgentBundles } from "./agent-entries.ts";
 import { composeFromConfig, type Composed } from "./compose.ts";
 import { CONFIG_EXIT_CODE, loadPivotConfig, type LoadedConfig } from "./config.ts";
 import { ConfigError } from "./config-error.ts";
@@ -19,6 +19,8 @@ import { assertLayoutCurrent } from "./home-layout.ts";
 import { lifecycleLine } from "./lifecycle-log.ts";
 import { logStamp } from "./log-stamp.ts";
 import { describeFailure } from "./open-loop.ts";
+import { withWeb } from "./panels/web.ts";
+import { notificationSource, updateSource, type PanelSource } from "./panels/contributions.ts";
 import { createEntriesPanel } from "./panels/entries-panel.ts";
 import { createInputPanel } from "./panels/input-panel.ts";
 import { createModelsPanel } from "./panels/models-panel.ts";
@@ -121,9 +123,14 @@ const runInCheckout = (command: string, args: readonly string[]): Promise<{ read
       done({ ok: error === null, output: `${stdout}${stderr}`.trimEnd() }),
     );
   });
+const viewGrants = new Map([
+  ["notifications", { packageName: BUNDLED_ENTRIES.notifications.package, inputKinds: ["notifications"] }],
+  ["update", { packageName: "@pivot/extension-update", inputKinds: ["update"] }],
+]);
 const compose = (from: LoadedConfig): Composed =>
   composeFromConfig({
     config: from,
+    viewGrants,
     status: {
       consolePort: () => from.server.enabled ? publicPort ?? prepared.serverPort : undefined,
       async availableUpdate() {
@@ -239,7 +246,24 @@ type Live = Parameters<PivotHost["reconfigure"]>[0];
 const settingsFile = createSettingsFile({ path: config.path, backupDir: join(STATE_DIR, "backups") });
 let effective: Live | undefined;
 
+const entries = createEntriesPanel({
+  settings: settingsFile,
+  compose: (snapshot) => isDeepStrictEqual(snapshot.root, config.root) ? composed : compose(snapshot),
+  validate: async (path) => void agentBundles(compose(await loadPivotConfig({ path })).agents),
+  apply: (reason) => {
+    if (!canSwap) return "restart";
+    log(`pivot: ${reason}; asking the supervisor for a new process`);
+    send({ type: "swap-requested", reason });
+    return "swapping";
+  },
+});
+const sources: PanelSource[] = [];
+if (composed.views.has("notifications") && entries.settings) sources.push(notificationSource("notifications", entries.settings));
+if (composed.views.has("update") && updatePanel) sources.push(updateSource("update", () => updatePanel.read(), action => updatePanel.act(action)));
+
 const prepared = await preparePivotHost({
+  views: composed.views,
+  panels: { sources, directory: join(STATE_DIR, "panel-requests") },
   openStorage: () => openSqliteStorage(STORAGE_PATH),
   ...models,
   ...(images && { executorImages: images }),
@@ -286,17 +310,7 @@ const prepared = await preparePivotHost({
           // The page's Extensions panel edits this settings file. A change is checked the way this boot checked the
           // file (load, compose, the agent bundles) and applies through a new process: the supervisor's swap, or the
           // next start when no supervisor runs this one.
-          entries: createEntriesPanel({
-            settings: settingsFile,
-            compose: (snapshot) => isDeepStrictEqual(snapshot.root, config.root) ? composed : compose(snapshot),
-            validate: async (path) => void agentBundles(compose(await loadPivotConfig({ path })).agents),
-            apply: (reason) => {
-              if (!canSwap) return "restart";
-              log(`pivot: ${reason}; asking the supervisor for a new process`);
-              send({ type: "swap-requested", reason });
-              return "swapping";
-            },
-          }),
+          entries: withWeb(entries, STATIC_DIR, config.entries, composed.views),
           // The page's Models view: Main's model and the Executor's, written into this same settings file so the next
           // start applies the person's choice instead of the value the file held before. A change is checked the way a
           // boot and `check-config` check it, and applied at once through the reconfigure a reload uses.

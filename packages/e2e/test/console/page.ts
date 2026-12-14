@@ -396,7 +396,7 @@ function preparedPictures(): ReturnType<typeof createNodePiImages> {
 
 const noModels = (): Models => ({ getAvailable: async () => [], getModel: () => undefined }) as unknown as Models;
 
-export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServer> {
+export async function startConsole(fixture: ConsoleFixture, staticDir?: string): Promise<ConsoleServer> {
   const sent: ConsoleServer["sent"] = [];
   const stopped: string[] = [];
   const compacted: unknown[] = [];
@@ -435,7 +435,7 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
     ...(fixture.images === true ? { images: await preparedPictures() } : {}),
     identity: { instance: "console-test", home: "~", defaultHome: true },
     door: { kind: "loopback", port: 0 },
-    staticDir: await builtPage(),
+    staticDir: staticDir ?? await builtPage(),
     ...(fixture.usage ? { usage: fixture.usage } : {}),
     ...(fixture.ticketFileRoot === undefined ? {} : { ticketFileRoot: fixture.ticketFileRoot }),
     // As the host's own route does when `update.check` is off: nothing was read, and the header draws no chip.
