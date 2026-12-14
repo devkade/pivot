@@ -310,6 +310,7 @@ test("a verified console build and its restart are one decision until a restart 
     info({ prepare: { phase: "prepared", channel: "dev", did: [], at: NOW - 10 * MINUTE, restart: { when: "now", requestedAt: NOW - 5 * MINUTE } } }),
     NOW,
   );
+  assert.equal(stuck.actions.cancel, false);
   assert.match(stuck.prepare?.lines.join(" ") ?? "", /프로세스가 아직 바뀌지 않았습니다/);
 
   const failed = updateChip(info({ prepare: { phase: "failed", channel: "dev", did: [], at: NOW, error: "pnpm install 실패\nERR_PNPM_OUTDATED_LOCKFILE" } }), NOW);
