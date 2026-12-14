@@ -129,8 +129,11 @@ for (( attempt=0; attempt<open_timeout; attempt++ )); do
   if [[ -f "$log" ]] && grep -q 'pivot: open (attempt' <<< "$(tail -c +"$((start_bytes + 1))" "$log")"; then
     [[ "$(readlink "$current")" == "releases/$tag" && "$(<"$root/.install-lock/ready")" == "$tag $expected_commit" ]] || fail 'running release did not confirm the selected tag and commit'
     recovery finish
-    if [[ -n "$previous" ]]; then switch_link "$previous" "$retained" retain; fi
+    # Finishing recovery retires the rollback marker. Keep the admitted service running from here on.
     committed=1
+    if [[ -n "$previous" ]]; then
+      switch_link "$previous" "$retained" retain || fail 'release is running, but previous release retention failed'
+    fi
     printf 'active: %s (%s)\n' "$tag" "$expected_commit"
     exit 0
   fi
