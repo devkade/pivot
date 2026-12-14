@@ -46,6 +46,7 @@ export function classifyChange(path: string): ChangeKind | undefined {
   if (name.startsWith(".")) return undefined;
   if (parts.includes("docs") || area === "verification" || parts.some((part) => /^(?:tests?|__tests__|e2e)$/.test(part))) return undefined;
   if (/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(name) || /^(?:README|CHANGELOG|AGENTS|LICENSE)(?:\.md)?$/.test(name)) return undefined;
+  if (area === "extensions" && entry === "web") return "console";
   if (name === "supervisor-protocol.ts" || name === "protocol.ts" || parts.includes("protocol")) return "protocol";
   if (area === "packages" && pkg === "console") return entry === "dist" ? undefined : "console";
   if (area === "packages" && pkg === "host" && entry === "src") {

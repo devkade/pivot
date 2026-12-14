@@ -5,6 +5,15 @@ import { copyFile, link, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, w
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
+/** Web sources affect the page even when no server module changed. */
+export async function webInputs(root: string): Promise<string[]> {
+  const entries = await readdir(join(root, "extensions"), { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+    unlessMissing(error);
+    return [];
+  });
+  return entries.filter(entry => entry.isDirectory()).map(entry => `extensions/${entry.name}/web`).sort();
+}
+
 /** Atomic pointer to the supervised build. Fixed names remain for older hosts and packaging. */
 export const ACTIVE_PAGE = ".active-page";
 

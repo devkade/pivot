@@ -52,7 +52,7 @@ export interface SupervisorDeps {
     record(stage: Stage, generation: number, gate: GateResult, failure?: string): Promise<void>;
     readonly version?: string;
     compatible?(port: number | null, generation: number, api: readonly [number, number]): Promise<boolean>;
-    refresh?(source?: string): Promise<void>;
+    refresh?(extensions: boolean, source?: string): Promise<void>;
     probe(port: number | null, publicPath: boolean, recovery: boolean, generation: number): Promise<void>;
     readonly backup: string;
   };
@@ -416,7 +416,11 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       entry.child.send({ type: "go" });
       if (!await bounded(entry.opened)) throw new Error("candidate did not open");
       check();
-      if (!failure) await gate.verify?.();
+      if (!failure) {
+        await gate.verify?.();
+        check();
+        if (gate.publish && !await publish(gate, entry)) throw new Error("page publication failed");
+      }
       await deps.handover?.probe(entry.listenPort ?? null, false, !!failure, entry.generation);
       check();
       await record(failure ? "restoring" : "routing", entry.generation, failure);
@@ -443,7 +447,6 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     }
     try {
       if (result !== "released") throw new Error("previous owner failed to close");
-      if (next !== candidate || (gate.publish && !await publish(gate, candidate))) throw new Error("candidate lost before opening");
       await promote(candidate);
     } catch (error) {
       if (stopped) return;
@@ -492,7 +495,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
         await files.record("preparing", entry.generation, gate);
         if (entry !== running || !await publish(gate)) throw new Error("publication failed");
         await gate.verify?.();
-        await files.refresh?.(extensions ? gate.source : undefined);
+        await files.refresh?.(extensions, gate.source);
         await files.probe(entry.listenPort ?? null, true, false, entry.generation);
         if (entry !== running) throw new Error("generation changed");
         await files.record("active", entry.generation, gate);
@@ -565,7 +568,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
         if (gate.api) await files?.record("cancelled", entry.generation, gate, "page publication failed");
         return;
       }
-      await files?.refresh?.();
+      await files?.refresh?.(plan.needs.includes("reload"));
       if (gate.api && files) {
         await files.probe(entry.listenPort ?? null, true, false, entry.generation);
         await files.record("active", entry.generation, gate);

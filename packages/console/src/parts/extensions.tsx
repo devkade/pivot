@@ -1,5 +1,8 @@
 // A change is written after the boot's own check and applies when the supervisor's new process opens.
 import { useImperativeHandle, useState } from "react";
+import type { Slot } from "@pivot/extension-api/browser";
+import type { EntryWeb } from "../state/types.ts";
+import { Slots } from "./slots.tsx";
 import { Icon } from "./icons.tsx";
 import { Notifications, type Preferences } from "./notifications.tsx";
 import { cx } from "../lib/cx.ts";
@@ -14,6 +17,7 @@ const APPLIED: Readonly<Record<string, string>> = {
 };
 
 interface Entry {
+  readonly web?: EntryWeb<Slot>;
   readonly id: string;
   readonly package: string;
   readonly enabled: boolean;
@@ -157,6 +161,7 @@ export function Extensions({ api, announce, ref }: PanelSectionProps) {
       {items.map((item) => (
         <div key={item.id}>
           <ExtensionRow item={item} busy={busy !== undefined} change={change} />
+          <Slots item={item} api={api} />
           {item.setup === "notifications" && item.enabled && (
             <Notifications key={JSON.stringify(item.preferences)} id={item.id} saved={item.preferences ?? {}} busy={busy !== undefined} save={(preferences) => void change(item.id, { preferences })} />
           )}

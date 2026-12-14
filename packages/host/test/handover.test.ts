@@ -32,6 +32,23 @@ test("a missing PID does not authorize migration while another writer holds the 
   claimHome(bot)();
 });
 
+test("refreshing only the UI keeps the server sources of the recovery generation", async t => {
+  const parent = await mkdtemp(join(tmpdir(), "web-recovery-"));
+  t.after(() => rm(parent, { recursive: true, force: true }));
+  const repo = join(parent, "repo");
+  const app = "packages/console/dist/app.js";
+  const server = "extensions/sync/src/index.ts";
+  for (const dir of ["packages/console/dist", "extensions/sync/src", "node_modules/.pnpm"]) await mkdir(join(repo, dir), { recursive: true });
+  for (const file of ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "node_modules/.pnpm/lock.yaml", app, server]) await writeFile(join(repo, file), "{}");
+  const files = await handoverFiles(repo, parent, "base", 5001);
+  await writeFile(join(repo, server), "unapplied");
+  await writeFile(join(repo, app), "new UI");
+  await files.refresh?.(false);
+  assert.equal(await readFile(join(files.backup, app), "utf8"), "new UI");
+  assert.equal(await readFile(join(files.backup, server), "utf8"), "{}");
+  await files.close();
+});
+
 test("the private install survives cancellation and follows the activated recovery tree", async (t) => {
   const parent = await mkdtemp(join(tmpdir(), "rollback-"));
   t.after(() => rm(parent, { recursive: true, force: true }));

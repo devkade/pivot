@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -52,6 +52,10 @@ try {
   // or contributor tooling.
   // Older tags inline their renderer; rebuilding those tags must not require the new lazy chunk.
   const files = dist === undefined ? [] : FIXED_PAGE_FILES.filter((name) => !["diagram.js", "push.js", "manifest.webmanifest"].includes(name) || existsSync(join(dist, name)));
+  if (dist) {
+    const extra = readdirSync(dist, { recursive: true }).filter(name => /\.[cm]?js$/.test(name) && !files.includes(name));
+    if (extra.length) throw new Error(`Console scripts outside the release allowlist: ${extra.join(", ")}`);
+  }
   const added = dist === undefined ? [] : ["--prefix=packages/console/dist/", ...files.map((name) => `--add-file=${join(dist, name)}`), "--prefix="];
   execFileSync("git", ["archive", "--format=tar.gz", `--output=${archive}`, ...added, commit, "--",
     "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "packages", "extensions", "scripts/deploy.sh",

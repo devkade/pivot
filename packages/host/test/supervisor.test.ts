@@ -171,6 +171,24 @@ test("Console changes share one gate with extension changes and never request a 
   assert.deepEqual(h.children[0]!.sent.map((message) => message.type), ["reload-extensions"]);
 });
 
+test("extension web edits publish in place and wait for server code in a mixed batch", async () => {
+  const publications: string[][] = [];
+  const h = harness({ publish: async () => { publications.push(h.children.flatMap(child => child.sent.map(msg => msg.type))); } });
+  h.supervisor.start();
+  h.children[0]!.open(5001);
+  for (const answer of ["web", "failed", "reloaded"] as const) {
+    h.supervisor.changed("extensions/sync/web/status.ts");
+    if (answer !== "web") {
+      h.state.reloadAnswer = answer;
+      h.supervisor.changed("extensions/sync/src/index.ts");
+    }
+    await h.supervisor.idle();
+  }
+  assert.deepEqual(h.pageBuilds, [true, true, true]);
+  assert.deepEqual(publications, [[], ["reload-extensions", "reload-extensions"]]);
+  assert.equal(h.children.length, 1);
+});
+
 test("a page outside the running API waits for a compatible generation before publishing", async () => {
   const events: string[] = [];
   const h = harness({
@@ -189,7 +207,7 @@ test("a page outside the running API waits for a compatible generation before pu
   assert.deepEqual(events, ["preparing"]);
   h.children[1]!.emit({ type: "prepared", generation: 2, version: "v2", listenPort: 5002 });
   await h.flush();
-  assert.deepEqual(events, ["preparing", "draining", "releasing", "publish"]);
+  assert.deepEqual(events, ["preparing", "draining", "releasing"], "no UI publication until the new server opens");
   h.children[1]!.open(5002);
   await h.supervisor.idle();
   assert.deepEqual(events, ["preparing", "draining", "releasing", "publish", "routing", "active"]);

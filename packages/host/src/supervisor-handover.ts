@@ -101,9 +101,9 @@ export async function handoverFiles(repo: string, parent: string, version: strin
     },
     get backup() { return previous.root; },
     get version() { return previous.version; },
-    async refresh(from = live) {
+    async refresh(extensions, from = live) {
       for (const dir of ["extensions", "packages/console/dist"]) {
-        if (port === undefined && dir !== "extensions") continue;
+        if (dir === "extensions" ? !extensions : port === undefined) continue;
         const path = join(previous.root, dir);
         const temp = await mkdtemp(join(previous.root, ".refresh-"));
         await cp(join(dir === "extensions" ? from : live, dir), temp, { recursive: true, verbatimSymlinks: true });
@@ -111,7 +111,7 @@ export async function handoverFiles(repo: string, parent: string, version: strin
         await rename(temp, path);
         await rm(`${temp}.old`, { recursive: true, force: true });
       }
-      previous.extensionVersion = await extensionDigest(previous.root);
+      if (extensions) previous.extensionVersion = await extensionDigest(previous.root);
     },
     async record(stage, generation, gate, failure) {
       keep = stage !== "active" && stage !== "cancelled";
