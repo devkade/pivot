@@ -14,6 +14,7 @@ import type { Entry, Picture, SurfaceComponent, SurfaceMessages, SurfaceUnreadab
 const REPORT_CATALOG = "https://example.org/pivot/catalogs/report/v1";
 
 interface ReportContext {
+  readonly omitLead: boolean;
   readonly ticketId: string | undefined;
   readonly readFile: ReadFile | undefined;
   readonly markdownKey: string;
@@ -139,12 +140,10 @@ export const REPORT_REGISTRY: SurfaceRegistry<ReportContext> = {
   Lead: {
     props: ["text"],
     draw({ surface, component, context }) {
-      return (
-        <>
-          <div className={REPORT_TEXT_CLASS}>
-            <Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} />
-          </div>
-        </>
+      return context.omitLead ? null : (
+        <div className={REPORT_TEXT_CLASS}>
+          <Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} />
+        </div>
       );
     },
   },
@@ -233,7 +232,8 @@ export function reportEvidence(report: NonNullable<Entry["report"]>): string | u
 }
 
 /** A Report's structured parts, or the whole Report as text when the surface is outside this page's catalog. */
-export function ReportSurface({ messages, unreadable, traceKey, text, evidence, ticketId, readFile, markdownKey = "" }: {
+export function ReportSurface({ messages, unreadable, traceKey, text, evidence, ticketId, readFile, markdownKey = "", omitLead = false }: {
+  readonly omitLead?: boolean;
   readonly messages: SurfaceMessages | undefined;
   /** The core refused the stored surface: its id and why, never its payload. */
   readonly unreadable?: SurfaceUnreadable;
@@ -253,8 +253,8 @@ export function ReportSurface({ messages, unreadable, traceKey, text, evidence, 
       traceKey={traceKey}
       catalogId={REPORT_CATALOG}
       registry={REPORT_REGISTRY}
-      context={{ ticketId, readFile, markdownKey }}
-      fallback={<Fallback text={text ?? bound.text} evidence={evidence ?? bound.evidence} markdownKey={markdownKey} />}
+      context={{ ticketId, readFile, markdownKey, omitLead }}
+      fallback={<Fallback text={omitLead ? "" : text ?? bound.text} evidence={evidence ?? bound.evidence} markdownKey={markdownKey} />}
     />
   );
 }
