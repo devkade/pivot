@@ -1,6 +1,7 @@
 // A Report's cards stage choices; the shared chat composer answers one open question at a time. Only answering all
 // of the Report's questions handles it quietly. Cold links still read Main back, and ordinary follow-ups name the Report.
 import assert from "node:assert/strict";
+import { reportOf } from "@pivot/core";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
 import { DESKTOP, launchBrowser, openConsole, PHONE, startConsole, type Viewport } from "./page.ts";
@@ -165,11 +166,19 @@ for (const { viewport, name } of viewports) {
 
 test("a long stored question stays one unaccented passage with its inline code", async () => {
   const text = "We reproduced the delay with two queued messages. Can you check the `submit` record? If it is missing, we will document the workaround.";
-  const server = await asking([{ ...SINCE, text }]);
+  const report = reportOf({ ...ASK, text, ticketId: "T1", opened: "q1", at: AT, evidence: "queue trace" }).report;
+  assert.ok(report?.interview && report.surface);
+  const server = await startConsole({
+    tickets: [{ ticketId: "T1", title: "Legacy question", status: "blocked", updatedAt: AT, latestReport: { ...ASK, text },
+      questions: [{ id: "q1", text, blocking: true, askedAt: AT, reportSeq: 3 }] }],
+    entries: { main: [{ id: "implicit", kind: "report", at: AT, report }] },
+  });
   const { context, page } = await openConsole(browser, `${server.url}#/report/T1/3`, PHONE);
   try {
     const passage = page.locator(`${DOC} .interview-question .prose`);
-    assert.equal(await passage.textContent(), `${text.replaceAll("`", "")}필수`);
+    assert.equal(await passage.textContent(), text.replaceAll("`", ""));
+    assert.equal(await page.locator(`${DOC} .report-body code`).count(), 1);
+    assert.equal(await page.locator(`${DOC} .report-evidence pre`).textContent(), "queue trace");
     assert.equal(await passage.evaluate((el) => getComputedStyle(el).borderLeftWidth), "0px");
   } finally { await context.close(); await server.close(); }
 });
