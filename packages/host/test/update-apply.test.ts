@@ -47,11 +47,14 @@ function commit(cwd: string, subject: string, files: Readonly<Record<string, str
 test("child replacement ends an orphaned preparation but preserves the supervisor transfer", async () => {
   const { root } = world();
   const request = { requestId: randomUUID(), at: Date.now(), base: "a", target: "b", safe: "a" };
-  for (const stage of ["checking", "waiting", "handover", "verifying"] as const) {
+  for (const stage of ["checking", "waiting", "handover"] as const) {
     await saveRequest(root, { ...request, stage });
     await interruptUpdate(root, "child");
-    assert.equal((await readRequest(root))?.stage, stage === "checking" || stage === "waiting" ? "failed" : stage);
+    assert.equal((await readRequest(root))?.stage, "failed", `the child exited before sending ${stage} to the supervisor`);
   }
+  await saveRequest(root, { ...request, stage: "verifying" });
+  await interruptUpdate(root, "child");
+  assert.equal((await readRequest(root))?.stage, "verifying");
 });
 
 for (const cancel of [true, false]) test(`dev approval is pinned through reconnect and ${cancel ? "deferral" : "remote movement"}`, async () => {
@@ -106,6 +109,8 @@ for (const race of [false, true]) test(`the checkout advances only after public 
     exclusive: async () => {}, checks: async () => { throw new Error("docs need no build"); }, activated: () => events.push("switched"),
     async advance(_, sha) { events.push("advance"); git(clone, "merge", "--ff-only", sha); } });
   await activate(await sent.promise, async (gate, restart, reload) => {
+    await interruptUpdate(devRoot, "child");
+    assert.equal((await readRequest(devRoot))?.stage, "handover", "a respawn cannot withdraw a supervisor claim");
     events.push(`${restart}/${reload}/${git(clone, "rev-parse", "HEAD")}`);
     await gate.publish?.(() => true);
     await gate.verify?.();
