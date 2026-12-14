@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { createRegistry, defineExtension, defineTool, Harness } from "@earendil-works/pi-durable";
+import { createRegistry, defineExtension, defineTool, Harness, type InputEntry } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { int, obj, str } from "@earendil-works/pi-schema";
@@ -24,6 +24,8 @@ import { MACHINE_SLOT } from "../src/machine-slot.ts";
 import { DEFAULT_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS, shellRunner } from "../src/shell-runner.ts";
 
 const ctx = BACKGROUND_CONTEXT;
+// How long a Report or a job's end waits for the command to end before the runner detaches it (#696), in ms.
+const GRACE_MS = 2000;
 // One directory per test run: the runner writes its jobs under $TMPDIR/pivot-<instance>, so a shared name makes two
 // concurrent runs of this file delete each other's files and fail the "leaves no files" check below.
 const INSTANCE = `main-limit-test-${process.pid}`;
@@ -101,15 +103,22 @@ function fakeCore(role: "main" | "executor", refuse?: (args: OpenArgs) => Promis
   return defineExtension({ name: CORE_EXTENSION_NAMES[role], tools: [shellJobOpen] });
 }
 
+type Queued = {
+  readonly atMs: number;
+  readonly content?: string;
+  // The entry the inbox item is placed as. Absent: a plain person's message, which is `pi.user` with no entry at all.
+  readonly entry?: InputEntry;
+};
+
 // Runs one bash call in a conversation that selects the core's extension of `role` (none: outside Pivot) and returns
-// the tool result's text, its error flag and how long the run took. `queueAfterMs` sends a follow-up mid-command;
-// `refuse` makes the stand-in core refuse the handoff.
+// the tool result's text, its error flag and how long the run took. `queue` sends inputs while the command runs, each
+// `atMs` after the call started; `refuse` makes the stand-in core refuse the handoff.
 async function runBash(options: {
   readonly role: "main" | "executor" | undefined;
   readonly args: { readonly command: string; readonly timeout?: number };
   readonly backgroundSeconds?: number;
   readonly extraEnv?: string[];
-  readonly queueAfterMs?: number;
+  readonly queue?: readonly Queued[];
   readonly refuse?: (args: OpenArgs) => Promise<void>;
 }) {
   const work = await mkdtemp(join(tmpdir(), "pivot-main-limit-"));
@@ -147,11 +156,16 @@ async function runBash(options: {
     harness.resume();
     const started = Date.now();
     const first = await root.submit({ type: "input", content: "run it" }, ctx);
-    if (options.queueAfterMs !== undefined) {
-      await new Promise((resolve) => setTimeout(resolve, options.queueAfterMs));
-      await root.submit({ type: "input", content: "the next message", whenBusy: "followUp" }, ctx);
-    }
+    const queued = (options.queue ?? []).map(async (item) => {
+      const wait = item.atMs - (Date.now() - started);
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      await root.submit(
+        { type: "input", content: item.content ?? "the next message", whenBusy: "followUp", ...(item.entry === undefined ? {} : { entry: item.entry }) },
+        ctx,
+      );
+    });
     await first.wait(ctx);
+    await Promise.all(queued);
     assert.ok(result, "the model saw a tool result");
     return { ...result, ms: Date.now() - started };
   } finally {
@@ -230,17 +244,84 @@ test("either role hands a command past the threshold to the core as a job, and t
   }
 });
 
-test("a message queued during the command frees the call at once, in either role", async () => {
+test("a person's message queued during the command frees the call at once, in either role", async () => {
   for (const role of ["main", "executor"] as const) {
     opened.length = 0;
-    const { text, ms } = await runBash({ role, args: { command: "sleep 20" }, backgroundSeconds: 60, queueAfterMs: 300 });
-    assert.ok(ms < 6000, `${role}: the call let go after ${ms} ms, not 20 s`);
+    const { text, ms } = await runBash({ role, args: { command: "sleep 20" }, backgroundSeconds: 60, queue: [{ atMs: 300 }] });
+    // Before the grace a Report waits: a person's message never takes it (#696).
+    assert.ok(ms < GRACE_MS, `${role}: the call let go after ${ms} ms, not after the grace the message arrived in`);
     assert.match(text, /A message arrived, so job j1 moved to the background/);
     assert.match(text, /End your turn now and answer the message/, "the result tells the model to stop and take the message");
     assert.equal(opened.length, 1);
     assert.ok(alive(opened[0]!.pid), "the process keeps running");
     process.kill(-opened[0]!.pid, "SIGKILL");
   }
+});
+
+test("a Report arriving during a short command lets the command end in the call", async () => {
+  opened.length = 0;
+  const before = await readdir(jobsDirOf(INSTANCE)).catch(() => []);
+  const { text, isError, ms } = await runBash({
+    role: "main",
+    args: { command: "sleep 1; echo report-inline" },
+    backgroundSeconds: 60,
+    queue: [{ atMs: 200, content: "[report ticket T-1] state: ready", entry: { kind: "pivot.report" } }],
+  });
+  assert.equal(isError, false, text);
+  assert.match(text, /report-inline/, "the command's own output came back in the call");
+  assert.doesNotMatch(text, /moved to the background|End your turn now/, "nothing was detached");
+  assert.ok(ms >= 900, `the command ran ${ms} ms, so it was still going when the Report arrived`);
+  assert.equal(opened.length, 0, "no job was opened for it");
+  assert.deepEqual(await readdir(jobsDirOf(INSTANCE)).catch(() => []), before, "its output and exit files are deleted");
+});
+
+test("a job's end arriving during a short command lets the command end in the call", async () => {
+  opened.length = 0;
+  const { text, isError } = await runBash({
+    role: "main",
+    args: { command: "sleep 1; echo job-inline" },
+    backgroundSeconds: 60,
+    queue: [{ atMs: 200, content: "[job j9 finished] exit 0", entry: { kind: "pivot.job", data: { jobId: "j9", state: "finished" } } }],
+  });
+  assert.equal(isError, false, text);
+  assert.match(text, /job-inline/);
+  assert.doesNotMatch(text, /moved to the background|End your turn now/);
+  assert.equal(opened.length, 0, "no job was opened for it");
+});
+
+test("a Report arriving during a command that outlasts the grace detaches it when the grace ends", async () => {
+  opened.length = 0;
+  const { text, ms } = await runBash({
+    role: "main",
+    args: { command: "sleep 30" },
+    backgroundSeconds: 60,
+    queue: [{ atMs: 300, content: "[report ticket T-1] state: ready", entry: { kind: "pivot.report" } }],
+  });
+  assert.ok(ms >= GRACE_MS, `the call let go after ${ms} ms, before the grace it had to wait out`);
+  assert.ok(ms < 8000, `the call let go after ${ms} ms, not 30 s`);
+  assert.match(text, /A message arrived, so job j1 moved to the background/);
+  assert.match(text, /End your turn now and answer the message/);
+  assert.equal(opened.length, 1);
+  assert.ok(alive(opened[0]!.pid), "the process keeps running");
+  process.kill(-opened[0]!.pid, "SIGKILL");
+});
+
+test("a person's message cuts a Report's grace short and frees the call at once", async () => {
+  opened.length = 0;
+  const { text, ms } = await runBash({
+    role: "main",
+    args: { command: "sleep 30" },
+    backgroundSeconds: 60,
+    queue: [
+      { atMs: 300, content: "[report ticket T-1] state: ready", entry: { kind: "pivot.report" } },
+      { atMs: 600, content: "from the person" },
+    ],
+  });
+  assert.ok(ms < GRACE_MS, `the call let go after ${ms} ms, not when the person's message reached it`);
+  assert.match(text, /A message arrived, so job j1 moved to the background/);
+  assert.equal(opened.length, 1);
+  assert.ok(alive(opened[0]!.pid), "the process keeps running");
+  process.kill(-opened[0]!.pid, "SIGKILL");
 });
 
 test("a refused handoff stops the command and says so instead of promising a result", async () => {
