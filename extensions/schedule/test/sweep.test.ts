@@ -66,6 +66,17 @@ describe("B1: a due fires once", () => {
     assert.equal((await running.itemOf("s1"))?.endReason, "cancelled");
   });
 
+  it("reports only still-pending reservations more than three ticks overdue", async () => {
+    const running = await start({ tickMs: MINUTE, maxFiresPerTick: 1 });
+    for (const [id, age] of [["s1", 5 * MINUTE], ["s2", 4 * MINUTE], ["s3", 40_000]] as const) {
+      const due = START_MS - age;
+      await running.put({ id, rule: interval(10 * MINUTE, due), nextDueMs: due });
+    }
+    const result = await running.schedule.sweep();
+    assert.equal(result.fired, 1);
+    assert.deepEqual(result.overdue, ["s2"]);
+  });
+
   it("fires the due slot, records it, and does not fire it again on the next looks", async () => {
     const running = await start();
     await running.put({ id: "s1", rule: interval(10 * MINUTE), nextDueMs: START_MS + 10 * MINUTE });
