@@ -527,8 +527,11 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     const answer = new Promise<ChildMessage>((resolve) => reloads.set(id, resolve));
     entry.child.send({ type: "reload-extensions", id, ...(source && { source }) });
     const result = await Promise.race([answer, deps.delay(RELOAD_WAIT_MS).then(() => undefined)]);
+    if (!result) deps.log(`pivot-supervisor: still waiting for extension reload in process ${entry.generation}`);
+    // The child owns the drain and reload budgets. Its exit also settles this answer.
+    const reply = result ?? await answer;
     reloads.delete(id);
-    return result ?? { type: "reload-result", id, outcome: "restart", detail: `no answer in ${RELOAD_WAIT_MS} ms` };
+    return reply;
   }
 
   async function apply(): Promise<void> {
