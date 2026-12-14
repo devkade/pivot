@@ -42,6 +42,7 @@ function rig() {
     create: (settings, services) => {
       seen.services.push(services);
       seen.settings.push(settings);
+      assert.deepEqual(services.viewCatalogs?.(), []);
       return { trigger: chat, channel: chat };
     },
   });
@@ -147,12 +148,35 @@ describe("composeFromConfig", () => {
     assert.ok(seen.settings.some((s) => JSON.stringify(s) === JSON.stringify({ room: "r1" })));
     assert.ok(seen.settings.some((s) => JSON.stringify(s) === JSON.stringify({ notify: "chat" })));
     for (const services of seen.services) {
-      assert.deepEqual(Object.keys(services).sort(), ["agentDir", "agentHome", "clock", "entryId", "instance", "messenger", "skillsDir", "timeZone"]);
+      assert.deepEqual(Object.keys(services).sort(), ["agentDir", "agentHome", "clock", "entryId", "instance", "messenger", "skillsDir", "timeZone", "viewCatalogs"]);
+      assert.deepEqual(services.viewCatalogs?.(), []);
       assert.equal(services.instance, "inst-1");
       assert.equal(services.timeZone, "UTC");
       assert.equal(services.agentDir, "/agent-dir");
     }
     assert.deepEqual(seen.services.map((s) => s.entryId), ["exec", "chat", "dog"]);
+  });
+
+  it("publishes only public catalogs after compose, isolated from each reader", () => {
+    const { entries, config, seen } = rig();
+    const catalog = { id: "example.live", terms: [{ key: "Count", role: "metric" }] } as const;
+    const source: LoadedEntry = {
+      entryId: "sample", packageName: "pkg-view", settings: {},
+      definition: definePivotExtensionDefinition({
+        settingsSchema: emptySchema, contracts: { view: "view/1" },
+        create: () => ({ view: { version: "view/1", catalogs: [catalog] } }),
+      }),
+    };
+    for (const list of [[source, entries.chat], [entries.chat, source]]) {
+      const set = composeFromConfig({ config: config(list), agentDir: "/agent",
+        viewGrants: new Map([[source.entryId, { packageName: source.packageName, inputKinds: [] }]]) });
+      const read = seen.services.at(-1)?.viewCatalogs;
+      const snapshot = read?.();
+      assert.deepEqual(snapshot, [catalog]);
+      Object.assign(snapshot[0]!, { id: "changed" });
+      assert.deepEqual(read?.(), [catalog]);
+      assert.deepEqual(set.views.get("sample")?.catalogs, [catalog]);
+    }
   });
 
   // Every shell that runs pnpm is told the store this host's install came from, so an Executor's HOME (the agent home)
