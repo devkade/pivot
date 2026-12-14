@@ -3,10 +3,10 @@
 import type { Context } from "./context.ts";
 import { answerInterview, type InterviewAnswer } from "./answer-delivery.ts";
 export { answerInterview, type InterviewAnswer } from "./answer-delivery.ts";
-import { message } from "./context.ts";
+import { message, setError } from "./context.ts";
 import { destinationOf, reportEntry, ticketOf } from "./selectors.ts";
 import { type State, viewKey } from "../store.ts";
-import type { View } from "../types.ts";
+import type { MessageChoice, View } from "../types.ts";
 import { draftKey } from "./saved.ts";
 import { inboxActions } from "./inbox.ts";
 import { belongsToReport } from "../inbox.ts";
@@ -40,11 +40,19 @@ export function answeringQuestion(state: State, view: View) {
   return questions.find((question) => question.id === selected) ?? questions.findLast((question) => question.id !== undefined);
 }
 
-async function sendAnswer(ctx: Context, view: View, text: string): Promise<boolean> {
+async function sendAnswer(ctx: Context, view: View, text: string, mode?: MessageChoice): Promise<boolean> {
   const ticket = ticketOf(ctx.state, view);
   const question = answeringQuestion(ctx.state, view);
   if (!ticket || !question?.id) return false;
   const key = viewKey(view);
+  if (ctx.state.attachments.get(key)?.length) {
+    setError(ctx, view, "이미지는 Main에게 보내는 메시지에만 붙일 수 있습니다");
+    return false;
+  }
+  if (ctx.state.pastes.get(key)?.length) {
+    setError(ctx, view, "질문에 답하려면 붙여넣은 텍스트를 입력란으로 옮겨 주세요");
+    return false;
+  }
   const choiceKey = answerChoiceKey(ticket.ticketId, question.id);
   const choice = stagedChoice(ctx.state, ticket.ticketId, question, question.reportSeq);
   // A choice from an Interview the newest one replaced is dropped, so the composer cannot send a label the person is not
@@ -69,12 +77,12 @@ async function sendAnswer(ctx: Context, view: View, text: string): Promise<boole
       const remaining = (ticket.questions ?? []).flatMap((item) => item.id && item.id !== question.id && belongsToReport(item, view, entry) ? [item.id] : []);
       await inboxActions(ctx).answerReport(view, answers, id, remaining);
     } else {
-      await answerInterview(ctx, ticket.ticketId, answers, id);
+      await answerInterview(ctx, ticket.ticketId, answers, id, mode);
     }
     ctx.storage.removeItem(retryKey);
     if (ctx.state.answerChoices.get(choiceKey) === choice) ctx.state.answerChoices.delete(choiceKey);
     ctx.state.answerTargets.delete(ticket.ticketId);
-    if (ctx.storage.getItem(draftKey(view)) === text) ctx.storage.removeItem(draftKey(view));
+    if (ctx.drafts.getItem(draftKey(view)) === text) ctx.drafts.removeItem(draftKey(view));
     ctx.store.emit("sent", key);
     return true;
   } catch (error) {
@@ -89,7 +97,7 @@ async function sendAnswer(ctx: Context, view: View, text: string): Promise<boole
 
 export function answerActions(ctx: Context) {
   return {
-    sendAnswer: (view: View, text: string) => sendAnswer(ctx, view, text),
+    sendAnswer: (view: View, text: string, mode?: MessageChoice) => sendAnswer(ctx, view, text, mode),
     selectAnswer: (ticketId: string, questionId: string | null | undefined) => {
       if (questionId === undefined) ctx.state.answerTargets.delete(ticketId);
       else ctx.state.answerTargets.set(ticketId, questionId);

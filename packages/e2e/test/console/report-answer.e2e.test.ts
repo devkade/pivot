@@ -136,6 +136,8 @@ for (const { viewport, name } of viewports) {
         assert.doesNotMatch((await page.textContent(`${DOC} .report-body`)) ?? "", /공개 자료 142건을 모았습니다/, "the answer document keeps questions, not the interim Report body");
         assert.equal(await page.locator('.location-bar .report-action:has-text("Main 대화로")').isEnabled(), true);
         assert.match((await page.textContent(`${DOC} .report-gate`)) ?? "", /읽음 ≠ 답변/);
+        assert.equal(await page.textContent(`${DOC} .report-flag`), "답변 필요");
+        assert.equal(await page.getAttribute(`${DOC} .report-flag`, "data-report-kind"), "question");
         assert.equal(await page.locator(`${DOC} .interview-form textarea, ${DOC} .interview-form button`).count(), 0);
         assert.equal(await page.locator(".location-bar .report-handle").count(), 0);
         await page.check(`${DOC} [data-interview-option="b"] input`);

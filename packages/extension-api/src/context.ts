@@ -69,7 +69,17 @@ export type SourceDelivery =
   | { readonly kind: "resumed" }
   | { readonly kind: "refused"; readonly why: DeliveryRefusal };
 
+/** Live v1 facts only. Ignore unknown versions and kinds. IDs survive replay, no text or credentials cross entries. */
+export type Activity = { readonly version: 1 } & (
+  | { readonly kind: "question" | "blocked" | "ready" | "failed" | "faulted"; readonly seq?: number; readonly displayId?: string; readonly id: string; readonly ticketId: string }
+  | { readonly kind: "scheduled"; readonly id: string; readonly ticketId?: string }
+);
+
 export interface SourceContext extends ExtensionContext {
+  /** Returns a disposer. A source releases it on stop. */
+  observe?(listener: (event: Activity) => void): () => void;
+  /** Report a successful occurrence under this source's own identity. */
+  scheduled?(triggerId: string, ticketId?: string): void;
   readonly cursors: SourceCursors;
   // What this entry remembers between restarts, stored by the core (C1).
   readonly store: ExtensionStore;
@@ -100,8 +110,10 @@ export interface ExecutorContext extends ExtensionContext {
   // The language the person writes in, as a code such as `ko` (the core reads it off the message that opened the Ticket,
   // or the instance's `reportLanguage`). The Assignment beside this is Main's writing and may be in another language, so
   // an Executor writes what the person reads from it (a Report's text, its evidence, its questions, its progress notes)
-  // in this one and keeps code, identifiers, commands, paths, quoted text and raw command output as they are. Absent: not
-  // determined, and the Executor's own prompt decides.
+  // in this one and keeps code, identifiers, commands, paths, quoted text and raw command output as they are. A
+  // conversation Executor finds it as a `Report language:` line of that conversation's instructions, which the core
+  // writes once and keeps across compactions and restarts, so no message has to carry it. Absent: not determined, and
+  // the Executor's own prompt decides.
   readonly reportLanguage?: string;
   readonly conversation?: ExecutorConversation;
 }

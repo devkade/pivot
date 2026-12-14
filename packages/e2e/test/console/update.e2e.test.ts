@@ -12,6 +12,7 @@ const MINUTE = 60_000;
 
 const state = (over: Partial<UpdateState> = {}): UpdateState => ({
   kind: "checkout",
+  channel: "dev",
   branch: "dev",
   behind: 0,
   ahead: 0,
@@ -20,6 +21,12 @@ const state = (over: Partial<UpdateState> = {}): UpdateState => ({
   needs: [],
   installOwed: false,
   buildOwed: false,
+  versions: {
+    installed: { version: "0.4.3", commit: "a".repeat(40) },
+    newest: { version: "0.4.4", commit: "b".repeat(40) },
+    running: { version: "0.4.3", commit: "a".repeat(40), startedAt: NOW - 30 * MINUTE },
+  },
+  restartNeeded: false,
   fetchedAt: NOW - 20 * MINUTE,
   checkedAt: NOW - 3 * MINUTE,
   ...over,
@@ -33,6 +40,13 @@ const BEHIND = state({
   ],
   notes: ["업데이트 알림을 헤더에 붙였습니다"],
   needs: ["deps", "console"],
+});
+
+const PREPARED = state({
+  buildOwed: true,
+  restartNeeded: true,
+  versions: { ...BEHIND.versions, installed: BEHIND.versions.newest },
+  prepare: { phase: "prepared", channel: "dev", to: "b".repeat(40), did: ["console"], at: NOW },
 });
 
 let server: ConsoleServer;
@@ -67,6 +81,18 @@ async function openPopover(page: Page, bar: string): Promise<void> {
 }
 const colourOf = (page: Page) => page.$eval(".update-summary", (element) => getComputedStyle(element).color);
 
+test("release restart is disclosed before submitting exactly the displayed pin", async () => {
+  const versions = { installed: { tag: "v1.0.0" }, newest: { tag: "v1.1.0", pin: "chosen" } };
+  const { page, close } = await withChip(state({ kind: "release", channel: "main", versions }), DESKTOP);
+  try {
+    await openPopover(page, ".tabbar");
+    assert.match(String(await page.textContent(".update-popover")), /LaunchAgent 서비스와 supervisor가 재시작/);
+    const posted = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith("/api/update"));
+    await page.locator(".update-popover").getByRole("button", { name: "업데이트", exact: true }).click();
+    assert.deepEqual((await posted).postDataJSON(), { action: "release-v1", pin: "chosen" });
+  } finally { await close(); }
+});
+
 test("desktop: the chip counts the commits behind, and its popover lists what a person gets and what an update needs", async () => {
   const { page, close } = await withChip(BEHIND, DESKTOP);
   try {
@@ -95,6 +121,46 @@ test("desktop: the chip counts the commits behind, and its popover lists what a 
     await close();
   }
 });
+
+test("Apply sends the full checkout range displayed by this tab", async () => {
+  const { page, close } = await withChip(BEHIND, DESKTOP);
+  try {
+    await openPopover(page, ".tabbar");
+    const request = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/update"));
+    await page.locator(".update-popover").getByRole("button", { name: "업데이트", exact: true }).click();
+    assert.deepEqual((await request).postDataJSON(), { action: "apply", base: "a".repeat(40), target: "b".repeat(40) });
+  } finally {
+    await close();
+  }
+});
+
+for (const viewport of [DESKTOP, PHONE]) {
+  test(`${viewport.width}px: a prepared update asks only when to restart and sends the chosen action`, async () => {
+    const { page, close } = await withChip(PREPARED, viewport);
+    try {
+      const choices = ["지금 적용", "작업 종료 후 적용", "나중에"];
+      await openPopover(page, ".tabbar");
+      assert.equal(await page.textContent(".update-heading"), "준비 완료 · 적용하면 새 화면으로 전환됩니다");
+      const popover = page.locator(".update-popover");
+      const text = (await popover.textContent()) ?? "";
+      assert.match(text, /재시작/);
+      assert.doesNotMatch(text, /콘솔 빌드|지금 필요한 것|업데이트에 필요한 것/);
+      const buttons = popover.getByRole("button");
+      assert.deepEqual(await buttons.allTextContents(), choices);
+      assert.ok(await popover.evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth));
+      const backgrounds = await buttons.evaluateAll((rows) => rows.map((row) => getComputedStyle(row).backgroundColor));
+      assert.notEqual(backgrounds[0], backgrounds[1]);
+      assert.equal(backgrounds[1], backgrounds[2]);
+      for (const [index, body] of [{ action: "restart", when: "now" }, { action: "restart", when: "after-work" }, { action: "cancel" }].entries()) {
+        const request = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/update"));
+        await buttons.nth(index).click();
+        assert.deepEqual((await request).postDataJSON(), body);
+      }
+    } finally {
+      await close();
+    }
+  });
+}
 
 test("desktop: a note that already sits under a released version is not called Unreleased", async () => {
   // The host reads the added bullets of the whole incoming CHANGELOG diff, so a note can already be released (#564).
@@ -234,3 +300,34 @@ for (const [viewport, rules] of [
     });
   }
 }
+
+/** Whether the chip's popover is open, as the disclosure's own state: a closed `details` hides what it holds. */
+const opened = (page: Page) => page.$eval("details.update", (node) => (node as HTMLDetailsElement).open);
+const settled = (page: Page, open: boolean) => page.waitForFunction((wanted) => (document.querySelector("details.update") as HTMLDetailsElement | null)?.open === wanted, open);
+
+test("desktop: the popover closes when a person clicks anywhere else, and the chip opens it again", async () => {
+  const { page, close } = await withChip(BEHIND, DESKTOP);
+  try {
+    await page.waitForSelector(".update-summary");
+    await openPopover(page, ".tabbar");
+    assert.equal(await opened(page), true);
+
+    // A click inside is not a dismissal: a person reading the commit list keeps it open.
+    await page.click(".update-commits li");
+    assert.equal(await opened(page), true, "a click inside the popover leaves it open");
+
+    // A click anywhere else on the page closes it, as a menu does: nothing has to be clicked twice to put it away.
+    await page.click(".statusbar .conn-text");
+    await settled(page, false);
+    assert.equal(await page.isVisible(".update-summary"), true, "the chip is still there, saying what it said");
+    assert.equal(await chip(page), "새 커밋 3개");
+
+    // The same chip opens it again, and Escape closes it too.
+    await openPopover(page, ".tabbar");
+    assert.equal(await opened(page), true, "the chip reopens it");
+    await page.keyboard.press("Escape");
+    await settled(page, false);
+  } finally {
+    await close();
+  }
+});

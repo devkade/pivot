@@ -40,7 +40,7 @@ export async function loadPivotRegistry(input: {
       const report = await host.reload([{ name: "@pivot/core", facet: input.core }, ...extensions], ctx);
       // Chord composes a registry when it is read: read the table now, so the core's view is the new one.
       await host.registry(PivotExtensions, ctx);
-      // f.extension is Chord's own field on a failed facet.
+      await host.registry(DurableExtensions, ctx);
       if (report.failed.length > 0) throw new Error(`Facets failed to reload: ${report.failed.map((f) => f.plugin).join(", ")}`);
     },
     close: () => host.close(ctx),

@@ -30,7 +30,8 @@ export type { TextLimit, TextUnit } from "./text.ts";
 export { verifyHmac, verifySecret, WEBHOOK_BODY_BYTES, WEBHOOK_MAX_HEADERS } from "./webhook-api.ts";
 export type { DoorRoute, PublicReply, PublicRoute, VerifiedSender, WebhookAPI, WebhookRequest, WebhookRoute, WebhookTrigger } from "./webhook-api.ts";
 export { agentRole, CORE_EXTENSION_NAMES } from "./agent-api.ts";
-export type { AgentAPI, SubagentSpec } from "./agent-api.ts";
+export { defineReplyPolicy, REPLY_POLICY_NAME } from "./reply-policy.ts";
+export type { AgentAPI, ReplyPolicy, ReplySummary, SubagentSpec } from "./agent-api.ts";
 export type { Binding, CompletionJudge, CompletionVerdict, StartJudge } from "./judges.ts";
 export { DEFAULT_TIME_ZONE, formatTime, isTimeZone } from "./time.ts";
 /** The store's rules (C1), so an extension or a test double holds a write to the ones the core holds it to. */
@@ -58,6 +59,7 @@ export type {
   ExtensionCore,
   ExtensionStateValue,
   ExtensionStore,
+  Activity,
   SourceContext,
   SourceCursors,
   SourceDelivery,

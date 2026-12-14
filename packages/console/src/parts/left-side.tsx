@@ -54,19 +54,22 @@ export function LeftSide({
       <footer className="lfoot side-foot grid flex-none gap-px border-t border-hair px-2 pt-1 pb-2">
         {/* One line: the brand and the instance on the left, the theme and settings on the right. The phone's drawer adds
             the connection, the Health board summary and the address, which take a row of their own there. */}
-        <div className="brandrow flex h-8 items-center gap-2 pl-2">
+        <div className="brandrow flex h-8 min-w-0 items-center gap-1 pl-2">
           <span className="brand-logo grid size-4 flex-none place-items-center rounded-sm bg-brand text-on-brand" aria-hidden="true">
             <svg viewBox="0 0 24 24" className="size-2.5 fill-current" aria-hidden="true"><path d="M5 5h6v14H5zM13 5h6v6h-6z" /></svg>
           </span>
           <Brand className="brand m-0 text-sm font-semibold text-ink">Pivot</Brand>
           <Identity />
           <span className="flex-1" />
+          <button type="button" className={RAIL_BUTTON} title="사용량" aria-label="사용량" onClick={() => actions.setPage("usage")}>
+            <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 14V9M8 14V2M13 14V6" stroke="currentColor" strokeWidth="2" /></svg>
+          </button>
           {statusInFoot ? null : (
             <>
               <button type="button" className={cx(RAIL_BUTTON, "toggle-theme")} title={themeLabel} aria-label={themeLabel} onClick={() => actions.cycleTheme()}>
                 <Icon name={dark ? "sun" : "moon"} />
               </button>
-              <button type="button" className={cx(RAIL_BUTTON, "toggle-settings")} title="설정 (⌘, / Ctrl+,)" aria-label="설정" onClick={() => actions.setSettingsOpen(true)}>
+              <button type="button" className={cx(RAIL_BUTTON, "toggle-settings")} title="설정 (⌘, / Ctrl+,)" aria-label="설정" onClick={() => actions.setPage("settings")}>
                 <Icon name="settings" size={16} />
               </button>
             </>
@@ -82,7 +85,7 @@ export function LeftSide({
             <button type="button" className={cx(RAIL_BUTTON, "toggle-theme")} title={themeLabel} aria-label={themeLabel} onClick={() => actions.cycleTheme()}>
               <Icon name={dark ? "sun" : "moon"} />
             </button>
-            <button type="button" className={cx(RAIL_BUTTON, "toggle-settings")} title="설정 (⌘, / Ctrl+,)" aria-label="설정" onClick={() => actions.setSettingsOpen(true)}>
+            <button type="button" className={cx(RAIL_BUTTON, "toggle-settings")} title="설정 (⌘, / Ctrl+,)" aria-label="설정" onClick={() => actions.setPage("settings")}>
               <Icon name="settings" size={16} />
             </button>
           </div>

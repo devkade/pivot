@@ -9,8 +9,8 @@ import { gunzipSync } from "node:zlib";
 
 const commands = {
   install: [" [vX.Y.Z] [--prepare]", "Prepare or install a stable release and its LaunchAgent"],
-  update: [" [vX.Y.Z | --from <folder>] [--dry-run]", "Deploy a stable release or preview the target"],
-  check: [" [--tag vX.Y.Z]", "Check for a newer release without changing the installation (0: current, 3: newer, 1: error)"],
+  update: [" [vX.Y.Z | --from <folder>] [--dry-run] [--approve-migration vX.Y.Z] | --result", "Deploy a stable release or preview the target"],
+  check: [" [--tag vX.Y.Z | --json]", "Check for a newer release without changing the installation (0: current, 3: newer, 1: error)"],
   rollback: [" [--expect vX.Y.Z]", "Activate the previous release with the same checks and recovery as update"],
   uninstall: [" --yes [--stop]", "Remove the release installation and launcher; keep config and state"],
   status: [" [--install]", "Show offline status, or verify the installed release and its links", "cli/status-cli.ts"],
@@ -48,13 +48,13 @@ function usage(print) {
   print("  -h, --help\n    Show this help");
 }
 
-function execute(command, args, { capture = false, cwd, env = process.env, input } = {}) {
+function execute(command, args, { capture = false, raw = false, cwd, env = process.env, input } = {}) {
   const result = spawnSync(command, args, {
     cwd, env, input, encoding: "utf8", maxBuffer: 16 * 1024 * 1024,
     stdio: capture ? [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] : "inherit",
   });
   if (result.error && result.error.code !== "ENOENT") throw new CliError(`${command}: ${result.error.code ?? "could not start"}`);
-  return { code: result.status ?? (result.error ? 127 : 1), output: result.stdout?.trimEnd() ?? "", error: result.stderr?.trimEnd() ?? "" };
+  return { code: result.status ?? (result.error ? 127 : 1), output: raw ? result.stdout : result.stdout?.trimEnd() ?? "", error: result.stderr?.trimEnd() ?? "" };
 }
 
 function mustRun(command, args, options) {
@@ -68,9 +68,13 @@ function releaseArgs(name, args) {
   let requested;
   let from;
   let preview = false;
+  let approval;
+  let pin;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (arg === flag && !preview) preview = true;
+    if (name === "update" && arg === "--pin" && !pin && args[i + 1]) pin = args[++i];
+    else if (arg === flag && !preview) preview = true;
+    else if (name === "update" && arg === "--approve-migration" && !approval && stableTag.test(args[i + 1])) approval = args[++i];
     else if (name === "update" && arg === "--no-restart") {
       throw new CliError("--no-restart is not supported: activation must stop the service before migrating settings and checking readiness", 2);
     } else if (name === "update" && arg === "--from" && from === undefined && args[i + 1] && !args[i + 1].startsWith("--")) {
@@ -79,7 +83,8 @@ function releaseArgs(name, args) {
     else throw new CliError(`usage: pivot ${name}${commands[name][0]}`, 2);
   }
   if (from && requested) throw new CliError("choose a release tag or --from, not both", 2);
-  return { requested, from, preview };
+  if (pin && (!requested || preview || approval)) throw new CliError("invalid release pin arguments", 2);
+  return { requested, from, preview, approval, pin };
 }
 
 function optionalTag(name, flag, args) {
@@ -97,12 +102,20 @@ function newerTag(target, installed) {
   return false;
 }
 
-function check(paths, requested) {
+function releasePin(current, target) {
+  return [current.tag, current.commit, target.tag, target.oid, target.commit, target.sha256, target.manifestHash].join(":");
+}
+
+function check(paths, requested, json) {
   try {
     const current = linkedRelease(paths, paths.current);
     if (!current) throw new CliError("no installed release; run pivot install first");
     const target = selectRelease(requested);
     if (current.tag === target.tag) requirePin(current, target);
+    if (json) {
+      const published = publishedManifest(target);
+      return console.log(JSON.stringify({ root: current.dir, tag: target.tag, commit: target.commit, pin: releasePin(current, published) }));
+    }
     const available = newerTag(target.tag, current.tag);
     console.log(`installed ${current.tag}; release ${target.tag}: ${available ? "update available" : current.tag === target.tag ? "up to date" : "installed version is newer"}`);
     if (available) process.exitCode = 3;
@@ -152,7 +165,7 @@ function parseManifest(text) {
     throw new CliError("invalid release manifest");
   }
   const { format, tag, oid, commit, sha256: checksum } = value;
-  return { format, tag, oid, commit, sha256: checksum };
+  return { format, tag, oid, commit, sha256: checksum, recoveryProtocol: value.recoveryProtocol };
 }
 
 function readManifest(path) {
@@ -160,10 +173,11 @@ function readManifest(path) {
 }
 
 function publishedManifest(expected) {
-  const record = parseManifest(mustRun("gh", ["release", "download", expected.tag, "--repo", githubRepo,
-    "--pattern", manifest, "--output", "-"], { capture: true }));
+  const text = mustRun("gh", ["release", "download", expected.tag, "--repo", githubRepo,
+    "--pattern", manifest, "--output", "-"], { capture: true, raw: true });
+  const record = parseManifest(text);
   requirePin(record, expected);
-  return record;
+  return { ...record, manifestHash: digest(text) };
 }
 
 function linkedRelease(paths, link) {
@@ -198,16 +212,18 @@ function digest(bytes) {
 }
 
 function verifiedArchive(folder, expected) {
-  const identity = readManifest(join(folder, manifest));
+  const metadata = readRegular(join(folder, manifest));
+  const identity = parseManifest(metadata.toString("utf8"));
   requirePin(identity, expected);
   const bytes = readRegular(join(folder, archive));
   if (digest(bytes) !== identity.sha256 || (expected.sha256 && expected.sha256 !== identity.sha256)) {
     throw new CliError(`checksum mismatch for ${expected.tag}`);
   }
+  if (expected.manifestHash && expected.manifestHash !== digest(metadata)) throw new CliError("release manifest checksum mismatch");
   const tar = gunzipSync(bytes, { maxOutputLength: 64 * 1024 * 1024 });
   const commit = mustRun("git", ["get-tar-commit-id"], { capture: true, input: tar.subarray(0, 1024) });
   if (commit !== expected.commit) throw new CliError(`archive commit does not match ${expected.tag}`);
-  return { identity, bytes, tar };
+  return { identity, bytes, tar, metadata };
 }
 
 function archiveEntries(tar) {
@@ -254,7 +270,7 @@ function unpackRelease(scratch, verified) {
       writeFileSync(destination, entry.data, { flag: "wx", mode: entry.executable ? 0o755 : 0o644 });
     }
   }
-  writeFileSync(join(dir, manifest), JSON.stringify(verified.identity), { flag: "wx" });
+  writeFileSync(join(dir, manifest), verified.metadata, { flag: "wx" });
   writeFileSync(join(dir, archive), verified.bytes, { flag: "wx" });
   // The release carries its own lock and installs from it alone, so the machine needs pnpm, at the major the tree pins:
   // say so here, where the command is missing or too old, instead of failing at the next start.
@@ -294,7 +310,7 @@ function stageRelease(paths, expected, local) {
     if (!lstatSync(dir).isDirectory()) throw new CliError(`${dir} is not a release directory`);
     const identity = readManifest(join(dir, manifest));
     requirePin(identity, expected);
-    if (local && identity.sha256 !== local.identity.sha256) throw new CliError(`staged archive differs from the supplied archive for ${expected.tag}`);
+    if (expected.sha256 && (identity.sha256 !== expected.sha256 || identity.recoveryProtocol !== expected.recoveryProtocol)) throw new CliError("staged release checksum mismatch");
     verifyInstalled({ dir, ...identity });
     return dir;
   }
@@ -329,10 +345,19 @@ function withInstallLock(paths, operation) {
   }
 }
 
-function deploy(paths, mode, release, engine = release.dir) {
-  process.exitCode = execute("bash", [join(engine, "scripts/deploy.sh"), mode, paths.root, release.tag, release.oid, release.commit], {
-    cwd: release.dir, env: { ...process.env, PIVOT_LAUNCH_AGENT_LABEL: paths.label, PIVOT_DEPLOY_NODE: process.execPath },
-  }).code;
+function deploy(paths, mode, release, approval) {
+  const engine = release.dir;
+  const staged = readManifest(join(engine, manifest));
+  if (staged.recoveryProtocol !== 1 || !existsSync(join(engine, "packages/host/src/update/recovery.ts"))) throw new CliError("release lacks the recovery protocol, use a manual supervised transition");
+  if (mode === "update") console.log(`Activating ${release.tag} will restart the LaunchAgent and supervisor.`);
+  const result = execute("bash", [join(engine, "scripts/deploy.sh"), mode, paths.root, release.tag, release.oid, release.commit, release.sha256 ?? staged.sha256], {
+    capture: true,
+    cwd: release.dir, env: { ...process.env, PIVOT_LAUNCH_AGENT_LABEL: paths.label, PIVOT_DEPLOY_NODE: process.execPath, PIVOT_DEPLOY_APPROVED: release.commit, PIVOT_MIGRATION_APPROVED: approval === release.tag ? release.dir : "" },
+  });
+  if (result.output) console.log(result.output);
+  if (result.code) throw new CliError(result.error || "activation failed", result.code);
+  if (result.error) console.error(result.error);
+  requirePin(linkedRelease(paths, paths.current), release);
 }
 
 function install(paths, { requested, preview: prepare }) {
@@ -352,34 +377,70 @@ function install(paths, { requested, preview: prepare }) {
     throw new CliError(`log in to the model provider with pi, put config.json at ${paths.config}, then rerun pivot install`);
   }
   deploy(paths, "install", { dir, ...expected });
-  if (!process.exitCode) rmSync(paths.pending);
+  rmSync(paths.pending);
 }
 
 function printVersion(release) {
   console.log(`installed: ${release.tag} (${release.commit})`);
 }
 
-function update(paths, { requested, from, preview }) {
+function update(paths, { requested, from, preview, approval, pin }, selected = () => {}) {
   const current = linkedRelease(paths, paths.current);
   if (!current) throw new CliError("no installed release; run pivot install first");
   const supplied = from ? readManifest(join(from, manifest)) : undefined;
-  const expected = selectRelease(supplied?.tag ?? requested);
-  const local = from ? verifiedArchive(from, publishedManifest(expected)) : undefined;
+  const expected = publishedManifest(selectRelease(supplied?.tag ?? requested));
+  selected(expected.tag);
+  if (pin && (pin !== releasePin(current, expected) || !newerTag(expected.tag, current.tag))) throw new CliError("selected release or active installation changed");
+  if (approval && approval !== expected.tag) throw new CliError(`migration approval does not match ${expected.tag}`);
+  const local = from ? verifiedArchive(from, expected) : undefined;
   if (preview) {
     printVersion(current);
+    if (current.tag !== expected.tag) console.log("Activation will restart the LaunchAgent and supervisor. One-way migrations need separate approval and zero open Tickets. A restore may lose records since backup.");
     console.log(`target: ${expected.tag} (${expected.commit}; tag object ${expected.oid})`);
     return;
   }
   if (current.tag === expected.tag) {
     requirePin(current, expected);
-    if (local && current.sha256 !== local.identity.sha256) throw new CliError(`installed archive differs from the supplied archive for ${expected.tag}`);
+    if (current.sha256 !== expected.sha256) throw new CliError("installed archive checksum mismatch");
     verifyInstalled(current);
     console.log(`already on ${expected.tag}`);
     return printVersion(current);
   }
   linkedRelease(paths, paths.previous);
+  verifyInstalled(current);
   const dir = stageRelease(paths, expected, local);
-  deploy(paths, "update", { dir, ...expected });
+  const after = publishedManifest(selectRelease(expected.tag));
+  requirePin(after, expected);
+  if (after.manifestHash !== expected.manifestHash) throw new CliError("published manifest changed during download");
+  verifyInstalled({ dir, ...expected });
+  deploy(paths, "update", { dir, ...expected }, approval);
+}
+
+// Only the external lock owner publishes the result. It survives both Host processes.
+function runUpdate(paths, options) {
+  if (!existsSync(paths.current)) throw new CliError("no installed release; run pivot install first");
+  const file = join(paths.state, "release-update.json");
+  const temp = join(paths.state, `.release-update-${process.pid}`);
+  let tag = options.requested;
+  function record(stage, detail) {
+    writeFileSync(temp, JSON.stringify({ tag, stage, detail, at: Date.now() }), { flag: "wx", mode: 0o600 });
+    renameSync(temp, file);
+  }
+  record("running");
+  try {
+    if (options.pin && process.env.PIVOT_UPDATE_ACK === "3") writeFileSync(3, "started");
+    update(paths, options, (target) => { tag = target; record("running"); });
+    record("complete");
+  } catch (error) {
+    // Arbitrary command stderr (including configuration diagnostics) stays in the owner's log.
+    const detail = error.message.includes("--approve-migration")
+      ? "One-way migration requires separate approval, zero open Tickets and a backup. Restoring may lose records since backup."
+      : error.message.includes("rollback completed") ? "Activation failed. Rollback completed."
+      : error.message.includes("rolling back") ? "Activation failed. Check recovery state before retrying."
+      : "Update refused or verification failed. Check the launcher output.";
+    record("failed", detail);
+    throw error;
+  }
 }
 
 function rollback(paths, expected) {
@@ -390,7 +451,7 @@ function rollback(paths, expected) {
   if (expected && previous.tag !== expected) throw new CliError(`expected previous release ${expected}, found ${previous.tag}`);
   verifyInstalled(current);
   verifyInstalled(previous);
-  deploy(paths, "update", previous, current.dir);
+  deploy(paths, "update", previous);
 }
 
 function sourceCheckout(paths) {
@@ -553,6 +614,10 @@ async function main([name, ...args]) {
   if (name !== "version" && name !== "--version" && Number(process.versions.node.split(".")[0]) < minimumNode) {
     throw new CliError(`Node.js ${minimumNode} or newer is required`);
   }
+  if (name === "update" && args.length === 1 && args[0] === "--result") {
+    const paths = installPaths();
+    return console.log(readRegular(join(paths.state, "release-update.json")).toString("utf8"));
+  }
   const options = name === "install" || name === "update" ? releaseArgs(name, args) : undefined;
   if (releaseWrites.has(name) && process.env.PIVOT_AGENT_SESSION !== undefined && !(name === "update" && options.preview)) {
     throw new CliError(`the owner must run pivot ${name} from a terminal, not from a Pivot agent session`);
@@ -567,14 +632,14 @@ async function main([name, ...args]) {
     if (args.length !== 1 || args[0] !== "--install") throw new CliError(`usage: pivot status${syntax}`, 2);
     return installStatus(paths);
   }
-  if (name === "check") return check(paths, optionalTag(name, "--tag", args));
+  if (name === "check") return args.length === 1 && args[0] === "--json" ? check(paths, undefined, true) : check(paths, optionalTag(name, "--tag", args));
   if (name === "rollback") {
     const expected = optionalTag(name, "--expect", args);
     return withInstallLock(paths, () => rollback(paths, expected));
   }
   if (options) {
     if (name === "update" && options.preview) return update(paths, options);
-    return withInstallLock(paths, () => name === "install" ? install(paths, options) : update(paths, options));
+    return withInstallLock(paths, () => name === "install" ? install(paths, options) : runUpdate(paths, options));
   }
   const release = linkedRelease(paths, paths.current);
   if (name === "version" || name === "--version") {

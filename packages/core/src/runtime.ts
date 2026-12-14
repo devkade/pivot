@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { defineFacet, keyedEntries, type Facet, type Principal } from "@earendil-works/chord";
 import { copyJson } from "@earendil-works/chord/json";
@@ -8,8 +9,8 @@ import {
   Harness,
 } from "@earendil-works/pi-durable";
 import { NOOP_TELEMETRY_CONTEXT } from "@earendil-works/pi-telemetry";
-import type { ExtensionHandle, SourceContext, Trigger, WatchdogFactory } from "@pivot/extension-api";
-import { DEFAULT_TIME_ZONE, threadKey as makeThreadKey, type EntryId } from "@pivot/extension-api";
+import type { Activity, ExtensionHandle, SourceContext, Trigger, WatchdogFactory } from "@pivot/extension-api";
+import { type AgentAPI, DEFAULT_TIME_ZONE, REPLY_POLICY_NAME, threadKey as makeThreadKey, type EntryId } from "@pivot/extension-api";
 import { DurableExtensions, PivotExtensions } from "@pivot/extension-api/chord";
 import type { PivotExtensionTable } from "@pivot/extension-api/chord";
 import type { S4Core } from "./api.ts";
@@ -43,7 +44,9 @@ import { builtinExecutorExtensions, createBuiltinExecutor } from "./builtin-exec
 import { checkExecutorOptions, createExecutorSet } from "./executors.ts";
 import type { TicketInput } from "./ticket-types.ts";
 import { createCoreExtensions } from "./tools.ts";
-import { createApi } from "./core-api.ts";
+import { read } from "./read.ts";
+import { CompactionIndexDoc, JobIndexDoc } from "./docs.ts";
+import { createApi, type WorkBarrier } from "./core-api.ts";
 
 export type { BuiltinExecutorOptions, ExecutorEntryOptions, LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 
@@ -163,6 +166,8 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     if (live.thinkingLevel) options.thinkingLevel = live.thinkingLevel;
     if (live.executorThinkingLevel) options.executorThinkingLevel = live.executorThinkingLevel;
     if (live.maxTurns !== undefined && options.builtinExecutor) options.builtinExecutor = { ...options.builtinExecutor, maxTurns: live.maxTurns ?? undefined };
+    // Read at each admission a person starts (receive.ts, deliver.ts), so a reload reaches the next message they send.
+    if (live.inputMode !== undefined) options.inputMode = live.inputMode;
     // ticket-task.ts reads `options.executorPromptSuffix` at each Assignment, so this reaches Tickets that start later.
     if (live.mainPromptSuffix !== undefined) options.mainPromptSuffix = live.mainPromptSuffix;
     if (live.executorPromptSuffix !== undefined) options.executorPromptSuffix = live.executorPromptSuffix;
@@ -173,7 +178,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     }
   }
 
-  async function open(input: { storage: Storage; registry: RegistryReader }): Promise<RunningPivot> {
+  async function open(input: { storage: Storage; registry: RegistryReader; standby?: boolean }): Promise<RunningPivot> {
     const table = shared.table;
     if (!table) {
       throw new Error("The Pivot extension table is not composed yet: read host.registry(PivotExtensions) before opening the core");
@@ -244,6 +249,11 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     const runtime: Runtime = {
       harness,
       root,
+      get replyPolicy() {
+        if (!options.mainExtensions?.includes(REPLY_POLICY_NAME)) return undefined;
+        const agent: AgentAPI["durable"] | undefined = input.registry.snapshot().extension(REPLY_POLICY_NAME);
+        return agent?.replyPolicy;
+      },
       options,
       timeZone: options.timeZone ?? DEFAULT_TIME_ZONE,
       now,
@@ -253,7 +263,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       openingTask: tasks.Opening,
       failpoint: createFailpoint(options.testHooks),
       get api() {
-        return api;
+        return continuation;
       },
       driven: new Set<string>(),
       started: new Set<number>(),
@@ -262,6 +272,15 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
           options.onReport?.({ kind: "extension_error", error });
         } catch {
           // a reporting hook that throws must not change the outcome of the call it reports on
+        }
+      },
+      publish(event) {
+        for (const listener of observers) {
+          try {
+            listener(event);
+          } catch (error) {
+            this.reportExtension(error);
+          }
         }
       },
       emit(event) {
@@ -310,18 +329,55 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         return ticketId;
       },
     };
-    const { api, guarded } = createApi(runtime, flags, harness);
+    const work: WorkBarrier = { state: "standby", count: 0, revision: 0 };
+    const { api, continuation, guarded, admit } = createApi(runtime, flags, harness, work);
+
+    async function pendingWork() {
+      const tickets = await read(runtime, { kind: "tickets", where: { status: ["working"] }, limit: 25 });
+      const jobs = await harness.snapshot(JobIndexDoc, CTX);
+      const compactions = await harness.snapshot(CompactionIndexDoc, CTX);
+      const graph = await harness.watchTaskGraph(CTX);
+      // A Ticket sleeping on settle can survive a restart. Its turns have their own tasks.
+      const tasks = Object.values(graph.value.tasks).filter(({ kind, state }) =>
+        !(kind === "pivot.ticket" && state.status === "sleeping" && state.phase === "settle"));
+      await graph.stop();
+      return { tickets: tickets.items.length, jobs: jobs?.running.length ?? 0, compactions: compactions?.pending.length ?? 0,
+        tasks: tasks.length, calls: work.count, writes: tails.size, sources: handles.filter((handle) => handle.pending).length };
+    }
+
+    async function drain(signal: AbortSignal): Promise<void> {
+      if (work.state !== "open") throw new CoreError("unavailable", "Pivot is not open");
+      work.state = "draining";
+      while (work.state === "draining") {
+        signal.throwIfAborted();
+        if (flags.ended || flags.closing) throw new CoreError("unavailable", "Pivot is closing");
+        if (!work.count && !tails.size) {
+          const revision = work.revision;
+          const active = Object.values(await pendingWork()).some(Boolean);
+          signal.throwIfAborted();
+          if (!active && !work.count && !tails.size && revision === work.revision && work.state === "draining") {
+            work.state = "sealed";
+            return;
+          }
+        }
+        await delay(50, undefined, { signal });
+      }
+      throw new CoreError("unavailable", "Drain cancelled");
+    }
 
     shared.current = runtime;
+    const observers = new Set<(event: Activity) => void>();
     const handles: ExtensionHandle[] = [];
-    const stopHandles = async (): Promise<void> => {
+    let closeError: unknown;
+    const stopHandles = async (reloading = false): Promise<void> => {
       for (const handle of handles.splice(0)) {
         try {
           await handle.stop();
-        } catch {
-          // an extension that cannot stop must not keep Pivot from closing, nor a reload from starting its successor
+        } catch (error) {
+          if (reloading || work.state === "sealed") closeError ??= error || new Error("Source cleanup failed");
         }
       }
+      if (reloading && closeError) throw closeError;
     };
     let extensionsStopped: Promise<void> | undefined;
     const stopExtensions = (): Promise<void> => {
@@ -343,7 +399,13 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       return end.kind === "closed" ? ({ kind: "closed" } as const) : ({ kind: "failed", error: end.error } as const);
     });
 
-    const contextFor = (name: string): SourceContext => ({
+    // During a sealed reload only the starting source may read its store and seed cursors.
+    const contextFor = (name: string, access: typeof guarded): SourceContext => ({
+      observe(listener) {
+        observers.add(listener);
+        return () => observers.delete(listener);
+      },
+      scheduled: (id, ticketId) => runtime.publish({ version: 1, kind: "scheduled", id: JSON.stringify([name, id]), ...(ticketId ? { ticketId } : {}) }),
       core: {
         report: async (request: Parameters<S4Core["report"]>[0]): Promise<void> => {
           await api.report(request);
@@ -351,22 +413,22 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       },
       cursors: {
         list: (source) =>
-          guarded(async () => {
+          access(async () => {
             if (source.entry !== name) throw new CoreError("invalid_input", `cursors: the source ${source.entry} is not the entry ${name}`);
             return (await listCursors(runtime, source)).map((cursor) => ({ threadKey: makeThreadKey(cursor.threadKey), after: cursor.after }));
           }),
         seed: (source, threadKey, after) =>
-          guarded(async () => {
+          access(async () => {
             if (source.entry !== name) throw new CoreError("invalid_input", `cursors: the source ${source.entry} is not the entry ${name}`);
             await seedCursor(runtime, source, threadKey, after);
           }),
       },
       // The entry is this context's own name, never an argument: an extension cannot name another entry's store.
       store: {
-        read: (key) => guarded(() => readExtensionState(runtime, name as EntryId, key)),
-        commit: (key, update) => guarded(() => commitExtensionState(runtime, name as EntryId, key, update)),
+        read: (key) => access(() => readExtensionState(runtime, name as EntryId, key)),
+        commit: (key, update) => access(() => commitExtensionState(runtime, name as EntryId, key, update)),
       },
-      deliver: (ticketId, trigger) => guarded(() => deliverFromSource(runtime, name as EntryId, ticketId, trigger)),
+      deliver: (ticketId, trigger) => admit(() => deliverFromSource(runtime, name as EntryId, ticketId, trigger)),
     });
 
     // Starts each configured messenger from the extension table as it is now: at open, and again after an extension reload.
@@ -374,17 +436,23 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       for (const name of options.messengers) {
         const trigger = runtime.trigger(name);
         if (!trigger) continue;
-        const handle = await trigger.start(async (trigger: Trigger) => {
-          await api.receive(trigger);
-        }, contextFor(name));
-        if (handle) handles.push(handle);
+        let starting = work.state === "sealed";
+        try {
+          const handle = await trigger.start(async (trigger: Trigger) => {
+            await api.receive(trigger);
+          }, contextFor(name, (body) => guarded(body, starting)));
+          if (handle) handles.push(handle);
+        } finally {
+          starting = false;
+        }
       }
     }
 
     options.testHooks?.onOpen?.(createProbe(runtime));
-    try {
+    async function start(): Promise<void> {
       // Recovery owns periods already in settle. Start phases resumed below own their own handoff.
       const recoveryRecords = await harness.commit((tx) => allTicketsIn(tx), CTX);
+      work.state = "open";
       harness.resume();
       await runtime.failpoint("recovery.before-assignments");
       await recoverAssignments(runtime, recoveryRecords.map((snapshot) => snapshot.record));
@@ -395,6 +463,14 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       await startMessengers();
       sweeper = startOutboxSweeper(runtime);
       await noticeFaulted(runtime);
+      watchdogs = watchdogsFrom(options.watchdogs ?? []);
+    }
+    let activation: Promise<void> | undefined;
+    const activate = () => (activation ??= start());
+    const watchdogsFrom = (factories: readonly WatchdogFactory[]) => startWatchdogs({ core: api, closed: ended, factories, onError: options.onWatchdogError ?? runtime.reportExtension });
+    let watchdogs = watchdogsFrom([]);
+    try {
+      if (!input.standby) await activate();
     } catch (error) {
       await stopSweeper();
       await stopExtensions();
@@ -402,18 +478,18 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       await ended;
       throw error;
     }
-    const watchdogsFrom = (factories: readonly WatchdogFactory[]) => startWatchdogs({ core: api, closed: ended, factories, onError: options.onWatchdogError ?? runtime.reportExtension });
-    let watchdogs = watchdogsFrom(options.watchdogs ?? []);
+
     // The Watchdogs stop on `ended` and `closed` waits for that stop, so neither waits on the other. It reads `watchdogs` after flags.ended is set, when a reload no longer replaces it.
     const closed = closeWithWatchdogs(ended, () => watchdogs);
 
     // Reloads run one at a time; close waits for the one in flight, so no handle it starts outlives the session.
     let restarting: Promise<void> = Promise.resolve();
-    const restartSources = (input: { readonly watchdogs?: readonly WatchdogFactory[] } = {}): Promise<void> => {
+    const restartSources: RunningPivot["restartSources"] = (input = {}) => {
       const run = restarting.then(async () => {
         if (flags.closing || flags.ended) throw new CoreError("unavailable", "Pivot is closing");
         await watchdogs.stop();
-        await stopHandles();
+        await stopHandles(true);
+        await input.install?.();
         await startMessengers();
         // The session ended while they started: its own stop has already run, so stop what this reload started.
         if (flags.ended) {
@@ -422,6 +498,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         }
         if (input.watchdogs) options.watchdogs = input.watchdogs;
         watchdogs = watchdogsFrom(options.watchdogs ?? []);
+        if (input.install) await watchdogs.ready();
       });
       restarting = run.catch(() => undefined);
       return run;
@@ -430,6 +507,13 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     let closing: Promise<void> | undefined;
     return {
       core: api,
+      activate,
+      pendingWork,
+      drain,
+      withExtension: (call) => admit(() => call(continuation)),
+      resume() {
+        if (work.state === "draining" || work.state === "sealed") work.state = "open";
+      },
       closed,
       restartSources,
       close() {
@@ -441,9 +525,12 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
           try {
             await harness.close(CTX);
           } catch (error) {
-            if (!flags.ended) throw error;
+            if (!flags.ended || work.state === "sealed") throw error;
           }
           await closeWatchdogs(closed, watchdogs);
+          const end = await closed;
+          if (work.state === "sealed" && end.kind === "failed") throw end.error;
+          if (closeError) throw closeError;
         })();
         return closing;
       },

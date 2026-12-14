@@ -10,6 +10,7 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
     const sent: unknown[] = [];
     const seen: string[] = [];
     page.on("pageerror", (error) => seen.push(`pageerror: ${error.message}`));
+    page.on("requestfailed", (request) => seen.push(`requestfailed: ${request.url()} ${request.failure()?.errorText ?? ""}`));
     page.on("response", (response) => {
       if (/\/api\/(models|agents)/.test(response.url())) seen.push(`${response.status()} ${new URL(response.url()).pathname}`);
     });
@@ -19,6 +20,9 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
       { role: "executor", model: { provider: "test", model: "executor" }, thinkingLevel: level, inheritedThinkingLevel: "medium", path: "config.json", inEffect: true },
     ];
     try {
+      // The Settings page has a second panel that reads its own route; this test is about the Models one, so it answers
+      // it from the file the same way and never lets a host without an Input panel report an error beside the rows.
+      await page.route(/\/api\/input$/, (route) => route.fulfill({ json: { input: { mode: "queue", source: "settings", path: "config.json", inEffect: true } } }));
       await page.route(/\/api\/agents\?/, (route) => route.fulfill({ json: { settings: {}, catalogue: { items: [
         { provider: "test", model: "main", contextWindow: 1000, thinkingLevels: ["off", "medium", "high"] },
         { provider: "test", model: "executor", contextWindow: 1000, thinkingLevels: ["off", "high"] },

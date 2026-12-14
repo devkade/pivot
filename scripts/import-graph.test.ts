@@ -11,6 +11,12 @@ const files = sourceFiles(root);
 const reverse = importers(files, root, exports);
 const selected = (path: string): readonly string[] => graphSelection([path], all, unitAreas(root)).files;
 
+test("the reply policy depends only on the public API and Core never reaches its implementation", () => {
+  const entry = "extensions/reply-policy/src/index.ts";
+  assert.deepEqual([...reverse].filter(([, parents]) => parents.has(entry)).map(([path]) => path), ["packages/extension-api/src/index.ts"]);
+  assert.deepEqual([...reachableFrom(entry, reverse)].filter((path) => path.startsWith("packages/core/")), []);
+});
+
 test("a specifier names a file with or without its extension, through a directory's index, or a package's exports", () => {
   assert.equal(resolveSpecifier("packages/core/test/a.test.ts", "../src/slug.ts", root, exports), "packages/core/src/slug.ts");
   assert.equal(resolveSpecifier("packages/core/test/a.test.ts", "../src/slug", root, exports), "packages/core/src/slug.ts");

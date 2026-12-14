@@ -27,6 +27,13 @@ test("parseRequest: the routes a person has, and the bounds on each", () => {
   assert.deepEqual(get("/api/health"), { ok: true, request: { kind: "health" } });
   assert.deepEqual(get("/api/update"), { ok: true, request: { kind: "update" } }, "the checkout's stand against its origin is a read");
   assert.equal(post("/api/update", {}).ok, false, "and nothing is written to it");
+  const requestId = crypto.randomUUID();
+  const range = { requestId, base: "a".repeat(40), target: "b".repeat(40) };
+  assert.deepEqual(get("/api/update", `requestId=${requestId}`), { ok: true, request: { kind: "update", requestId } });
+  assert.deepEqual(post("/api/update", { action: "dev-v2", ...range }), { ok: true, request: { kind: "update-write", action: { kind: "dev-v2", ...range } } });
+  assert.equal(get("/api/update", "requestId=../latest").ok, false);
+  assert.equal(post("/api/update", { action: "dev-v2", requestId }).ok, false);
+  assert.equal(post("/api/update", { action: "dev-v2", ...range, target: "dev" }).ok, false);
   assert.deepEqual(get("/api/tickets/t-1"), { ok: true, request: { kind: "ticket", ticketId: "t-1" } });
   assert.deepEqual(get("/api/tickets/t-1/file", "path=out/report.html"), { ok: true, request: { kind: "file", ticketId: "t-1", path: "out/report.html" } });
   assert.equal(get("/api/tickets/t-1/file").ok, false, "a file read names its path");
@@ -73,6 +80,10 @@ test("parseRequest: the routes a person has, and the bounds on each", () => {
     assert.equal(refused.ok === false && refused.error.code, "invalid_input", JSON.stringify(body).slice(0, 60));
   }
   assert.equal(get("/api/clear").ok, false, "a clear is a POST");
+  assert.deepEqual(post("/api/withdraw", { ticketId: "t1", clientMessageId: "m1" }), { ok: true, request: { kind: "withdraw", ticketId: "t1", clientMessageId: "m1" } });
+  for (const body of [{}, { clientMessageId: "" }, { clientMessageId: "m", ticketId: "" }]) {
+    assert.equal(post("/api/withdraw", body).ok, false);
+  }
   assert.deepEqual(post("/api/tickets/t-1/stop", {}), { ok: true, request: { kind: "stop-ticket", ticketId: "t-1" } });
 
   assert.deepEqual(get("/api/compaction"), { ok: true, request: { kind: "compaction", conversation: "main" } }, "Main by default");
@@ -182,7 +193,7 @@ test("status says what the settings ask of the tailnet, and whose it is to publi
   );
 });
 
-test("parseRequest: the Extensions panel reads every entry and changes one entry's enabled and scope, nothing else", () => {
+test("parseRequest: the Extensions panel accepts enabled, scope and a channel id on activation", () => {
   assert.deepEqual(get("/api/entries"), { ok: true, request: { kind: "entries" } });
   assert.deepEqual(post("/api/entries/tool-codemode", { scope: "executor" }), { ok: true, request: { kind: "entry", id: "tool-codemode", scope: "executor" } });
   assert.deepEqual(post("/api/entries/room", { enabled: false }), { ok: true, request: { kind: "entry", id: "room", enabled: false } });
@@ -193,6 +204,11 @@ test("parseRequest: the Extensions panel reads every entry and changes one entry
   assert.equal(refused({}), "invalid_input", "a change that says nothing");
   assert.equal(refused({ enabled: "no" }), "invalid_input");
   assert.equal(refused({ scope: "everyone" }), "invalid_input");
+  assert.equal(refused({ enabled: true, package: "another-package" }), "invalid_input");
+  assert.equal(refused({ enabled: true, settings: { notify: "chat" } }), "invalid_input");
+  assert.equal(refused({ enabled: false, notify: "chat" }), "invalid_input");
+  assert.equal(refused({ enabled: true, notify: "../path" }), "invalid_input");
+  assert.deepEqual(post("/api/entries/schedule", { enabled: true, notify: "chat" }), { ok: true, request: { kind: "entry", id: "schedule", enabled: true, notify: "chat" } });
   assert.equal(refused({ settings: { room: "r2" } }), "invalid_input", "any other setting is not the panel's to change");
   assert.equal(get("/api/entries/room").ok, false, "one entry is read from the list, not its own route");
 });
@@ -223,6 +239,39 @@ test("parseRequest: the Models view reads both roles and changes one, and a role
   assert.equal(refused({ role: "main", model: { provider: "p", model: "m2" }, thinkingLevel: "loud" }), "invalid_input");
 });
 
+test("parseRequest: the Input view reads and writes the one key it owns, and refuses any other word", () => {
+  assert.deepEqual(get("/api/input"), { ok: true, request: { kind: "input" } });
+  assert.deepEqual(post("/api/input", { mode: "steer" }), { ok: true, request: { kind: "input-mode", mode: "steer" } });
+  assert.deepEqual(post("/api/input", { mode: "queue" }), { ok: true, request: { kind: "input-mode", mode: "queue" } });
+  const refused = (body: unknown) => {
+    const parsed = post("/api/input", body);
+    return parsed.ok === false ? parsed.error.code : "accepted";
+  };
+  assert.equal(refused({ mode: "join" }), "invalid_input");
+  assert.equal(refused({}), "invalid_input");
+});
+
+test("parseRequest: a message names its own mode, or `other` for the opposite of the setting", () => {
+  assert.deepEqual(post("/api/say", { text: "hi", clientMessageId: "m1", mode: "steer" }), { ok: true, request: { kind: "say", text: "hi", clientMessageId: "m1", mode: "steer" } });
+  assert.deepEqual(post("/api/deliver", { ticketId: "t-1", text: "hi", clientMessageId: "m1", mode: "other" }), {
+    ok: true,
+    request: { kind: "deliver", ticketId: "t-1", text: "hi", clientMessageId: "m1", mode: "other" },
+  });
+  assert.deepEqual(post("/api/answer", { ticketId: "t-1", answers: [{ questionId: "q1", text: "x" }], clientMessageId: "m1", mode: "queue" }), {
+    ok: true,
+    request: { kind: "answer", ticketId: "t-1", answers: [{ questionId: "q1", text: "x" }], clientMessageId: "m1", mode: "queue" },
+  });
+  assert.equal(post("/api/say", { text: "hi", clientMessageId: "m1" }).ok, true, "a message without one takes the settings file's mode");
+  const refused = post("/api/deliver", { ticketId: "t-1", text: "hi", clientMessageId: "m1", mode: "later" });
+  assert.equal(refused.ok === false ? refused.error.code : "accepted", "invalid_input");
+});
+
+test("usage is read-only and rejects unsupported windows", () => {
+  for (const days of ["0", "2", "31", "x"]) assert.equal(get(`/api/usage/models?days=${days}`).ok, false);
+  assert.equal(post("/api/usage/host", {}).ok, false);
+  assert.equal(post("/api/usage/models", {}).ok, false);
+});
+
 // The route table, as a table: every route a person has, in one place. The parser may be split across files, but this
 // list is what a reader checks against `WRITES` — a Record over every kind, so a new kind fails here until it has a row.
 // A split that drops a route, or lets a broader pattern shadow a narrower one, fails this test.
@@ -233,6 +282,7 @@ test("parseRequest: one row per route, and every kind in the union has one", () 
     ["POST", "/api/entries/tool-codemode", { enabled: false }, "entry"],
     ["GET", "/api/access", undefined, "access"],
     ["GET", "/api/update", undefined, "update"],
+    ["POST", "/api/update", { action: "apply" }, "update-write"],
     ["GET", "/api/health", undefined, "health"],
     ["GET", "/api/tickets", undefined, "tickets"],
     ["GET", "/api/inbox", undefined, "inbox"],
@@ -247,6 +297,10 @@ test("parseRequest: one row per route, and every kind in the union has one", () 
     ["GET", "/api/agent?conversation=main", undefined, "agent"],
     ["GET", "/api/models", undefined, "models"],
     ["POST", "/api/models", { role: "main", model: { provider: "p", model: "m" } }, "model"],
+    ["GET", "/api/usage/host", undefined, "host-usage"],
+    ["GET", "/api/usage/models?days=7", undefined, "model-usage"],
+    ["GET", "/api/input", undefined, "input"],
+    ["POST", "/api/input", { mode: "steer" }, "input-mode"],
     ["GET", "/api/jobs", undefined, "jobs"],
     ["POST", "/api/jobs/j1/kill", {}, "kill-job"],
     ["POST", "/api/receipts/r1/dismiss", {}, "dismiss-receipt"],
@@ -260,6 +314,7 @@ test("parseRequest: one row per route, and every kind in the union has one", () 
     ["POST", "/api/deliver", { ticketId: "t-1", text: "hi", clientMessageId: "m1" }, "deliver"],
     ["POST", "/api/answer", { ticketId: "t-1", answers: [{ questionId: "q1", text: "x" }], clientMessageId: "m1" }, "answer"],
     ["POST", "/api/agent", { conversation: "main" }, "configure"],
+    ["POST", "/api/withdraw", { clientMessageId: "m1" }, "withdraw"],
   ];
   const reached = new Set<string>();
   for (const [method, target, body, kind] of rows) {

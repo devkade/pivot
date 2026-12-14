@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, link, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, connect, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,7 +17,7 @@ const DNS = "fox.tailnet-abc.ts.net";
 const LOGIN = "alice@example.com";
 
 const FAKE_TAILSCALE = `#!/usr/bin/env node
-import { readFileSync, writeFileSync, appendFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync, appendFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 const dir = dirname(fileURLToPath(import.meta.url));
@@ -48,7 +48,9 @@ if (args[0] === "serve") {
     control.serve.Web[authority] = { Handlers: { "/": { Proxy: args.at(-1) } } };
     control.serve.TCP[port] = { HTTPS: true };
   }
-  writeFileSync(controlPath, JSON.stringify(control));
+  const next = controlPath + "." + process.pid;
+  writeFileSync(next, JSON.stringify(control));
+  renameSync(next, controlPath);
   process.exit(0);
 }
 process.exit(1);
@@ -108,6 +110,9 @@ test("the supervisor publishes the Serve mapping once its proxy holds the public
     return control.serve?.Web?.[`${DNS}:${port}`]?.Handlers?.["/"]?.Proxy;
   };
 
+  // Pin the version an already-open reader sees across publication.
+  const snapshot = join(dir, "before.json");
+  await link(controlPath, snapshot);
   const child = spawn(process.execPath, [CLI], {
     cwd: REPO,
     stdio: ["ignore", "ignore", "ignore"],
@@ -117,6 +122,7 @@ test("the supervisor publishes the Serve mapping once its proxy holds the public
   try {
     const target = await waitFor("the Serve mapping", mapping);
     assert.equal(target, `http://127.0.0.1:${port}`);
+    assert.deepEqual(JSON.parse(await readFile(snapshot, "utf8")).serve, {});
     assert.equal(await connects(port), true, "the public port is already bound when the mapping exists");
     const calls = await argv();
     assert.deepEqual(

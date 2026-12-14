@@ -538,9 +538,12 @@ test("shortcut guards protect native editing, composition, consumed keys and the
   }, { init, consumed });
   try {
     await page.locator(input).waitFor();
-    for (const init of [{ ctrlKey: true, code: "KeyW" }, { altKey: true, code: "KeyM" }, { key: "Enter", metaKey: true }, { key: "Enter", ctrlKey: true }, { key: "Enter", altKey: true }]) {
+    // Modified keys stay the browser's, with the one exception the composer claims on purpose: Option+Enter sends this
+    // message with the mode the setting does not use (the field is empty here, so the press sends nothing).
+    for (const init of [{ ctrlKey: true, code: "KeyW" }, { altKey: true, code: "KeyM" }, { key: "Enter", metaKey: true }, { key: "Enter", ctrlKey: true }]) {
       assert.equal(await dispatch(input, init), false, "the textarea keeps modified editing keys");
     }
+    assert.equal(await dispatch(input, { key: "Enter", altKey: true }), true, "Option+Enter is the one modified key the composer takes");
     assert.equal(await dispatch(tab, { key: "Tab", shiftKey: true }), false, "reverse Tab outside the composer stays native");
     for (const guard of [{ isComposing: true }, { keyCode: 229 }, { repeat: true }]) {
       assert.equal(await dispatch(tab, { ctrlKey: true, code: "KeyW", ...guard }), false);
@@ -617,6 +620,23 @@ async function tabTo(page: Page, selector: string): Promise<boolean> {
 
 /** Waits until one of the two tabs is gone, so a wrong area fails the assertion below instead of timing out. */
 const oneTabLeft = (page: Page) => page.waitForFunction(() => document.querySelectorAll('.tab-label[data-view="main"], .tab-label[data-view="ticket:T1"]').length === 1);
+
+test("the skip link redirects area shortcuts to the centre", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, WIDE);
+  try {
+    await page.waitForSelector('.tab-label[data-view="ticket:T1"]');
+    await moveTabToArea(page, "main", "right");
+    await page.click(RIGHT_TAB);
+    await page.focus(".skip-link");
+    await page.keyboard.press("Enter");
+    assert.ok(await focusedIs(page, ".body"));
+    await page.keyboard.press("Control+w");
+    await oneTabLeft(page);
+    assert.equal(await page.locator(RIGHT_TAB).count(), 1);
+  } finally {
+    await context.close();
+  }
+});
 
 test("Ctrl+W closes the tab in the area keyboard focus entered, not the one the mouse last touched", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, WIDE);

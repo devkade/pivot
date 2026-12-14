@@ -26,7 +26,7 @@ const archive = join(dir, "pivot-runtime.tar.gz");
 // the tree's own entries (`git archive --add-file`), which keeps the commit id the archive records. A tag from before
 // the page had a build has no console package and adds nothing. The scratch copy is removed whether or not any step of
 // extracting it, installing in it, building the page or writing the archive failed.
-const FIXED_PAGE_FILES = ["index.html", "app.js", "app.css", "diagram.js"];
+const FIXED_PAGE_FILES = ["index.html", "app.js", "app.css", "diagram.js", "push.js", "manifest.webmanifest"];
 function hasPage() {
   try {
     execFileSync("git", ["cat-file", "-e", `${commit}:packages/console/package.json`], { cwd: root, stdio: "ignore" });
@@ -51,7 +51,7 @@ try {
   // Keep all workspace manifests, the workspace list and the lock for the release's own install, but not tests, history,
   // or contributor tooling.
   // Older tags inline their renderer; rebuilding those tags must not require the new lazy chunk.
-  const files = dist === undefined ? [] : FIXED_PAGE_FILES.filter((name) => name !== "diagram.js" || existsSync(join(dist, name)));
+  const files = dist === undefined ? [] : FIXED_PAGE_FILES.filter((name) => !["diagram.js", "push.js", "manifest.webmanifest"].includes(name) || existsSync(join(dist, name)));
   const added = dist === undefined ? [] : ["--prefix=packages/console/dist/", ...files.map((name) => `--add-file=${join(dist, name)}`), "--prefix="];
   execFileSync("git", ["archive", "--format=tar.gz", `--output=${archive}`, ...added, commit, "--",
     "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "packages", "extensions", "scripts/deploy.sh",
@@ -60,5 +60,5 @@ try {
   if (scratch !== undefined) rmSync(scratch, { recursive: true, force: true });
 }
 const sha256 = createHash("sha256").update(readFileSync(archive)).digest("hex");
-writeFileSync(join(dir, "pivot-release.json"), `${JSON.stringify({ format: 1, tag, oid, commit, sha256 }, null, 2)}\n`, { flag: "wx" });
+writeFileSync(join(dir, "pivot-release.json"), `${JSON.stringify({ format: 1, tag, oid, commit, sha256, recoveryProtocol: 1 }, null, 2)}\n`, { flag: "wx" });
 console.log(`${tag} (${commit}): ${dir}`);

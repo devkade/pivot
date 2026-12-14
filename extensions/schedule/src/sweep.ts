@@ -6,7 +6,7 @@ import { fireTrigger, lateMinutes, type FireSentence } from "./fire.ts";
 import { zonedParts } from "./zone.ts";
 import { endNoticeTrigger } from "./notice.ts";
 import { nextDueAfter, slotsDue } from "./next-due.ts";
-import { commitScheduleState, readScheduleState, withItem, type EndReason, type FireKind, type RefusalWhy, type ScheduleItem, type ScheduleState } from "./store.ts";
+import { commitScheduleState, readScheduleState, ScheduleVersionError, VERSION_MISMATCH, withItem, type EndReason, type FireKind, type RefusalWhy, type ScheduleItem, type ScheduleState } from "./store.ts";
 
 /** One thing that happened during a look, in the words the host log carries. */
 export type ScheduleEvent =
@@ -24,7 +24,7 @@ export type ScheduleEvent =
 
 /** What one look did, for a test and for the health board. */
 export interface SweepSummary {
-  readonly status: "done" | "skipped-clock-back" | "store-failed";
+  readonly status: "done" | "skipped-clock-back" | "store-failed" | "version-mismatch";
   readonly due: number;
   readonly fired: number;
   // Slots skipped because they were older than the catch-up window, or because the day's cap was reached.
@@ -40,7 +40,7 @@ export interface SweepSummary {
 export interface SweepDeps {
   readonly receive: Receive;
   // Where delivers go: the Source's own context, whose `deliver` hands a Trigger to one Ticket (C2).
-  readonly context: Pick<SourceContext, "deliver">;
+  readonly context: Pick<SourceContext, "deliver" | "scheduled">;
   readonly clock: Clock;
   readonly entry: string;
   readonly timeZone: string;
@@ -71,10 +71,12 @@ async function fire(deps: SweepDeps, item: ScheduleItem, nominalDueMs: number, m
   const trigger: Trigger = fireTrigger(sentence, { entry: deps.entry, threadKey: deps.threadKey, receivedAt: deps.clock.now(), timeZone: deps.timeZone });
   if (item.target.kind === "main") {
     await deps.receive(trigger);
+    deps.context.scheduled?.(trigger.triggerId);
     return { kind: "main" };
   }
   const handed: SourceDelivery = await deps.context.deliver(item.target.ticketId, trigger);
   if (handed.kind === "refused") return { kind: "refused", why: handed.why };
+  deps.context.scheduled?.(trigger.triggerId, item.target.ticketId);
   return { kind: handed.kind };
 }
 
@@ -99,12 +101,16 @@ async function notify(deps: SweepDeps, item: ScheduleItem, reason: EndReason): P
 
 /** One look at every schedule: fires what is due, in due order, at most `maxFiresPerTick` of them. */
 export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): Promise<SweepSummary> {
+  function storeFailure(error: unknown): SweepSummary["status"] {
+    deps.onEvent?.({ type: "store-failed", error });
+    return error instanceof ScheduleVersionError ? "version-mismatch" : "store-failed";
+  }
+
   let state: ScheduleState;
   try {
     state = await readScheduleState(store);
   } catch (error) {
-    deps.onEvent?.({ type: "store-failed", error });
-    return { status: "store-failed", due: 0, fired: 0 };
+    return { status: storeFailure(error), due: 0, fired: 0 };
   }
   const now = deps.clock.now();
   const lastSweepAtMs = deps.state.lastSweepAtMs ?? state.lastSweepAtMs;
@@ -125,7 +131,11 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
     // A quiet look writes nothing, except its heartbeat now and then: that is the only way an outside reader can tell a
     // schedule that never fires from a look that stopped looking.
     if (now - (state.lastSweepAtMs ?? Number.NEGATIVE_INFINITY) >= deps.heartbeatMs) {
-      await commitScheduleState(store, (current) => ({ ...current, lastSweepAtMs: now }));
+      try {
+        await commitScheduleState(store, (current) => ({ ...current, lastSweepAtMs: now }));
+      } catch (error) {
+        return { status: storeFailure(error), due: 0, fired: 0 };
+      }
     }
     deps.onEvent?.({ type: "tick-done", active: active.length, due: 0, fired: 0 });
     return { status: "done", due: 0, fired: 0 };
@@ -242,8 +252,7 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
       return { ...kept, lastSweepAtMs: now, items };
     });
   } catch (error) {
-    deps.onEvent?.({ type: "store-failed", error });
-    return { status: "store-failed", due: due.length, fired, failed };
+    return { status: storeFailure(error), due: due.length, fired, failed };
   }
   for (const ending of endings) {
     deps.onEvent?.({ type: "ended", id: ending.item.id, reason: ending.reason });
@@ -256,6 +265,9 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
 
 /** The health entries one look leaves behind: what it did, and what the last fire was. */
 export function healthOf(summary: SweepSummary, state: ScheduleState, now: number): readonly HealthEntry[] {
+  if (summary.status === "version-mismatch") {
+    return [{ key: "store", status: "down", detail: VERSION_MISMATCH, updatedAt: now }];
+  }
   const active = state.items.filter((item) => item.state === "active").length;
   const paused = state.items.filter((item) => item.state === "paused").length;
   const overdue = summary.overdue ?? [];

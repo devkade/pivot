@@ -43,7 +43,7 @@ The choice is fixed at creation; a later model request needs a new Ticket.
 
 A model whose `contextWindow` in models.json is larger than what its provider accepts is not compacted in time; set the real window.
 
-Where background compaction starts is `runtime.compaction.backgroundPercent`: a percent of the context window of the model Main reads, so one setting keeps its meaning when Main moves to a model of another window. `backgroundTokens` names the same start as a count of tokens below the blocking threshold (`window - reserveTokens`), which cannot follow such a move, and a settings file names one or the other, never both. Whichever names it, a start that would fall at the first token of a conversation — a token count larger than the window holds, a percent at or past the blocking threshold — is resolved to the earliest point a compaction still frees something, the recent context a summary keeps verbatim (`harness-settings.ts`'s `mainCompactionOf`, `packages/core/test/harness-policy.test.ts`).
+Where background compaction starts is `runtime.compaction.backgroundPercent`: a percent of the context window of the model Main reads, so one setting keeps its meaning when Main moves to a model of another window. `backgroundTokens` names the same start as a count of tokens below the blocking threshold (`window - reserveTokens`), which cannot follow such a move, and a settings file names one or the other, never both. A percent at or beyond the blocking threshold disables background compaction. Earlier starts are bounded by the recent context a summary keeps verbatim (`harness-settings.ts`'s `mainCompactionOf`, `packages/core/test/harness-policy.test.ts`).
 
 ### Compacting on request
 
@@ -54,6 +54,75 @@ Main has no tool to compact itself: when to give up the verbatim context is a pe
 ### Starting the session over
 
 A boundary with tools ends that run `unanswered` and what waited behind the reset answers in the fresh context, so an answer Main was still writing is left unfinished — what it already committed stays in the transcript, which is what a person asking to start over is asking for.
+
+## Updating a running instance
+
+Installed copies always follow `main`. The Console uses the external launcher's `pivot check --json` to select the newest
+published stable tag carrying both release assets. If the launcher is missing or too old, replace it from a verified
+commit before updating. A foreground Host or an incompatible supervisor cannot start the switch from the Console.
+
+Update passes the displayed tag, tag object, commit and SHA-256 hashes of the runtime and manifest to `pivot update`.
+The launcher takes `.install-lock`, verifies the active installation and checks the publication again after staging.
+A newer publication never redirects a press. Manifest format 1 covers one archive and does not certify independently
+loadable UI or extension layers. To keep the release root and `current` together the launcher switches the whole
+installation and restarts the LaunchAgent and supervisor. This can interrupt work. No checkout or local build is used.
+
+The external launcher writes `bot/state/release-update.json` atomically. Run `pivot update --result` to see the same
+last operation the Console reads after a restart. The Host reads Tickets and health before resuming, and when its
+server is enabled verifies the generation's health response and exact Console bundle on loopback. The launcher checks
+the running tag and commit, `current` and the recovery transaction before reporting success. A failed switch can restore
+the previous installation only before work resumes. See the recovery rules below.
+
+A checkout compares itself
+with `origin/dev` (or `origin/main` when `update.channel` says so) and is updated in two steps.
+
+1. **Prepare.** A press fetches, fast-forwards, runs `pnpm install --frozen-lockfile` when the lock changed, and builds
+   the page into a staging directory it then discards: the build proves itself, and `packages/console/dist` stays the page
+   the running host serves, so a second tab or a refresh before the restart cannot load a new console in front of the old
+   API. The running process is untouched. While the prepared update waits, `<PIVOT_HOME>/bot/state/update.hold` keeps
+   the supervisor from applying the pull's own files, so nothing is swapped in behind the person's choice; the page does
+   not reload onto the new bundle either. The marker outlives a failed retry once the pull has moved the tree: the
+   generation being served is behind it until a person restarts or sets the update aside.
+2. **Activate.** The popover offers 지금 재시작, 작업 종료 후 재시작 (waiting until no Ticket is `working` and no Main
+   compaction runs) and 나중에. A restart is the supervisor's own swap, so it runs the gate: a change that fails it
+   leaves the running process as it was. `nil` supervisor (a foreground `main.ts`) cannot restart itself, and the chip
+   says so.
+
+A tree that is not on the channel's branch, has local changes, or has commits of its own is not updated in place: the
+popover says which, and the count is still read. Every press is a person's write: it needs the same Origin and door as
+any other, and the hourly fetch is shared by every Pivot on one clone through `pivot-update.lock`. The three versions a
+person reads are the channel's newest, what is installed or checked out here, and what the running process was started
+from: a checkout that is current while the process runs older code says 재시작 필요, not 새 커밋.
+
+## Recovering a checkout after the Pi 1.10 upgrade
+
+Finish every open Ticket, including blocked and idle ones. Pause scheduled and external inputs. Keep the previous
+checkout with its locked dependencies and built Console. A normal restart refuses a pending database conversion.
+Stop the supervisor and every writer. With the intended PIVOT_HOME selected, run the following from the new checkout
+only after accepting that restoring the backup will lose later records.
+
+```sh
+pnpm --filter @pivot/host run migrate --approve-migration --previous-checkout "$PREVIOUS_CHECKOUT"
+```
+
+The command requires the home's own config and both databases. It checks the previous reader, backs up settings and
+both databases under `bot/state/backups/pre-upgrade-*`, and migrates and reopens private copies first. Keep the printed
+backup directory. Start the new supervisor separately. A failed offline conversion restores the stopped files and checks
+the previous reader. Keep the service stopped if recovery fails and inspect `bot/state/update-recovery.json`.
+
+For an installed release, the external launcher announces the service restart. Approve a one-way conversion with
+`pivot update vX.Y.Z --approve-migration vX.Y.Z` using the selected tag. After the candidate resumes work, a failure
+requires a separate decision about restoring from the printed backup. Never overwrite newer writes automatically.
+
+To undo a completed conversion manually:
+
+1. Stop the supervisor and all host processes. Keep input sources paused. Save the newer state separately, including both
+   databases and their `-wal` and `-shm` files. Changes after the snapshot will be lost on restore.
+2. Restore the previous code and its locked dependencies while stopped. Move the new databases and their sidecars out of
+   the state directory. Copy `pivot.sqlite` and, if present, `telemetry.sqlite` from the verified directory into it.
+   Restore `config.json` to the settings path that was in use. Keep the backup private and intact.
+3. Start the previous version, check that it opens and that the expected Tickets are present, and reconcile any external
+   effects such as scheduled sends before re-enabling inputs. Switching versions alone does not restore the databases.
 
 ## The host's own HTTP server
 

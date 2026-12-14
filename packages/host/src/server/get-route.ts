@@ -1,6 +1,7 @@
 // The GET routes, as one table: each row's path pattern and the request it builds, in the order the parser tries them,
 // so a narrower path comes before the broader one it could be read as (`/api/tickets/<id>/file` before
 // `/api/tickets/<id>`). A GET outside `/api/` is the page's own file and is not a row here: the parser answers it first.
+import { requestIdPattern } from "../update/request.ts";
 import type { TicketStatus } from "@pivot/core";
 import { BOUNDS, conversationOfString, pathId, RequestError } from "./request-fields.ts";
 import type { Request } from "./request-kind.ts";
@@ -65,7 +66,21 @@ const GET_ROUTES: readonly GetRoute[] = [
   },
   { pattern: /^\/api\/tickets\/([^/]+)$/, build: (match) => ({ kind: "ticket", ticketId: pathId(captured(match, 1), "Ticket") }) },
   { pattern: /^\/api\/access$/, build: () => ({ kind: "access" }) },
-  { pattern: /^\/api\/update$/, build: () => ({ kind: "update" }) },
+  { pattern: /^\/api\/update$/, build: (_, query) => {
+    const requestId = query.get("requestId");
+    if (requestId === null) return { kind: "update" };
+    if (!requestIdPattern.test(requestId)) throw new RequestError("invalid_input", "invalid requestId");
+    return { kind: "update", requestId };
+  } },
+  { pattern: /^\/api\/usage\/host$/, build: () => ({ kind: "host-usage" }) },
+  {
+    pattern: /^\/api\/usage\/models$/,
+    build: (_match, query) => {
+      const days = limit(query, "days", 30) ?? 7;
+      if (days !== 1 && days !== 7 && days !== 30) throw new RequestError("invalid_input", "days must be 1, 7 or 30");
+      return { kind: "model-usage", days };
+    },
+  },
   { pattern: /^\/api\/entries$/, build: () => ({ kind: "entries" }) },
   { pattern: /^\/api\/health$/, build: () => ({ kind: "health" }) },
   { pattern: /^\/api\/tasks$/, build: () => ({ kind: "tasks" }) },
@@ -108,6 +123,7 @@ const GET_ROUTES: readonly GetRoute[] = [
   { pattern: /^\/api\/agents$/, build: (_match, query) => ({ kind: "agents", conversation: conversationOfString(query.get("conversation")) }) },
   { pattern: /^\/api\/agent$/, build: (_match, query) => ({ kind: "agent", conversation: conversationOfString(query.get("conversation")) }) },
   { pattern: /^\/api\/models$/, build: () => ({ kind: "models" }) },
+  { pattern: /^\/api\/input$/, build: () => ({ kind: "input" }) },
 ];
 
 /** The request a GET path names, or `undefined` when no row matches. */

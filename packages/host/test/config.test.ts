@@ -82,7 +82,7 @@ test("loads from PIVOT_CONFIG and returns each entry with its validated settings
   const loaded = await loadPivotConfig({ env: { PIVOT_CONFIG: path }, importPackage });
   assert.equal(loaded.path, path);
   assert.equal(loaded.instance, "inst");
-  assert.deepEqual(loaded.entries.map((e) => e.entryId), ["room", "tool-bash", "tool-read", "tool-write", "tool-edit", "tool-codemode", "skills"], "the file's entry, then the host's own default agent entries");
+  assert.deepEqual(loaded.entries.map((e) => e.entryId), ["room", "tool-bash", "tool-read", "tool-write", "tool-edit", "tool-codemode", "skills", "reply-policy"], "the file's entry, then the host's own default agent entries");
   const [entry] = loaded.entries;
   assert.equal(entry?.entryId, "room");
   assert.equal(entry?.packageName, "pkg-chat");
@@ -130,6 +130,18 @@ test("reportLanguage is carried, and absent when the file names none", async () 
   const named = await loadPivotConfig({ path: await write(valid({ reportLanguage: "ko" })), importPackage });
   assert.equal(named.reportLanguage, "ko");
   assert.equal((await loadPivotConfig({ path: await write(valid()), importPackage })).reportLanguage, undefined);
+});
+
+// `input.mode`: how a person's own message reaches a turn that is already going. Absent is `queue`, what Pivot did before
+// the key existed, and it is one of the two keys a reload applies without a restart.
+test("input.mode is carried with queue as its default, is live, and refuses any other word", async () => {
+  assert.deepEqual((await loadPivotConfig({ path: await write(valid()), importPackage })).input, { mode: "queue" });
+  const steered = await write(valid({ input: { mode: "steer" } }));
+  assert.deepEqual((await loadPivotConfig({ path: steered, importPackage })).input, { mode: "steer" });
+  assert.deepEqual((await loadLiveConfig(steered, {})).input, { mode: "steer" }, "a reload reads it");
+  assert.deepEqual((await loadLiveConfig(await write(valid({ input: { mode: "steer" } })), valid({ input: { mode: "steer" } }))).restartKeys, [], "and applies it without a restart");
+  const error = await rejection(loadPivotConfig({ path: await write(valid({ input: { mode: "join" } })), importPackage }));
+  assert.match(error.message, /input\.mode: /);
 });
 
 test("a wrong model choice fails with its path", async () => {
@@ -472,12 +484,17 @@ test("runtime.compaction takes a percent of the window or a token count, never b
 test("update.check is on by default and turns the checkout's update check off without touching anything else", async () => {
   const env = async (patch: object) => ({ PIVOT_CONFIG: await write(valid(patch)) });
   const on = await loadPivotConfig({ env: await env({}), importPackage });
-  assert.deepEqual(on.update, { check: true });
+  assert.deepEqual(on.update, { check: true, channel: "auto" }, "the channel follows the installation's form unless named");
   const declaredOn = await loadPivotConfig({ env: await env({ update: { check: true } }), importPackage });
   assert.deepEqual(declaredOn.update, on.update, "naming the default changes nothing");
   assert.deepEqual(declaredOn.root, { ...on.root, update: { check: true } }, "and no other key of the file moved");
   const off = await loadPivotConfig({ env: await env({ update: { check: false } }), importPackage });
-  assert.deepEqual(off.update, { check: false });
+  assert.deepEqual(off.update, { check: false, channel: "auto" });
+  const pinned = await loadPivotConfig({ env: await env({ update: { channel: "main" } }), importPackage });
+  assert.equal(pinned.update.channel, "main", "a person can follow main from a checkout");
+  const badChannel = await rejection(loadPivotConfig({ env: await env({ update: { channel: "release" } }), importPackage }));
+  assert.equal(badChannel.code, "invalid");
+  assert.match(badChannel.message, /update\.channel/);
   const unknown = await rejection(loadPivotConfig({ env: await env({ update: { check: "yes" } }), importPackage }));
   assert.equal(unknown.code, "invalid");
   assert.match(unknown.message, /update\.check/);

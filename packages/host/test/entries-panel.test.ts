@@ -54,19 +54,58 @@ async function setup(content: string = JSON.stringify(FILE), options: { readonly
   return { dir, path, panel, reasons };
 }
 
+test("the panel lists and saves a relative package that boot can load", async () => {
+  const alias = { package: "../../../extensions/agent-skills/src/index.ts", settings: {} };
+  const skills = { package: "@pivot/agent-skills", settings: {}, enabled: false };
+  const { path, dir } = await setup(JSON.stringify({ ...FILE, extensions: { skills, alias } }));
+  const load = async (candidate: string) => agentBundles(composeFromConfig({ config: await loadPivotConfig({ path: candidate }), agentDir: join(dir, "agent") }).agents);
+  assert.ok((await load(path)).executor.includes("pivot.skills"));
+  const panel = createEntriesPanel({
+    settings: createSettingsFile({ path, backupDir: join(dir, "backups") }),
+    validate: async (candidate) => void await load(candidate),
+    apply: () => "restart",
+  });
+  assert.equal((await panel.list()).find((row) => row.id === "alias")?.scope, "executor");
+  assert.equal((await panel.set("alias", { scope: "main" })).entry.scope, "main");
+  const saved = await load(path);
+  assert.ok(saved.main.includes("pivot.skills"));
+  assert.ok(!saved.executor.includes("pivot.skills"));
+});
+
 test("the panel lists every entry, the host's own included, with the scopes its package accepts", async () => {
   const { panel } = await setup();
   const rows = await panel.list();
   const byId = new Map(rows.map((row) => [row.id, row]));
   assert.deepEqual(
     rows.map((row) => row.id),
-    ["room", "tool-bash", "tool-read", "tool-write", "tool-edit", "tool-codemode", "skills"],
+    ["room", "tool-bash", "tool-read", "tool-write", "tool-edit", "tool-codemode", "skills", "reply-policy", "messenger", "schedule", "watchdog", "notifications"],
   );
   assert.deepEqual(byId.get("tool-codemode"), { id: "tool-codemode", package: "@pivot/coding-tools", enabled: true, scope: "both", scopes: ["both", "main", "executor"], builtin: true });
   assert.deepEqual(byId.get("room")?.scopes, [], "a package with no scope setting offers no scope");
   assert.deepEqual(byId.get("skills")?.scopes, ["both", "main", "executor"], "skills takes a scope, like a coding tool");
   assert.equal(byId.get("skills")?.scope, "executor", "a scope the settings leave out shows as the package's default");
   assert.equal(byId.get("room")?.builtin, false);
+});
+
+test("every shipped extension resolves from the host and is discoverable without configuring it", async () => {
+  const { panel, path } = await setup(JSON.stringify({ ...FILE, extensions: {} }));
+  const shipped = new Set<string>();
+  const base = new URL("../../../extensions/", import.meta.url);
+  const host = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  for (const dir of await readdir(base, { withFileTypes: true })) {
+    if (!dir.isDirectory()) continue;
+    const { name } = JSON.parse(await readFile(new URL(`${dir.name}/package.json`, base), "utf8"));
+    assert.equal(host.dependencies[name], "workspace:*", name);
+    assert.ok((await import(name)).pivotExtension.settingsSchema, name);
+    shipped.add(name);
+  }
+  const rows = await panel.list();
+  assert.deepEqual(new Set(rows.map((row) => row.package)), shipped);
+  assert.deepEqual(rows.filter((row) => !row.enabled).map((row) => row.id), ["messenger", "schedule", "watchdog", "notifications"]);
+  for (const id of ["messenger", "schedule", "watchdog"]) {
+    await assert.rejects(panel.set(id, { enabled: true }), EntryChangeError);
+  }
+  assert.deepEqual(JSON.parse(await readFile(path, "utf8")).extensions, {});
 });
 
 test("a scope change writes the entry into the file, backs the old file up first and asks for a new process", async () => {

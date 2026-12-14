@@ -18,8 +18,20 @@ test("conversation activity follows the run and top-level tool, never nested-cal
   assert.deepEqual(conversationActivityOf(live), conversationActivityOf({ run, tools: [tool] }));
 });
 
+test("retry windows use the configured clock and older live records keep their wait reason", () => {
+  const retry = { from: 1000, at: 4000, error: "private provider detail" };
+  const generation = { attempt: 1, retry };
+  const blocking = { taskId: 3 as TaskId<CompactionResult>, trigger: "manual" as const, blocking: true, attempt: 1, retry };
+  assert.deepEqual(conversationActivityOf({ run, generation }, "Asia/Seoul"), { kind: "waiting", id: "1", name: "모델 재시도 (09:00:01–09:00:04)" });
+  assert.deepEqual(conversationActivityOf({ run, generation, compactions: [blocking] }), { kind: "waiting", id: "1", name: "대화 압축 (00:00:01–00:00:04)" });
+  for (const old of [{ at: 4000, error: "retry" }, { error: "retry" }]) {
+    const live = { run, generation: { attempt: 1, retry: old } } as unknown as LiveState;
+    assert.deepEqual(conversationActivityOf(live), { kind: "waiting", id: "1", name: "모델 재시도" });
+  }
+});
+
 test("post-run work, blocking compaction and model retries are waiting, not thinking", () => {
   assert.equal(conversationActivityOf({ run: { ...run, afterRun: {} } })?.kind, "waiting");
   assert.equal(conversationActivityOf({ run, compactions: [{ taskId: 3 as TaskId<CompactionResult>, trigger: "manual", blocking: true, attempt: 1 }] })?.kind, "waiting");
-  assert.equal(conversationActivityOf({ run, generation: { attempt: 1, retry: { at: 1000, error: "retry" } } })?.kind, "waiting");
+  assert.equal(conversationActivityOf({ run, generation: { attempt: 1, retry: { from: 1, at: 1000, error: "retry" } } })?.kind, "waiting");
 });

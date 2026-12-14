@@ -1,19 +1,20 @@
-import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
 import type { Models } from "@earendil-works/pi-ai";
 import type { ImageLimits, ImageProcessor } from "@earendil-works/pi-durable/tools";
 import { CoreError, type ConsoleCore, type ConversationRef } from "@pivot/core";
 import { IMAGE_REQUEST_MAX_BYTES, WEBHOOK_BODY_BYTES, WEBHOOK_MAX_HEADERS, type EntryId, type WebhookAPI, type WebhookTrigger } from "@pivot/extension-api";
 import { admit, allowed, type Door, type Headers } from "./admit.ts";
-import { assetOf, assetReply, buildIdOf } from "./assets.ts";
+import { assetOf, CONSOLE_API, readAsset } from "./assets.ts";
 import { handle, type HandleDeps, type ServerIdentity } from "./handle.ts";
 import type { EntriesPanel } from "../panels/entries-panel.ts";
+import type { InputPanel } from "../panels/input-panel.ts";
 import type { ModelsPanel } from "../panels/models-panel.ts";
 import { BOUNDS, parseRequest, statusOf, webhookRequest, type ApiError, type Request } from "./request.ts";
 import { openStream, type OpenStream } from "./stream.ts";
-import { mountWebhooks } from "./webhooks.ts";
+import { mountWebhooks, type MountedWebhooks } from "./webhooks.ts";
+import type { UsagePanel } from "../panels/usage-panel.ts";
+import type { UpdateAction, UpdateReply } from "../panels/update-apply.ts";
 import type { UpdateState } from "../panels/update-check.ts";
 
 // The whole web tier behind one call: routing, admission, validation, the operations, SSE, the page and the push
@@ -30,6 +31,8 @@ export interface HostServerOptions {
   readonly ticketFileRoot?: string;
   // Read at every request: Pivot reopens after a failed session, and this server outlives one open.
   readonly core: () => ConsoleCore | undefined;
+  readonly generation?: number;
+  readonly accepting?: () => boolean;
   readonly models: () => Models;
   readonly identity: ServerIdentity;
   // Where requests may arrive from, and what a person's Host header must name. A loopback door with port 0 learns the
@@ -51,9 +54,14 @@ export interface HostServerOptions {
   readonly entries?: EntriesPanel;
   // The Models view over the same settings file (models-panel.ts). Absent: GET/POST /api/models answer `unavailable`.
   readonly roles?: ModelsPanel;
-  // What GET /api/update reports: this checkout's stand against its origin. Absent: the check is off, and the route
+  // The Input view over the same file (input-panel.ts). Absent: GET/POST /api/input answer `unavailable`.
+  readonly input?: InputPanel;
+  readonly usage?: UsagePanel;
+  // What GET /api/update reports: this tree's stand against its update channel. Absent: the check is off, and the route
   // answers `unavailable`.
   readonly update?: () => Promise<UpdateState>;
+  // What POST /api/update does: the apply behind the chip's button, then the restart a person chose (update-apply.ts).
+  readonly updateAction?: (action: UpdateAction) => Promise<UpdateReply>;
   readonly log?: (line: string) => void;
 }
 
@@ -61,6 +69,7 @@ export interface HostServer {
   readonly port: number;
   /** Every webhook path this server answers, in mount order. */
   readonly webhookPaths: readonly string[];
+  replaceWebhooks(routes: MountedWebhooks): void;
   close(): Promise<void>;
 }
 
@@ -143,7 +152,7 @@ async function serveFollow(res: ServerResponse, opening: Promise<OpenStream>, re
 }
 
 export async function startHostServer(options: HostServerOptions): Promise<HostServer> {
-  const mounted = mountWebhooks(options.webhooks ?? new Map());
+  let mounted = mountWebhooks(options.webhooks ?? new Map());
   let door: Door = options.door;
   const maxStreams = options.maxStreams ?? MAX_STREAMS_DEFAULT;
   const log = options.log ?? ((): void => undefined);
@@ -158,28 +167,18 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
     ...(options.emit === undefined ? {} : { emit: options.emit }),
     ...(options.entries === undefined ? {} : { entries: options.entries }),
     ...(options.roles === undefined ? {} : { roles: options.roles }),
+    ...(options.usage === undefined ? {} : { usage: options.usage }),
+    ...(options.input === undefined ? {} : { input: options.input }),
     ...(options.update === undefined ? {} : { update: options.update }),
+    ...(options.updateAction === undefined ? {} : { updateAction: options.updateAction }),
   };
   let streams = 0;
-
-  // The page names the bundle that came with it, as `/app.js?v=<digest>`: a console then knows which build it is
-  // running from its own module URL, with no request and whatever its HTTP cache answers (`build.ts` in the console).
-  const namedPage = async (dir: string, body: Buffer): Promise<Buffer> => {
-    try {
-      const id = buildIdOf(await readFile(join(dir, "app.js")));
-      return Buffer.from(body.toString("utf8").replace(/(<script[^>]*\ssrc="\/app\.js)"/, `$1?v=${id}"`));
-    } catch {
-      return body;
-    }
-  };
 
   const serveAsset = async (req: IncomingMessage, res: ServerResponse, name: string): Promise<void> => {
     const asset = options.staticDir === undefined ? undefined : assetOf(name);
     if (asset === undefined) return sendError(res, { code: "not_found", message: "no such route" });
     try {
-      const body = await readFile(join(options.staticDir!, asset.name));
-      const page = asset.name === "index.html" ? await namedPage(options.staticDir!, body) : body;
-      const reply = assetReply(asset, page, req.headers["if-none-match"]);
+      const reply = await readAsset(options.staticDir!, asset, req.headers["if-none-match"]);
       res.writeHead(reply.status, reply.headers).end(reply.body);
     } catch {
       sendError(res, { code: "not_found", message: `no static file ${asset.name}` });
@@ -259,6 +258,12 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
         const url = new URL(req.url ?? "/", "http://localhost");
         const admission = admit(headersOf(req), door);
         if (admission.kind === "refused") return void sendError(res, { code: "forbidden", message: admission.why });
+        res.setHeader("x-pivot-contract", String(CONSOLE_API));
+        if (options.generation !== undefined) res.setHeader("x-pivot-generation", String(options.generation));
+        if (options.accepting && !options.accepting() && !(req.method === "GET" && (url.pathname === "/api/health" || assetOf(url.pathname.slice(1))))) {
+          res.setHeader("retry-after", "1");
+          return void sendError(res, { code: "unavailable", message: "Pivot is handing over. Retry shortly." });
+        }
         const request = await requestOf(req, res, url);
         if (request === undefined) return;
         const refusal = allowed(request, admission);
@@ -297,7 +302,8 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
 
   return {
     port,
-    webhookPaths: mounted.paths,
+    get webhookPaths() { return mounted.paths; },
+    replaceWebhooks(routes) { mounted = routes; },
     // Three steps, in this order: stop accepting; let go of the keep-alive sockets that owe nothing, so a client's
     // next request reaches the supervisor's hold queue instead of a server on its way out; answer what is still
     // owed. Only then are the rest destroyed, because a follow is a live SSE connection and `close` alone would wait

@@ -10,10 +10,10 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { Models } from "@earendil-works/pi-ai";
-import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
+import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
 import type { BlockEvent } from "@pivot/extension-api";
 import { CoreError, type ConsoleCore, type ConversationActivity, type PartialAnswer } from "@pivot/core";
-import { startHostServer, updateOff, type HostServer, type UpdateState } from "@pivot/host";
+import { startHostServer, updateOff, type HostServer, type HostServerOptions, type UpdateState } from "@pivot/host";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -24,7 +24,7 @@ const VITE = join(dirname(createRequire(join(CONSOLE_DIR, "package.json")).resol
 
 let builtDir: Promise<string> | undefined;
 /** The page the source builds to, built once per process into a directory of its own: never a stale `dist/`. */
-function builtPage(): Promise<string> {
+export function builtPage(): Promise<string> {
   builtDir ??= (async () => {
     const out = await mkdtemp(join(tmpdir(), "pivot-console-"));
     process.once("exit", () => rmSync(out, { recursive: true, force: true }));
@@ -101,6 +101,7 @@ export interface ConsoleFixture {
   readonly health?: readonly { readonly key: string; readonly status: string; readonly detail: string; readonly updatedAt: number }[];
   /** GET /api/update: the host's update state; unset, the route answers `unavailable` and the header draws no chip. */
   readonly update?: UpdateState;
+  readonly usage?: HostServerOptions["usage"];
   /** The Inbox marks the page starts with, keyed by Ticket; unset, nothing was opened or handled. */
   readonly inbox?: Readonly<Record<string, Partial<FakeMark>>>;
 }
@@ -381,9 +382,9 @@ function fakeCore(
  * The picture processor a running host builds: message image intake is the host's own work, so the console's page reaches
  * it only when the fixture can prepare a picture too. Built once per process, as the host builds it once.
  */
-let pictures: ReturnType<typeof createNodePhotonImages> | undefined;
-function preparedPictures(): ReturnType<typeof createNodePhotonImages> {
-  pictures ??= createNodePhotonImages();
+let pictures: ReturnType<typeof createNodePiImages> | undefined;
+function preparedPictures(): ReturnType<typeof createNodePiImages> {
+  pictures ??= createNodePiImages();
   return pictures;
 }
 
@@ -420,6 +421,7 @@ export async function startConsole(fixture: ConsoleFixture): Promise<ConsoleServ
     identity: { instance: "console-test", home: "~", defaultHome: true },
     door: { kind: "loopback", port: 0 },
     staticDir: await builtPage(),
+    ...(fixture.usage ? { usage: fixture.usage } : {}),
     ...(fixture.ticketFileRoot === undefined ? {} : { ticketFileRoot: fixture.ticketFileRoot }),
     // As the host's own route does when `update.check` is off: nothing was read, and the header draws no chip.
     update: async () => updateState ?? updateOff(),

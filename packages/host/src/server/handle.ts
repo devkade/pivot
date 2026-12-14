@@ -1,9 +1,12 @@
 import { clampThinkingLevel, getSupportedThinkingLevels, type Models } from "@earendil-works/pi-ai";
-import type { ConsoleCore, ConversationRef } from "@pivot/core";
+import type { ConsoleCore, ConversationRef, InputChoice } from "@pivot/core";
 import { imageLimits, type ImageLimits, type ImageProcessor } from "@earendil-works/pi-durable/tools";
 import { decodeImageData, prepareImage, entryId, threadKey, type EntryId, type PublicReply, type WebhookRequest, type WebhookTrigger } from "@pivot/extension-api";
 import { EntryChangeError, type EntriesPanel } from "../panels/entries-panel.ts";
+import { InputChangeError, type InputPanel } from "../panels/input-panel.ts";
 import { ModelChangeError, type ModelsPanel } from "../panels/models-panel.ts";
+import type { UsagePanel } from "../panels/usage-panel.ts";
+import type { UpdateAction, UpdateReply } from "../panels/update-apply.ts";
 import { updateOff, type UpdateState } from "../panels/update-check.ts";
 import type { CompactionRequest } from "./compaction-route.ts";
 import { readMainFile, readTicketFile } from "./file-route.ts";
@@ -41,9 +44,23 @@ export interface HandleDeps {
   readonly entries?: EntriesPanel;
   // The Models view over the same file (models-panel.ts). Absent: `/api/models` answers `unavailable`.
   readonly roles?: ModelsPanel;
-  // This checkout's stand against its origin (update-check.ts). Absent: the update check is off, and `/api/update`
+  // The Input view over the same file (input-panel.ts). Absent: `/api/input` answers `unavailable`.
+  readonly input?: InputPanel;
+  readonly usage?: UsagePanel;
+  // This tree's stand against its update channel (update-check.ts). Absent: the update check is off, and `/api/update`
   // answers `unavailable` so the console draws no chip at all.
-  readonly update?: () => Promise<UpdateState>;
+  readonly update?: (requestId?: string) => Promise<UpdateState>;
+  // What `POST /api/update` does: the apply behind the chip's button, then the restart a person chose (update-apply.ts).
+  // Absent: the route answers `unavailable`, the way a host without the check answers the read.
+  readonly updateAction?: (action: UpdateAction) => Promise<UpdateReply>;
+}
+
+/**
+ * A message's own mode, as `receive` takes it: one field of the call, so every route that carries a person's words names it
+ * the same way, and a route without one leaves the settings file's `input.mode` to decide.
+ */
+function modeOption(mode: InputChoice | undefined): { readonly inputMode?: InputChoice } {
+  return mode === undefined ? {} : { inputMode: mode };
 }
 
 // What a Receipt closed through the HTTP API records as `dismissedBy`: the route admits only a person (AUTH).
@@ -139,17 +156,20 @@ async function handleSay(request: Extract<Request, { kind: "say" }>, deps: Handl
     if (!own || report !== undefined) text = `About Ticket ${request.ticketId}${which}:\n${text}`;
   }
   return json(
-    await core.receive({
-      source,
-      triggerId: request.clientMessageId,
-      threadKeys: [threadKey(thread)],
-      author: { id: SOURCE_EXTENSION },
-      text,
-      addressed: true,
-      receivedAt: now(),
-      raw: {},
-      ...(images.length === 0 ? {} : { images }),
-    }),
+    await core.receive(
+      {
+        source,
+        triggerId: request.clientMessageId,
+        threadKeys: [threadKey(thread)],
+        author: { id: SOURCE_EXTENSION },
+        text,
+        addressed: true,
+        receivedAt: now(),
+        raw: {},
+        ...(images.length === 0 ? {} : { images }),
+      },
+      modeOption(request.mode),
+    ),
   );
 }
 
@@ -170,7 +190,7 @@ async function handleDeliver(request: Extract<Request, { kind: "deliver" }>, nee
       receivedAt: now(),
       raw: {},
     },
-    { deliverTo: request.ticketId },
+    { deliverTo: request.ticketId, ...modeOption(request.mode) },
   );
   const after = await core.read({ kind: "ticket", ticketId: request.ticketId });
   return json({ ...received, ticketId: request.ticketId, status: (after ?? before).status });
@@ -195,7 +215,7 @@ async function handleAnswer(request: Extract<Request, { kind: "answer" }>, need:
       receivedAt: now(),
       raw: {},
     },
-    { deliverTo: request.ticketId, answers: request.answers.map((answer) => answer.questionId) },
+    { deliverTo: request.ticketId, answers: request.answers.map((answer) => answer.questionId), ...modeOption(request.mode) },
   );
   const after = await core.read({ kind: "ticket", ticketId: request.ticketId });
   return json({ ...received, ticketId: request.ticketId, status: (after ?? before).status });
@@ -242,6 +262,15 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
     case "asset":
       return { kind: "asset", name: request.name };
 
+    case "host-usage":
+    case "model-usage": {
+      if (!deps.usage) throw new RequestError("unavailable", "usage unavailable");
+      try {
+        return json(request.kind === "host-usage" ? await deps.usage.host() : await deps.usage.models(request.days));
+      } catch {
+        throw new RequestError("unavailable", "usage unavailable");
+      }
+    }
     case "entries": {
       if (deps.entries === undefined) throw new RequestError("unavailable", "this server has no settings file to show");
       return json({ items: await deps.entries.list() });
@@ -250,7 +279,8 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
     case "entry": {
       if (deps.entries === undefined) throw new RequestError("unavailable", "this server has no settings file to change");
       try {
-        return json(await deps.entries.set(request.id, { ...(request.enabled === undefined ? {} : { enabled: request.enabled }), ...(request.scope === undefined ? {} : { scope: request.scope }) }));
+        const { id, kind: _kind, ...change } = request;
+        return json(await deps.entries.set(id, change));
       } catch (error) {
         if (error instanceof EntryChangeError) throw new RequestError(error.code, error.message);
         throw error;
@@ -262,7 +292,14 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
 
     // Off is an answer, not a failure: a page that asks a host with the check switched off gets no chip and no error.
     case "update":
-      return json(deps.update === undefined ? updateOff() : await deps.update());
+      return json(deps.update === undefined ? updateOff() : await deps.update(request.requestId));
+
+    // The action answers at once and reports its progress through the read: an install and a page build take minutes, and a
+    // request that waits on them would hold a browser open for all of it (update-apply.ts).
+    case "update-write": {
+      if (deps.updateAction === undefined) throw new RequestError("unavailable", "this host cannot apply an update");
+      return json(await deps.updateAction(request.action));
+    }
 
     case "health":
       return json({ entries: await need().read({ kind: "health" }) });
@@ -328,6 +365,16 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
     case "clear":
       return json(await need().clearMain({ requestId: request.requestId }));
 
+    case "withdraw":
+      // The console's own Triggers only: the route a person's message came in on, by the id it was sent under.
+      return json(
+        await need().withdraw({
+          conversation: request.ticketId === undefined ? "main" : { ticketId: request.ticketId },
+          source: { entry: SOURCE_EXTENSION },
+          triggerId: request.clientMessageId,
+        }),
+      );
+
     case "compaction":
     case "compact":
     case "abort-compaction":
@@ -362,6 +409,22 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
         return json(await deps.roles.set(request.role, { ...(request.model === undefined ? {} : { model: request.model }), ...(request.thinkingLevel === undefined ? {} : { thinkingLevel: request.thinkingLevel }) }));
       } catch (error) {
         if (error instanceof ModelChangeError) throw new RequestError(error.code, error.message);
+        throw error;
+      }
+    }
+
+    // How a person's own message reaches a turn that is already going, as the settings file holds it.
+    case "input": {
+      if (deps.input === undefined) throw new RequestError("unavailable", "this server has no settings file to show");
+      return json({ input: await deps.input.list() });
+    }
+
+    case "input-mode": {
+      if (deps.input === undefined) throw new RequestError("unavailable", "this server has no settings file to change");
+      try {
+        return json(await deps.input.set(request.mode));
+      } catch (error) {
+        if (error instanceof InputChangeError) throw new RequestError(error.code, error.message);
         throw error;
       }
     }

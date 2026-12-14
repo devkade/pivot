@@ -57,7 +57,7 @@ class FakeEventSource {
   }
 }
 
-type Answer = { status: number; body: unknown; etag?: string } | undefined;
+type Answer = { status: number; body: unknown; etag?: string; headers?: Record<string, string> } | undefined;
 // A route may answer later (a promise), as a slow server would.
 type Route = (call: Call) => Answer | Promise<Answer>;
 
@@ -88,7 +88,7 @@ function harness(route: Route = () => undefined, randomId = () => "m-1", stored 
       ok: answer.status < 400,
       status: answer.status,
       json: async () => answer.body,
-      headers: { get: (name: string) => (name.toLowerCase() === "etag" ? (answer.etag ?? null) : null) },
+      headers: { get: (name: string) => (name.toLowerCase() === "etag" ? (answer.etag ?? null) : answer.headers?.[name] ?? null) },
     };
   };
   const client = createClient({ fetch: fetch as never, EventSource: FakeEventSource as never, origin: "http://console.test" });
@@ -448,7 +448,6 @@ test("a cold Report send is refused without clearing its draft or claiming succe
   assert.equal(await actions.send(view, "Keep this follow-up"), false);
   assert.equal(calls.length, 0, "neither say nor handle is posted without a Report reference");
   assert.equal(actions.draftOf(view), "Keep this follow-up");
-  assert.equal(store.state.followUps, 0);
   assert.equal(store.state.sending.size, 0);
   assert.equal(store.state.errors.get(viewKey(view)), "Report를 불러온 뒤 보내 주세요");
 });
@@ -962,6 +961,29 @@ test("a page reloads itself when the host serves a new build, and not for the bu
   assert.equal(reloads.count, 1, "a rebuilt bundle that held reloads the page");
 });
 
+test("only two consecutive compatible active digests can navigate a versioned tab once", async () => {
+  const version = "a".repeat(64);
+  const digest = "b".repeat(43);
+  const headers: Record<string, string> = {};
+  const { actions, reloads } = harness(() => ({ status: 200, body: null, etag: `"${digest}"`, headers }), undefined, undefined,
+    () => buildOfModuleUrl(`http://console.test/${"c".repeat(64)}/app.js?v=${digest}`));
+  await actions.baselineBuild();
+  const twice = async () => { await actions.refreshBuild(); await actions.refreshBuild(); };
+  await twice();
+  headers["x-pivot-page"] = `${version}.${digest}`;
+  headers["x-pivot-api"] = "1/2-3";
+  await twice();
+  headers["x-pivot-api"] = "2/2-3";
+  await actions.refreshBuild();
+  headers["x-pivot-page"] = `${version}.${"d".repeat(43)}`;
+  await twice();
+  headers["x-pivot-page"] = `${version}.${digest}`;
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0);
+  await Promise.all([actions.refreshBuild(), actions.refreshBuild()]);
+  assert.equal(reloads.count, 1);
+});
+
 test("the baseline is the bundle the page is running, so a rebuild before the first check is still a change", async () => {
   const { actions, reloads } = harness((call) => (call.path === "/app.js" ? { status: 200, body: null, etag: '"bundle-b"' } : undefined), undefined, undefined, () => "bundle-a");
   await actions.baselineBuild();
@@ -995,6 +1017,86 @@ test("a build check that cannot read the page keeps the page, and a send holds t
   store.state.sending.delete("main");
   await actions.refreshBuild();
   assert.equal(reloads.count, 1, "the next check reloads once the send is over");
+});
+
+test("a failed draft write survives a remount and holds the update until a successful edit", async () => {
+  const stored = new Map<string, string>();
+  const { actions, reloads, store } = harness(() => ({ status: 200, body: null, etag: '"next"' }), undefined, stored, () => "old");
+  await actions.baselineBuild();
+  await actions.refreshBuild();
+  actions.setDraft(MAIN, "old");
+  const set = stored.set;
+  stored.set = () => { throw new Error("full"); };
+  actions.setDraft(MAIN, "keep me");
+  assert.equal(actions.draftOf(MAIN), "keep me");
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0);
+  stored.set = set;
+  actions.setDraft(MAIN, "keep me too");
+  store.state.composing = true;
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0);
+  store.state.composing = false;
+  store.state.readingImages++;
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0);
+  store.state.readingImages--;
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 1);
+  assert.equal(stored.get("pivot.draft.main"), "keep me too");
+});
+
+function queuedUpdate() {
+  return harness(({ path }) => {
+    if (path === "/app.js") return { status: 200, body: null, etag: '"next"' };
+    if (path === "/api/withdraw") return { status: 200, body: { result: "withdrawn" } };
+    return { status: 200, body: { result: "accepted", delivery: "delivered", inputMode: "queue" } };
+  }, undefined, undefined, () => "old");
+}
+
+test("an acknowledged queue row can still be cancelled before a confirmed update replaces the page", async () => {
+  const { actions, reloads, calls } = queuedUpdate();
+  await actions.baselineBuild();
+  await actions.refreshBuild();
+  assert.ok(await actions.send(MAIN, "later", { mode: "queue" }));
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0, "keep the withdrawal controls until placement or cancellation");
+  assert.ok(await actions.cancelPending(MAIN, "m-1"));
+  assert.deepEqual(calls.at(-1)?.body, { clientMessageId: "m-1" });
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 1);
+});
+
+test("an update preserves a background Ticket's edit control until its queued text returns to the draft", async () => {
+  const { actions, reloads } = queuedUpdate();
+  const view = ticket("T1");
+  await actions.baselineBuild();
+  await actions.refreshBuild();
+  assert.ok(await actions.send(view, "edit me", { mode: "queue" }));
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0);
+  assert.ok(await actions.editPending(view, "m-1"));
+  await actions.refreshBuild();
+  assert.equal(actions.draftOf(view), "edit me");
+  assert.equal(reloads.count, 1);
+});
+
+test("a confirmed build waits for pictures and long pastes even in a background composer", async () => {
+  const { actions, reloads } = harness(() => ({ status: 200, body: null, etag: '"next"' }), undefined, undefined, () => "old");
+  await actions.baselineBuild();
+  await actions.refreshBuild();
+  const checking = actions.refreshBuild();
+  const view = ticket("T1");
+  actions.addAttachments(view, [{ name: "draft", mimeType: "image/png", data: "YQ==" }]);
+  await checking;
+  assert.equal(reloads.count, 0, "an image added during the read keeps the page");
+  actions.removeAttachment(view, "m-1");
+  assert.ok(actions.addPaste(view, "line\n".repeat(500)));
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0);
+  actions.removePaste(view, "m-1");
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 1);
 });
 
 test("a send that starts while the check is in flight keeps the page, and the confirmed build waits for it", async () => {
@@ -1079,10 +1181,10 @@ test("a Report's group is opened, never toggled shut, when two transcripts of Ma
 test("the settings page leaves the view it covers exactly as it was, and the theme is kept for the next visit", () => {
   const { actions, store, stored, topics } = harness();
   actions.open(ticket("T1"));
-  actions.setSettingsOpen(true);
-  assert.equal(store.state.settingsOpen, true);
+  actions.setPage("settings");
+  assert.equal(store.state.page, "settings");
   assert.deepEqual(store.state.view, ticket("T1"), "the view under settings does not change");
-  actions.setSettingsOpen(false);
+  actions.setPage(undefined);
   assert.deepEqual(store.state.view, ticket("T1"), "closing returns to exactly that view");
   actions.cycleTheme();
   actions.cycleTheme();

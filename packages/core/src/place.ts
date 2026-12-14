@@ -7,7 +7,8 @@ import { profilePrompt, type ExecutorAgentProfile } from "@pivot/extension-api";
 import { assignmentOf } from "./assignment.ts";
 import { CTX } from "./ctx.ts";
 import { TicketRecordDoc } from "./docs.ts";
-import { appendPrompt, replaceWorkspaceFailed, workDirText, workspaceFailedText, workspaceText } from "./messages.ts";
+import { appendPrompt, replaceWorkspaceFailed, reportLanguageLine, workDirText, workspaceFailedText, workspaceText } from "./messages.ts";
+import { readPrompt } from "./prompt-files.ts";
 import type { Runtime } from "./runtime-context.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
@@ -32,14 +33,55 @@ export async function startOf(runtime: Runtime, input: TicketInput, profile: Exe
   }
 }
 
-// The prompt of a conversation that starts at `start`: the role's text, this Ticket's directory (the worktree when it has
-// one), the workspace's line, the host's suffix, and the repository's own rules last, the way a project's rules sit below
-// the instance's.
-export function instructionsOf(runtime: Runtime, profile: ExecutorAgentProfile, start: Start): string {
+// The prompt of a conversation that starts at `start`: the role's text, this Ticket's language, this Ticket's directory
+// (the worktree when it has one), the workspace's line, the host's suffix, and the repository's own rules last, the way a
+// project's rules sit below the instance's. The language is one line here, in the text every model call reads and no
+// compaction takes away, rather than a sentence repeated on every Assignment and delivery (messages.ts
+// `reportLanguageLine`).
+export function instructionsOf(runtime: Runtime, profile: ExecutorAgentProfile, start: Start, reportLanguage?: string): string {
+  const role = withReportLanguage(profilePrompt(profile), reportLanguage);
   return appendPrompt(
-    appendPrompt(appendPrompt(appendPrompt(profilePrompt(profile), workDirText(start.cwd)), start.line), runtime.options.executorPromptSuffix),
+    appendPrompt(appendPrompt(appendPrompt(role, workDirText(start.cwd)), start.line), runtime.options.executorPromptSuffix),
     start.context,
   );
+}
+
+// `text` with the Ticket's language line, or `text` itself when the Ticket names no language (an older record, or a
+// message too short to tell): then the prompt is byte for byte what it was before the language existed.
+function withReportLanguage(text: string, reportLanguage: string | undefined): string {
+  return reportLanguage === undefined ? text : appendPrompt(text, reportLanguageLine(reportLanguage));
+}
+
+/**
+ * The line a conversation's instructions gain, or undefined when they already say it (or the Ticket names no language). A
+ * period resumed after the line was introduced, and a Ticket opened before it existed, both add it once this way, so an
+ * upgrade does not leave Reports drifting back to the brief's language.
+ *
+ * A conversation that still carries the rule this line replaced is brought to the current one in the same write: the old
+ * wording ("the language the person wrote in") sends a follow-up written in another language into that language, which is
+ * the drift the line exists to stop.
+ */
+export function addedReportLanguage(instructions: string | undefined, reportLanguage: string | undefined): string | undefined {
+  if (reportLanguage === undefined) return undefined;
+  const line = reportLanguageLine(reportLanguage);
+  const stored = instructions ?? "";
+  const current = stored.replace(LEGACY_LANGUAGE_RULE, reportLanguageRule());
+  if (current.includes(line)) return current === stored ? undefined : current;
+  return current === "" ? line : appendPrompt(current, line);
+}
+
+// The rule the Executor's prompt stated before the language moved into a line of this prompt.
+const LEGACY_LANGUAGE_RULE =
+  "Write what the person reads from you (a Report's text, its questions and its progress reports) in the language the person wrote in; code, identifiers, commands, paths and quoted text stay as they are.";
+
+// The rule prompts/executor.md states today, read from the file the Executor's prompt is built from so the two can never
+// disagree.
+function reportLanguageRule(): string {
+  const rule = readPrompt("executor.md")
+    .split("\n")
+    .find((line) => line.startsWith("Write what the person reads from you"));
+  if (rule === undefined) throw new Error("prompts/executor.md lost the line saying what to write the person's words in");
+  return rule;
 }
 
 // What a conversation that already exists has to change to be where this period's workspace puts it: the worktree and the
@@ -62,27 +104,39 @@ export async function placementOf(
   signal: AbortSignal = NOT_ABORTED,
 ): Promise<Placement> {
   const start = await startOf(runtime, input, profile, signal);
-  if (lane === null || input.workspace === undefined) return { start };
+  if (lane === null) return { start };
   const agent = await runtime.harness.snapshot(AgentDoc, lane, CTX);
-  if (agent?.cwd !== start.cwd) return { start, change: { cwd: start.cwd, instructions: instructionsOf(runtime, profile, start) } };
-  const current = agent.instructions ?? "";
+  const language = addedReportLanguage(agent?.instructions, input.reportLanguage);
+  // A Ticket with no workspace stays where it is; only the language line can be missing from its instructions.
+  if (input.workspace === undefined) return language === undefined ? { start } : { start, change: { instructions: language } };
+  if (agent?.cwd !== start.cwd) return { start, change: { cwd: start.cwd, instructions: instructionsOf(runtime, profile, start, input.reportLanguage) } };
+  const current = language ?? agent.instructions ?? "";
   const swapped =
     start.failed === true && start.line !== undefined && !current.includes(start.line)
       ? replaceWorkspaceFailed(current, profile.workDir, input.workspace.root, start.line)
       : undefined;
-  return swapped === undefined ? { start } : { start, change: { instructions: swapped } };
+  const changed = swapped ?? language;
+  return changed === undefined ? { start } : { start, change: { instructions: changed } };
 }
 
 // The failure line sends the Executor to a `blocked` Report, and a blocked Report leaves its period open: the person's next
 // message is a delivery into that period, so no start phase runs again to make the worktree. The card promises that message
 // makes it and moves the Executor there (`workspace-failed`), so the delivery is where that happens. Only a conversation a
-// failed start left in the Ticket's own directory is tried, so a message to a Ticket working in its worktree runs no git.
+// failed start left in the Ticket's own directory is tried for a worktree, so a message to a Ticket working in its worktree
+// runs no git. The language line is checked wherever the conversation is: a Ticket that already works in its worktree can
+// still be one opened before the line existed, and that line is the only prompt change such a conversation needs.
 export async function placeDelivered(runtime: Runtime, input: TicketInput, lane: ConversationId): Promise<void> {
-  if (input.workspace === undefined || runtime.options.workspaces === undefined) return;
   const profile = runtime.executors.of(input)?.extension.agentProfile?.(assignmentOf(input));
   if (profile === undefined) return;
   const agent = await runtime.harness.snapshot(AgentDoc, lane, CTX);
-  if (agent === undefined || agent.cwd !== profile.workDir) return;
+  if (agent === undefined) return;
+  const tryingWorkspace = input.workspace !== undefined && runtime.options.workspaces !== undefined && agent.cwd === profile.workDir;
+  if (!tryingWorkspace) {
+    const instructions = addedReportLanguage(agent.instructions, input.reportLanguage);
+    if (instructions === undefined) return;
+    await runtime.harness.commit(async (tx) => { await configure(tx, lane, { instructions }); }, CTX);
+    return;
+  }
   const { change } = await placementOf(runtime, input, lane, profile);
   if (change === undefined) return;
   await runtime.harness.commit(async (tx) => {

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { arr, bool, compile, int, lit, map, obj, oneOf, opt, str, unknown, type Static, type ValidationError, type Validator } from "@earendil-works/pi-schema";
-import { BUILTIN_EXECUTOR_ID } from "@pivot/core";
+import { BUILTIN_EXECUTOR_ID, type InputMode } from "@pivot/core";
 import { ATTACH_POINTS, DEFAULT_TIME_ZONE, isEntryId, isTimeZone } from "@pivot/extension-api";
 import { definePivotExtensionDefinition, type AttachPoint, type PivotExtensionDefinition } from "@pivot/extension-api";
 import { isDefaultAgentEntry, withDefaultAgentEntries } from "./agent-entries.ts";
@@ -53,8 +53,9 @@ export interface LoadedConfig {
   readonly models: ModelsConfig;
   // The host's own HTTP server: the API, the push slot and the person's page.
   readonly server: ServerConfig;
-  // `update.check`: the console's update chip and the checkout-versus-origin check behind it (update-check.ts).
-  readonly update: { readonly check: boolean };
+  // `update.check`: the console's update chip and the check behind it (update-check.ts). `update.channel`: the line an
+  // update follows, `auto` being `main` for a release installation and `dev` for a checkout.
+  readonly update: { readonly check: boolean; readonly channel: "auto" | "dev" | "main" };
   // `home.channel`: validated against the composed attach points at compose time (compose.ts), the way `executors.default` is.
   readonly home?: { readonly channel?: string };
   // `runtime`: tuning that only a restart applies. Absent keys are absent here: the core and Durable keep their defaults.
@@ -66,6 +67,8 @@ export interface LoadedConfig {
   // `reportLanguage`: the language every Report, question and progress note is written in, as a language tag such as `ko`.
   // Absent: each Ticket reads it off the message that opened it (core language.ts), which is the default a person expects.
   readonly reportLanguage?: string;
+  // `input`: how a person's own message reaches a turn that is already going.
+  readonly input: InputConfig;
 }
 
 // Everything the prompt layers are composed from (prompts.ts), and nothing an extension package has to be imported
@@ -206,14 +209,23 @@ interface ServerConfig {
   readonly maxPending?: number;
 }
 
-// `update.check`: whether this checkout compares itself with its origin and shows the console's header chip. The check
-// is read-only (a fetch, a count and a comparison); nothing an update would apply lives there. Off: no git runs and the
+// `update.check`: whether this tree compares itself with its channel and shows the console's header chip, and whether
+// the chip may apply an update a person asks for. The count itself is read-only (a fetch, a comparison of commits and
+// files); the pull, the install and the page's build run only when a person presses update. Off: no git runs and the
 // header is what it was.
+// `update.channel`: the line an update follows. `auto` is the installation's own: `main` for an installed release,
+// deployed from the releases published on main, and `dev` for a development checkout's `origin/dev`.
 const updateSchema = obj({
   check: opt(
     bool({
       description:
-        "Read-only comparison with origin for the console's update chip, including commits behind and whether an install or console build is owed; applies by automatic swap. Default: true.",
+        "Comparison with the update channel for the console's update chip (commits behind, whether an install or console build is owed, and what applying would do); applies by automatic swap. Default: true.",
+    }),
+  ),
+  channel: opt(
+    oneOf(["auto", "dev", "main"] as const, {
+      description:
+        "Branch line an update follows: auto (main for an installed release, dev for a checkout), dev, or main. Default: auto.",
     }),
   ),
 });
@@ -236,7 +248,7 @@ const runtimeSchema = obj({
           minimum: 1,
           maximum: 99,
           description:
-            "Background compaction starts when Main's context reaches this percent of its model's context window, so the setting keeps its meaning when the model changes; set either this or backgroundTokens; applies by automatic swap. A value past what the window holds before blocking compaction (window minus reserveTokens), or inside keepRecentTokens of it, starts at the earliest point a compaction still frees something, never at a conversation's first token. Default: none, the token count above.",
+            "Background compaction starts when Main's context reaches this percent of its model's context window, so the setting keeps its meaning when the model changes; set either this or backgroundTokens; applies by automatic swap. A start at or beyond the blocking threshold disables background compaction. Earlier starts respect keepRecentTokens. Default: none, the token count above.",
         }),
       ),
     }, { description: "Compaction policy for the Main Session only, over the common policy every conversation follows by its model's window. Executor conversations follow the common policy." }),
@@ -281,6 +293,25 @@ const reportLanguageSchema = str({
     "Language tag for Reports, questions and progress notes, leaving code, identifiers, commands and quoted output unchanged; applies by automatic swap. Default: the language of the message that opened each Ticket.",
 });
 
+/** The two modes `input.mode` takes, in the order the settings screen offers them (a message may also say `other`). */
+export const INPUT_MODES = ["queue", "steer"] as const satisfies readonly InputMode[];
+
+/** How a person's own message reaches a turn that is already going (`input.mode`), in the Main Session and in a Ticket's
+ * Executor. The core reads it at each admission, so a change reaches the next message the person sends. */
+export const inputSchema = obj({
+  mode: opt(
+    oneOf(INPUT_MODES, {
+      description:
+        "How a person's message reaches a turn that is already going: queue waits for it to end, steer joins it at its next request so the words change the course of the run they are watching; applies by automatic swap. Default: queue.",
+    }),
+  ),
+});
+
+/** `input` as the rest of the host reads it: the mode in force, with the default applied. */
+export interface InputConfig {
+  readonly mode: InputMode;
+}
+
 /** The loader's shape of one settings entry, which the editor schema reuses instead of a copy. */
 export const extensionEntrySchema = obj({
   package: str({ minLength: 1, description: "Extension package to load; applies by automatic swap. Default: none (required)." }),
@@ -308,6 +339,7 @@ export const rootSchema = obj({
   telemetry: opt(telemetrySchema),
   timeZone: opt(timeZoneSchema),
   reportLanguage: opt(reportLanguageSchema),
+  input: opt(inputSchema),
   extensions: map(extensionEntrySchema, { description: "Extension entries indexed by entry id; applies by automatic swap. Default: none (required)." }),
 });
 const validateRoot = compile(rootSchema);
@@ -422,7 +454,10 @@ function builtinConfigOf(schema: Static<typeof builtinExecutorSchema> | undefine
 }
 
 async function readValidatedRoot(path: string): Promise<Static<typeof rootSchema>> {
-  const root = await readRoot(path);
+  return validatedRoot(await readRoot(path), path);
+}
+
+function validatedRoot(root: unknown, path: string): Static<typeof rootSchema> {
   if (!validateRoot.check(root)) {
     throw new ConfigError("invalid", `Settings file ${path} is invalid:\n${issues(validateRoot.errors(root), "")}`);
   }
@@ -444,8 +479,12 @@ export async function readStatusSettings(path = configPath()): Promise<{ timeZon
 
 export async function loadPivotConfig(options: LoadConfigOptions = {}): Promise<LoadedConfig> {
   const path = options.path ?? configPath(options.env);
-  const importPackage = options.importPackage ?? ((specifier: string) => import(specifier));
-  const root = await readValidatedRoot(path);
+  return loadConfigSnapshot(await readRoot(path), path, options.importPackage);
+}
+
+/** Load the same bytes the settings writer will compare before publishing a change. */
+export async function loadConfigSnapshot(snapshot: unknown, path: string, importPackage?: LoadConfigOptions["importPackage"]): Promise<LoadedConfig> {
+  const root = validatedRoot(snapshot, path);
   const promptSource = promptSourceOf(root, path);
   // The host's own agent entries join the file's before anything is imported, so a settings file that names none still
   // gets today's tools and `enabled: false` on one of them is the way to drop one (agent-entries.ts).
@@ -480,11 +519,13 @@ main.replyGuard: removed; a Main run's final text is now delivered to the messag
     main: mainConfigOf(root.main),
     models: promptSource.models,
     server: serverConfigOf(root.server),
-    update: { check: root.update?.check ?? true },
+    update: { check: root.update?.check ?? true, channel: root.update?.channel ?? "auto" },
     ...(root.home?.channel === undefined ? {} : { home: { channel: root.home.channel } }),
     runtime: runtimeOf(root, path), telemetry: root.telemetry ?? {},
     timeZone: promptSource.timeZone,
     ...(root.reportLanguage === undefined ? {} : { reportLanguage: root.reportLanguage }),
+    // The core's own default too, but named here so the page and the core can never disagree about the absent key.
+    input: { mode: root.input?.mode ?? "queue" },
   };
 }
 
@@ -499,13 +540,15 @@ function promptSourceOf(root: Static<typeof rootSchema>, path: string): PromptSo
 interface LiveConfig {
   readonly models: ModelsConfig;
   readonly maxTurns?: number;
+  // `input.mode`, with the absent key read as its default.
+  readonly input: { readonly mode: InputMode };
   readonly restartKeys: readonly string[];
   // What the prompt layers are composed from now: the instance and the models the environment layer names. A reload
   // recomposes the prompts from this.
   readonly promptSource: PromptSource;
 }
 
-const LIVE_KEYS = new Set(["models", "$schema"]);
+const LIVE_KEYS = new Set(["models", "input", "$schema"]);
 
 export async function loadLiveConfig(path: string, previousRoot: Readonly<Record<string, unknown>>): Promise<LiveConfig> {
   const root = await readValidatedRoot(path);
@@ -526,6 +569,7 @@ export async function loadLiveConfig(path: string, previousRoot: Readonly<Record
   return {
     models: root.models,
     ...(root.executors?.builtin?.maxTurns === undefined ? {} : { maxTurns: root.executors.builtin.maxTurns }),
+    input: { mode: root.input?.mode ?? "queue" },
     restartKeys,
     promptSource: promptSourceOf(root, path),
   };
@@ -540,7 +584,7 @@ export async function loadExtensionEntries(
     >
   >,
   path: string,
-  importPackage: (specifier: string) => Promise<unknown>,
+  importPackage: (specifier: string) => Promise<unknown> = (specifier) => import(specifier),
 ): Promise<LoadedEntry[]> {
   const entries: LoadedEntry[] = [];
   for (const [entryId, entry] of Object.entries(extensions)) {

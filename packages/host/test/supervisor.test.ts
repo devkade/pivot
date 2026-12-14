@@ -19,11 +19,15 @@ interface FakeChild extends ChildProcess {
 function harness(
   options: {
     gate?: boolean;
+    handover?: SupervisorDeps["handover"];
+    installOwed?: () => Promise<boolean>;
     paused?: boolean;
     reloadAnswer?: "reloaded" | "restart" | "failed" | "none";
     gateWait?: Promise<void>;
+    publish?: () => Promise<void>;
     exitOnSignal?: boolean;
     release?: "released" | "none";
+    drain?: "drain-failed" | "none";
     restartOnlySettingsChanged?: () => readonly string[];
   } = {},
 ) {
@@ -33,6 +37,7 @@ function harness(
   const timers: { ms: number; resolve: () => void }[] = [];
   const routed: string[] = [];
   let gates = 0;
+  const pageBuilds: boolean[] = [];
   const state = {
     gate: options.gate ?? true,
     paused: options.paused ?? false,
@@ -47,6 +52,7 @@ function harness(
   };
   const deps: SupervisorDeps = {
     proxy,
+    ...(options.handover && { handover: options.handover }),
     ...(options.restartOnlySettingsChanged === undefined ? {} : { restartOnlySettingsChanged: options.restartOnlySettingsChanged }),
     spawn(start) {
       starts.push(start);
@@ -60,6 +66,8 @@ function harness(
         exited,
         send(message) {
           child.sent.push(message);
+          if (message.type === "drain" && options.drain !== "none") listener?.({ type: options.drain ?? "drained", id: message.id });
+          if (message.type === "activate") listener?.({ type: "activated" });
           if (message.type === "release" && state.release === "released") {
             queueMicrotask(() => {
               listener?.({ type: "released" });
@@ -84,10 +92,12 @@ function harness(
       children.push(child);
       return child;
     },
-    async gate() {
+    ...(options.installOwed ? { installOwed: options.installOwed } : {}),
+    async gate(build = true) {
+      pageBuilds.push(build);
       gates++;
       await options.gateWait;
-      return state.gate ? { ok: true, output: "" } : { ok: false, output: "src/x.ts(1,1): error TS1005" };
+      return state.gate ? { ok: true, output: "", ...(options.handover && { api: [2, 3] as const }), ...(options.publish && { publish: options.publish }) } : { ok: false, output: "src/x.ts(1,1): error TS1005" };
     },
     paused: () => state.paused,
     delay(ms) {
@@ -109,7 +119,7 @@ function harness(
   const flush = async (): Promise<void> => {
     for (let turn = 0; turn < 4; turn++) await new Promise((resolve) => setTimeout(resolve, 0));
   };
-  return { supervisor, children, starts, lines, routed, state, fire, flush, gates: () => gates };
+  return { supervisor, children, starts, lines, routed, state, fire, flush, pageBuilds, gates: () => gates };
 }
 
 test("classifyChange: extension code reloads, the rest of what the host runs swaps, everything else is ignored", () => {
@@ -141,6 +151,71 @@ test("classifyChange: extension code reloads, the rest of what the host runs swa
   for (const [path, kind] of Object.entries(cases)) assert.equal(classifyChange(path), kind, path);
 });
 
+test("Console changes share one gate with extension changes and never request a child for UI alone", async () => {
+  const h = harness();
+  h.supervisor.start();
+  h.children[0]!.open(5001);
+  h.supervisor.changed("packages/console/src/app.tsx");
+  await h.flush();
+  assert.equal(h.children.length, 1);
+  assert.equal(h.children[0]!.sent.length, 0);
+  h.supervisor.changed("packages/console/src/app.tsx");
+  h.supervisor.changed("extensions/messenger/src/rest.ts");
+  await h.supervisor.idle();
+  assert.deepEqual(h.pageBuilds, [true, true]);
+  assert.deepEqual(h.children[0]!.sent.map((message) => message.type), ["reload-extensions"]);
+});
+
+test("a page outside the running API waits for a compatible generation before publishing", async () => {
+  const events: string[] = [];
+  const h = harness({
+    publish: async () => { events.push("publish"); },
+    handover: {
+      backup: "saved",
+      async compatible(_port, generation, [min, max]) { return min <= generation && generation <= max; },
+      async record(stage) { events.push(stage); },
+      async probe() {},
+    },
+  });
+  h.supervisor.start();
+  h.children[0]!.open(5001);
+  h.supervisor.changed("packages/console/index.html");
+  await h.flush();
+  assert.deepEqual(events, ["preparing"]);
+  h.children[1]!.emit({ type: "prepared", generation: 2, version: "v2", listenPort: 5002 });
+  await h.flush();
+  assert.deepEqual(events, ["preparing", "draining", "releasing", "publish"]);
+  h.children[1]!.open(5002);
+  await h.supervisor.idle();
+  assert.deepEqual(events, ["preparing", "draining", "releasing", "publish", "routing", "active"]);
+  h.supervisor.changed("packages/console/index.html");
+  await h.supervisor.idle();
+  assert.deepEqual(events.slice(6), ["preparing", "publish", "active"]);
+  assert.equal(h.children.length, 2);
+});
+
+test("a local lock change holds the entire batch until the installed lock catches up", async () => {
+  let owed = true;
+  const h = harness({ installOwed: async () => owed });
+  h.supervisor.start();
+  h.children[0]!.open(5001);
+  h.supervisor.changed("pnpm-lock.yaml");
+  h.supervisor.changed("packages/console/src/app.tsx");
+  await h.supervisor.idle();
+  assert.equal(h.gates(), 0);
+  assert.equal(h.children.length, 1);
+  owed = false;
+  h.supervisor.changed("node_modules/.pnpm/lock.yaml");
+  await h.flush();
+  assert.deepEqual(h.pageBuilds, [true]);
+  h.children[1]!.prepare(5002);
+  await h.flush();
+  assert.deepEqual(h.children[1]!.sent, [{ type: "go" }]);
+  h.children[1]!.open(5002);
+  await h.supervisor.idle();
+  assert.deepEqual(h.children[1]!.sent, [{ type: "go" }, { type: "activate" }]);
+});
+
 test("a change to the supervisor's own code logs that a supervisor restart applies it, once per batch; a core change elsewhere does not", async () => {
   const h = harness();
   h.supervisor.start();
@@ -148,10 +223,11 @@ test("a change to the supervisor's own code logs that a supervisor restart appli
   h.supervisor.changed("packages/host/src/supervisor.ts");
   h.supervisor.changed("packages/host/src/proxy.ts");
   await h.flush();
-  h.children[1]!.prepare(5002);
-  await h.flush();
-  h.children[1]!.open(5002);
+  assert.equal(h.children.length, 1);
+  assert.equal(h.gates(), 0);
+  h.supervisor.requestSwap("settings");
   await h.supervisor.idle();
+  assert.equal(h.children.length, 1);
   const ownCodeLines = h.lines.filter((line) => line.includes("its own code changed"));
   assert.equal(ownCodeLines.length, 1, "one line for the whole batch, not one per file");
   assert.ok(ownCodeLines[0]!.includes("launchctl kickstart -k"));
@@ -175,9 +251,7 @@ test("settings only the supervisor reads log a restart notice on a swap, exactly
   changed.children[0]!.open(5001);
   changed.supervisor.changed("packages/core/src/runtime.ts");
   await changed.flush();
-  changed.children[1]!.prepare(5002);
-  await changed.flush();
-  changed.children[1]!.open(5002);
+  assert.equal(changed.children.length, 1, "a child swap cannot apply boot settings");
   await changed.supervisor.idle();
   assert.ok(changed.lines.some((line) => line.includes("server.port, server.tailscale.enabled changed") && line.includes("only a supervisor restart applies them")));
 
@@ -202,7 +276,7 @@ test("an extension change passes the gate and reloads inside the running process
   await h.supervisor.idle();
   assert.equal(h.children.length, 1);
   assert.deepEqual(h.children[0]!.sent, [{ type: "reload-extensions", id: 1 }], "one reload for a burst of saves");
-  assert.equal(h.gates(), 1);
+  assert.deepEqual(h.pageBuilds, [false]);
   assert.ok(h.lines.some((line) => line.includes("extensions reloaded in process 1")));
 });
 
@@ -219,7 +293,7 @@ test("a core change prepares the next generation before the old one releases the
 
   h.children[1]!.prepare(5102);
   await h.flush();
-  assert.deepEqual(h.children[0]!.sent, [{ type: "release" }], "only now is the database asked for");
+  assert.deepEqual(h.children[0]!.sent, [{ type: "drain", id: 2 }, { type: "release" }], "only now is the database asked for");
   assert.deepEqual(h.children[1]!.sent, [{ type: "go" }], "the next generation opens only after `released`");
   assert.deepEqual(h.routed, ["hold", "activate:5101", "hold"], "connections are held across the handover");
   assert.deepEqual(h.children[0]!.signals, [], "a generation that releases on its own is not signalled");
@@ -237,18 +311,81 @@ test("no two generations hold the database: the next one is told to go only afte
   await h.flush();
   h.children[1]!.prepare(5202);
   await h.flush();
-  assert.deepEqual(h.children[0]!.sent, [{ type: "release" }]);
+  assert.deepEqual(h.children[0]!.sent, [{ type: "drain", id: 2 }, { type: "release" }]);
   assert.deepEqual(h.children[1]!.sent, [], "nothing opens the database while the old generation still holds it");
 
   h.fire(25_000);
   await h.flush();
-  assert.deepEqual(h.children[0]!.signals, ["SIGKILL"], "a generation that will not let go is killed, not waited on");
-  assert.deepEqual(h.children[1]!.sent, [{ type: "go" }]);
+  assert.deepEqual(h.children[0]!.signals, [], "a deadline never forces a swap");
+  assert.deepEqual(h.children[1]!.sent, []);
+  assert.equal(h.routed.at(-1), "stall:failed");
   assert.ok(h.lines.some((line) => line.includes("did not release the database")));
 });
 
+for (const drain of ["drain-failed", "none"] as const) {
+  test(`a failed or expired drain reopens admission without releasing the owner (${drain})`, async () => {
+    const h = harness({ drain });
+    h.supervisor.start();
+    h.children[0]!.open(5201);
+    h.supervisor.requestSwap("test");
+    await h.flush();
+    h.children[1]!.prepare(5202);
+    await h.flush();
+    h.fire(60_000);
+    await h.supervisor.idle();
+    assert.deepEqual(h.children[0]!.sent, [{ type: "drain", id: 2 }, { type: "resume", id: 2 }]);
+    assert.deepEqual(h.children[1]!.sent, []);
+    assert.equal(h.routed.at(-1), "activate:5201");
+  });
+}
+
+test("an owner crash while draining restores the saved executable in standby, bypassing ordinary restart", async () => {
+  const h = harness({ drain: "none" });
+  h.supervisor.start();
+  h.children[0]!.open(5201);
+  h.supervisor.requestSwap("test");
+  await h.flush();
+  h.children[1]!.prepare(5202);
+  await h.flush();
+  assert.deepEqual(h.children[0]!.sent, [{ type: "drain", id: 2 }]);
+  h.children[0]!.exit(1);
+  await h.flush();
+  assert.deepEqual(h.children[1]!.sent, []);
+  assert.equal(h.starts[2]?.cause, "swap");
+  assert.equal(h.starts[2]?.reason, "recover previous generation");
+  const recovery = h.children[2]!;
+  recovery.prepare(5203);
+  await h.flush();
+  assert.deepEqual(recovery.sent, [{ type: "go" }]);
+  recovery.open(5203);
+  await h.supervisor.idle();
+  assert.deepEqual(recovery.sent, [{ type: "go" }, { type: "activate" }]);
+  assert.equal(h.routed.at(-1), "activate:5203");
+});
+
+test("an exit without released recovers the previous generation and stops if recovery fails", async () => {
+  const h = harness({ release: "none" });
+  h.supervisor.start();
+  h.children[0]!.open(5201);
+  h.supervisor.requestSwap("test");
+  await h.flush();
+  h.children[1]!.prepare(5202);
+  await h.flush();
+  h.children[0]!.exit(1);
+  await h.flush();
+  assert.deepEqual(h.children[1]!.sent, []);
+  assert.equal(h.starts[2]?.reason, "recover previous generation");
+  h.children[2]!.exit(1);
+  await h.supervisor.idle();
+  assert.equal(h.routed.at(-1), "stall:failed");
+  h.supervisor.changed("packages/core/src/runtime.ts");
+  await h.supervisor.idle();
+  assert.equal(h.children.length, 3);
+});
+
 test("a generation that cannot prepare leaves the old one serving and never moves the port", async () => {
-  const h = harness();
+  let published = 0;
+  const h = harness({ publish: async () => { published++; } });
   h.supervisor.start();
   h.children[0]!.open(5301);
   h.supervisor.changed("packages/core/src/runtime.ts");
@@ -261,6 +398,7 @@ test("a generation that cannot prepare leaves the old one serving and never move
   assert.deepEqual(h.children[0]!.signals, []);
   assert.deepEqual(h.routed, ["hold", "activate:5301"], "the port never left the old generation");
   assert.equal(h.children.length, 2, "a failed preparation does not restart anything by itself");
+  assert.equal(published, 0, "passing the gate never publishes a page");
   assert.ok(h.lines.some((line) => line.includes("never prepared") && line.includes("keeps serving")));
 
   h.supervisor.changed("packages/core/src/runtime.ts");
@@ -270,6 +408,7 @@ test("a generation that cannot prepare leaves the old one serving and never move
   h.children[2]!.open(5302);
   await h.supervisor.idle();
   assert.deepEqual(h.routed.at(-1), "activate:5302", "a later change still swaps");
+  assert.equal(published, 1);
 });
 
 test("a replacement that exits right after preparing leaves the old generation serving", async () => {
@@ -298,21 +437,23 @@ test("a replacement that exits during handover is not promoted and a fresh gener
   const candidate = h.children[1]!;
   candidate.prepare(5302);
   await h.flush();
-  assert.deepEqual(old.sent, [{ type: "release" }]);
+  assert.deepEqual(old.sent, [{ type: "drain", id: 2 }, { type: "release" }]);
   candidate.exit(1);
   await h.flush();
   assert.equal(h.children.length, 2, "recovery waits for database release");
   old.emit({ type: "released" });
   old.exit(0);
-  await h.supervisor.idle();
+  await h.flush();
 
   assert.deepEqual(candidate.sent, [], "the exited child never receives go");
   assert.equal(h.children.length, 3);
   assert.equal(h.routed.at(-1), "hold", "requests wait until a live process opens");
   const recovery = h.children[2]!;
   recovery.prepare(5303);
+  await h.flush();
   assert.deepEqual(recovery.sent, [{ type: "go" }]);
   recovery.open(5303);
+  await h.supervisor.idle();
   assert.equal(h.routed.at(-1), "activate:5303");
 });
 
@@ -465,14 +606,15 @@ test("deploy pause after database release starts does not interrupt the handover
   const candidate = h.children[1]!;
   candidate.prepare(5002);
   await h.flush();
-  assert.deepEqual(old.sent, [{ type: "release" }]);
+  assert.deepEqual(old.sent, [{ type: "drain", id: 2 }, { type: "release" }]);
 
   h.state.paused = true;
   old.emit({ type: "released" });
   old.exit(0);
-  await h.supervisor.idle();
+  await h.flush();
   assert.deepEqual(candidate.sent, [{ type: "go" }]);
   candidate.open(5002);
+  await h.supervisor.idle();
   assert.equal(h.routed.at(-1), "activate:5002");
 });
 
@@ -590,7 +732,7 @@ test("a generation that asks for a swap (the page changed its settings) gets one
   h.children[1]!.emit({ type: "swap-requested", reason: "early" });
   h.children[1]!.prepare(5002);
   await h.flush();
-  assert.deepEqual(h.children[0]!.sent, [{ type: "release" }], "the same overlap as a core change");
+  assert.deepEqual(h.children[0]!.sent, [{ type: "drain", id: 2 }, { type: "release" }], "the same overlap as a core change");
   h.children[1]!.open(5002);
   await h.supervisor.idle();
   assert.equal(h.children.length, 2, "the early ask started nothing");

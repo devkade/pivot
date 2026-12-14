@@ -18,8 +18,9 @@ async function start(options: { readonly tickMs?: number; readonly maxFiresPerTi
   // A test drives the looks itself unless it is the one about the loop: a long tick keeps the timer out of the way of
   // an assertion about how many fires a due slot made.
   const schedule = createSchedule({ entry: "schedule", clock, config: { tickMs: options.tickMs ?? 60 * MINUTE, maxFiresPerTick: options.maxFiresPerTick ?? 4 }, notifyThread: NOTIFY_THREAD });
-  await schedule.start(recorder.receive, recorder.context);
+  const handle = await schedule.start(recorder.receive, recorder.context);
   return {
+    handle,
     clock,
     recorder,
     schedule,
@@ -91,11 +92,16 @@ describe("B2: a fire whose commit failed is repeated, with the same key", () => 
     const failing = { ...running.recorder.context.store, commit: async () => Promise.reject(new Error("store is closed")) };
     const original = running.recorder.context.store;
     (running.recorder.context as { store: typeof original }).store = failing as never;
-    await running.schedule.sweep();
+    assert.equal((await running.schedule.sweep()).status, "store-failed");
     (running.recorder.context as { store: typeof original }).store = original;
-    // The next look finds the same slot still due and fires it again, under the same id: the core records one.
+    await running.handle?.stop();
+    assert.equal(running.clock.pending(), 0);
     running.clock.advance(10_000);
-    await running.schedule.sweep();
+    const replacement = createSchedule({ entry: "schedule", clock: running.clock, notifyThread: NOTIFY_THREAD });
+    const handle = await replacement.start(running.recorder.receive, running.recorder.context);
+    // A fresh source must derive the same receipt key without the old source's memory.
+    await replacement.sweep();
+    await handle?.stop();
     const ids = running.recorder.received.map((trigger) => trigger.triggerId);
     assert.deepEqual(ids, [fireIdOf("s1", START_MS + 10 * MINUTE), fireIdOf("s1", START_MS + 10 * MINUTE)]);
   });
@@ -239,6 +245,20 @@ describe("a look's own limits", () => {
     assert.equal(summary.failed, 1);
     assert.equal(summary.fired, 1, "the second schedule still fired");
     assert.equal(running.recorder.received.length, 1);
+  });
+
+  it("refuses a heartbeat when a newer schema lands after the read", async () => {
+    const { recorder, schedule } = await start();
+    const newer = { version: 2, seq: 3, items: [], future: true };
+    const store = recorder.context.store;
+    const snapshot = await store.read("schedules");
+    await store.commit("schedules", () => newer);
+    const stale = { ...store, read: async () => snapshot };
+    (recorder.context as { store: typeof store }).store = stale;
+    const summary = await schedule.sweep();
+    assert.deepEqual(await store.read("schedules"), newer);
+    assert.equal(summary.status, "version-mismatch");
+    assert.equal(schedule.health?.().find((entry) => entry.key === "store")?.status, "down");
   });
 
   it("writes nothing when nothing was due, inside its heartbeat interval", async () => {

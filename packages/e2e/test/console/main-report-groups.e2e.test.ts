@@ -52,6 +52,26 @@ const LIST = [{ ticketId: "T1", title: "0.4.0 릴리스 준비", status: "blocke
   { id: "q2", reportSeq: 5, text: "범위를 릴리스 준비로 확정할까요?", blocking: false, askedAt: AT - 9_000 },
 ] }];
 
+test("a delayed progress Report precedes idle and the folded heading stays idle", async () => {
+  const main: FakeEntry[] = [
+    { id: "1", at: AT, kind: "report", report: { ticketId: "T1", seq: 3, receivedAt: AT, state: "idle", text: "idle" } },
+    { id: "2", at: AT + 10, kind: "report", report: { ticketId: "T1", seq: 1, receivedAt: AT - 1, state: "progress", text: "queued" } },
+    { id: "3", at: AT, kind: "report", report: { ticketId: "T1", seq: 2, receivedAt: AT, state: "progress", text: "same millisecond" } },
+  ];
+  const fixture = await startConsole({ tickets: LIST, entries: { main } });
+  const { context, page } = await openConsole(browser, `${fixture.url}#/main`, DESKTOP, { storage: MAIN_IN_RIGHT });
+  try {
+    const group = page.locator('.conv[data-view="main"] .report-group');
+    const head = group.locator(".report-group-head");
+    assert.match((await head.textContent()) ?? "", /대기/);
+    await head.click();
+    assert.deepEqual(await group.locator(".report-item").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-report-seq"))), ["1", "2", "3"]);
+  } finally {
+    await context.close();
+    await fixture.close();
+  }
+});
+
 for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
   test(`${name}: a Ticket's consecutive Reports are one card that starts shut, opens to all of them, and keeps the place being read`, async () => {
     const fixture = await startConsole({ tickets: LIST, entries: { main: MAIN } });

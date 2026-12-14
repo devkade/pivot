@@ -26,6 +26,7 @@ import type { NamedFacet } from "./registry.ts";
 import { agentHomeOf, executorSkillsDirOf, ticketWorkRoot } from "./paths.ts";
 
 export interface ComposeInput {
+  readonly status?: Pick<HostServices, "consolePort" | "availableUpdate">;
   readonly config: Pick<LoadedConfig, "instance" | "entries" | "home"> & {
     readonly defaultExecutor?: string;
     readonly builtin?: BuiltinExecutorConfig;
@@ -121,6 +122,7 @@ export function composeFromConfig(input: ComposeInput): Composed {
   // An entry with `enabled: false` (P11) composes nothing: it is filtered out before any table is built, so it is as
   // absent to every lookup below as a file that never named it.
   const entries = config.entries.filter((entry) => entry.enabled !== false);
+  const singletons = new Set<string>();
   const allEntryIds = new Set(entries.map((entry) => entry.entryId));
   const builtEntryIds = new Set<string>();
   // Built incrementally below, in settings order. `services.messenger` (B12's Watchdog, transitional) only ever
@@ -128,6 +130,7 @@ export function composeFromConfig(input: ComposeInput): Composed {
   const channels = new Map<string, ChannelAPI>();
 
   const servicesFor = (entry: LoadedEntry): HostServices => ({
+    ...input.status,
     instance: config.instance,
     timeZone: config.timeZone ?? DEFAULT_TIME_ZONE,
     entryId: entryId(entry.entryId),
@@ -160,6 +163,10 @@ export function composeFromConfig(input: ComposeInput): Composed {
 
   for (const entry of entries) {
     const { definition } = entry;
+    if (definition.singleton) {
+      if (singletons.has(definition.singleton)) throw new ConfigError("invalid", `extensions.${entry.entryId}: duplicate ${definition.singleton} entry`);
+      singletons.add(definition.singleton);
+    }
     const apis = created(entry, () => definition.create(entry.settings, servicesFor(entry)));
     builtEntryIds.add(entry.entryId);
 

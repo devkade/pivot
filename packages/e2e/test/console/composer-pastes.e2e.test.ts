@@ -137,6 +137,134 @@ test("a message that is only a paste is still a message", async () => {
   }
 });
 
+test("sending in one tab cannot erase another tab's unsent log on reload", async () => {
+  const url = `${server.url}#/main`;
+  const { context, page } = await openConsole(browser, url, DESKTOP);
+  try {
+    const other = await context.newPage();
+    await other.goto(url);
+    await field(other).waitFor();
+    await pasteText(page, LOG);
+    await chips(page).waitFor();
+    await field(other).fill("other instruction");
+    await pasteText(other, `unsent ${LOG}`);
+    await chips(other).waitFor();
+    await field(page).fill("my instruction");
+    await other.reload();
+    await field(other).waitFor();
+    assert.equal(await field(other).inputValue(), "other instruction");
+    const before = server.sent.length;
+    await composer(page).locator(".composer-send").click();
+    assert.equal(await sentText(page, before), `my instruction\n\n${LOG}`);
+    await chips(page).waitFor({ state: "detached" });
+    await page.reload();
+    await field(page).waitFor();
+    assert.equal(await chips(page).count(), 0);
+    assert.equal(await field(page).inputValue(), "");
+    await other.reload();
+    await field(other).waitFor();
+    assert.equal(await chips(other).count(), 1);
+    assert.equal(await field(other).inputValue(), "other instruction");
+    await field(other).fill("");
+    await chips(other).locator(".paste-take").click();
+    assert.equal(await field(other).inputValue(), `unsent ${LOG}`);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a full draft store warns and keeps the unsaved log available", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
+  try {
+    await field(page).fill("draft");
+    await pasteText(page, `saved ${LOG}`);
+    await page.evaluate(() => {
+      const save = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (value.length > 1000) throw new DOMException("full", "QuotaExceededError");
+        save.call(this, key, value);
+      };
+    });
+    await pasteText(page, LOG);
+    await chips(page).nth(1).waitFor();
+    assert.match(await composer(page).locator(".composer-error").textContent() ?? "", /저장/);
+    const before = server.sent.length;
+    await composer(page).locator(".composer-send").click();
+    assert.equal(await sentText(page, before), `draft\n\nsaved ${LOG}\n\n${LOG}`);
+    await chips(page).first().waitFor({ state: "detached" });
+    await page.reload();
+    await field(page).waitFor();
+    assert.equal(await chips(page).count(), 0);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a phone reload restores held logs in order until the send succeeds", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, PHONE);
+  try {
+    await field(page).fill("draft");
+    await pasteText(page, LOG);
+    await pasteText(page, `second ${LOG}`);
+    await chips(page).nth(1).waitFor();
+    await page.reload();
+    assert.equal(await field(page).inputValue(), "draft");
+    assert.equal(await chips(page).count(), 2);
+    await page.route("**/api/say", (route) => route.fulfill({ status: 413, json: { message: "too large" } }), { times: 1 });
+    await composer(page).locator(".composer-send").click();
+    await composer(page).locator(".composer-error").filter({ hasText: "too large" }).waitFor();
+    await page.reload();
+    assert.equal(await field(page).inputValue(), "draft");
+    assert.equal(await chips(page).count(), 2);
+    const before = server.sent.length;
+    await composer(page).locator(".composer-send").click();
+    assert.equal(await sentText(page, before), `draft\n\n${LOG}\n\nsecond ${LOG}`);
+    await chips(page).first().waitFor({ state: "detached" });
+    await page.reload();
+    assert.equal(await field(page).inputValue(), "");
+    assert.equal(await chips(page).count(), 0);
+  } finally {
+    await context.close();
+  }
+});
+
+for (const material of ["image", "log"]) {
+  test(`switching to an answer refuses a held ${material} on both send keys`, async () => {
+    const waiting = await startConsole({
+      tickets: [{ ticketId: "Q1", title: "Which way?", status: "blocked", updatedAt: NOW, questions: [{ id: "q1", text: "어느 쪽으로 갈까요?", blocking: true, askedAt: NOW }] }],
+      entries: { Q1: [] },
+    });
+    const { context, page } = await openConsole(browser, `${waiting.url}#/ticket/Q1`, DESKTOP, { storage: MAIN_IN_RIGHT });
+    try {
+      const view = "ticket:Q1";
+      const box = composer(page, view);
+      const input = field(page, view);
+      const held = box.locator(material === "image" ? ".composer-attachment" : ".composer-paste");
+      await box.locator("select").selectOption("main");
+      await input.fill("reply");
+      if (material === "log") await pasteText(page, LOG, view);
+      else await input.evaluate((node) => {
+        const clipboard = new DataTransfer();
+        clipboard.items.add(new File(["x"], "shot.png", { type: "image/png" }));
+        node.dispatchEvent(new ClipboardEvent("paste", { clipboardData: clipboard, bubbles: true, cancelable: true }));
+      });
+      await held.waitFor();
+      for (const key of ["Enter", "Alt+Enter"]) {
+        await box.locator("select").selectOption("ticket");
+        await input.press(key);
+        await box.locator(".composer-error").filter({ hasText: material === "image" ? "이미지" : "텍스트" }).waitFor({ timeout: 3000 });
+        await box.locator("select").selectOption("main");
+        assert.equal(await input.inputValue(), material === "image" ? "reply [Image #1]" : "reply");
+        assert.equal(await held.count(), 1);
+        assert.equal(waiting.sent.length, 0);
+      }
+    } finally {
+      await context.close();
+      await waiting.close();
+    }
+  });
+}
+
 test("an answer to a question takes no held paste, and says so", async () => {
   // A Ticket whose Executor is waiting on a question: its composer answers that question, and an answer carries only the field.
   const waiting = await startConsole({

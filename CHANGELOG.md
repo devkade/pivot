@@ -5,6 +5,129 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+### Added
+
+- During a model or compaction retry, the wait reason shows the scheduled start and end in the configured time zone, including after reconnecting.
+- Main’s reply reminders can reload through the `reply-policy` extension. A running turn keeps its original wording.
+- If the release recommendation fails or names an unauthorized version, the Console keeps release details visible and disables Update.
+- On an installed copy, Update applies the displayed published release and warns before restarting the service. The Console and `pivot update --result` show the same outcome after restart.
+- In a supervised dev checkout, one Update press prepares the displayed commit, waits for work to finish and verifies the active generation. Choose Later before handover to cancel. Reopening the Console shows the same request and any recovery result.
+
+- Settings → Extensions offers optional [device notifications](docs/architecture/extension-points.md#device-notifications) for questions, blocked work, completed Reports and failures. Register browsers individually or enable banners on the host Mac. Schedules, available updates and memory warnings are opt-in.
+- The console sidebar now opens [Usage](docs/architecture/console-ui-names.md#usage-page). Host resources separates machine and Pivot process CPU and memory. AI models shows calls, tokens, cache reads and writes, and estimated cost by model and role.
+- Settings → Extensions lists bundled packages before setup. Messenger shows its setup command. Schedule and Watchdog
+  start off and can use an enabled messenger for notifications. After the next host start, the `schedule` entry gives
+  Main `schedule_set`, `schedule_list` and `schedule_cancel` without the former `_schedule` suffix. Other entry IDs
+  keep their suffixes. Switching Schedule off keeps its saved schedules.
+
+- A person's own message can join a turn that is already going instead of waiting for it: `input.mode` in the settings
+  file is `queue` (wait for the run to end, the default and what every message did before) or `steer` (be read at that
+  run's next tool boundary, so the words change the course of the run being watched), the Settings page's Input section
+  writes the same key and applies it without a restart, and the choice reaches the Main Session and a Ticket's Executor
+  alike. A delivery to an Executor carries the mode in `Delivery.whenBusy` of the extension API, so an Executor that owns
+  a Durable conversation hands it to `submit` rather than deciding for the person
+  (`packages/core/test/input-mode.test.ts`, `packages/host/test/input-panel.test.ts`).
+- One message can take the other way than the setting: Option+Enter (Alt+Enter) in the composer sends that message with
+  the mode `input.mode` does not use, exactly as pi's Alt+Enter follows up instead of steering, and it works the same way
+  to Main and into a Ticket's Executor. The message's own mode is a field of the call (`mode`, `other` for the opposite),
+  so the composer shows Queue or Steering above the field until the conversation takes each message. The panel scrolls
+  after three messages. Use × to cancel one waiting message or the pencil to recall it beside the current draft. Both
+  actions wait for Main or the built-in Executor to confirm withdrawal (`packages/e2e/test/user/withdraw.e2e.test.ts`,
+  `packages/e2e/test/console/pending-input.e2e.test.ts`).
+
+### Changed
+
+- Supervisor code, protocol and boot settings changes require a separate service restart. An installed update announces the restart before activation.
+- Compatible Console saves update open tabs without restarting the host. Each tab waits for drafts and sends to be safe, keeps its original assets, and returns once to the previous page if the new one cannot boot.
+- Supervised restarts wait for replies, jobs and scheduled deliveries to finish. New requests may receive a retryable response during handover. If the replacement fails its checks, the supervisor starts the saved host and Console after confirming the replacement has exited.
+- Checkout updates prepare the approved commit and dependencies separately. Restart reuses the verified Console build.
+  Canceling preparation leaves the running checkout alone. Dependency changes require a manual update.
+- Checkout updates stop if the selected channel moves after the check or the branch no longer tracks it. The dev
+  watcher keeps the host running for Console edits and waits for a matching install after lockfile changes. Schema,
+  supervisor, protocol and unrecognized changes need manual review.
+- Pivot now uses Pi 1.10.0. Large photos use Pi Images for decoding and shrinking. Tiny images still get a short edge of
+  at least 200 pixels. Pi recognizes more transient failures and OpenCode Go's request size limit, so a retry after
+  that refusal can compact first. When a stream failure also says the request exceeds the model's context window,
+  Main and Executors compact if possible and never retry the unchanged oversized request. A stream failure alone still
+  gets Pi's normal retries. Check configured models before switching (`radius/balanced` was retired).
+  Finish every open Ticket and pause inputs first. An ordinary restart refuses a pending database upgrade. Approve the
+  offline conversion separately. Pivot backs up both databases and settings, then migrates and reopens private copies
+  before it touches the originals. See [recovery instructions](docs/environments.md#recovering-a-checkout-after-the-pi-110-upgrade).
+  Opening `pivot.sqlite` upgrades its schema from 2 to 3. Durable also advances `pi.live` to 4 and `pi.tool` to 5.
+  Pi 1.7.0 refuses the upgraded database. To go back, restore the pre-upgrade snapshot with the previous release while
+  stopped. `pivot rollback` alone cannot restore that snapshot. Later changes are lost on restore.
+- Once an update is ready, the console explains the restart once and lets you apply it now, after work, or later.
+- After a rollback, Schedule leaves reservations from a newer schema untouched. It stops firing them, reports the store
+  as down and explains the version mismatch in its tools (#605).
+- The chat box now sits directly on the Main, Ticket and Report pages without a full-width divider or a separate Report footer background.
+- The `후속 요청 N` count on Main's head is gone: it counted follow-up requests this page sent from a Report's document,
+  which told a person nothing they could act on. Sending a follow-up from a Report, handling the Report, and Main's
+  conversation refreshing all work as before.
+- The header's update chip now updates a checkout by a person's own choice, in two steps. It follows one channel —
+  `main` for an installed release, `dev` for a development checkout, or whichever `update.channel` names — and shows the
+  channel's newest version, what is installed or checked out here, and the version the running process was started from,
+  so a checkout that is current while the process runs older code says 재시작 필요 instead of 새 커밋. A press fetches,
+  fast-forwards, runs `pnpm install --frozen-lockfile` when the lock changed and builds the page into a staging directory
+  it discards, so the live page stays the one the running host serves, and the running process is untouched: the popover
+  then offers 지금 재시작, 작업 종료 후 재시작 (which waits until no Ticket is `working` and no compaction runs) or 나중에,
+  which takes a queued restart back. The pull's own files are held off the supervisor by
+  `<PIVOT_HOME>/bot/state/update.hold`, so nothing is swapped in before the choice, and a failed install or build keeps the
+  running process and reports the command's own words to retry. A tree on another branch, with local changes, or with
+  commits of its own is refused with the reason; a release installation hands its update to `pivot update`, which stages
+  the published artifact and activates it safely (`packages/host/test/update-apply.test.ts`,
+  `packages/host/test/update-check.test.ts`, `packages/console/test/update.test.ts`).
+
+### Changed
+
+- Settings / Models identifies the built-in Executor's model and offers its supported thinking levels when it inherits
+  the Executor level. Changing the level keeps both model settings intact (#535).
+- An Executor's Report language is now one line of the Ticket's own prompt (`Report language: Korean (ko).`) instead of a
+  full instruction carried on every Assignment and every follow-up message, and the rule it serves is written once in the
+  Executor's prompt. A Ticket keeps its language through a compaction, a resume, a retry on another Executor and a restart,
+  the follow-up reaches the Executor byte for byte as the person wrote it, and two Tickets never share one language: the
+  line lives in each Ticket's own conversation, which every model call reads and no compaction takes away
+  (`report-language.test.ts`).
+- The update chip's popover closes when a person clicks anywhere else on the page, or presses Escape, instead of only from
+  its own summary; a click inside it still keeps it open (`packages/e2e/test/console/update.e2e.test.ts`).
+- Long checkout updates keep the clone locked. Canceling and requeuing a restart now honors the last choice,
+  refused launches and restarts can be retried, and a foreground host asks for a manual restart. An open Console
+  hides the update chip when a rollback restores the read-only API (#613, #610, #611, #612).
+- A Report's follow-up request keeps the Report's own tab, so several instructions can follow from the same place
+  without the page moving, and that tab leaves by itself once the person opens another tab or another Report: only the
+  tab they left closes, the view they opened stays, and a request that landed after they had already moved on closes
+  the tab they left behind. A send that failed, a Report nobody sent from, the tab they are still on and a pinned tab
+  change nothing, and 확인함 still closes its Report on the press
+  (`packages/console/test/report-tab-close.test.ts`, `packages/e2e/test/console/report-tab-close.e2e.test.ts`).
+
+### Fixed
+
+- Bash reports `(no output, exit 1)` with the actual exit code when a command fails silently. This keeps an empty error result from blocking later messages in the conversation. Silent successes show `(no output)`.
+- “Apply after work” restarts once working Tickets and Main compaction finish. If Pivot cannot check the work,
+  the update panel explains why and lets you retry.
+- Withdrawing or editing a queued follow-up leaves the Report unanswered. A Report can retry loading older history,
+  and question documents show the same kind as the Inbox (#614, #604, #561).
+- Reloading a tab restores its own text alongside its held logs. Overlapping edits reserve space for recalled images
+  before withdrawing a message (#629, #615).
+- Area shortcuts follow the desktop skip link. Answers behind a phone drawer count as unread until Main is visible
+  again (#584, #585).
+- Canceling a refused restart clears its pause marker (#622). AI model usage keeps recorded totals across pending
+  polls and thrown failures (#633). Main computes its compaction start with the model's reserve and recent context (#600).
+- The Extensions panel can list and save relative packages that load at startup (#593). `pivot prompts` shows
+  each role's skills even when the skills entry has a custom ID (#603).
+- A ready Report can no longer finish a later Assignment while its done-when check runs. Invalid submissions skip the
+  command, and after five refusals the next submission keeps the fifth result. Main distinguishes Pivot's measurement
+  from the Executor's evidence, which can quote malformed diagrams verbatim (#594, #598, #592).
+- The console keeps long pastes across reloads and warns when storage is full. Switching to a question answer keeps
+  unsupported attachments in the draft. Image pastes share one message limit, show partial refusals, and leave only
+  new pictures after a successful send (#551, #552, #553, #558, #559, #602).
+- Discord now retries a channel's first live message if Pivot could not accept it after a failed startup read.
+  A pending retry of that read no longer blocks delivery or leaves the channel marked behind
+  (`extensions/messenger/test/catch-up.test.ts`, #587).
+- Main shows Reports in acceptance order, so a queued progress update cannot replace a later idle state on a folded
+  card (`progress-report.test.ts`, `main-report-groups.e2e.test.ts`).
+- Folded runs count only successful file changes. Different paths count separately even when their shortened labels
+  look alike (`fold.test.ts`).
+
 ## 0.4.3 — 2026-12-13
 
 ### Added

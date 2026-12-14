@@ -82,6 +82,15 @@ test("backgroundPercent is a percent of the reading model's window, resolved on 
 // One instance's `backgroundTokens: 383616` on a 272k window put the background threshold below the first token of every
 // conversation, so compaction never stopped. The floor is the recent context a summary keeps verbatim (20,000 on that
 // window), the point where a compaction starts freeing anything.
+test("Main computes the margin using the reading model's reserve and recent context", () => {
+  const margin = (keepRecentTokens: number) => mainCompactionOf({ backgroundPercent: 80,
+    modelOverrides: { "p/m": { reserveTokens: 32_768, keepRecentTokens } },
+  }, WINDOWED, 272_000)?.modelOverrides?.["p/m"]?.backgroundTokens;
+  assert.equal(margin(10_000), 21_632);
+  assert.equal(margin(230_000), 9_232);
+  assert.equal(margin(240_000), 0);
+});
+
 test("no setting starts background compaction at a conversation's first token", () => {
   assert.equal(backgroundOf({ backgroundTokens: 383_616 }, 272_000), BLOCKING_272K - 20_000, "an absolute count past the window is reduced to where a compaction frees something");
   assert.equal(backgroundOf({ backgroundPercent: 99 }, 272_000), 0, "a percent past the blocking threshold leaves background compaction off");

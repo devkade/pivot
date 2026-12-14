@@ -13,7 +13,7 @@ import { arr, int, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-
 import { definePivotExtensionDefinition, type AgentAPI } from "@pivot/extension-api";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { shellRunner } from "./shell-runner.ts";
+import { plainBash, shellRunner } from "./shell-runner.ts";
 import { shellEnv } from "./shell-env.ts";
 
 export { shellEnv } from "./shell-env.ts";
@@ -40,6 +40,7 @@ const codingToolSettings = obj({
   ),
   scope: opt(
     oneOf(["main", "executor", "both"] as const, {
+      default: "both",
       description: "Which role gets the tool: main, executor, or both. Default both; the tool behaves the same in either, only its working directory differs.",
     }),
   ),
@@ -85,7 +86,7 @@ function toolFor(
       ...(settings.extraEnv === undefined ? {} : { extraEnv: settings.extraEnv }),
     });
     const shell = { inheritEnv: false, env };
-    const bash = createBashTool({ prepare: (execution) => { Object.assign(execution, shell); } });
+    const bash = plainBash(createBashTool({ prepare: (execution) => { Object.assign(execution, shell); } }));
     const backgroundSeconds = settings.backgroundSeconds ?? BACKGROUND_SECONDS;
     const tools = backgroundSeconds <= 0 ? [bash] : [shellRunner(bash, { backgroundSeconds, jobsDir: jobsDirOf(instance), env })];
     return { extension: defineExtension({ name: "pivot.tool.bash", tools }) };

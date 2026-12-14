@@ -1,12 +1,13 @@
 // What a person's HTTP request becomes: the Request union, and the two Records over its kinds that say what each one may
 // do. The parser (request.ts) and the two route tables (get-route.ts, post-route.ts) both read this module, so a table
 // can name the union without the union's module importing a table back.
-import type { ConversationRef, InboxAction, InboxReportRef, TicketStatus } from "@pivot/core";
+import type { ConversationRef, InboxAction, InboxReportRef, InputChoice, InputMode, TicketStatus } from "@pivot/core";
 import type { EntryId, WebhookRoute } from "@pivot/extension-api";
 import type { THINKING_LEVELS } from "../config.ts";
 import type { ModelChoice } from "../config.ts";
 import type { Scope } from "../panels/entries-panel.ts";
 import type { Role } from "../panels/models-panel.ts";
+import type { UpdateAction } from "../panels/update-apply.ts";
 import type { CompactionRequest } from "./compaction-route.ts";
 
 /** One of the host's `THINKING_LEVELS`, as a request names it. */
@@ -16,10 +17,12 @@ export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 export type Request =
   | { readonly kind: "asset"; readonly name: string }
   | { readonly kind: "entries" }
-  | { readonly kind: "entry"; readonly id: string; readonly enabled?: boolean; readonly scope?: Scope }
+  | { readonly kind: "entry"; readonly id: string; readonly enabled?: boolean; readonly scope?: Scope; readonly notify?: string; readonly preferences?: Record<string, unknown> }
   | { readonly kind: "access" }
-  // This checkout's stand against its origin: read-only, and nothing an update would do.
-  | { readonly kind: "update" }
+  // This tree's stand against its update channel: read-only, and nothing an update would do.
+  | { readonly kind: "update"; readonly requestId?: string }
+  // A person's update action: what the pull, the install and the page's build do, and the restart they then ask for.
+  | { readonly kind: "update-write"; readonly action: UpdateAction }
   | { readonly kind: "health" }
   | { readonly kind: "tickets"; readonly status?: readonly TicketStatus[]; readonly cursor?: string; readonly limit?: number }
   // The Inbox: its marks, then one write to them. The action names the Ticket in the path and the Report or question in the body.
@@ -41,6 +44,11 @@ export type Request =
       readonly model?: ModelChoice;
       readonly thinkingLevel?: ThinkingLevel | null;
     }
+  // How a person's own message reaches a turn that is already going, read from the settings file and written back to it.
+  | { readonly kind: "host-usage" }
+  | { readonly kind: "model-usage"; readonly days: 1 | 7 | 30 }
+  | { readonly kind: "input" }
+  | { readonly kind: "input-mode"; readonly mode: InputMode }
   | { readonly kind: "jobs" }
   | { readonly kind: "kill-job"; readonly jobId: string }
   // A person closes an answer that never arrived: the core's `dismissReceipt`. Nothing is sent.
@@ -48,14 +56,25 @@ export type Request =
   | { readonly kind: "abort"; readonly target: "main" }
   // A person's `/clear`: Main's context starts over, and nothing durable is dropped (the console's /clear command).
   | { readonly kind: "clear"; readonly requestId: string }
+  // A person takes one of their own messages back while it still waits: Main's relay, or a Ticket's delivery.
+  | { readonly kind: "withdraw"; readonly ticketId?: string; readonly clientMessageId: string }
   | CompactionRequest
   // A person stops one Ticket for good: the core's `stop`, the call Main's stop_ticket makes.
   | { readonly kind: "stop-ticket"; readonly ticketId: string }
   // A message to Main, optionally about one Ticket and, from a Report's own document, about that one Report of it.
-  | { readonly kind: "say"; readonly text: string; readonly images?: readonly { readonly data: string; readonly mimeType: string }[]; readonly clientMessageId: string; readonly ticketId?: string; readonly report?: InboxReportRef }
-  | { readonly kind: "deliver"; readonly ticketId: string; readonly text: string; readonly clientMessageId: string }
+  | {
+      readonly kind: "say";
+      readonly text: string;
+      readonly images?: readonly { readonly data: string; readonly mimeType: string }[];
+      readonly clientMessageId: string;
+      readonly ticketId?: string;
+      readonly report?: InboxReportRef;
+      // This one message's own mode (`input.mode`), or `other` for the opposite of the setting: the console's Option+Enter.
+      readonly mode?: InputChoice;
+    }
+  | { readonly kind: "deliver"; readonly ticketId: string; readonly text: string; readonly clientMessageId: string; readonly mode?: InputChoice }
   // A person answers an Interview card without a Main turn: the ids close and one message reaches the Executor.
-  | { readonly kind: "answer"; readonly ticketId: string; readonly answers: readonly { readonly questionId: string; readonly text: string }[]; readonly clientMessageId: string }
+  | { readonly kind: "answer"; readonly ticketId: string; readonly answers: readonly { readonly questionId: string; readonly text: string }[]; readonly clientMessageId: string; readonly mode?: InputChoice }
   | {
       readonly kind: "configure";
       readonly conversation: ConversationRef;
@@ -86,6 +105,7 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   entry: true,
   access: false,
   update: false,
+  "update-write": true,
   health: false,
   tickets: false,
   inbox: false,
@@ -100,6 +120,10 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   agent: false,
   models: false,
   model: true,
+  "host-usage": false,
+  "model-usage": false,
+  input: false,
+  "input-mode": true,
   jobs: false,
   "kill-job": true,
   "dismiss-receipt": true,
@@ -113,6 +137,7 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   deliver: true,
   answer: true,
   configure: true,
+  withdraw: true,
   webhook: true,
 };
 
@@ -126,6 +151,7 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   entry: "person",
   access: "person",
   update: "person",
+  "update-write": "person",
   health: "person",
   tickets: "person",
   inbox: "person",
@@ -140,6 +166,10 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   agent: "person",
   models: "person",
   model: "person",
+  "host-usage": "person",
+  "model-usage": "person",
+  input: "person",
+  "input-mode": "person",
   jobs: "person",
   "kill-job": "person",
   "dismiss-receipt": "person",
@@ -153,5 +183,6 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   deliver: "person",
   answer: "person",
   configure: "person",
+  withdraw: "person",
   webhook: "push",
 };

@@ -1,0 +1,121 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import type { SourceContext, TriggerAPI } from "@pivot/extension-api";
+import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
+import { createFakeExecutor } from "@pivot/extension-api/testing";
+import { commitScheduleState, createSchedule, fireIdOf } from "@pivot/extension-schedule";
+import { createManualClock, NOTIFY_THREAD } from "@pivot/extension-schedule/testing";
+import { runMigrate } from "../src/migrate.ts";
+import { claimHome } from "../src/storage.ts";
+import { preparePivotHost } from "../src/assemble.ts";
+import { deferred, fauxModels, say, scripted } from "./kit.ts";
+
+test("a missing PID does not authorize migration while another writer holds the home", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "handover-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const bot = join(home, "bot");
+  await mkdir(bot);
+  const release = claimHome(bot);
+  try {
+    assert.throws(() => claimHome(bot), /another process owns/);
+    const errors: string[] = [];
+    assert.equal(await runMigrate({ home, env: { PIVOT_HOME: home }, log() {}, error: (line) => errors.push(line) }), 1);
+    assert.match(errors.join(""), /exclusive access/);
+  } finally {
+    release();
+  }
+  claimHome(bot)();
+});
+
+test("a drain waits for Main and the schedule commit, then the next owner deduplicates the uncommitted slot", { timeout: 15000 }, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "handover-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const due = 1765000000000;
+  const clock = createManualClock(due);
+  const ids: string[] = [];
+  const committing = deferred();
+  const finish = deferred();
+  const reply = deferred();
+  const main = scripted(() => say("done"));
+  const models = fauxModels({ ...main, factory: async (...args) => {
+    const answer = await main.factory(...args);
+    await reply.promise;
+    return answer;
+  } });
+  async function boot(first: boolean) {
+    const executor = createFakeExecutor();
+    let store: SourceContext["store"] | undefined;
+    const schedule = createSchedule({ entry: "schedule", clock, notifyThread: NOTIFY_THREAD });
+    const source: TriggerAPI = {
+      ...schedule,
+      start(receive, context) {
+        store = context.store;
+        return schedule.start(async (trigger) => {
+          ids.push(trigger.triggerId);
+          await receive(trigger);
+        }, { ...context, store: first ? {
+          read: store.read,
+          async commit() {
+            committing.resolve();
+            await finish.promise;
+            throw new Error("lost the commit after delivery");
+          },
+        } : store });
+      },
+    };
+    const prepared = await preparePivotHost({
+      ...models, replyNudge: false,
+      openStorage: () => openNodeSqliteStorage(join(dir, "pivot.sqlite")),
+      extensions: [
+        { name: "@pivot/test-schedule", facet: definePivotExtensionFacet({ kind: "surface", name: "schedule", triggerApi: source }, { entryId: "schedule" }) },
+        { name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name }) },
+      ],
+      executors: { test: { extension: executor.name } }, defaultExecutor: "test", messengers: ["schedule"],
+    });
+    const host = await prepared.go(true);
+    const running = host.current()!;
+    assert.equal(clock.pending(), 0);
+    await running.activate();
+    assert.equal(clock.pending(), 1);
+    return { host, running, schedule, store: store! };
+  }
+  const old = await boot(true);
+  try {
+    await commitScheduleState(old.store, (state) => ({ ...state, seq: 1, items: [{
+      id: "s1", name: "one", request: "scheduled", zone: "UTC", brief: "check", target: { kind: "main" },
+      state: "active", failures: 0, createdAt: due, updatedAt: due, nextDueMs: due,
+      rule: { kind: "interval", everyMs: 600000, anchorMs: due },
+    }] }));
+    const sweep = old.schedule.sweep();
+    await Promise.all([committing.promise, main.whenCalls(1)]);
+    let drained = false;
+    const drain = old.running.drain(AbortSignal.timeout(5000)).then(() => { drained = true; });
+    await assert.rejects(old.running.core.compact({ requestId: "later", conversation: "main" }), { code: "unavailable", retryable: true });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(drained, false);
+    finish.resolve();
+    assert.equal((await sweep).status, "store-failed");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(drained, false);
+    reply.resolve();
+    await drain;
+  } finally {
+    finish.resolve();
+    reply.resolve();
+    await old.host.close();
+  }
+  const next = await boot(false);
+  try {
+    assert.equal((await next.schedule.sweep()).fired, 1);
+    assert.equal((await next.schedule.sweep()).due, 0);
+    await next.running.drain(AbortSignal.timeout(5000));
+    assert.deepEqual(ids, [fireIdOf("s1", due), fireIdOf("s1", due)]);
+    assert.equal(main.calls.length, 1);
+  } finally {
+    await next.host.close();
+  }
+});

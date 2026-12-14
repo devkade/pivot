@@ -6,15 +6,16 @@ import { defaultLevel, toggleFold } from "../model.ts";
 import { buildRows } from "../rows.ts";
 import { conversationParam, MAIN, viewKey } from "../store.ts";
 import { stateLabel } from "../tools.ts";
-import type { Attachment } from "../attachments.ts";
+import { type Attachment, MESSAGE_MAX_BASE64 } from "../attachments.ts";
 import { withPastes } from "../pastes.ts";
-import type { Caret, Entry, InboxReportRef, Page, ScrollPosition, View } from "../types.ts";
-import { addEntries } from "./follow.ts";
+import type { Caret, Entry, InboxReportRef, MessageChoice, MessageMode, Page, PendingInput, ScrollPosition, View } from "../types.ts";
+import { addEntries, tookWords } from "./follow.ts";
 import { announce } from "./connection.ts";
 import { message, setError, type Context } from "./context.ts";
 import { refreshTickets } from "./lists.ts";
+import { holdAnsweredReport } from "./frame.ts";
 import { replyHandled } from "./inbox.ts";
-import { clearAttachments, attachmentsOf } from "./attachments.ts";
+import { clearAttachments, attachmentsOf, encodedSize } from "./attachments.ts";
 import { clearPastes, pastesOf } from "./pastes.ts";
 import { draftKey } from "./saved.ts";
 import { conversationIn, destinationOf, entriesOfView, reportRefOf, targetOf } from "./selectors.ts";
@@ -37,21 +38,55 @@ type Destination = { readonly executor: true } | { readonly executor: false; rea
  * message to Main from a Ticket or one of its Reports names that Ticket, and one from a Report's document names that
  * Report too, so Main reads which of the Ticket's Reports it follows up.
  */
-async function post(ctx: Context, view: View, body: string, clientMessageId: string, to: Destination, images: readonly Attachment[]): Promise<boolean> {
+async function post(
+  ctx: Context,
+  view: View,
+  body: string,
+  clientMessageId: string,
+  to: Destination,
+  images: readonly Attachment[],
+  mode: MessageChoice | undefined,
+): Promise<{ readonly resumed: boolean; readonly accepted: boolean; readonly inputMode?: MessageMode }> {
+  const choice = mode === undefined ? {} : { mode };
   if (!to.executor) {
     const about = view.kind === "ticket" ? view.id : view.kind === "report" ? view.ticketId : undefined;
     const report = about === undefined ? undefined : to.report;
-    await ctx.client.post("/api/say", {
+    const request = {
       text: body,
       clientMessageId,
+      ...choice,
       ...(images.length === 0 ? {} : { images: images.map((image) => ({ data: image.data, mimeType: image.mimeType })) }),
       ...(about === undefined ? {} : { ticketId: about }),
       ...(report === undefined ? {} : { report }),
-    });
-    return false;
+    };
+    // A long log can use more than the space reserved for text. Base64 itself needs no JSON escaping.
+    if (request.images) {
+      const envelope = { ...request, images: request.images.map(({ mimeType }) => ({ mimeType, data: "" })) };
+      const bytes = new TextEncoder().encode(JSON.stringify(envelope)).length + encodedSize(images);
+      if (bytes > 12 * 1024 * 1024) throw new Error("이미지와 텍스트 합계가 12MiB를 넘습니다. 메시지를 나눠 주세요");
+    }
+    const answered = await ctx.client.post<{ result?: string; inputMode?: MessageMode } | undefined>("/api/say", request);
+    return { resumed: false, accepted: answered?.result !== "duplicate", ...(answered?.inputMode === undefined ? {} : { inputMode: answered.inputMode }) };
   }
-  const delivered = await ctx.client.post<{ delivery?: string } | undefined>("/api/deliver", { ticketId: view.kind === "ticket" ? view.id : undefined, text: body, clientMessageId });
-  return delivered?.delivery === "resumed";
+  const delivered = await ctx.client.post<{ result?: string; delivery?: string; inputMode?: MessageMode } | undefined>("/api/deliver", {
+    ticketId: view.kind === "ticket" ? view.id : undefined,
+    text: body,
+    clientMessageId,
+    ...choice,
+  });
+  return { resumed: delivered?.delivery === "resumed", accepted: delivered?.result !== "duplicate", ...(delivered?.inputMode === undefined ? {} : { inputMode: delivered.inputMode }) };
+}
+
+/**
+ * Records that a message this page sent has not reached `destination`'s conversation yet. The conversation may have taken
+ * it while the request was out (its entry streams from the same host), in which case `held` names nothing and no row is
+ * added: a row added after its own entry arrived would never be cleared.
+ */
+function awaitPending(ctx: Context, destination: View, input: PendingInput, held: ReadonlySet<string>): void {
+  const conversation = conversationIn(ctx.state, destination);
+  if (tookWords(conversation, input, held)) return input.onTaken?.();
+  conversation.pending = [...(conversation.pending ?? []).filter((each) => each.id !== input.id), input];
+  ctx.store.emit("conversation", viewKey(destination));
 }
 
 /**
@@ -71,7 +106,7 @@ function command(ctx: Context, view: View, text: string, parsed: Exclude<ReturnT
   setError(ctx, view, undefined);
   // The rows the same view draws, folded the same way: what a slash command placed after a row is found by that row's key.
   const after = buildRows(entriesOfView(ctx.state, view), { groups: view.kind === "main" }).rows.at(-1)?.key;
-  if (ctx.storage.getItem(draftKey(view)) === text) ctx.storage.removeItem(draftKey(view));
+  if (ctx.drafts.getItem(draftKey(view)) === text) ctx.drafts.removeItem(draftKey(view));
   ctx.store.emit("sent", viewKey(view));
   echoCount += 1;
   void parsed.command.run(ctx, view, parsed.args, { id: `echo-${echoCount}`, after, typed: text.trim() });
@@ -86,7 +121,7 @@ let echoCount = 0;
  * stored draft is the one source every mounted composer reloads on `sent` (a shell swap may have replaced the one
  * that sent it), so the sent text leaves it, and only if nothing was typed since. A slash command runs instead.
  */
-async function send(ctx: Context, view: View, text: string): Promise<boolean> {
+async function send(ctx: Context, view: View, text: string, options: { readonly mode?: MessageChoice } = {}): Promise<boolean> {
   const { state, store, storage } = ctx;
   const key = viewKey(view);
   const body = text.trim();
@@ -109,6 +144,10 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
   const toExecutor = destinationOf(state, view).to === "ticket";
   if (toExecutor && attached.length > 0) {
     setError(ctx, view, "이미지는 Main에게 보내는 메시지에만 붙일 수 있습니다");
+    return false;
+  }
+  if (encodedSize(attached) > MESSAGE_MAX_BASE64) {
+    setError(ctx, view, "이미지 합계가 전송 한도를 넘습니다. 이미지를 줄여 주세요");
     return false;
   }
   state.sending.add(key);
@@ -134,24 +173,38 @@ async function send(ctx: Context, view: View, text: string): Promise<boolean> {
       ? previous.slice(0, separator)
       : ctx.randomId();
     if (toExecutor) storage.setItem(retryKey, `${clientMessageId}\n${sent}`);
-    const resumed = await post(ctx, view, sent, clientMessageId, toExecutor ? { executor: true } : { executor: false, report: reportRef }, attached);
+    // The entries the page held when the request left: an entry newer than these that carries this message is its own.
+    const held = new Set(conversation.entries.keys());
+    const answered = await post(ctx, view, sent, clientMessageId, toExecutor ? { executor: true } : { executor: false, report: reportRef }, attached, options.mode);
+    const resumed = answered.resumed;
+    // What this message is still waiting for: the row stays until the conversation takes its entry (`follow.ts`), so an
+    // acknowledged-but-not-yet-read message says so, in the mode the host answered with.
+    // A resumed Ticket starts an Assignment immediately. It has no waiting delivery to withdraw.
+    const completeReply = () => {
+      if (reply !== undefined) replyHandled(ctx, reply);
+      if (view.kind === "report") holdAnsweredReport(ctx, view);
+    };
+    // Hosts supporting withdrawal return the effective mode. Keep the reply on its row until Main takes it.
+    if (answered.accepted && !resumed) {
+      if (answered.inputMode === undefined) completeReply();
+      awaitPending(ctx, destination, {
+        id: clientMessageId, text: sent, at: ctx.now(),
+        ...(attached.length ? { images: attached } : {}),
+        ...(answered.inputMode === undefined ? {} : { mode: answered.inputMode }),
+        ...(answered.inputMode !== undefined && reply !== undefined ? { onTaken: completeReply } : {}),
+      }, held);
+    }
     // The pictures and pastes that went with the message leave the composer; one pasted while the request was out stays.
-    clearAttachments(ctx, key, attached);
+    clearAttachments(ctx, view, attached, text);
     clearPastes(ctx, key, pastes);
     if (conversation.working === sending) conversation.working = { kind: "waiting", since: sending.since };
     if (toExecutor && storage.getItem(retryKey) === `${clientMessageId}\n${sent}`) storage.removeItem(retryKey);
-    if (storage.getItem(draftKey(view)) === text) storage.removeItem(draftKey(view));
-    // A message to Main from a Report the person opened is the reply the Report was waiting for.
-    if (reply !== undefined) replyHandled(ctx, reply);
+    if (attached.length === 0 && ctx.drafts.getItem(draftKey(view)) === text) ctx.drafts.removeItem(draftKey(view));
     // The conversation that was written to shows its newest entry, where the answer will land: a Report's follow-up
-    // lands in Main, whose head counts the follow-ups this page sent.
+    // lands in Main, so both parts hear that this composer sent.
     store.emit("sent", key);
-    if (view.kind === "report") {
-      state.followUps += 1;
-      store.emit("sent", viewKey(MAIN));
-      store.emit("follow-ups");
-    }
-    announce(ctx, resumed ? "보냈고, 이 Ticket이 다시 열렸습니다" : toExecutor ? "이 Ticket의 Executor에게 보냈습니다" : view.kind === "report" ? "후속 요청 → Main · Report 참조 포함 · 보고 처리됨" : reply !== undefined ? "Main에게 보냈고, 이 보고는 처리됩니다" : "Main에게 보냈습니다");
+    if (view.kind === "report") store.emit("sent", viewKey(MAIN));
+    announce(ctx, resumed ? "보냈고, 이 Ticket이 다시 열렸습니다" : toExecutor ? "이 Ticket의 Executor에게 보냈습니다" : view.kind === "report" ? "후속 요청 → Main · Report 참조 포함" : reply !== undefined ? "Main에게 보냈고, 이 보고는 처리됩니다" : "Main에게 보냈습니다");
     if (resumed) void refreshTickets(ctx);
     return true;
   } catch (error) {
@@ -225,9 +278,9 @@ async function stopTicket(ctx: Context, view: View & { kind: "ticket" }): Promis
 }
 
 export function conversationActions(ctx: Context) {
-  const { state, storage, store } = ctx;
+  const { state, store } = ctx;
   return {
-    send: (view: View, text: string) => send(ctx, view, text),
+    send: (view: View, text: string, options?: { readonly mode?: MessageChoice }) => send(ctx, view, text, options),
     loadOlder: (view: View) => loadOlder(ctx, view),
     readMainBack: (found: () => boolean, wanted: () => boolean) => readMainBack(ctx, found, wanted),
     stopMain: () => stopMain(ctx),
@@ -237,13 +290,16 @@ export function conversationActions(ctx: Context) {
       state.targets.set(viewKey(view), targetOf(state, view) === "ticket" ? "main" : "ticket");
       store.emit("composer", viewKey(view));
     },
-    draftOf: (view: View): string => storage.getItem(draftKey(view)) ?? "",
+    draftOf: (view: View): string => ctx.drafts.getItem(draftKey(view)) ?? "",
     /** What a part found wrong with what it was handed, said under the composer: a paste it cannot take, a message it cannot
      * send. The next send clears it. */
     setComposerError: (view: View, text: string | undefined) => setError(ctx, view, text),
     setDraft(view: View, text: string) {
-      if (text === "") storage.removeItem(draftKey(view));
-      else storage.setItem(draftKey(view), text);
+      const key = draftKey(view);
+      const unsaved = state.unsavedDrafts.has(key);
+      if (text === "") ctx.drafts.removeItem(key);
+      else ctx.drafts.setItem(key, text);
+      if (unsaved !== state.unsavedDrafts.has(key)) store.emit("composer", viewKey(view));
     },
   };
 }

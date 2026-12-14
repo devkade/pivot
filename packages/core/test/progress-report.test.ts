@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readPrompt } from "../src/prompt-files.ts";
 import { call, observedTelemetry, openedIn, parseReport, parseTrigger, say, scripted, withPivot } from "./kit.ts";
+import { newTicket } from "./follow-kit.ts";
 import type { ExecutorExtension } from "@pivot/extension-api";
 
 const executor: ExecutorExtension = {
@@ -13,6 +14,36 @@ const executor: ExecutorExtension = {
   async start(assignment, context) { await context.conversation!.submit(assignment.brief, "assign:1"); },
   async deliver() {}, async stop() {},
 };
+
+test("queued progress and passive idle both keep their acceptance time while Main is busy", { timeout: 30_000 }, async () => {
+  const hold = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const main = scripted(async () => { await hold.promise; return say("ok"); });
+  const quiet: ExecutorExtension = {
+    kind: "executor", name: "quiet", description: "Reports on demand.",
+    async start() { started.resolve(); }, async deliver() {}, async stop() {},
+  };
+  let now = Date.now() - 60_000;
+  await withPivot({ main, executor: quiet, now: () => now }, async (pivot) => {
+    const { ticketId } = await newTicket(pivot, () => started.promise);
+    try {
+      await pivot.messenger.emit({ text: "hold", addressed: true });
+      await main.whenCalls(1);
+      await pivot.core.report({ ticketId, state: "progress", text: "queued" });
+      now += 1;
+      await pivot.core.report({ ticketId, state: "idle", text: "passive" });
+      const pending = await pivot.core.entries({ conversation: "main" });
+      assert.deepEqual(pending.items.flatMap((item) => item.report ? [item.report.state] : []), ["idle"]);
+    } finally {
+      hold.resolve();
+    }
+    await main.whenCalls(2);
+    const page = await pivot.core.entries({ conversation: "main" });
+    const reports = page.items.filter((item) => item.report).sort((a, b) => a.at - b.at);
+    assert.deepEqual(reports.map((item) => [item.report?.state, item.at]), [["progress", now - 1], ["idle", now]]);
+    assert.deepEqual(reports.map((item) => item.report?.receivedAt), [now - 1, now]);
+  });
+});
 
 test("progress reports batch findings, have one identity and never become an outcome", { timeout: 30_000 }, async () => {
   const main = scripted((last) => {

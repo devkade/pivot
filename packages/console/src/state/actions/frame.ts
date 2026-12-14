@@ -2,7 +2,7 @@
 // the sheet. Each writes the store and emits the topic that changed. The two tab areas are one model (state/tab-areas.ts),
 // and the state's `view` is only ever its projection: `applyLayout` is the one writer.
 
-import { type AreaId, areaView, areaTransition, layoutView, ownerOf, type TabLayout } from "../tab-areas.ts";
+import { AREAS, type AreaId, areaView, areaTransition, layoutView, ownerOf, type TabLayout } from "../tab-areas.ts";
 import { saveTabLayout } from "../tab-layout.ts";
 import { type LeftLayout, leftLayout } from "../left-layout.ts";
 import { type Drawer, JOBS, type LeftView, MAIN, NEW, sameView, viewKey } from "../store.ts";
@@ -27,8 +27,9 @@ export function applyLayout(ctx: Context, next: TabLayout): void {
   const { state, store } = ctx;
   if (next === state.layout) return;
   const before = viewKey(state.view);
-  state.layout = next;
-  const view = layoutView(next) ?? state.view;
+  const settled = answeredReportsLeft(ctx, next, layoutView(next) ?? state.view);
+  state.layout = settled;
+  const view = layoutView(settled) ?? state.view;
   state.view = view;
   saveLayout(ctx);
   if (viewKey(view) !== before) store.emit("view");
@@ -62,6 +63,53 @@ function transition(ctx: Context, action: Parameters<typeof areaTransition>[1]):
   applyLayout(ctx, areaTransition(ctx.state.layout, action));
 }
 
+/**
+ * A Report whose follow-up request reached Main keeps the page where it is, so another instruction can follow from the
+ * same tab; it closes when the person opens another tab or Report. A request that landed after they had already moved
+ * on closes the tab they left at once, and the view they opened stays: nothing is brought forward here.
+ */
+export function holdAnsweredReport(ctx: Context, view: View & { kind: "report" }): void {
+  const { state } = ctx;
+  const key = viewKey(view);
+  const area = AREAS.find((each) => state.layout.areas[each].tabs.some((tab) => viewKey(tab) === key));
+  if (area === undefined) return;
+  // A pinned tab is the person's own choice, and the guard that keeps it is in `areaTransition`. A send that lands after
+  // they left is closed by hand below, so it must not be the one path that closes a tab the guard would refuse.
+  if (state.layout.areas[area].tabs.find((tab) => viewKey(tab) === key)?.pinned === true) return;
+  // The page shows it, or its own area does, so the person can still see the Report: its tab waits for them.
+  if (sameView(state.view, view) || state.layout.areas[area].activeKey === key) {
+    state.closeOnLeave.add(key);
+    return;
+  }
+  closeTab(ctx, view, true);
+}
+
+/**
+ * Closes the Report tabs a person has left: one still shown stays where it is, and the first layout that shows another
+ * view takes it away with its mark. A pinned tab is the person's own choice and stays; one closed already is only
+ * forgotten. 확인함 closes its Report through `closeTab` as before, and this only forgets the mark that tab carried.
+ */
+function answeredReportsLeft({ state }: Context, layout: TabLayout, shown: View | undefined): TabLayout {
+  if (state.closeOnLeave.size === 0) return layout;
+  const shownKey = shown === undefined ? undefined : viewKey(shown);
+  let next = layout;
+  for (const key of [...state.closeOnLeave]) {
+    const area = AREAS.find((each) => next.areas[each].tabs.some((tab) => viewKey(tab) === key));
+    if (area === undefined) {
+      state.closeOnLeave.delete(key);
+      continue;
+    }
+    // The tab it lives in still shows it, so this layout change is no departure: a pane's width, a re-render, or another
+    // area's tab. A folded right area displays nothing, so a Report left in it is left.
+    const own = next.areas[area];
+    if (key === shownKey || (own.activeKey === key && !(area === "right" && next.rightCollapsed))) continue;
+    if (own.tabs.find((tab) => viewKey(tab) === key)?.pinned === true) continue;
+    state.closeOnLeave.delete(key);
+    next = areaTransition(next, { type: "close", key, explicit: true });
+  }
+  return next;
+}
+
 /** Moving to Main or a new ordinary progress document retires only progress tabs already read, in both areas. */
 export function replaceReadProgressTabs(ctx: Context, view: View): void {
   if (view.kind !== "main" && !isOrdinaryProgress(ctx.state, view)) return;
@@ -92,7 +140,7 @@ function setDrawer(ctx: Context, drawer: Drawer): void {
   state.drawer = drawer;
   // The right drawer on Main is Main in sight: what came while it was shut has been looked at. The same drawer on
   // another tab shows no conversation, so Main's answers are still unread.
-  if (drawer === "right" && areaView(state.layout, "right")?.kind === "main") clearMainUnread(ctx);
+  if ((drawer === "right" && areaView(state.layout, "right")?.kind === "main") || (drawer === undefined && areaView(state.layout, "center")?.kind === "main")) clearMainUnread(ctx);
   store.emit("frame");
 }
 
@@ -305,10 +353,9 @@ export function uiActions(ctx: Context) {
       state.query = query;
       store.emit("query");
     },
-    /** The full-page settings; the view under it is untouched, so closing returns to exactly that view. */
-    setSettingsOpen(shown: boolean) {
-      if (state.settingsOpen === shown) return;
-      state.settingsOpen = shown;
+    setPage(page: "settings" | "usage" | undefined) {
+      if (state.page === page) return;
+      state.page = page;
       store.emit("settings");
     },
     /** System → light → dark → system, kept for the next visit. */

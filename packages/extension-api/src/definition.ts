@@ -16,6 +16,9 @@ export interface MessengerRef {
 export interface HostServices {
   // The deployment's instance name (config root `instance`).
   readonly instance: string;
+  /** Local console port, when serving, and an applicable update's opaque identity. */
+  consolePort?(): number | undefined;
+  availableUpdate?(): Promise<string | undefined>;
   // The zone the deployment shows times in (config root `timeZone`, "UTC" when unset or unreadable). An extension that writes a
   // time into text a person reads renders it with `formatTime(ms, services.timeZone)`.
   readonly timeZone: string;
@@ -59,6 +62,10 @@ export interface CheckResult {
 export interface PivotExtensionDefinition<S = unknown> {
   // A pi-schema schema. The host validates `extensions.<entryId>.settings` against it; the extension owns it.
   readonly settingsSchema: Schema<S>;
+  /** At most one enabled contributor may own this name, including aliases. */
+  readonly singleton?: string;
+  /** Change with the persisted store format. A different version requires a fresh process. */
+  readonly stateVersion?: number;
   create(settings: S, services: HostServices): ExtensionAPIs;
   // Optional offline check of the entry's settings against the machine (no network, no connection, nothing started). It runs
   // after the settings passed the schema; `services.messenger` is not available.

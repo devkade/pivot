@@ -1,6 +1,8 @@
 // The shapes the page reads from the host's API, as far as the page uses them. The host owns the real types; the page
 // is a browser bundle and imports none of them, so a field the page does not read is not listed.
 
+import type { Attachment } from "./attachments.ts";
+
 /**
  * The views a person can open: Main, All, one Ticket, the job list as a body tab, one accepted Report as its own
  * document, or a new tab (v29p's 새 탭, a few ways in to the Inbox and Main). A Report is named by its Ticket and its
@@ -117,6 +119,7 @@ export interface Usage {
 
 /** One conversation entry as `/api/history` and `/api/follow` serve it. `tag` and `role` are the page's own (the All view). */
 export interface Entry {
+  readonly triggerRef?: string;
   readonly id: string;
   readonly at: number;
   readonly kind: string;
@@ -249,9 +252,50 @@ export interface Access {
   readonly identity?: { readonly instance?: string; readonly home?: string; readonly defaultHome?: boolean };
 }
 
-/** `GET /api/update`: this checkout's stand against its origin, as the host counts it (update-check.ts there). */
+/** One version a tree records: `package.json`'s, a release tag, and the commit it was built from. */
+export interface UpdateVersionInfo {
+  readonly pin?: string;
+  readonly version?: string;
+  readonly commit?: string;
+  readonly tag?: string;
+  /** Only the running version carries when its process started. */
+  readonly startedAt?: number;
+}
+
+/** The update this process applied and waits to activate (update-apply.ts): what it did, and the restart it waits for. */
+export interface UpdatePrepareInfo {
+  /** `restarting`: nothing was prepared by this process, and only a restart of the code on disk was requested. */
+  readonly phase: "idle" | "preparing" | "prepared" | "restarting" | "failed";
+  readonly channel: "main" | "dev";
+  readonly from?: string;
+  readonly to?: string;
+  readonly did: readonly string[];
+  readonly at: number;
+  readonly error?: string;
+  readonly restart?: { readonly when: "now" | "after-work"; readonly requestedAt: number; readonly waiting?: string };
+}
+
+/**
+ * `GET /api/update`: this tree's stand against its update channel, as the host counts it (update-check.ts there). The
+ * three versions are what a person has to tell apart: the channel's newest, what is installed or checked out here, and
+ * the code the running process loads.
+ */
 export interface UpdateInfo {
+  readonly releaseBlocked?: string;
+  readonly releaseResult?: { readonly tag?: string; readonly stage: "running" | "complete" | "failed"; readonly detail?: string };
+  readonly devUpdate?: 2;
+  readonly activeInstalled?: boolean;
+  readonly request?: {
+    readonly requestId: string;
+    readonly target: string;
+    readonly safe: string;
+    readonly stage: "checking" | "installing" | "building" | "waiting" | "handover" | "verifying" | "complete" | "failed" | "canceled";
+    readonly waiting?: string;
+    readonly generation?: number;
+    readonly failure?: { readonly stage: string; readonly recovery: string };
+  };
   readonly kind: "checkout" | "release" | "none" | "off";
+  readonly channel: "main" | "dev";
   readonly branch?: string;
   readonly behind: number;
   readonly ahead: number;
@@ -260,15 +304,22 @@ export interface UpdateInfo {
   readonly needs: readonly string[];
   readonly installOwed: boolean;
   readonly buildOwed: boolean;
+  readonly versions: { readonly newest?: UpdateVersionInfo; readonly installed?: UpdateVersionInfo; readonly running?: UpdateVersionInfo };
+  /** The code on disk is newer than the process that runs it: an update is not what this needs, a restart is. */
+  readonly restartNeeded: boolean;
+  /** Why an update cannot run here now: another branch, local changes, commits of its own, no channel. */
+  readonly block?: "detached" | "other-branch" | "dirty" | "diverged" | "no-channel" | "git-failed";
   readonly fetchedAt?: number;
   readonly checkedAt: number;
-  readonly problem?: "detached" | "no-upstream" | "git-failed";
+  readonly problem?: "detached" | "no-upstream" | "no-channel" | "git-failed";
   readonly fetchError?: string;
   readonly detail?: string;
+  readonly prepare?: UpdatePrepareInfo;
 }
 
 /** A caret kept while a composer is away: where it was, and whether it had focus. */
 export interface Caret {
+  readonly revision: number;
   readonly start: number;
   readonly end: number;
   readonly focused: boolean;
@@ -318,8 +369,32 @@ export type Working =
   | (StreamingActivity & { readonly since: number })
   | { readonly kind: "error"; readonly name: string; readonly since: number; readonly id?: undefined };
 
+/** How a message reaches a run that is already going, as the settings file names it (`input.mode`). */
+export type MessageMode = "queue" | "steer";
+
+/** One message's own pick: a mode, or `other` for whichever one the setting does not use (the composer's Option+Enter). */
+export type MessageChoice = MessageMode | "other";
+
+/** A message this page sent that the conversation has not taken yet: the mode the host answered with, and its words. */
+export interface PendingInput {
+  readonly onTaken?: () => void;
+  readonly images?: readonly Attachment[];
+  /** The id the page posted it under; unique per message, so two identical texts stay two rows. */
+  readonly id: string;
+  readonly text: string;
+  /** How the host said this message will reach a running turn; absent when the host did not say. */
+  readonly mode?: MessageMode;
+  readonly at: number;
+}
+
 export interface ConversationState {
   working?: Working;
+  /**
+   * Messages this page sent that have not reached the conversation yet, oldest first: a queued one waits for the running
+   * turn to end and a steered one for the next tool boundary, and each stays here until its entry arrives. Not kept: a
+   * reload forgets them, and the conversation then simply shows what actually arrived.
+   */
+  pending?: readonly PendingInput[];
   /** The last composer destination, so feedback stays visible even if its target chip changes. */
   sentTo?: View;
   readonly entries: Map<string, Entry>;

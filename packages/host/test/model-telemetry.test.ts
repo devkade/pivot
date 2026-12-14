@@ -15,6 +15,8 @@ import {
   type Models,
 } from "@earendil-works/pi-ai";
 import { InMemoryTelemetryContext, type RecordedTelemetryMeasurement, type RecordedTelemetrySpan, type TelemetrySpan } from "@earendil-works/pi-telemetry";
+import { DatabaseSync } from "node:sqlite";
+import { openTelemetry } from "../src/telemetry.ts";
 import { labelRequest } from "@pivot/core/testing";
 import { POLL_SPAN, REQUEST_SPAN, withRequestTelemetry } from "../src/model-telemetry.ts";
 import { buildModels, openPiModels } from "../src/models.ts";
@@ -96,9 +98,20 @@ function phaseOf(telemetry: InMemoryTelemetryContext): RecordedTelemetrySpan {
   return telemetry.getSpans().find((span) => span.name === "pi.durable.phase")!;
 }
 
+test("reusing the Host's models for another settings pass keeps one request span", async () => {
+  const { models, model, faux } = await shipped();
+  faux.setResponses([fauxAssistantMessage("hi")]);
+  const choice = { provider: "faux-main", model: "m1" };
+  const next = await buildModels({ path: "settings.json", models: { main: choice, executor: choice } }, models);
+  const telemetry = new InMemoryTelemetryContext();
+  await telemetry.startSpan({ name: "pi.durable.phase" }, (phase) => next.models.streamSimple(model, context, { telemetry: phase }).result());
+  await settledSpans(telemetry, REQUEST_SPAN, 1);
+  assert.equal(next.models, models);
+});
+
 test("a model call is one pi.ai.request span with the terminal usage, cost and stop, under the caller's span", async () => {
   const message = { ...fauxAssistantMessage("hi", { responseId: "stub-response" }), usage };
-  const models = withRequestTelemetry(scripted(message), "1.7.0");
+  const models = withRequestTelemetry(scripted(message));
   const telemetry = new InMemoryTelemetryContext();
 
   // The caller's span stands where Durable's `pi.durable.phase` span stands: `options.telemetry` is a span, not a root.
@@ -143,7 +156,7 @@ test("a model call is one pi.ai.request span with the terminal usage, cost and s
 // copies the labels onto the request span, and the role onto the metrics, so Main's and an Executor's requests and each
 // Ticket's are told apart without joining responses to conversations.
 test("a request the core labelled carries its role, conversation and Ticket; the metrics carry the role only", async () => {
-  const models = withRequestTelemetry(scripted({ ...fauxAssistantMessage("hi"), usage }), "1.7.0");
+  const models = withRequestTelemetry(scripted({ ...fauxAssistantMessage("hi"), usage }));
   const telemetry = new InMemoryTelemetryContext();
   await telemetry.startSpan({ name: "pi.durable.phase" }, (phase: TelemetrySpan) => {
     labelRequest(phase, { "pivot.role": "executor", "pivot.conversation": 7, "pivot.ticket": "abc123" });
@@ -234,6 +247,30 @@ test("a deferred poll is a pi.ai.poll span, and a poll that has not answered add
   // Token and cost counters skip a poll that has not produced the answer: the request and the answered poll only.
   assert.equal(measurementsNamed(telemetry, "pi.ai.cost").length, 2);
   assert.equal(measurementsNamed(telemetry, "pi.ai.tokens").length, 8);
+  const path = join(dir, "poll.sqlite");
+  const at = Date.now();
+  let now = at;
+  const recorded = await openTelemetry(path, 31, () => now);
+  try {
+    await recorded.rollUp();
+    const db = new DatabaseSync(path);
+    const add = db.prepare("INSERT INTO telemetry_metrics (interval_ms, series_key, name, kind, attributes, count, sum) VALUES (?, ?, ?, 'counter', ?, 1, ?)");
+    for (const [i, metric] of telemetry.getMetrics().entries()) {
+      add.run(at, String(i), metric.name, JSON.stringify(metric.attributes), metric.value);
+    }
+    db.close();
+    const [row] = (await recorded.usage.models(7)).items;
+    assert.equal(row?.calls, 3);
+    assert.ok(opened.final.usage.input > 0);
+    assert.equal(row?.input, opened.submitted.usage.input + opened.final.usage.input);
+    assert.equal(row?.output, opened.submitted.usage.output + opened.final.usage.output);
+    assert.equal(row?.cost, opened.submitted.usage.cost.total + opened.final.usage.cost.total);
+    now += 86_400_000;
+    await recorded.rollUp();
+    assert.deepEqual((await recorded.usage.models(7)).items, [row]);
+  } finally {
+    await recorded.close();
+  }
 });
 
 test("a runtime that already opens a request span is left alone, so a request is never counted twice", async () => {
@@ -244,10 +281,13 @@ test("a runtime that already opens a request span is left alone, so a request is
   models.setProvider(faux.provider);
   faux.setResponses([{ ...fauxAssistantMessage("hi", { responseId: "resp-3" }), usage }]);
   assert.equal(withRequestTelemetry(models, "9.9.9"), models);
+  const choice = { provider: "faux-main", model: "m1" };
+  const host = await buildModels({ path: "settings.json", models: { main: choice, executor: choice } }, models);
+  assert.equal(host.models, models);
   const telemetry = new InMemoryTelemetryContext();
   const model = faux.getModel("m1")!;
 
-  await telemetry.startSpan({ name: "pi.durable.phase" }, (phase: TelemetrySpan) => withRequestTelemetry(models, "9.9.9").streamSimple(model, context, { telemetry: phase }).result());
+  await telemetry.startSpan({ name: "pi.durable.phase" }, (phase: TelemetrySpan) => host.models.streamSimple(model, context, { telemetry: phase }).result());
   const requests = await settledSpans(telemetry, REQUEST_SPAN, 1);
   assert.equal(requests.length, 1, "pi-ai's own span, once");
   assert.equal(measurementsNamed(telemetry, "pi.ai.tokens").length, 4, "pi-ai's own counters, once");

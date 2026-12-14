@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { conversationsOf } from "../state/actions/selectors.ts";
 import { useStore, useTick } from "../lib/hooks.ts";
 import { viewKey } from "../state/store.ts";
@@ -18,16 +19,18 @@ function Spinner() {
   return <span aria-hidden="true" className="working-spinner inline-block size-3 shrink-0 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin-fast" />;
 }
 
-/** The conversation's own line for a session's work: the shell's tabs, rows and drawers never say it. */
+/** The conversation's own line for a session's work: the waiting messages are the composer's dock (pending-dock.tsx). */
 export function WorkingIndicator({ view }: { readonly view: View }) {
   const { state } = useStore("conversation");
   const sentTo = state.conversations.get(viewKey(view))?.sentTo;
   const views = new Map((view.kind === "report" ? [] : conversationsOf(state, view)).map((each) => [viewKey(each), each]));
   if (sentTo !== undefined) views.set(viewKey(sentTo), sentTo);
   return <>{[...views].map(([key, source]) => {
-    const working = state.conversations.get(key)?.working;
+    const conversation = state.conversations.get(key);
+    const working = conversation?.working;
     const label = key === viewKey(view) ? undefined : source.kind === "main" ? "Main" : source.kind === "ticket" ? state.tickets.find((ticket) => ticket.ticketId === source.id)?.displayId ?? "Ticket" : undefined;
-    return working === undefined ? null : <WorkingLine key={key} working={working} label={label} />;
+    // One key per conversation, so a re-render never renumbers what follows it.
+    return <Fragment key={key}>{working === undefined ? null : <WorkingLine working={working} label={label} />}</Fragment>;
   })}</>;
 }
 

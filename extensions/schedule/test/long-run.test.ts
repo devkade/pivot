@@ -48,6 +48,27 @@ async function start(options: { readonly config?: Parameters<typeof resolveSched
 
 const interval = (everyMs: number) => ({ kind: "interval" as const, everyMs, anchorMs: START_MS });
 
+it("B20: leaves a due reservation untouched and reports the store down until compatible data returns", async () => {
+  const { clock, recorder, schedule, put } = await start();
+  await put({ id: "s1", rule: interval(HOUR), nextDueMs: START_MS + HOUR });
+  const original = await recorder.store.read("schedules");
+  assert.ok(original);
+  const newer = { ...original, version: 2, future: { keep: true } };
+  await recorder.store.commit("schedules", () => newer);
+  clock.advance(HOUR);
+  const summary = await schedule.sweep();
+  assert.equal(recorder.received.length, 0);
+  assert.equal(summary.status, "version-mismatch");
+  assert.deepEqual(await recorder.store.read("schedules"), newer);
+  const store = schedule.health?.().find((entry) => entry.key === "store");
+  assert.equal(store?.status, "down");
+  assert.match(store?.detail ?? "", /stored schedule data is newer/);
+
+  await recorder.store.commit("schedules", () => original);
+  assert.equal((await schedule.sweep()).fired, 1);
+  assert.equal(schedule.health?.().some((entry) => entry.status === "down"), false);
+});
+
 describe("B16: a slot older than the catch-up window", () => {
   it("is skipped, counted, and the schedule keeps its normal rhythm", async () => {
     const running = await start({ config: { catchUpWindowMs: 2 * DAY } });

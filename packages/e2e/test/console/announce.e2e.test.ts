@@ -83,6 +83,26 @@ test("a local confirmation still fades as a toast: it is the page's own news, no
 });
 
 for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
+  if (name === "phone") test("phone drawers covering centre Main count the answer until Main is revealed", async () => {
+    const { context, page } = await openConsole(browser, `${server.url}#/main`, PHONE);
+    try {
+      await page.waitForSelector('.conv[data-view="main"]');
+      for (const side of ["left", "right"]) {
+        await page.click(`.drawer-${side}-toggle`);
+        await page.waitForSelector(`#phone-${side}`);
+        server.push("main", [{ id: side, at: Date.now(), kind: "assistant", text: side }]);
+        const badge = page.locator(".drawer-right-toggle .lnav-count");
+        await badge.waitFor({ timeout: 4000 });
+        assert.equal(await badge.textContent(), "1");
+        await page.keyboard.press("Escape");
+        await badge.waitFor({ state: "detached" });
+        assert.equal(await page.locator(".phone-item").getAttribute("inert"), null);
+      }
+    } finally {
+      await context.close();
+    }
+  });
+
   test(`${name}: an answer that arrives while Main is out of sight counts on Main's own rows, and opening Main clears it`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, viewport, name === "phone" ? { storage: MAIN_IN_RIGHT } : {});
     try {

@@ -89,6 +89,22 @@ test("Executor rows distinguish explicit, inherited and higher-priority built-in
   assert.deepEqual(saved.models.main, content.models.main);
 });
 
+test("a level-only save keeps the Executor default and its built-in model override (#535)", async () => {
+  const content = JSON.parse(FILE);
+  const builtin = { provider: "faux-exec", model: "exec-2" };
+  content.executors = { builtin: { model: builtin } };
+  const { panel, path } = await setup({ content: JSON.stringify(content) });
+  const [main, executor] = await panel.list();
+  assert.equal(Object.hasOwn(main!, "builtinModel"), false);
+  assert.deepEqual(executor!.model, content.models.executor);
+  assert.partialDeepStrictEqual(executor, { builtinModel: builtin });
+  const { row } = await panel.set("executor", { thinkingLevel: "high" });
+  assert.partialDeepStrictEqual(row, { builtinModel: builtin });
+  assert.equal(row.thinkingLevel, "high");
+  content.models.executor.thinkingLevel = "high";
+  assert.deepEqual(JSON.parse(await readFile(path, "utf8")), content);
+});
+
 test("nothing running yet: the rows say the choice is the file's and has not been resolved", async () => {
   const { panel } = await setup();
   assert.deepEqual(
@@ -112,7 +128,7 @@ test("choosing Main's model writes models.main, keeps every other key, backs the
   assert.equal(await readFile(join(dir, "backups", "config-2026-11-17T01-02-03.000Z.json"), "utf8"), FILE, "the backup is the file that was there");
 
   assert.deepEqual(applied, [
-    { mainModel: { provider: "faux-main", modelId: "main-2" }, executorModel: { provider: "faux-exec", modelId: "exec-1" }, thinkingLevel: "medium", executorThinkingLevel: "medium", maxTurns: null },
+    { mainModel: { provider: "faux-main", modelId: "main-2" }, executorModel: { provider: "faux-exec", modelId: "exec-1" }, thinkingLevel: "medium", executorThinkingLevel: "medium", maxTurns: null, inputMode: "queue" },
   ]);
 });
 

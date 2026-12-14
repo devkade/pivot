@@ -5,6 +5,83 @@ A contract is what the core hands an extension at an attach point, and the attac
 contract, because the second plugin then needs the core changed to fit. These rules hold for a new attach point or
 contract and for a change to one, and [REVIEW.md](../../REVIEW.md) rule R-24 asks for them on a pull request.
 
+## Extension development checklist
+
+For each new feature, first check whether existing Pi APIs and a Pivot extension can deliver it. If Core or Host must
+change, explain why and specify the smallest public contract the extension needs. Keep state consistency, authorization,
+transactions, deduplication and recovery in Core. Host and Supervisor own authentication, database access and process
+replacement. Expose only the public operations the extension requires.
+
+Use this checklist when adding or changing an extension. The contract rules below also apply when it needs a new attach point.
+
+- [ ] State the job, entry IDs, attach points, Main and Executor scopes, permissions and default activation. Reuse Pi and
+  Pivot APIs. Keep the implementation, state and cleanup in the extension.
+- [ ] For a bundled package, add its workspace dependency to `packages/host/package.json`, refresh the lockfile and
+  register it in `packages/host/src/agent-entries.ts`. Only default agent entries start without configuration. Offer
+  optional packages in Settings → Extensions without importing packages supplied by the browser. Check the package
+  export and prompt assets from both the development host and a fresh frozen install of the release archive.
+- [ ] Give `settingsSchema` required fields, descriptions, constraints and defaults that agree with runtime behavior.
+  Add enable and disable controls with an editor or setup instructions. Refer to stored credentials by ID. Keep secrets
+  out of responses, errors, logs and examples. Validate the candidate through load, composition and bundle checks before
+  publishing it. Show errors and when a saved change takes effect.
+- [ ] Preserve configured IDs, aliases, explicit disablement, scopes, custom packages, settings and stored data. Test
+  missing and invalid settings, round trips, duplicate contributions and an upgrade with existing data. Verify the
+  desktop and phone views. Run the host's `entries-panel` and `bundled-entries` tests and the extension's contracts.
+- [ ] Exercise startup, reload, disable and re-enable. Stop listeners and timers, release tool access, and check that a
+  second start does each job once. Surface failures in health and in the relevant UI. Document activation, verification
+  and any lifecycle exceptions or untested paths in the change.
+
+### Main reply policy
+
+The bundled `reply-policy` agent (`@pivot/reply-policy`) runs on Main by default. It has no settings, tools, storage,
+listeners or Executor access. Settings → Extensions can disable or re-enable it on the next Host start. A compatible
+code reload changes the wording for the next run. Main pins the callback on its first request. A recovered run
+uses the installed policy if it has no pending callback in memory.
+
+`defineReplyPolicy` passes a frozen ending (text or loop) and a count of outstanding threads. Return one line of at
+most 512 characters or undefined to decline. If the entry is absent, throws or returns invalid text, Core reuses the
+reply-channel instruction. Only Core chooses destinations, deduplicates follow-ups and settles the run. The policy
+cannot turn a prior reminder into a new obligation. Verify with the reply-policy, reply-nudge, 140-loop-stop and
+extension-reload tests.
+
+### Bundled entries
+
+[Device notifications](#device-notifications) use the `notifications` entry, initially off. Schedule and Watchdog keep their messenger destination in `settings.notify`.
+
+Coding tools default to both roles and skills to the Executor. Each tool can be switched off separately. Messenger,
+Schedule and Watchdog require configuration. For Discord, register a bot in the credential store, then run
+`pnpm --filter @pivot/host run setup messenger --package @pivot/extension-messenger` and select a server and channel.
+Use the entry ID shown in Settings if `messenger` is already taken.
+
+In Settings → Extensions, choose an enabled messenger for Schedule or Watchdog and switch the entry on. A single
+eligible channel is preselected. In a hand-edited file, put the channel before its consumers and set `settings.notify`
+to its entry ID. The supervisor requests a new process on save. An unsupervised host applies the change at next start.
+Verify that Main can call `schedule_list` and the Executor has no schedule tools. Alternate IDs append `_<id>` to each
+tool name. Disable Schedule before disabling its channel. Re-enable the same entry to use its existing schedules.
+
+## Device notifications
+
+In **Settings → Extensions**, switch on `notifications` (`@pivot/extension-notify`). The extension starts off because a person must choose where work activity may appear. Saving requests a new host process. Without a supervisor the change takes effect on the next start. Wait for that change before registering devices.
+
+- **Browser** is selected when the extension is enabled. Press **이 기기 등록** on each device and grant permission. To reverse a denial, allow notifications in site settings and register again. Use **등록 해제** before retiring a device. Switching the extension or browser channel off preserves registrations for reactivation.
+- **Mac** is off until selected. It runs on the host, even if you opened Settings on a phone. Enable notifications for the script runner in macOS System Settings and check Focus. It needs a logged-in graphical session, the host console and macOS support for the legacy `NSUserNotificationCenter`. The system `osascript` process handles activation for up to five minutes. No additional app is installed. An unavailable host or a failed delivery appears as degraded health. The OS may silence a delivered banner.
+
+Use the console over HTTPS, or localhost on the machine running Pivot. A phone must be able to reach the same HTTPS origin to follow a link. A plain HTTP LAN address does not provide the secure context required for push. On [iOS and iPadOS 16.4 or later](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/), add the site to the Home Screen, launch it there, then register from the button. On Android use a browser with [Push API](https://developer.mozilla.org/en-US/docs/Web/API/Push_API) support such as Chrome or Firefox. Private browsing, OS restrictions, or a browser without service workers, PushManager and Notifications can prevent registration. Supported push services are Google FCM, Mozilla, Apple and Windows. Internet access to the push service is required even for a private console. Register again after browser storage is cleared or a subscription expires.
+
+### Choose events
+
+Questions (including interviews), blocked work, ready Reports and failed or faulted work are on. One blocked question produces one banner. Questions open the Ticket where you can answer. Ready and failed Reports open the specific Report. A fault without a Report opens the Ticket. The banner names the event and, when available, the short Ticket number. A separate line suggests an action without exposing the question or Report text. Optional events without a Ticket open Main.
+
+Schedule deliveries, applicable updates and memory warnings start off. Schedule's `settings.notify` still names the messenger home thread. Device alerts observe successful deliveries and never create a Schedule or send a message. Update notices use the host update panel, so enable `update.check` for them. Once per minute the optional monitor checks for a new update target or host physical memory usage at or above `memoryPercent` (default 90, includes cache). Memory must fall below the threshold to rearm. `quiet` takes `HH:mm-HH:mm` in the instance time zone, for example `22:00-07:00`. The end is exclusive. Empty or equal times disable silence. Suppressed events are skipped.
+
+### Operations and verification
+
+The single enabled entry uses `trigger` for its listener lifetime and entry store, and a door-only `webhook` for same-origin device enrollment. It adds no Main or Executor tools. It needs outbound HTTPS for Web Push, and permission to run the system script runner for Mac. The entry's private VAPID key and subscriptions stay in the host database. Protect database backups as credentials. Only the application public key is returned for enrollment. Expired subscriptions (404 or 410) are removed.
+
+Activity v1 is a live feed of committed facts. Unknown versions and kinds are ignored. A persistent claim per event precedes delivery. A crash or delivery failure can lose an alert. No retry or history backfill occurs. Core suppresses repeated Report and fault commits. For live redelivery the extension keeps the last 128 event hashes per hash prefix (64 buckets) and 128 update targets separately. An older replay outside that window can alert again. Claims stay below a quarter of the entry store. Registrations may use half, and no delivery records are written without a destination. Stopping detaches the listener, cancels the monitor and stops desktop handlers. Pushes already accepted by a service may still arrive for up to five minutes.
+
+To verify, register a browser, close the tab, and have a Ticket ask a question. Open its banner, answer and open the ready banner to check the Report. Confirm one per enabled destination, no repeats after a host reopen, and no new deliveries after disabling. Check Health if a send fails. Verify on a physical phone separately from a desktop viewport check.
+
 ## Written for the job, never for its first consumer
 
 Name a contract for the work it carries (a view, a trigger, a channel, a prompt section) and give it the shape several

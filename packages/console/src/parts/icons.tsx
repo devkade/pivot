@@ -3,6 +3,9 @@
 
 const PATHS = {
   // The Ticket list: the phone's top bar.
+  bell: "M18 9a6 6 0 0 0-12 0c0 6-2 6-2 8h16c0-2-2-2-2-8M10 20a2.5 2.5 0 0 0 4 0M12 2v1",
+  browser: "M3 5h18v14H3zM3 9h18M6 7h.1M9 7h.1",
+  monitor: "M3 4h18v12H3zM12 16v4M8 20h8",
   tickets: "M4 5h16M4 12h16M4 19h10",
   // The Inbox workspace: a box with its letter slot.
   inbox: "M4 4h16v16H4zM4 13h4l2 3h4l2-3h4",
@@ -46,6 +49,10 @@ const PATHS = {
   check: "M20 6L9 17l-5-5",
   "arrow-up": "M5 12l7-7 7 7M12 19V5",
   warn: "M21.7 18l-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3zM12 9v4M12 17h.01",
+  // A waiting message's own mode: queue waits for the turn to end (a clock), steer joins it at its tool boundary (an arrow
+  // bending into a line).
+  clock: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3.5 2",
+  steer: "M4 4v6a5 5 0 0 0 5 5h11M16 11l4 4-4 4",
 } as const;
 
 export type IconName = keyof typeof PATHS;

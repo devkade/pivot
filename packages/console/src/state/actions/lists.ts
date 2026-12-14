@@ -88,19 +88,51 @@ export async function refreshAccess(ctx: Context): Promise<void> {
  * This checkout's stand against its origin (`/api/update`), re-read on a timer like the Health board. A host without the
  * check answers `unavailable`, and then there is no chip: an older Pivot is left exactly as it was.
  */
-export async function refreshUpdate(ctx: Context): Promise<void> {
+export function rememberUpdate(id?: string) {
   try {
-    const info = await ctx.client.request<UpdateInfo>("/api/update");
+    if (id) sessionStorage.setItem("pivot.update", id);
+    else sessionStorage.removeItem("pivot.update");
+  } catch { /* The host also keeps the latest request. */ }
+}
+
+const polls = new WeakSet<Context>();
+/** Reconnect to an approved request by GET only. */
+export async function refreshUpdate(ctx: Context): Promise<void> {
+  let id: string | undefined;
+  try { id = sessionStorage.getItem("pivot.update") ?? undefined; } catch { /* Storage disabled. */ }
+  try {
+    const info = await ctx.client.request<UpdateInfo>(id ? `/api/update?requestId=${encodeURIComponent(id)}` : "/api/update");
     // The shape is checked here, at the boundary: the chip maps these lists as it draws, and an answer from another
     // version must leave no chip rather than throw inside a render.
-    if (typeof info?.kind !== "string" || typeof info.checkedAt !== "number" || !Array.isArray(info.commits) || !Array.isArray(info.notes) || !Array.isArray(info.needs)) {
+    if (
+      typeof info?.kind !== "string" || typeof info.checkedAt !== "number" ||
+      typeof info.versions !== "object" || info.versions === null || Array.isArray(info.versions) ||
+      !Array.isArray(info.commits) || !Array.isArray(info.notes) || !Array.isArray(info.needs)
+    ) {
       throw new Error("no update state");
+    }
+    const request = info.request;
+    if (request && !["complete", "failed", "canceled"].includes(request.stage)) {
+      id = request.requestId;
+      rememberUpdate(id);
+    } else {
+      if (id) rememberUpdate();
+      id = undefined;
     }
     ctx.state.update = info;
   } catch {
+    if (id) return;
     // The chip goes with the answer that would have drawn it: a host that cannot say draws nothing, never a stale count.
     if (ctx.state.update === undefined) return;
     ctx.state.update = undefined;
+  } finally {
+    if (id && !polls.has(ctx)) {
+      polls.add(ctx);
+      ctx.setTimeout(() => {
+        polls.delete(ctx);
+        void refreshUpdate(ctx);
+      }, 2000);
+    }
   }
   ctx.store.emit("update");
 }

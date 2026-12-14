@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { MIGRATE_COMMAND, legacyFilesOf } from "./home-layout.ts";
 import { executorPromptFileOf, executorSkillsDirOf, pidFileOf, pivotPaths, stateDirOf, ticketWorkRoot } from "./paths.ts";
 import { readSettingsSnapshot, writeCliSettings } from "./settings-file.ts";
-import { backupDatabase, checkpointDatabase, databaseCounts } from "./storage.ts";
+import { backupDatabase, checkpointDatabase, claimHome, databaseCounts } from "./storage.ts";
 
 // Moves a home from the flat layout to the role split, in one command. There is no period in which both
 // layouts work (Q1 of .scratch/layout/decisions.md), so the old files are gone when this returns:
@@ -110,17 +110,17 @@ async function probePidFile(pidPath: string): Promise<boolean> {
   let text: string;
   try {
     text = await readFile(pidPath, "utf8");
-  } catch {
-    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ENOENT";
   }
   const pid = Number(text.trim());
-  if (!Number.isInteger(pid) || pid <= 0) return false;
+  if (!Number.isInteger(pid) || pid <= 0) return true;
   try {
     process.kill(pid, 0);
     return true;
   } catch (error) {
     // ESRCH: no such process, a crash's leftover file. EPERM: a process exists, owned by someone else; treat it as live.
-    return (error as NodeJS.ErrnoException).code === "EPERM";
+    return (error as NodeJS.ErrnoException).code !== "ESRCH";
   }
 }
 
@@ -269,7 +269,7 @@ async function migrateSettings(homeDir: string, botDir: string, deps: MigrateDep
 export async function runMigrate(deps: MigrateDeps): Promise<number> {
   const home = deps.home ?? homedir();
   const paths = pivotPaths(deps.env ?? process.env, home);
-  const { botDir, agentDir } = paths;
+  const { botDir } = paths;
   const stateDir = stateDirOf(botDir);
   const log = deps.log;
 
@@ -278,6 +278,23 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
     return 0;
   }
 
+  let release: (() => void) | undefined;
+  try {
+    release = claimHome(botDir);
+  } catch (error) {
+    deps.error(`refusing: cannot establish exclusive access to ${botDir} (${String(error)})`);
+    return 1;
+  }
+  try {
+    return await migrateExclusive(deps, paths, stateDir);
+  } finally {
+    release?.();
+  }
+}
+
+async function migrateExclusive(deps: MigrateDeps, paths: ReturnType<typeof pivotPaths>, stateDir: string): Promise<number> {
+  const { botDir, agentDir } = paths;
+  const log = deps.log;
   const pidPath = pidFileOf(stateDir);
   if (!deps.settingsOnly && (await (deps.isHostRunning ?? probePidFile)(pidPath))) {
     deps.error(`refusing: a Pivot host is running on ${paths.homeDir} (its PID file says so at ${pidPath}); stop it first`);
@@ -404,7 +421,7 @@ export async function runMigrate(deps: MigrateDeps): Promise<number> {
   }
 
   // 5. What the person has to do by hand.
-  if (paths.homeDir === join(home, ".pivot")) {
+  if (paths.homeDir === join(deps.home ?? homedir(), ".pivot")) {
     log("note  this is the default (prod) home: reinstall the LaunchAgent so its log paths follow, pnpm --filter @pivot/host run launchd install --yes");
   }
   if (await exists(join(agentDir, "work"))) {

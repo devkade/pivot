@@ -6,7 +6,7 @@
 
 import { reportBody, reportState, shortModel, thinkingLabel } from "./model.ts";
 import { isResult } from "./inbox.ts";
-import { toolSummary } from "./tools.ts";
+import { editedPath, toolSummary } from "./tools.ts";
 import type { Entry, Picture, SurfaceMessages, SurfaceUnreadable, Usage } from "./types.ts";
 
 const STEP_KINDS = new Set(["tool_call", "tool_result", "thinking"]);
@@ -163,10 +163,14 @@ function summarize(items: readonly RunItem[], elapsed: number): RunSummary {
   const errors = tools.filter((item) => item.status === "error");
   const progress = tools.filter((item) => item.tool === "progress").at(-1);
   const first = errors[0];
-  // A file counts once, whatever number of edits went into it, by the path its card names; an edit whose path the
-  // summary cannot name still counts, and an edit that failed changed nothing on disk and counts not at all.
-  const written = tools.filter((item) => EDITED.has(item.tool) && item.status !== "error");
-  const paths = new Set(written.map((item) => item.summary).filter((path) => path !== ""));
+  const paths = new Set<string>();
+  let unknownPaths = 0;
+  for (const item of tools) {
+    if (item.status !== "done" || !EDITED.has(item.tool)) continue;
+    const path = editedPath(item.args);
+    if (path === undefined) unknownPaths++;
+    else paths.add(path);
+  }
   return {
     steps: items.length,
     tools: tools.length,
@@ -175,7 +179,7 @@ function summarize(items: readonly RunItem[], elapsed: number): RunSummary {
     thoughtChars: thoughts.reduce((total, item) => total + item.text.length, 0),
     lastProgress: progress?.summary ?? "",
     error: first === undefined ? undefined : { tool: first.tool, line: firstLineOf(first.result?.text) },
-    edits: paths.size + written.filter((item) => item.summary === "").length,
+    edits: paths.size + unknownPaths,
     commands: tools.filter((item) => COMMANDS.has(item.tool)).length,
     elapsed,
   };

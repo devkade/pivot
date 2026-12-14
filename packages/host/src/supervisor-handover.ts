@@ -1,0 +1,141 @@
+// The supervisor's recovery copy, handover journal and loopback verification.
+import { randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { cp, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { get } from "node:http";
+import { join } from "node:path";
+import { ACTIVE_PAGE, digest } from "./console-page.ts";
+import type { SupervisorDeps } from "./supervisor.ts";
+
+async function request(port: number, host: number, generation: number, path: string): Promise<{ body: Buffer; api: number }> {
+  return new Promise((resolve, reject) => {
+    const req = get({ host: "127.0.0.1", port, path, agent: false, headers: { host: `127.0.0.1:${host}` }, signal: AbortSignal.timeout(5000) }, (response) => {
+      const chunks: Buffer[] = [];
+      response.on("error", reject);
+      response.on("data", (data) => chunks.push(data));
+      response.on("end", () => {
+        if (response.statusCode !== 200 || response.headers["x-pivot-generation"] !== String(generation)) reject(new Error(`wrong generation or status for ${path}`));
+        else resolve({ body: Buffer.concat(chunks), api: Number(response.headers["x-pivot-contract"]) });
+      });
+    });
+    req.on("error", reject);
+  });
+}
+
+/** Check a generation's API and the exact Console it serves through either listener. */
+export async function probeGeneration(endpoint: number, port: number, generation: number, root: string) {
+  const { body: health } = await request(endpoint, port, generation, "/api/health");
+  if (!Array.isArray(JSON.parse(health.toString()).entries)) throw new Error("invalid health reply");
+  const { body: asset } = await request(endpoint, port, generation, "/app.js");
+  if (!asset.length || !asset.equals(await readFile(join(root, "packages/console/dist/app.js")))) throw new Error("wrong Console bundle");
+}
+
+// Keep a private executable before the watcher can observe the next edit. Relative
+// workspace and pnpm links must continue to resolve inside this copy.
+async function preserve(repo: string, parent: string, version: string) {
+  const root = await mkdtemp(join(parent, "generation-"));
+  try {
+    const inputs = ["packages", "extensions", "node_modules", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"];
+    const flags = process.platform === "darwin" ? ["-cR"] : ["-R", "--reflink=auto"];
+    await promisify(execFile)("cp", [...flags, ...inputs, root], { cwd: repo });
+    await writeFile(join(root, "generation.json"), JSON.stringify({ version }), { flag: "wx" });
+    return { root, version, extensionVersion: await extensionDigest(root) };
+  } catch (error) {
+    await rm(root, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+async function extensionDigest(root: string) {
+  const sources: string[] = [];
+  for (const name of await readdir(join(root, "extensions"))) {
+    const dir = join(root, "extensions", name, "src");
+    const files = await readdir(dir, { recursive: true, withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
+      return [];
+    });
+    for (const file of files) if (file.isFile()) sources.push(join(file.parentPath, file.name));
+  }
+  const hashes = await Promise.all(sources.sort().map(async (file) => [file.slice(root.length), digest(await readFile(file))]));
+  return digest(JSON.stringify(hashes));
+}
+
+/** Preserve the current executable and verify both paths before another generation takes work. */
+export async function handoverFiles(repo: string, parent: string, version: string, port: number | undefined, checkout = repo) {
+  let previous = await preserve(repo, parent, version);
+  let source = repo;
+  let live = repo;
+  let requestId = "";
+  let saved: typeof previous | undefined;
+  let keep = false;
+  const ui = async (root: string) => port === undefined ? null : digest(await readFile(join(root, "packages/console/dist/app.js")));
+  const handover: NonNullable<SupervisorDeps["handover"]> & { close(): Promise<void> } = {
+    async close() {
+      if (!keep) await rm(previous.root, { recursive: true, force: true });
+    },
+    get backup() { return previous.root; },
+    get version() { return previous.version; },
+    async refresh(from = live) {
+      for (const dir of ["extensions", "packages/console/dist"]) {
+        if (port === undefined && dir !== "extensions") continue;
+        const path = join(previous.root, dir);
+        const temp = await mkdtemp(join(previous.root, ".refresh-"));
+        await cp(join(dir === "extensions" ? from : live, dir), temp, { recursive: true, verbatimSymlinks: true });
+        await rename(path, `${temp}.old`);
+        await rename(temp, path);
+        await rm(`${temp}.old`, { recursive: true, force: true });
+      }
+      previous.extensionVersion = await extensionDigest(previous.root);
+    },
+    async record(stage, generation, gate, failure) {
+      keep = stage !== "active" && stage !== "cancelled";
+      if (stage === "preparing") {
+        requestId = gate.requestId ?? randomUUID();
+        source = gate.source ?? checkout;
+      }
+      const target = gate.target ?? previous.version;
+      if (stage === "draining") saved = await preserve(source, parent, target);
+      if (stage === "routing" && saved && port !== undefined) {
+        const assets = "packages/console/dist";
+        await cp(join(source, assets), join(saved.root, assets), { recursive: true });
+      }
+      const candidate = stage === "routing" || stage === "active";
+      const active = candidate && saved ? saved : previous;
+      const record = {
+        requestId, target, time: Date.now(), stage, previousRoot: previous.root, candidateRoot: source,
+        generation, uiDigest: await ui(active.root), extensionVersion: active.extensionVersion,
+        uiVersion: port === undefined ? null : await readFile(join(active.root, "packages/console/dist", ACTIVE_PAGE), "utf8").catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "ENOENT") throw error;
+          return null;
+        }),
+        failure: failure ?? null,
+      };
+      const temp = join(parent, `${randomUUID()}.tmp`);
+      await writeFile(temp, JSON.stringify(record), { flag: "wx", mode: 0o600 });
+      await rename(temp, join(parent, "handover.json"));
+      if (saved && (stage === "active" || stage === "restored" || stage === "cancelled")) {
+        const retired = candidate ? previous : saved;
+        if (candidate) live = source;
+        else if (stage === "restored") live = previous.root;
+        previous = active;
+        saved = undefined;
+        await rm(retired.root, { recursive: true, force: true });
+      }
+    },
+    async compatible(privatePort, generation, [min]) {
+      if (port === undefined) return true;
+      if (!privatePort) return false;
+      const { api } = await request(privatePort, port, generation, "/app.js");
+      return min <= api;
+    },
+    async probe(privatePort, publicPath, recovery, generation) {
+      if (privatePort === null && port === undefined) return;
+      if (!privatePort || !port) throw new Error("candidate server configuration changed");
+      const endpoint = publicPath ? port : privatePort;
+      const expected = recovery ? previous.root : saved ? (publicPath ? saved.root : source) : live;
+      await probeGeneration(endpoint, port, generation, expected);
+    },
+  };
+  return handover;
+}

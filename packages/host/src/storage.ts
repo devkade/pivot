@@ -1,9 +1,11 @@
-import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { existsSync, statSync } from "node:fs";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { backup, DatabaseSync } from "node:sqlite";
 import type { Storage } from "@earendil-works/pi-durable";
+import { CURRENT_SQLITE_SCHEMA_VERSION } from "@earendil-works/pi-durable/storage/sqlite";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 
 // The one file that opens pivot.sqlite (check:deps B3'): the host's live write handle (main.ts), the read-only
@@ -12,8 +14,87 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 
 const BUSY_TIMEOUT_MS = 5_000;
 
+/** A kernel-held lock survives PID marker loss and disappears on process exit. */
+export function claimHome(botDir: string): () => void {
+  const db = new DatabaseSync(join(dirname(botDir), ".pivot-owner.sqlite"), { timeout: 0 });
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    return () => db.close();
+  } catch (error) {
+    db.close();
+    throw new Error("another process owns this Pivot home", { cause: error });
+  }
+}
+
 export function openSqliteStorage(path: string): Promise<Storage> {
   return openNodeSqliteStorage(path);
+}
+
+/** A replacement can only use the existing schema. */
+export function requireCurrentSchema(path: string): void {
+  const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_TIMEOUT_MS });
+  try {
+    const row = db.prepare("SELECT version FROM durable_schema WHERE singleton=1").get();
+    if (row?.version !== CURRENT_SQLITE_SCHEMA_VERSION) throw new Error("database schema changed, manual restart required");
+  } finally {
+    db.close();
+  }
+}
+
+/** Inspect without a Durable or Chord open, which would already apply migrations. */
+export function pendingUpgrade(path: string, telemetry = false): boolean {
+  if (!statSync(path, { throwIfNoEntry: false })) return false;
+  const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_TIMEOUT_MS });
+  try {
+    const table = telemetry ? "telemetry_schema" : "durable_schema";
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table)) {
+      const sentinel = telemetry ? "telemetry_spans" : "documents";
+      if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(sentinel)) throw new Error(`missing ${table} version`);
+      return false;
+    }
+    const row = db.prepare(`SELECT version FROM ${table} WHERE singleton=1`).get();
+    // Chord's public telemetry reader requires v2 (microsecond timestamps).
+    const expected = telemetry ? 2 : CURRENT_SQLITE_SCHEMA_VERSION;
+    if (typeof row?.version !== "number" || row.version > expected) throw new Error(`unsupported ${table} version`);
+    return row.version < expected;
+  } finally {
+    db.close();
+  }
+}
+
+/** The caller holds the home lock and publishes the recovery record only after both snapshots verify. */
+export async function backupBeforeUpgrade(pivot: string, telemetry: string, config: { path: string; root: unknown }, staging: string): Promise<void> {
+  const locks = new Map<string, DatabaseSync>();
+  try {
+    // A previous child may still be flushing telemetry. Reserve both writers while separate readers take WAL-aware
+    // snapshots, so both files describe the same instant even if a writer tries to commit between the copies.
+    const sources = [pivot, telemetry].filter((path) => statSync(path, { throwIfNoEntry: false }));
+    for (const path of sources) {
+      const db = new DatabaseSync(path, { timeout: BUSY_TIMEOUT_MS });
+      locks.set(path, db);
+      db.exec("BEGIN IMMEDIATE");
+    }
+    const settings = await readFile(config.path);
+    let root: unknown;
+    try { root = JSON.parse(settings.toString("utf8")); } catch { throw new Error("settings are no longer valid JSON"); }
+    if (!isDeepStrictEqual(root, config.root)) throw new Error("settings changed during handover");
+    const copy = join(staging, "config.json");
+    await writeFile(copy, settings, { mode: 0o600 });
+    for (const [path, source] of locks) {
+      const snapshot = join(staging, basename(path));
+      await backupDatabase(path, snapshot);
+      // SQLite can skip CHECK constraints on read-only connections. Use the reserved writer and the private copy.
+      const saved = new DatabaseSync(snapshot);
+      try {
+        if (!isDeepStrictEqual(checkedCounts(source, path), checkedCounts(saved, snapshot))) throw new Error(`row counts differ for ${basename(path)}`);
+      } finally {
+        saved.close();
+      }
+    }
+    if (!settings.equals(await readFile(copy)) || !settings.equals(await readFile(config.path))) throw new Error("settings changed during backup");
+  } finally {
+    for (const db of locks.values()) db.close();
+  }
 }
 
 // Reads the database through a read-only connection and copies a consistent snapshot of it into a private temp
@@ -71,19 +152,23 @@ export async function backupDatabase(source: string, destination: string): Promi
 export function databaseCounts(path: string): Record<string, number> {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
-    const integrity = db.prepare("pragma integrity_check").get() as Record<string, unknown>;
-    const verdict = Object.values(integrity)[0];
-    if (verdict !== "ok") throw new Error(`${path}: integrity_check said ${String(verdict)}`);
-    const tables = db.prepare("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name").all() as { name: string }[];
-    const counts: Record<string, number> = {};
-    for (const { name } of tables) {
-      const row = db.prepare(`select count(*) as n from "${name.replace(/"/g, '""')}"`).get() as { n: number };
-      counts[name] = Number(row.n);
-    }
-    return counts;
+    return checkedCounts(db, path);
   } finally {
     db.close();
   }
+}
+
+function checkedCounts(db: DatabaseSync, path: string): Record<string, number> {
+  const integrity = db.prepare("pragma integrity_check").get() as Record<string, unknown>;
+  const verdict = Object.values(integrity)[0];
+  if (verdict !== "ok") throw new Error(`${path}: integrity_check said ${String(verdict)}`);
+  const tables = db.prepare("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name").all() as { name: string }[];
+  const counts: Record<string, number> = {};
+  for (const { name } of tables) {
+    const row = db.prepare(`select count(*) as n from "${name.replace(/"/g, '""')}"`).get() as { n: number };
+    counts[name] = Number(row.n);
+  }
+  return counts;
 }
 
 // Rows of one query against a consistent copy of another of the instance's databases (telemetry.sqlite, for `usage`),

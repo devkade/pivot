@@ -244,7 +244,8 @@ export function executorContractCases(makeAdapter: MakeExecutorAdapter): readonl
       run: () =>
         inAdapter(makeAdapter, async (adapter, context, reports) => {
           const { extension } = adapter;
-          // A conversation executor steers into the running turn on purpose (whenBusy "steer"), so this is the pane's rule.
+          // A conversation executor may join the running turn: whether it does is the person's `input.mode`, handed to it as
+          // `Delivery.whenBusy`, so ordering a delivery behind a run is the pane's rule alone.
           if (extension.agentProfile !== undefined) return;
           const gate = deferred();
           // Regression for #75: two distinct deliveries must not collapse into one pending run.

@@ -8,7 +8,7 @@ import { TicketRecordDoc, TicketStateDoc } from "./docs.ts";
 import { createNextPeriod } from "./period.ts";
 import { CoreError } from "./errors.ts";
 import { retryFaultText, retrySwitchText, retryText, withImageTrace } from "./messages.ts";
-import { isOverflow } from "./overflow.ts";
+import { modelFailure } from "./overflow.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { extensionStop } from "./stop.ts";
 import { endedOf, findTicketIn, inputOf, laneIn, resultOf } from "./ticket-lookup.ts";
@@ -54,7 +54,7 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
             const lane = switching ? null : previousLane;
             // A conversation the provider refused for size cannot be sent again as it stands; the new period compacts it
             // first (ticket-task.ts), which is why an overflowing retry keeps its lane instead of starting a fresh one.
-            const overflowed = lane === null ? false : isOverflow((await tx.doc(LiveDoc, lane as ConversationId)).runFailure?.detail);
+            const overflowed = lane !== null && modelFailure((await tx.doc(LiveDoc, lane as ConversationId)).runFailure?.detail) === "overflow";
             const result = resultOf(latest);
             const resume = previous.resume ?? previous.retry?.resume;
             const text = switching ? retrySwitchText(withImageTrace(previous.brief, previous.images), result?.text) : ended === "failed" ? retryText(result) : retryFaultText();

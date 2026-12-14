@@ -5,6 +5,7 @@ import { inputText, profilePrompt, type ExecutorConversation, type Report, type 
 import fc from "fast-check";
 import { BUILTIN_EXTENSION_NAME, createBuiltinExecutor } from "../src/builtin-executor.ts";
 import { CONTINUE_TEXT, MAX_CONTINUES, NUDGE_TEXT, RESUME_AFTER_MINUTES } from "../src/builtin-self-check.ts";
+import { modelFailure } from "../src/overflow.ts";
 import { makeBuiltinAdapter } from "./builtin-adapter.ts";
 
 function harness(options: { readonly jobRunning?: boolean; readonly waits?: number[]; readonly holdSleep?: boolean } = {}) {
@@ -254,6 +255,13 @@ test("the continue budget is bounded: after MAX_CONTINUES cut-off runs the Ticke
 });
 
 const OVERFLOW = "The request exceeds the model's context window.";
+test("a request too large for the provider needs compaction even when the relay suggests a retry", () => {
+  assert.equal(modelFailure("400 decoded body exceeds 50331648 bytes"), "overflow");
+  assert.equal(modelFailure("upstream_error: upstream SSE stream failed"), "transient");
+  assert.equal(modelFailure("503 Service Unavailable: The request exceeds the model's context window."), "overflow");
+  assert.equal(modelFailure("invalid API key"), "other");
+});
+
 const RATE_LIMIT = "429 Too many requests, please retry later";
 
 // #341: a provider refusing a conversation that no longer fits got the same prompt again 25 times in two minutes. A

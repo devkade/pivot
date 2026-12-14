@@ -5,7 +5,7 @@ import { watchdogEventLogger } from "./log.ts";
 import { createWatchdog } from "./watchdog.ts";
 
 const positive = (description: string, fallback: number) =>
-  opt(int({ minimum: 1, description: `${description} Default ${fallback}.` }));
+  opt(int({ minimum: 1, default: fallback, description: `${description} Default ${fallback}.` }));
 
 export const watchdogSettings = obj({
   notify: str({ minLength: 1, description: "Entry id of the messenger whose home thread receives the Watchdog's notices." }),

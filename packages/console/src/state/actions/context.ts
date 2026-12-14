@@ -1,6 +1,7 @@
 // What every action group shares: the store, the client, where drafts and choices are kept, and the bookkeeping of the
 // follows and of the list's reads.
 
+import { draftStorage } from "./saved.ts";
 import { buildOfModuleUrl } from "./running-build.ts";
 import type { Client } from "../client.ts";
 import { type State, type Store, viewKey } from "../store.ts";
@@ -10,7 +11,8 @@ export interface ActionDeps {
   readonly store: Store;
   /** The only way out to the server (`client.ts`). */
   readonly client: Client;
-  /** Keeps drafts and choices between visits (a `localStorage`). */
+  /** Text shares the tab lifetime of held pastes. */
+  readonly drafts?: ActionDeps["storage"];
   readonly storage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   /** Schedules a follow's retry. */
   readonly setTimeout: (callback: () => void, ms: number) => unknown;
@@ -21,7 +23,7 @@ export interface ActionDeps {
   /** Puts text on the clipboard (/copy); absent, there is none to write to. */
   readonly copy?: (text: string) => Promise<void>;
   /** Loads the page again on new code; absent (a test), the page never reloads itself. */
-  readonly reload?: () => void;
+  readonly reload?: (version?: string) => boolean | void;
   /** The build this module belongs to (the host names it on the page's bundle); a test that needs one gives it. */
   readonly runningBuild?: () => string | undefined;
 }
@@ -36,17 +38,19 @@ export interface Holder {
 export interface Context {
   readonly store: Store;
   readonly state: State;
+  readonly recalling: Map<string, { count: number; bytes: number }>;
   readonly client: Client;
   readonly storage: ActionDeps["storage"];
+  readonly drafts: ActionDeps["storage"];
   readonly setTimeout: ActionDeps["setTimeout"];
   readonly randomId: () => string;
   readonly now: () => number;
   readonly copy: (text: string) => Promise<void>;
-  readonly reload: () => void;
+  readonly reload: (version?: string) => boolean | void;
   readonly runningBuild: () => string | undefined;
   // The served page's build id (`build.ts`): the first read records the one this page booted with, and a changed one
   // reloads once it held for a second read.
-  readonly build: { seen: string | undefined; pending: string | undefined };
+  readonly build: { seen: string | undefined; pending: string | undefined; navigating?: boolean };
   // keyed by viewKey: { count, holder } for each conversation followed now.
   readonly follows: Map<string, { count: number; holder: Holder }>;
   // Each read of the list starts over; only the newest one started is applied.
@@ -57,8 +61,10 @@ export function createContext(deps: ActionDeps): Context {
   return {
     store: deps.store,
     state: deps.store.state,
+    recalling: new Map(),
     client: deps.client,
     storage: deps.storage,
+    drafts: draftStorage(deps.drafts ?? deps.storage, deps.store.state.unsavedDrafts),
     setTimeout: deps.setTimeout,
     randomId: deps.randomId,
     now: deps.now ?? (() => Date.now()),

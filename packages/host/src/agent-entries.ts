@@ -12,17 +12,34 @@ interface DefaultAgentEntry {
   readonly settings: unknown;
 }
 
-// The entries a deployment has unless its settings file says otherwise. Each is a package the host imports by its
-// specifier, exactly as it imports a configured one; the host never imports an extension package by name.
-// Each coding tool has its own entry, so `enabled: false` switches off that tool alone. An entry's id names its tool.
-export const DEFAULT_AGENT_ENTRIES: Readonly<Record<string, DefaultAgentEntry>> = {
+/** The host's allowlist. Entries with settings run by default, those with setup require explicit activation. */
+export const BUNDLED_ENTRIES = {
   "tool-bash": { package: "@pivot/coding-tools", settings: { scope: "both" } },
   "tool-read": { package: "@pivot/coding-tools", settings: { scope: "both" } },
   "tool-write": { package: "@pivot/coding-tools", settings: { scope: "both" } },
   "tool-edit": { package: "@pivot/coding-tools", settings: { scope: "both" } },
   "tool-codemode": { package: "@pivot/coding-tools", settings: { scope: "both" } },
   skills: { package: "@pivot/agent-skills", settings: {} },
-};
+  "reply-policy": { package: "@pivot/reply-policy", settings: {} },
+  messenger: { package: "@pivot/extension-messenger", setup: "messenger" },
+  schedule: { package: "@pivot/extension-schedule", setup: "notify" },
+  watchdog: { package: "@pivot/extension-watchdog", setup: "notify" },
+  notifications: { package: "@pivot/extension-notify", setup: "notifications" },
+} as const;
+
+// Each coding tool has its own entry so disabling one leaves the others untouched.
+export const DEFAULT_AGENT_ENTRIES: Readonly<Record<string, DefaultAgentEntry>> = Object.fromEntries(
+  Object.entries(BUNDLED_ENTRIES).flatMap(([id, entry]) => "settings" in entry ? [[id, entry]] : []),
+);
+
+/** Resolve aliases from the loader's directory without executing package code. */
+export function packageIdentity(specifier: string): string {
+  try {
+    return import.meta.resolve(specifier);
+  } catch {
+    return specifier;
+  }
+}
 
 type ConfiguredEntries = Readonly<Record<string, { readonly package: string; readonly settings: unknown }>>;
 
@@ -30,7 +47,13 @@ type ConfiguredEntries = Readonly<Record<string, { readonly package: string; rea
 export function withDefaultAgentEntries<T extends ConfiguredEntries>(extensions: T): T {
   const merged: Record<string, { readonly package: string; readonly settings: unknown }> = { ...extensions };
   for (const [entryId, entry] of Object.entries(DEFAULT_AGENT_ENTRIES)) {
-    if (merged[entryId] === undefined) merged[entryId] = entry;
+    if (Object.hasOwn(merged, entryId)) continue;
+    // A named skill bundle or a tool selected explicitly already owns that default, even when switched off.
+    const alias = Object.values(extensions).some((configured) => {
+      if (packageIdentity(configured.package) !== packageIdentity(entry.package)) return false;
+      return !entryId.startsWith("tool-") || (configured.settings as { tool?: unknown } | null)?.tool === entryId.slice("tool-".length);
+    });
+    if (!alias) merged[entryId] = entry;
   }
   return merged as T;
 }

@@ -1,12 +1,20 @@
 import { execFile, fork } from "node:child_process";
-import { existsSync, readFileSync, watch } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, watch, type FSWatcher } from "node:fs";
+import { cp, rm } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildPage, discardPage, publishPage, stagePage } from "./console-page.ts";
+import { activateDev, savedRoot } from "./update/activate.ts";
+import { failed, finished, readRequest, saveRequest } from "./update/request.ts";
+import { gitIn } from "./panels/update-check.ts";
+import { discard, owned, registerWatcher, stageRoot, withLease } from "./update/journal.ts";
+import { pageApi } from "./console-page.ts";
+import { checkCandidate, checkPage, checkRange, loadCandidate, publishVerified, verifiedPage } from "./update/stage.ts";
+import { installOwedNow } from "./update/plan.ts";
 import { logRotationOf, rotateLog } from "./log-rotate.ts";
-import { CONFIG_PATH, LOG_DIR, SUPERVISOR_PAUSE_PATH } from "./paths.ts";
+import { CONFIG_PATH, LOG_DIR, SUPERVISOR_PAUSE_PATH, UPDATE_HOLD_PATH } from "./paths.ts";
 import { createPortProxy, type PortProxy } from "./proxy.ts";
 import type { ChildProcess } from "./supervisor-child.ts";
+import { handoverFiles } from "./supervisor-handover.ts";
 import { createSupervisor } from "./supervisor.ts";
 import { isChildMessage, PROCESS_START_ENV, type ProcessStart } from "./supervisor-protocol.ts";
 import { logStamp } from "./log-stamp.ts";
@@ -14,15 +22,15 @@ import { keepTailnet, publicPortOf, TAILNET_ENV, tailnetSettingsOf, type Tailnet
 
 // What launchd (and `pnpm start`) runs: the supervisor around main.ts. See supervisor.ts for what it does.
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
-const MAIN = fileURLToPath(new URL("./main.ts", import.meta.url));
-const PAGE_DIR = join(REPO, "packages/console/dist");
+
+const git = gitIn(REPO);
 const installed = existsSync(join(REPO, "pivot-release.json"));
 
 const stamp = (line: string): string => `${logStamp()} ${line}`;
 
-function run(command: string, args: readonly string[]): Promise<{ ok: boolean; output: string }> {
+function run(cwd: string, args: readonly string[]): Promise<{ ok: boolean; output: string }> {
   return new Promise((resolve) => {
-    execFile(command, [...args], { cwd: REPO, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) =>
+    execFile(process.execPath, [...args], { cwd, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) =>
       resolve({ ok: error === null, output: `${stdout}${stderr}` }),
     );
   });
@@ -55,6 +63,7 @@ const settings = serverSettings(CONFIG_FILE);
 function restartOnlySettingsChanged(): string[] {
   const now = serverSettings(CONFIG_FILE);
   const changed: string[] = [];
+  if (now.enabled !== settings.enabled) changed.push("server.enabled");
   if (now.port !== settings.port) changed.push("server.port");
   if (now.maxPending !== settings.maxPending) changed.push("server.maxPending");
   if (now.tailscale.enabled !== settings.tailscale.enabled) changed.push("server.tailscale.enabled");
@@ -104,14 +113,22 @@ const tailnet: TailnetKeeper | undefined =
         onReady: () => supervisor.requestSwap("the tailnet is up"),
       });
 
-function spawnMain(start: ProcessStart): ChildProcess {
+let files: Awaited<ReturnType<typeof handoverFiles>> | undefined;
+const staging = installed ? undefined : await stageRoot(UPDATE_HOLD_PATH);
+let liveRoot = staging ? await savedRoot(staging, REPO) : REPO;
+function spawnMain(start: ProcessStart, recovery = false, source?: string): ChildProcess {
   // The public port is the supervisor's; a generation binds a loopback port of its own that only the proxy connects to.
-  const child = fork(MAIN, [], {
-    cwd: REPO,
+  const backup = recovery ? files?.backup : undefined;
+  const cwd = backup ?? source ?? (start.cause === "swap" ? REPO : liveRoot);
+  const child = fork(join(cwd, "packages/host/src/main.ts"), [], {
+    cwd,
     stdio: ["ignore", "inherit", "inherit", "ipc"],
     env: {
       ...process.env,
       [PROCESS_START_ENV]: JSON.stringify(start),
+      PIVOT_SUPERVISOR_PROTOCOL: "1",
+      ...(backup && { PIVOT_RECOVERY_ROOT: backup }),
+      ...(staging && files && { PIVOT_DEV_CHECKOUT: REPO }),
       ...(proxy === undefined
         ? {}
         : {
@@ -135,48 +152,195 @@ function spawnMain(start: ProcessStart): ChildProcess {
   };
 }
 
-// What a change must pass before the running process is swapped. In a checkout the page is built beside `dist/` and
-// published only after the config check, so a change that fails any step leaves the page a person has open as it was.
-async function gate(): Promise<{ ok: boolean; output: string }> {
-  let staged: string | undefined;
+const paused = () => existsSync(SUPERVISOR_PAUSE_PATH) || existsSync(UPDATE_HOLD_PATH);
+const exclusive = installed ? undefined : await registerWatcher(git);
+const ownChanges = new Map<string, string>();
+let merging: Promise<string> | undefined;
+const head = async () => (await git("rev-parse", "HEAD")).trim();
+
+async function checks(repo: string) {
   if (!installed) {
-    const types = await run(process.execPath, [join(REPO, "node_modules/typescript/bin/tsc"), "-p", "tsconfig.json"]);
-    if (!types.ok) return { ok: false, output: `type check failed:\n${types.output}` };
-    const pageTypes = await run(process.execPath, [join(REPO, "node_modules/typescript/bin/tsc"), "-p", "packages/console/tsconfig.json"]);
-    if (!pageTypes.ok) return { ok: false, output: `console type check failed:\n${pageTypes.output}` };
-    const built = await stagePage(REPO);
-    if (!built.ok || built.dir === undefined) return { ok: false, output: `console build failed:\n${built.output}` };
-    staged = built.dir;
-  }
-  const config = await run(process.execPath, [join(REPO, "packages/host/src/cli/check-config-cli.ts")]);
-  if (!config.ok) {
-    if (staged !== undefined) await discardPage(staged);
-    return { ok: false, output: `check-config failed:\n${config.output}` };
-  }
-  if (staged !== undefined) {
-    try {
-      await publishPage(staged, PAGE_DIR);
-    } catch (error) {
-      return { ok: false, output: `console page could not be published: ${error instanceof Error ? error.message : String(error)}` };
+    for (const project of ["tsconfig.json", "packages/console/tsconfig.json"]) {
+      const types = await run(repo, [join(repo, "node_modules/typescript/bin/tsc"), "-p", project]);
+      if (!types.ok) return { ok: false, output: `type check failed (${project}):\n${types.output}` };
     }
   }
-  return { ok: true, output: "" };
+  const config = await run(repo, [join(repo, "packages/host/src/cli/check-config-cli.ts")]);
+  return config.ok ? { ok: true, output: "" } : { ok: false, output: `check-config failed:\n${config.output}` };
+}
+
+async function gate(build = true, reason = "") {
+  let cleanup: (() => Promise<void>) | undefined;
+  try {
+    if (installed) return await checks(REPO);
+    const root = await stageRoot(UPDATE_HOLD_PATH);
+    const request = /^update (\S+) ([a-f0-9]{64})$/.exec(reason);
+    const job = request?.[1] && request[2] ? await loadCandidate(root, request[1], request[2]) : undefined;
+    if (job) cleanup = () => discard(root, job.id).catch((error) => console.error(stamp(String(error))));
+    const source = job ? await checkCandidate(root, job) : REPO;
+    const target = job?.target ?? await head();
+    const result = await checks(job?.install === "unchanged" ? REPO : source);
+    if (!result.ok) {
+      await cleanup?.();
+      return result;
+    }
+    const page = job ? job.page : build ? await verifiedPage(root, REPO, target) : undefined;
+    const api = page && pageApi(readFileSync(join(await checkPage(root, source, target, page), "index.html"), "utf8"));
+    if (job) {
+      await withLease(git, Date.now, async (check) => {
+        await checkCandidate(root, job);
+        await checkRange(git, job);
+        await exclusive?.();
+        if (await installOwedNow(REPO)) throw new Error("checkout dependencies changed");
+        const files = await git("diff", "--name-only", "--no-renames", "-z", job.base, target);
+        await check();
+        if (paused()) throw new Error("checkout paused");
+        for (const file of files.split("\0")) if (file) ownChanges.set(file, target);
+        if (job.base !== target) {
+          merging = git("merge", "--ff-only", target);
+          try {
+            await merging;
+          } finally {
+            merging = undefined;
+          }
+        }
+      });
+    }
+    return {
+      ok: true, output: "", target, ...(api && { api }), ...(job && { requestId: job.id }),
+      ...(cleanup && { discard: cleanup }),
+      async publish(stillCurrent: () => boolean, replacing?: boolean) {
+        await withLease(git, Date.now, async (assertOwner) => {
+          const check = async () => {
+            if (job) {
+              await owned(root, job.id);
+              await checkRange(git, { ...job, base: target });
+            }
+            await assertOwner();
+            if (target !== await head() || paused() || !stillCurrent()) throw new Error("checkout changed or paused");
+          };
+          if (page) await publishVerified(root, REPO, target, page, check, replacing ? REPO : liveRoot);
+          else {
+            await check();
+            if (replacing && liveRoot !== REPO) await cp(join(liveRoot, "packages/console/dist"), join(REPO, "packages/console/dist"), { recursive: true });
+          }
+        });
+      },
+    };
+  } catch (error) {
+    await cleanup?.();
+    return { ok: false, output: String(error) };
+  }
 }
 
 const supervisor = createSupervisor({
   spawn: spawnMain,
+  ...(staging && exclusive && { devUpdate: activateDev({
+    root: staging, git, checks, paused, exclusive, live: () => liveRoot,
+    activated(source) { liveRoot = source; },
+    async advance(paths, target) {
+      for (const path of paths) ownChanges.set(path, target);
+      merging = git("merge", "--ff-only", target);
+      try { await merging; } finally { merging = undefined; }
+    },
+  }) }),
+  ...(installed ? {} : { handover: {
+    get backup() { return files?.backup ?? UPDATE_HOLD_PATH; },
+    get version() { return files?.version ?? ""; },
+    async refresh(source) {
+      try {
+        await files?.refresh?.(source ?? REPO);
+      } catch (error) {
+        files = undefined;
+        throw error;
+      }
+    },
+    async record(...args) {
+      if (!files) throw new Error("no saved generation");
+      const previous = files.backup;
+      await files.record(...args);
+      if (args[0] === "restored") liveRoot = files.backup;
+      if (args[0] === "active" && !args[2].source && staging && previous !== files.backup) {
+        liveRoot = REPO;
+        await rm(join(staging, "active"), { force: true });
+      }
+    },
+    async compatible(...args) {
+      if (!files?.compatible) throw new Error("no saved generation");
+      return files.compatible(...args);
+    },
+    async probe(...args) {
+      if (!files) throw new Error("no saved generation");
+      await files.probe(...args);
+    },
+  } }),
   ...(proxy === undefined ? {} : { proxy }),
   gate,
-  paused: () => existsSync(SUPERVISOR_PAUSE_PATH),
+  ...(installed ? {} : { installOwed: () => installOwedNow(REPO) }),
+  // Two markers mean the same thing here: a deploy holds the tree, or an installed update waits for the person's restart.
+  paused,
   restartOnlySettingsChanged,
   delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref()),
   log: (line) => console.log(stamp(line)),
   logError: (line) => console.error(stamp(line)),
 });
 
+function changed(path: string) {
+  const target = ownChanges.get(path);
+  if (!target) supervisor.changed(path);
+  else void Promise.resolve(merging).then(() => Promise.all([head(), git("status", "--porcelain", "--", path)])).then(([current, status]) => {
+    if (current !== target || status) {
+      ownChanges.delete(path);
+      supervisor.changed(path);
+    }
+  }, () => supervisor.changed(path));
+}
+
+// On macOS a recursive directory watch can report replacements but miss writes to an existing
+// inode. Watch Console inputs directly too. A replacement rebinds the watch to the new inode.
+const inputs = new Map<string, { watcher: FSWatcher; inode: number; modified: number }>();
+function consoleInput(path: string): boolean {
+  const file = join(REPO, path);
+  const previous = inputs.get(path);
+  const stat = lstatSync(file, { throwIfNoEntry: false });
+  if (previous && stat?.ino === previous.inode) {
+    if (previous.modified === stat.mtimeMs) return false;
+    previous.modified = stat.mtimeMs;
+    return true;
+  }
+  previous?.watcher.close();
+  inputs.delete(path);
+  if (stat?.isFile()) {
+    const watcher = watch(file, () => observe(path));
+    inputs.set(path, { watcher, inode: stat.ino, modified: stat.mtimeMs });
+    watcher.on("error", () => {
+      if (inputs.get(path)?.watcher === watcher) inputs.delete(path);
+      watcher.close();
+    });
+  }
+  return true;
+}
+
+const direct = !installed && process.platform === "darwin";
+function observe(path: string, initial = false) {
+  if (direct && /^packages\/console\/(src\/|public\/|index\.html$|vite\.config\.ts$)/.test(path)) {
+    try {
+      if (!consoleInput(path)) return;
+    } catch (error) {
+      console.error(stamp(`pivot-supervisor: cannot watch ${path} directly (${String(error)})`));
+    }
+  }
+  if (!initial) changed(path);
+}
 const watcher = installed ? undefined : watch(REPO, { recursive: true }, (_event, file) => {
-  if (file) supervisor.changed(relative(REPO, join(REPO, file.toString())).split(sep).join("/"));
+  if (file) observe(relative(REPO, join(REPO, file.toString())).split(sep).join("/"));
 });
+if (direct) {
+  for (const dir of ["packages/console/src", "packages/console/public"]) {
+    if (existsSync(join(REPO, dir))) for (const name of readdirSync(join(REPO, dir), { recursive: true })) observe(`${dir}/${name}`, true);
+  }
+  for (const name of ["index.html", "vite.config.ts"]) observe(`packages/console/${name}`, true);
+}
 watcher?.on("error", (error) => console.error(stamp(`pivot-supervisor: the file watcher failed (${error.name}); changes are no longer applied`)));
 
 let stopping = false;
@@ -185,9 +349,11 @@ async function shutdown(signal: string): Promise<void> {
   stopping = true;
   console.log(stamp(`pivot-supervisor: ${signal}, closing`));
   watcher?.close();
+  for (const input of inputs.values()) input.watcher.close();
   await supervisor.stop();
   await tailnet?.close();
   await proxy?.close();
+  await files?.close().catch((error) => console.error(stamp(String(error))));
   process.exit(0);
 }
 stopNow = (signal) => void shutdown(signal);
@@ -219,8 +385,25 @@ process.on("SIGHUP", () => supervisor.signal("SIGHUP"));
 if (stopRequested !== undefined) void shutdown(stopRequested);
 else {
   if (!installed) {
-    const built = await buildPage(REPO);
-    if (!built.ok) console.error(stamp(`pivot-supervisor: the console page did not build; the page will not load until it does\n${built.output.trim()}`));
+    try {
+      const root = await stageRoot(UPDATE_HOLD_PATH);
+      const request = await readRequest(root);
+      if (request && !finished(request)) await saveRequest(root, failed(request, "재시작으로 중단 · 다시 확인하세요"));
+      const target = (await gitIn(liveRoot)("rev-parse", "HEAD")).trim();
+      const page = await verifiedPage(root, liveRoot, target);
+      await publishVerified(root, liveRoot, target, page, async () => {
+        if (target !== (await gitIn(liveRoot)("rev-parse", "HEAD")).trim()) throw new Error("checkout changed during startup");
+      });
+    } catch (error) {
+      console.error(stamp(`pivot-supervisor: the console page did not build: ${String(error)}`));
+    }
   }
-  supervisor.start();
+  if (!installed && !stopping) {
+    try {
+      files = await handoverFiles(liveRoot, await stageRoot(UPDATE_HOLD_PATH), (await gitIn(liveRoot)("rev-parse", "HEAD")).trim(), proxy?.port, REPO);
+    } catch (error) {
+      console.error(stamp(`pivot-supervisor: handover disabled, cannot preserve the running tree: ${String(error)}`));
+    }
+  }
+  if (!stopping) supervisor.start();
 }

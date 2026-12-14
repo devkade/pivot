@@ -9,6 +9,7 @@ import { CoreError } from "./errors.ts";
 import { executorContextFor } from "./executor-context.ts";
 import { replyMessageId, threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { executorInput } from "./executor-images.ts";
+import { modeFor, whenBusyOf } from "./input-mode.ts";
 import { type DeliveryContext, type ResumedAfter, answerText, deliveryText, openQuestionsLine, resumeText } from "./messages.ts";
 import { deliverReceipt } from "./outbox.ts";
 import { createNextPeriod } from "./period.ts";
@@ -117,7 +118,7 @@ export async function driveDeliveries(rt: Runtime, ticketId: string, period?: Ta
   const state = await rt.harness.snapshot(TicketStateDoc, open.taskId as TaskId, CTX);
   if (state?.stopping === true || state?.holdsSession === false) return;
   const ledger = state?.deliveries ?? [];
-  const pending = ledger.filter((entry) => !rt.driven.has(`${open.taskId}:${entry.key}`));
+  const pending = ledger.filter((entry) => !entry.cancelled && !rt.driven.has(`${open.taskId}:${entry.key}`));
   // A pending entry reaches the Executor from wherever it is, and two paths deliver one: the caller that just recorded it,
   // and Recovery replaying a delivery a crash left. Both come through here, so the place is tried once before any of them,
   // never per caller. The failure line sends the Executor to a `blocked` Report, which keeps the period open and so keeps
@@ -132,7 +133,10 @@ export async function driveDeliveries(rt: Runtime, ticketId: string, period?: Ta
         if (!executor) throw new CoreError("unavailable", `deliver: the Executor "${rt.executors.idOf(open.input)}" of this Ticket is not available; the delivery waits until it is back`);
         const lane = (open.lane ?? undefined) as ConversationId | undefined;
         const content = entry.images?.length ? await executorInput(rt, open.input, entry.text, entry.images, lane) : entry.text;
-        await executor.extension.deliver(ticketId, content, executorContextFor(rt, open.input, lane), { key: entry.key });
+        await executor.extension.deliver(ticketId, content, executorContextFor(rt, open.input, lane), {
+          key: entry.key,
+          ...(entry.whenBusy === undefined ? {} : { whenBusy: entry.whenBusy }),
+        });
       } catch (error) {
         rt.reportExtension(error);
         await noticeHandoffFailure(rt, ticketId, entry);
@@ -298,6 +302,9 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
               ...(trigger.images?.length ? { images: trigger.images.map((image) => ({ ...image })) } : {}),
               at: now,
               ...(answered === undefined ? {} : { answers: [...answered] }),
+              // The person's own message: this message's choice or `input.mode` as it stands now, read here so a crash's
+              // re-drive repeats it.
+              whenBusy: whenBusyOf(modeFor(input.inputMode, rt.options.inputMode)),
               ...record,
             });
             kind = "live";

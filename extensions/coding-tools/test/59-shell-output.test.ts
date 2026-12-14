@@ -45,6 +45,14 @@ async function shell(t: TestContext, options: { now?: () => number; backgroundSe
   };
 }
 
+test("a silent signal exit keeps the captured output empty for structured callers", async (t) => {
+  const { run } = await shell(t);
+  const result = await run({ command: "kill -TERM $$" });
+  assert.equal(result.isError, true);
+  assert.deepEqual(result.output, [{ type: "text", text: "(no output, exit 143)" }]);
+  assert.deepEqual(result.structuredOutput, { output: "", truncated: false, exitCode: 143 });
+});
+
 test("the runner bounds a burst in a poll, reports truncation, and lets the command finish", async (t) => {
   const { chunks, jobsDir, run } = await shell(t);
   const result = await run({ command: burst });

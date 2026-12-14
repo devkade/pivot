@@ -114,6 +114,22 @@ test("a request the departing generation took and closed unanswered reaches the 
   assert.equal(answered.body, "served by generation 2", "the request was sent again to the generation that holds the port now");
 });
 
+test("a write lost after acceptance returns retryable downtime without replaying it", async () => {
+  const proxy = await proxyOn();
+  const taken = Promise.withResolvers<Socket>();
+  const departing = createServer((socket) => socket.once("data", () => taken.resolve(socket)));
+  const port = await new Promise<number>((resolve) => departing.listen(0, "127.0.0.1", () => resolve((departing.address() as { port: number }).port)));
+  proxy.activate(port);
+  const answer = fetch(`http://127.0.0.1:${proxy.port}/api/say`, { method: "POST", body: "one" });
+  const socket = await taken.promise;
+  proxy.hold();
+  departing.close();
+  socket.end();
+  const next = await generation("generation 2");
+  proxy.activate(next.port);
+  assert.equal((await answer).status, 503);
+});
+
 test("a dead generation's held request is answered rather than dropped", async () => {
   const proxy = await proxyOn();
   const gone = await generation("generation 1");

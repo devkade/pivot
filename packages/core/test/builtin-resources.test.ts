@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { deflateSync } from "node:zlib";
 import type { Message } from "@earendil-works/pi-ai";
-import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
+import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
 import { DEFAULT_IMAGE_LIMITS } from "@earendil-works/pi-durable/tools";
 import { ticketIdOf } from "../src/ids.ts";
 import { createBuiltinExecutor } from "../src/builtin-executor.ts";
@@ -135,7 +135,7 @@ function recording(route: (index: number, last: { readonly role: string; readonl
 }
 
 // The processor `read` uses is the one the host hands every entry (`executors.builtin.images`): a fake one here, so the
-// test proves the hand-over and the result, not how fast Photon is on a loaded machine (#298).
+// test proves the hand-over and the result, not how fast the decoder is on a loaded machine (#298).
 test("read hands a large image to the host's processor, and the result carries what it returned", OPTIONS, async () => {
   await inTempDir(async (dir) => {
     const png = join(dir, "screenshot.png");
@@ -173,13 +173,10 @@ test("read hands a large image to the host's processor, and the result carries w
   });
 });
 
-// Photon itself, on the same 2100x2100 PNG: under the default limits it comes back as one image within them. Measured on
-// a 10-core host (#298): 1-3 s at load 11-14, 13-35 s at load 20-35, 41 s at load 44, so the budget is two minutes, not
-// the Ticket's 10 s.
-test("Photon fits the large PNG within the default limits", { timeout: 120_000 }, async () => {
-  const images = await createNodePhotonImages();
+test("Pi Images fits the large PNG within the default limits", { timeout: 120_000 }, async () => {
+  const images = await createNodePiImages();
   const result = await images.prepare(new Uint8Array(largePng(2100, 2100)), "image/png", DEFAULT_IMAGE_LIMITS);
-  assert.ok(result !== undefined, "Photon prepared it");
+  assert.ok(result !== undefined, "Pi Images prepared it");
   assert.deepEqual(result.resized?.from, { width: 2100, height: 2100 });
   assert.ok(result.resized !== undefined && result.resized.to.width <= DEFAULT_IMAGE_LIMITS.maxWidth && result.resized.to.height <= DEFAULT_IMAGE_LIMITS.maxHeight);
   assert.ok(result.data.length <= DEFAULT_IMAGE_LIMITS.maxBytes);

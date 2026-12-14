@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -8,9 +8,11 @@ import type { Models } from "@earendil-works/pi-ai";
 import { CoreError, type ConsoleCore } from "@pivot/core";
 import { entryId, threadKey, verifyHmac, type WebhookAPI, type WebhookTrigger } from "@pivot/extension-api";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { probeGeneration } from "../src/supervisor-handover.ts";
 import { startPivotHost } from "../src/assemble.ts";
 import { startHostServer, type HostServer, type HostServerOptions } from "../src/server/index.ts";
 import { EntryChangeError } from "../src/panels/entries-panel.ts";
+import { InputChangeError } from "../src/panels/input-panel.ts";
 import { ModelChangeError } from "../src/panels/models-panel.ts";
 import { updateOff, type UpdateState } from "../src/panels/update-check.ts";
 import { fauxModels, loopback, say, scripted, send } from "./kit.ts";
@@ -61,6 +63,10 @@ function fakeCore(): ConsoleCore {
       jobCalls.push(`clear ${JSON.stringify(input)}`);
       return { result: "queued", at: 5_000 };
     },
+    withdraw: async (input: unknown) => {
+      jobCalls.push(`withdraw ${JSON.stringify(input)}`);
+      return { result: "withdrawn" };
+    },
     inbox: async (action: unknown) => {
       inboxCalls.push(action);
       return inboxAnswer;
@@ -91,6 +97,15 @@ async function withServer(options: Partial<HostServerOptions>, body: (server: Ho
     await server.close();
   }
 }
+
+test("usage routes require the person's door and report an absent panel", async () => {
+  await withServer({}, async (server) => {
+    for (const path of ["/api/usage/host", "/api/usage/models"]) {
+      assert.equal((await send(server.port, path, { headers: { host: "rebind.example" } })).status, 403);
+      assert.equal((await send(server.port, path, { headers: loopback(server) })).status, 503);
+    }
+  });
+});
 
 test("the server answers a person's reads on loopback and refuses a write with no Origin", async () => {
   await withServer({}, async (server) => {
@@ -219,6 +234,22 @@ test("a Ticket's stop route reaches the core's stop once, answers 404 for an unk
     const unknown = await post("/api/tickets/T404/stop", own);
     assert.equal(unknown.status, 404);
     assert.equal((unknown.json() as { error: string }).error, "unknown_ticket");
+  });
+});
+
+test("before admission a release can prove health, generation and exact Console bytes", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "pivot-probe-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dist = join(root, "packages/console/dist");
+  await mkdir(dist, { recursive: true });
+  await writeFile(join(dist, "app.js"), "console.log(1)");
+  await writeFile(join(root, "app.js"), "console.log(2)");
+  await withServer({ generation: 7, accepting: () => false, staticDir: dist }, async ({ port }) => {
+    await probeGeneration(port, port, 7, root);
+    await assert.rejects(probeGeneration(port, port, 6, root), /wrong generation/);
+  });
+  await withServer({ generation: 7, accepting: () => false, staticDir: root }, async ({ port }) => {
+    await assert.rejects(probeGeneration(port, port, 7, root), /wrong Console bundle/);
   });
 });
 
@@ -597,6 +628,64 @@ test("the Models routes reach the panel, a change needs an Origin, and a refused
   });
 });
 
+test("the Input route reads the mode and writes it back, needing an Origin; a refused mode is a 400 naming why", async () => {
+  const calls: string[] = [];
+  const row = (mode: "queue" | "steer") => ({ mode, source: "settings" as const, path: "/bot/config.json", inEffect: true });
+  const input = {
+    list: async () => row("queue"),
+    set: async (mode: "queue" | "steer") => {
+      calls.push(mode);
+      if (mode === "queue") throw new InputChangeError("invalid_input", "the change was not written: /bot/config.json would not load");
+      return { row: row(mode), applied: "live" as const };
+    },
+  };
+  await withServer({ input }, async (server) => {
+    const list = await send(server.port, "/api/input", { headers: loopback(server) });
+    assert.equal(list.status, 200);
+    assert.equal((list.json() as { input: { mode: string } }).input.mode, "queue");
+    const body = JSON.stringify({ mode: "steer" });
+    const noOrigin = await send(server.port, "/api/input", { method: "POST", headers: loopback(server, { "content-type": "application/json" }), body });
+    assert.equal(noOrigin.status, 403, "writing the settings file is a write: no Origin, no change");
+    const origin = { "content-type": "application/json", origin: `http://127.0.0.1:${server.port}` };
+    const changed = await send(server.port, "/api/input", { method: "POST", headers: loopback(server, origin), body });
+    assert.equal(changed.status, 200);
+    assert.equal((changed.json() as { applied: string }).applied, "live");
+    assert.equal((changed.json() as { row: { mode: string } }).row.mode, "steer");
+    const refused = await send(server.port, "/api/input", { method: "POST", headers: loopback(server, origin), body: JSON.stringify({ mode: "queue" }) });
+    assert.equal(refused.status, 400);
+    assert.match((refused.json() as { message: string }).message, /not written/);
+    const unknown = await send(server.port, "/api/input", { method: "POST", headers: loopback(server, origin), body: JSON.stringify({ mode: "join" }) });
+    assert.equal(unknown.status, 400, "a mode that is neither of the two is refused before the panel is asked");
+    assert.deepEqual(calls, ["steer", "queue"], "only a mode the file accepts reached the panel");
+  });
+  await withServer({}, async (server) => {
+    assert.equal((await send(server.port, "/api/input", { headers: loopback(server) })).status, 503, "a server with no settings file has no Input view");
+  });
+});
+
+test("a message's own mode reaches the core on every route that carries a person's words", async () => {
+  const seen: { readonly path: string; readonly inputMode?: string }[] = [];
+  const core = {
+    ...fakeCore(),
+    read: async (query: { kind: string; ticketId?: string }) => (query.kind === "ticket" ? { ticketId: query.ticketId, status: "working", startThread: "user:t", start: { source: { entry: "console" } } } : undefined),
+    receive: async (_trigger: unknown, options?: { readonly inputMode?: string }) => {
+      seen.push({ path: "receive", ...(options?.inputMode === undefined ? {} : { inputMode: options.inputMode }) });
+      return { result: "accepted", disposition: { kind: "main-session", candidates: [], started: [], delivered: [] }, ...(options?.inputMode === undefined ? {} : { inputMode: options.inputMode }) };
+    },
+  } as unknown as ConsoleCore;
+  await withServer({ core: () => core }, async (server) => {
+    const origin = { "content-type": "application/json", origin: `http://127.0.0.1:${server.port}` };
+    const post = (path: string, body: unknown) => send(server.port, path, { method: "POST", headers: loopback(server, origin), body: JSON.stringify(body) });
+    const said = await post("/api/say", { text: "now please", clientMessageId: "m1", mode: "other" });
+    assert.equal(said.status, 200);
+    assert.equal((said.json() as { inputMode?: string }).inputMode, "other", "the answer says which mode the host resolved");
+    assert.equal((await post("/api/deliver", { ticketId: "t-1", text: "and this", clientMessageId: "m2", mode: "steer" })).status, 200);
+    assert.equal((await post("/api/answer", { ticketId: "t-1", answers: [{ questionId: "q1", text: "x" }], clientMessageId: "m3", mode: "queue" })).status, 200);
+    assert.equal((await post("/api/say", { text: "as usual", clientMessageId: "m4" })).status, 200);
+    assert.deepEqual(seen, [{ path: "receive", inputMode: "other" }, { path: "receive", inputMode: "steer" }, { path: "receive", inputMode: "queue" }, { path: "receive" }], "a message without a mode leaves the settings file to decide");
+  });
+});
+
 test("the compaction routes: a read of the size, a request and an abort reach the core, and the writes need an Origin", async () => {
   jobCalls.length = 0;
   await withServer({}, async (server) => {
@@ -631,11 +720,28 @@ test("POST /api/clear reaches the core, and needs an Origin like every write a p
   });
 });
 
+test("POST /api/withdraw reaches the core with the console's own source, for Main or for one Ticket", async () => {
+  jobCalls.length = 0;
+  await withServer({}, async (server) => {
+    const plain = { "content-type": "application/json" };
+    const body = JSON.stringify({ clientMessageId: "m2" });
+    assert.equal((await send(server.port, "/api/withdraw", { method: "POST", headers: loopback(server, plain), body })).status, 403, "a write with no Origin");
+    const origin = { ...plain, origin: `http://127.0.0.1:${server.port}` };
+    const main = await send(server.port, "/api/withdraw", { method: "POST", headers: loopback(server, origin), body });
+    assert.equal(main.status, 200);
+    assert.deepEqual(main.json(), { result: "withdrawn" }, "the core's answer reaches the page");
+    const ticket = await send(server.port, "/api/withdraw", { method: "POST", headers: loopback(server, origin), body: JSON.stringify({ ticketId: "T1", clientMessageId: "m3" }) });
+    assert.equal(ticket.status, 200);
+    assert.deepEqual(jobCalls, ['withdraw {"conversation":"main","source":{"entry":"user"},"triggerId":"m2"}', 'withdraw {"conversation":{"ticketId":"T1"},"source":{"entry":"user"},"triggerId":"m3"}']);
+  });
+});
+
 // The console's update chip reads one route. With the check off the route still answers - a page asking it logs no
 // failed request - and says `off`, which draws no chip, so the header is the one it drew before this existed.
 test("GET /api/update carries the host's own update state, and says off where the check is switched off", async () => {
   const state: UpdateState = {
     kind: "checkout",
+    channel: "dev",
     branch: "dev",
     behind: 2,
     ahead: 1,
@@ -644,6 +750,8 @@ test("GET /api/update carries the host's own update state, and says off where th
     needs: ["deps", "restart"],
     installOwed: true,
     buildOwed: false,
+    versions: { installed: { version: "0.4.3", commit: "a".repeat(40) }, newest: { version: "0.4.4", commit: "b".repeat(40) } },
+    restartNeeded: false,
     fetchedAt: 1_000,
     checkedAt: 2_000,
   };
@@ -657,5 +765,48 @@ test("GET /api/update carries the host's own update state, and says off where th
     assert.equal(off.status, 200, "switched off is an answer, so a page asking for it logs no failed request");
     assert.deepEqual(off.json(), updateOff());
     assert.equal((off.json() as UpdateState).kind, "off");
+  });
+});
+
+// The chip's buttons are a write, so they carry an Origin and reach the host's own panel; a body that names no action, or
+// one this host does not know, is refused before any work starts.
+test("POST /api/update hands one action to the host, and refuses a body it cannot read", async () => {
+  const asked: unknown[] = [];
+  const origin = { "content-type": "application/json" };
+  await withServer(
+    {
+      updateAction: async (action) => {
+        asked.push(action);
+        return { result: "started" };
+      },
+    },
+    async (server) => {
+      const post = (body: unknown, headers: Record<string, string> = {}) =>
+        send(server.port, "/api/update", { method: "POST", headers: loopback(server, { ...origin, ...headers }), body: JSON.stringify(body) });
+      const range = { base: "a".repeat(40), target: "b".repeat(40) };
+      const headers = { origin: `http://127.0.0.1:${server.port}` };
+      const applied = (await post({ action: "apply", ...range }, headers)).json() as { result: string };
+      assert.equal(applied.result, "started");
+      assert.deepEqual(asked, [{ kind: "apply", ...range }]);
+      assert.equal((await post({ action: "apply", base: range.base }, headers)).status, 400);
+      assert.equal((await post({ action: "apply", ...range, target: "origin/dev" }, headers)).status, 400);
+      await post({ action: "restart", when: "after-work" }, { origin: `http://127.0.0.1:${server.port}` });
+      assert.deepEqual(asked[1], { kind: "restart", when: "after-work" });
+      await post({ action: "restart" }, { origin: `http://127.0.0.1:${server.port}` });
+      assert.deepEqual(asked[2], { kind: "restart", when: "now" }, "a restart without a time is right now");
+      await post({ action: "cancel" }, { origin: `http://127.0.0.1:${server.port}` });
+      assert.deepEqual(asked[3], { kind: "cancel" });
+      assert.equal((await post({ action: "apply" })).status, 403, "a write with no Origin");
+      assert.equal((await post({ action: "install-everything" }, { origin: `http://127.0.0.1:${server.port}` })).status, 400);
+      assert.equal((await post({ action: "restart", when: "tomorrow" }, { origin: `http://127.0.0.1:${server.port}` })).status, 400);
+      assert.equal((await post({ action: "release-v1" }, headers)).status, 400);
+      assert.equal(asked.length, 4, "a refused body starts nothing");
+      await post({ action: "release-v1", pin: "chosen" }, headers);
+      assert.deepEqual(asked[4], { kind: "release-v1", pin: "chosen" });
+    },
+  );
+  await withServer({}, async (server) => {
+    const refused = await send(server.port, "/api/update", { method: "POST", headers: loopback(server, { ...origin, origin: `http://127.0.0.1:${server.port}` }), body: JSON.stringify({ action: "apply" }) });
+    assert.equal(refused.status, 503, "a host with no update panel answers unavailable rather than pretending");
   });
 });

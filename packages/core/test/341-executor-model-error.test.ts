@@ -11,7 +11,7 @@ import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { waitForValue } from "@pivot/extension-api/testing";
 import { ticketIdOf } from "../src/ids.ts";
-import { call, CONSOLE_SOURCE, consoleTrigger, ctx, deferred, mainThatAnswersInText, observedTelemetry, say, startPivot, withPivot, workDirEnv } from "./kit.ts";
+import { call, CONSOLE_SOURCE, consoleTrigger, ctx, deferred, mainThatAnswersInText, observedTelemetry, say, scripted, startPivot, withPivot, workDirEnv } from "./kit.ts";
 import { crashAt, fell, shield } from "./recovery-kit.ts";
 
 const OPTIONS = { timeout: 60_000 };
@@ -33,7 +33,7 @@ const SECOND_REPLY = "context ".repeat(52_000);
 // `summaryGate` holds the summarizer until it resolves, to keep a compaction running while the start phase reaches it.
 const RETRY_CARD = "Your last attempt on this ticket ended with a report of failure.";
 
-function refusingProvider(options: { readonly summaryFailure?: string; readonly summaryGate?: Promise<void>; readonly summaryGateWhen?: () => boolean } = {}) {
+function refusingProvider(options: { readonly refusal?: string; readonly summaryFailure?: string; readonly summaryGate?: Promise<void>; readonly summaryGateWhen?: () => boolean } = {}) {
   let replies = 0;
   const stats = { refused: 0, summaries: 0, retried: 0, summariesAtRetry: -1, order: [] as string[] };
   const factory = (context: { readonly messages: readonly { readonly role: string; readonly content?: unknown }[] }) => {
@@ -51,7 +51,7 @@ function refusingProvider(options: { readonly summaryFailure?: string; readonly 
     }
     if (JSON.stringify(context.messages).length > REFUSE_CHARS) {
       stats.refused += 1;
-      return fauxAssistantMessage([], { stopReason: "error", errorMessage: OVERFLOW });
+      return fauxAssistantMessage([], { stopReason: "error", errorMessage: options.refusal ?? OVERFLOW });
     }
     if (context.messages.at(-1)?.role === "toolResult") return say("finished");
     replies += 1;
@@ -87,6 +87,72 @@ test("a model declared at its real window compacts the Executor's conversation, 
       assert.equal(provider.stats.refused, 0, "the provider never saw a request it had to refuse");
       assert.ok(provider.stats.summaries >= 1, "the Executor's conversation was compacted");
       assert.equal((await core.read({ kind: "ticket", ticketId }))?.stage, "completed");
+    });
+  });
+});
+
+const STREAM_FAILURE = "upstream_error: upstream SSE stream failed";
+
+test("a stream failure carrying the relay's size refusal compacts before the next request", OPTIONS, async () => {
+  await inTempDir(async (dir) => {
+    const provider = refusingProvider({ refusal: `${STREAM_FAILURE}: ${OVERFLOW}` });
+    const telemetry = observedTelemetry();
+    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
+    await withPivot({ main: mainThatAnswersInText(), exec: { ...provider, calls: [], conversations: [], whenCalls: async () => {} }, builtin, env: workDirEnv, telemetry, messengerless: true, execContextWindow: 1_048_576 }, async ({ core }) => {
+      await core.receive(consoleTrigger("mixed", "please write hello.txt"));
+      await telemetry.waitEnded("pivot.ticket");
+      assert.equal(provider.stats.refused, 1, "the oversized request is sent only once");
+      assert.equal(provider.stats.summaries, 1);
+      assert.equal((await core.read({ kind: "ticket", ticketId: ticketIdOf(CONSOLE_SOURCE, "mixed", 0) }))?.stage, "completed");
+    });
+  });
+});
+
+test("Main does not resend a mixed refusal when there is nothing to compact", OPTIONS, async () => {
+  await inTempDir(async (dir) => {
+    const main = scripted(() => fauxAssistantMessage([], { stopReason: "error", errorMessage: `${STREAM_FAILURE}: ${OVERFLOW}` }));
+    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
+    await withPivot({ main, builtin, env: workDirEnv, messengerless: true, compaction: { enabled: false } }, async ({ core, probe }) => {
+      await core.receive(consoleTrigger("mixed-main", "hello"));
+      await probe.mainIdle();
+      assert.equal(main.calls.length, 1);
+      assert.equal(await probe.mainCompactions(), 0);
+    });
+  });
+});
+
+test("a reconnect during Durable backoff receives the same wait window and adds no attempt", OPTIONS, async () => {
+  const main = scripted((_last, index) => index === 0 ? fauxAssistantMessage([], { stopReason: "error", errorMessage: STREAM_FAILURE }) : say("done"));
+  await withPivot({ main, messengerless: true, builtin: { workRoot: "unused", agentHome: "unused" } }, async ({ core, probe }) => {
+    const waiting = deferred<string>();
+    const first = await core.watchEntries({ conversation: "main" }, () => {}, undefined, undefined, (activity) => {
+      if (activity?.kind === "waiting") waiting.resolve(activity.name);
+    });
+    await core.receive(consoleTrigger("backoff", "hello"));
+    const name = await waiting.promise;
+    await first.stop();
+    assert.match(name, /^모델 재시도 \(\d{2}:\d{2}:\d{2}–\d{2}:\d{2}:\d{2}\)$/);
+    const seen: (string | undefined)[] = [];
+    const again = await core.watchEntries({ conversation: "main", after: "0" }, () => {}, undefined, undefined, (activity) => {
+      seen.push(activity?.kind === "waiting" ? activity.name : activity?.kind);
+    });
+    assert.deepEqual(seen, [name]);
+    await probe.mainIdle();
+    await again.stop();
+    assert.equal(main.calls.length, 2);
+  });
+});
+
+test("a stream failure alone lets Durable retry without compaction", OPTIONS, async () => {
+  await inTempDir(async (dir) => {
+    const telemetry = observedTelemetry();
+    const builtin = { workRoot: join(dir, "work"), agentHome: join(dir, "home") };
+    const exec = scripted((_last, index) => index === 0 ? fauxAssistantMessage([], { stopReason: "error", errorMessage: STREAM_FAILURE }) : call("report", { state: "ready", text: "done", evidence: "checked" }));
+    await withPivot({ main: mainThatAnswersInText(), exec, builtin, env: workDirEnv, telemetry, messengerless: true }, async ({ core }) => {
+      await core.receive(consoleTrigger("stream", "please write hello.txt"));
+      await telemetry.waitEnded("pivot.ticket");
+      assert.equal(exec.calls.length, 2);
+      assert.equal((await core.read({ kind: "ticket", ticketId: ticketIdOf(CONSOLE_SOURCE, "stream", 0) }))?.stage, "completed");
     });
   });
 });

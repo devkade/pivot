@@ -14,6 +14,20 @@
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { BlockEvent, HealthEntry, ImageRef, Report, StoredReportPicture, ReportState, ReportSurface, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
 import type { AbortCompactionResult, ClearInput, ClearResult, CompactInput, CompactionStatus, CompactResult, ConversationRef } from "./api-conversation.ts";
+import type { InputChoice, InputMode } from "./input-mode.ts";
+
+/** Whether a single pending submission could still be withdrawn. */
+export type WithdrawResult = { readonly result: "withdrawn" | "placed" | "settled" | "unknown" };
+
+/** A single message in the conversation the person sent it to. */
+export interface WithdrawInput {
+  /** Main, or the Ticket whose Executor holds the message. */
+  readonly conversation: "main" | { readonly ticketId: string };
+  /** The Source entry the message came in on: the console's own for a message a person typed. */
+  readonly source: { readonly entry: string };
+  /** The id the message was sent under (`clientMessageId`). */
+  readonly triggerId: string;
+}
 
 export type * from "./api-conversation.ts";
 
@@ -88,6 +102,12 @@ export interface ReceiveOptions {
    * closes nothing twice; an id that is not open is `invalid_input`.
    */
   readonly answers?: readonly string[];
+  /**
+   * This one message's own pick of how it reaches a turn that is already going (`input.mode`): `queue` or `steer`, or
+   * `other` for the mode the setting does not use, which is what the console's Option+Enter sends. Absent: the setting.
+   * It rides with the delivery to a Ticket exactly as with the relay to Main, so both surfaces obey one choice.
+   */
+  readonly inputMode?: InputChoice;
 }
 
 /** @slice S1a */
@@ -102,6 +122,11 @@ export interface ReceiveResult {
    * retrying caller gets the same answer without a second hand-over.
    */
   readonly delivery?: DeliverResult["result"];
+  /**
+   * The mode this message took, so the page can say what it is waiting for: present when this call relayed it to Main or
+   * handed it to a Ticket, absent on a repeat (nothing new was admitted) and on a filtered or cleared Trigger.
+   */
+  readonly inputMode?: InputMode;
 }
 
 /** @slice S1a */
@@ -184,6 +209,8 @@ export interface DeliverInput {
    * POINTS_AT_TEXT_MAX characters) and stores the link. It must have been received; otherwise `invalid_input`.
    */
   readonly pointsAt?: { readonly source: SourceInstance; readonly triggerId: string };
+  /** This delivery's own pick of how it reaches a running turn, as `ReceiveOptions.inputMode`; absent: the setting. */
+  readonly inputMode?: InputChoice;
 }
 
 /** @slice S4 */
@@ -661,6 +688,7 @@ export type ConversationActivity =
  * @slice S9
  */
 export interface ConversationEntry {
+  readonly triggerRef?: string;
   /** `<entry id>`, or `<entry id>.<part>` for the parts of an assistant turn. Ids grow with the conversation. */
   readonly id: string;
   /** Milliseconds since the Unix epoch; 0 when the entry carries no time. */
@@ -1043,6 +1071,18 @@ export interface Core {
    * @slice S11
    */
   clearMain(input: ClearInput): Promise<ClearResult>;
+
+  /**
+   * Takes one person's message back before the conversation places it: Main when the relay was admitted and still waits, a
+   * Ticket's Executor when its delivery waits. `withdrawn`: it will never reach a run, and a reconnect's retry cannot bring
+   * it back; `placed`: a run already read it, so it cannot be taken back; `settled`: its run has finished; `unknown`: nothing
+   * of this message is waiting here, and the page should keep its row until the conversation shows what happened.
+   *
+   * Rejects `unknown_ticket` (a Ticket id that is not open), `unavailable`. Only the console's own Triggers reach it.
+   *
+   * @slice S11
+   */
+  withdraw(input: WithdrawInput): Promise<WithdrawResult>;
 }
 
 /** The entry points S1a implements. The rest stay type-only until their slice. */
@@ -1056,6 +1096,6 @@ export type S4EntryPoint = S1aEntryPoint | "deliver";
 export type S4Core = Pick<Core, S4EntryPoint>;
 
 /** What the host's HTTP server uses: S4's entry points plus `stop`, `retry`, `entries`, `watchEntries`, `progress` and `setAgent`, the job, Main and compaction controls the page drives, and closing a failed Receipt. */
-export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob" | "dismissReceipt" | "compact" | "abortCompaction" | "clearMain" | "inbox";
+export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob" | "dismissReceipt" | "compact" | "abortCompaction" | "clearMain" | "inbox" | "withdraw";
 
 export type ConsoleCore = Pick<Core, ConsoleEntryPoint>;

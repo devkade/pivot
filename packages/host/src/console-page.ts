@@ -1,16 +1,24 @@
 import { execFile } from "node:child_process";
-import { copyFile, link, mkdir, rename, rm, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { constants } from "node:fs";
+import { copyFile, link, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
-// The console page is four files with fixed names (server/assets.ts) that the host reads from `packages/console/dist/`
-// on every request. The gate builds a change into a directory of its own, checks it whole, and only after every other
-// check has passed puts the four files into `dist/`, each by a write beside it and a rename onto it: the host reads
-// either the old file or the new one, never half of one, and a change that fails the gate never touches `dist/`.
-// (A reader can still pair a new `index.html` with the old `app.js` for the instant between two renames; the host sends
-// `no-cache`, so the tab's next load revalidates and settles on one build. A failure between the renames is undone.)
+/** Atomic pointer to the supervised build. Fixed names remain for older hosts and packaging. */
+export const ACTIVE_PAGE = ".active-page";
 
-export const PAGE_FILES = ["app.js", "app.css", "diagram.js", "index.html"] as const;
+/** The range of read and write contracts the page can use. Pre-versioned pages speak v1. */
+export function pageApi(html: string): readonly [number, number] {
+  if (!html.includes('name="pivot-api"')) return [1, 1];
+  const match = /<meta name="pivot-api" content="(\d+)-(\d+)"/.exec(html);
+  const min = Number(match?.[1]);
+  const max = Number(match?.[2]);
+  if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min < 1 || min > max) throw new Error("invalid Console API range");
+  return [min, max];
+}
+
+export const PAGE_FILES = ["app.js", "app.css", "diagram.js", "push.js", "manifest.webmanifest", "index.html"] as const;
 
 interface StagedPage {
   readonly ok: boolean;
@@ -19,7 +27,22 @@ interface StagedPage {
   readonly output: string;
 }
 
-let builds = 0;
+/** SHA-256 of a build input, artifact or handoff record. */
+export const digest = (data: string | Buffer): string => createHash("sha256").update(data).digest("hex");
+
+/** Require exactly the advertised, nonempty regular files before recording their contents. */
+export async function pageHashes(dir: string): Promise<Record<string, string>> {
+  if (!(await lstat(dir)).isDirectory()) throw new Error("invalid page directory");
+  if ((await readdir(dir)).length !== PAGE_FILES.length) throw new Error("unexpected page files");
+  const hashes: Record<string, string> = {};
+  for (const name of PAGE_FILES) {
+    const path = join(dir, name);
+    const file = await lstat(path);
+    if (!file.isFile() || file.nlink !== 1 || !file.size) throw new Error(`invalid page file ${name}`);
+    hashes[name] = digest(await readFile(path));
+  }
+  return hashes;
+}
 
 /**
  * Vite's entry point, resolved from the console package's own manifest: npm hoists the devDependency to the
@@ -52,7 +75,7 @@ function vite(repo: string, args: readonly string[]): Promise<{ ok: boolean; out
 /** The first page file missing or empty; undefined when the complete page and its lazy renderer are present. */
 export async function firstMissing(dir: string): Promise<string | undefined> {
   for (const name of PAGE_FILES) {
-    const size = await stat(join(dir, name)).then((s) => (s.isFile() ? s.size : 0), () => 0);
+    const size = await lstat(join(dir, name)).then((s) => (s.isFile() && s.nlink === 1 ? s.size : 0), () => 0);
     if (size === 0) return name;
   }
   return undefined;
@@ -63,7 +86,7 @@ export async function firstMissing(dir: string): Promise<string | undefined> {
  * The directory is left in place for `publishPage` or `discardPage`.
  */
 export async function stagePage(repo: string): Promise<StagedPage> {
-  const dir = join(repo, "packages/console", `.dist-next-${process.pid}-${++builds}`);
+  const dir = await mkdtemp(join(repo, "packages/console/.dist-next-"));
   const built = await vite(repo, ["--outDir", dir, "--emptyOutDir"]);
   if (!built.ok) {
     await rm(dir, { recursive: true, force: true });
@@ -74,11 +97,34 @@ export async function stagePage(repo: string): Promise<StagedPage> {
     await rm(dir, { recursive: true, force: true });
     return { ok: false, output: `${built.output}the build did not write ${missing} (missing or empty)` };
   }
-  return { ok: true, dir, output: built.output };
+  try {
+    await pageHashes(dir);
+    return { ok: true, dir, output: built.output };
+  } catch (error) {
+    await discardPage(dir);
+    return { ok: false, output: String(error) };
+  }
 }
 
 function unlessMissing(error: NodeJS.ErrnoException): void {
   if (error.code !== "ENOENT") throw error;
+}
+
+async function archivePage(live: string, source: (name: string) => string, proof: Record<string, string>): Promise<string> {
+  const id = digest(JSON.stringify(PAGE_FILES.map((name) => proof[name])));
+  const archive = join(live, `.page-${id}`);
+  const temp = await mkdtemp(join(live, ".archive-"));
+  try {
+    for (const name of PAGE_FILES) await copyFile(source(name), join(temp, name));
+    await rename(temp, archive).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOTEMPTY" && error.code !== "EEXIST") throw error;
+    });
+    const hashes = await pageHashes(archive);
+    if (PAGE_FILES.some((name) => hashes[name] !== proof[name])) throw new Error("Console archive changed");
+    return id;
+  } finally {
+    await discardPage(temp);
+  }
 }
 
 /** The file operations a publish makes; a test passes ones that fail where it says. */
@@ -90,7 +136,7 @@ export interface PageFs {
   rm(path: string, options: { recursive?: boolean; force: true }): Promise<void>;
 }
 
-const nodeFs: PageFs = { copyFile, link, mkdir, rename, rm };
+const nodeFs: PageFs = { copyFile: (from, to) => copyFile(from, to, constants.COPYFILE_EXCL), link, mkdir, rename, rm };
 
 // Backups (`.old` paths) a rollback in this process could not put back: each is the one copy of its file in the last
 // whole page. Only these are put back by the next call; a `.old` file a successful publish failed to remove is not,
@@ -115,7 +161,7 @@ async function settleBackup(fs: PageFs, backup: string, liveFile: string): Promi
  * live page is one build unless that restore itself fails. A backup an earlier rollback in this process could not put
  * back is that page's last whole copy: it is put back first. Any other backup left by an earlier call is removed.
  */
-export async function publishPage(stagedDir: string, liveDir: string, fs: PageFs = nodeFs): Promise<void> {
+export async function publishPage(stagedDir: string, liveDir: string, fs: PageFs = nodeFs, proof?: Record<string, string>, check?: () => Promise<void>): Promise<void> {
   const live = (name: string): string => join(liveDir, name);
   const beside = (name: string): string => join(liveDir, `.${name}.${process.pid}.tmp`);
   const kept = (name: string): string => join(liveDir, `.${name}.${process.pid}.old`);
@@ -124,6 +170,16 @@ export async function publishPage(stagedDir: string, liveDir: string, fs: PageFs
   try {
     await fs.mkdir(liveDir, { recursive: true });
     for (const name of PAGE_FILES) await fs.copyFile(join(stagedDir, name), beside(name));
+    if (proof) {
+      for (const name of PAGE_FILES) {
+        if (digest(await readFile(beside(name))) !== proof[name]) throw new Error(`page changed before publication: ${name}`);
+      }
+    }
+    if (proof) {
+      const id = await archivePage(liveDir, beside, proof);
+      await writeFile(beside(ACTIVE_PAGE), id, { flag: "wx" });
+    }
+    await check?.();
     for (const name of PAGE_FILES) await settleBackup(fs, kept(name), live(name));
     for (const name of PAGE_FILES) {
       // A hard link keeps the file about to be replaced under a second name, with no copy; absent on a first publish.
@@ -132,6 +188,7 @@ export async function publishPage(stagedDir: string, liveDir: string, fs: PageFs
       await fs.rename(beside(name), live(name));
       replaced.push(name);
     }
+    if (proof) await fs.rename(beside(ACTIVE_PAGE), live(ACTIVE_PAGE));
   } catch (error) {
     // Best effort: a restore that fails must not hide the failure that started it, nor stop the files after it.
     for (const name of replaced.reverse()) {
@@ -146,6 +203,7 @@ export async function publishPage(stagedDir: string, liveDir: string, fs: PageFs
   } finally {
     // A file that could not be put back keeps its `.old` name, the one copy of the page that was live.
     await Promise.allSettled([
+      ...(proof ? [fs.rm(beside(ACTIVE_PAGE), { force: true })] : []),
       ...PAGE_FILES.flatMap((name) => [fs.rm(beside(name), { force: true }), ...(made.has(name) && !unrestoredBackups.has(kept(name)) ? [fs.rm(kept(name), { force: true })] : [])]),
       fs.rm(stagedDir, { recursive: true, force: true }),
     ]);
@@ -153,11 +211,3 @@ export async function publishPage(stagedDir: string, liveDir: string, fs: PageFs
 }
 
 export const discardPage = (stagedDir: string): Promise<void> => rm(stagedDir, { recursive: true, force: true });
-
-/** What the first start needs: build and publish at once, with no later check to wait for. */
-export async function buildPage(repo: string): Promise<{ ok: boolean; output: string }> {
-  const staged = await stagePage(repo);
-  if (!staged.ok || staged.dir === undefined) return staged;
-  await publishPage(staged.dir, join(repo, "packages/console/dist"));
-  return staged;
-}

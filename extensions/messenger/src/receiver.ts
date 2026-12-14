@@ -134,7 +134,10 @@ export function createReceiver(deps: ReceiverDeps): Receiver {
           console.error(`discord messenger: seeding channel ${channelId} failed:`, error instanceof Error ? error.message : error);
           unseeded.add(channelId);
           catchUpAt = now();
-          retryLater(() => seed(channelId));
+          retryLater(async () => {
+            // A live message may have supplied the baseline while this retry waited.
+            if (unseeded.has(channelId)) await seed(channelId);
+          });
           return;
         }
         // The channel has its baseline: health stops naming it.

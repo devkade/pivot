@@ -12,12 +12,15 @@ export class StatusError extends Error {
   }
 }
 
+/** Only for a private copy. Opening Durable here also exercises its migrations. */
+export async function inspectCopy(path: string, options: StatusOptions = {}): Promise<PivotStatus> {
+  const models = createModels({ credentials: new InMemoryCredentialStore() });
+  return readStatus(await openSqliteStorage(path), models, options);
+}
+
 export async function readStatusOf(path: string = STORAGE_PATH, options: StatusOptions = {}): Promise<PivotStatus> {
   try {
-    return await withSnapshot(path, async (snapshot) => {
-      const models = createModels({ credentials: new InMemoryCredentialStore() });
-      return readStatus(await openSqliteStorage(snapshot), models, options);
-    });
+    return await withSnapshot(path, (snapshot) => inspectCopy(snapshot, options));
   } catch (error) {
     throw new StatusError(error instanceof Error ? error.message : String(error));
   }

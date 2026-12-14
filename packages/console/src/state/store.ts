@@ -91,6 +91,10 @@ export interface State {
   // question shows another label for the same key, and only a choice from the version on screen may be sent.
   answerChoices: Map<string, { readonly key: string; readonly label: string; readonly seq?: number }>;
   sending: Set<string>;
+  readingImages: number;
+  composing: boolean;
+  unsavedDrafts: Map<string, string | null>;
+  updateOpen: boolean;
   errors: Map<string, string>;
   agents: Map<string, Agent>;
   // GET /api/tickets/<id> per Ticket id, read for a Ticket the list's page does not hold and for an ended Ticket's
@@ -106,8 +110,10 @@ export interface State {
   // sent: a draft is text, and a picture kept in storage would outlive the message it belongs to.
   attachments: Map<string, readonly Attachment[]>;
   // Long pastes waiting in one composer's message, keyed by viewKey (`pastes.ts`): the field stays readable and what was
-  // pasted is sent after what the person wrote. Not kept either, for the same reason.
+  // pasted is sent after what the person wrote. Its storage belongs to this browser tab across shell swaps.
+  pasteStorage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   pastes: Map<string, readonly Paste[]>;
+  unsavedPastes: Set<string>;
   // GET /api/health: the entries of the last read that worked (`undefined` before one has), whether the latest read
   // failed, and when the entries were read.
   health: { entries: readonly HealthRow[] | undefined; failed: boolean; readAt: number | undefined };
@@ -115,8 +121,8 @@ export interface State {
   // GET /api/update: this checkout's stand against its origin (`undefined` before a read, and on a host without the
   // check, where the header draws no chip at all).
   update: UpdateInfo | undefined;
-  // The full-page settings (Models and Extensions), over the view that stays exactly as it was. Not kept.
-  settingsOpen: boolean;
+  // Full-page views leave the workspace underneath intact. Not persisted.
+  page: "settings" | "usage" | undefined;
   finishedOpen: boolean;
   // Whether the Inbox's 처리됨 band is unfolded: what was handled is looked back through, never worked again, so it opens
   // folded, as the Ticket list's 종료 does. Kept between visits.
@@ -124,6 +130,10 @@ export interface State {
   inboxGroupsCollapsed: boolean;
   inboxGroupOpen: Map<string, boolean>;
   readProgressTabs: Set<string>;
+  // The Report tabs a follow-up request reached Main from, keyed by viewKey: each one keeps the page it was sent from,
+  // so another instruction can follow, and closes once the page shows something else (frame.ts). Not kept: the saved
+  // layout is the tabs themselves, and a reload opens them as any other tab.
+  closeOnLeave: Set<string>;
   // The finished section: how many Tickets the core holds in it, whether more remain past those read, and how many
   // pages of it the person asked for ("더 보기"). The in-flight section is always read whole.
   finished: { total: number; more: boolean };
@@ -187,8 +197,6 @@ export interface State {
   mainShown: boolean;
   // What slash commands wrote into each conversation, oldest first, keyed by viewKey.
   echoes: Map<string, readonly Echo[]>;
-  // How many follow-up requests this page sent Main from a Report's document; Main's head counts them (v29p). Not kept.
-  followUps: number;
 }
 
 /**
@@ -196,7 +204,7 @@ export interface State {
  * on Main), or the centre shows Main's own tab. Only the shell knows what it draws: the phone's right area is in sight
  * when its drawer is open, not whenever the area holds Main. What is in sight needs no count.
  */
-export const mainInSight = (state: State): boolean => state.mainShown || areaView(state.layout, "center")?.kind === "main";
+export const mainInSight = (state: State): boolean => state.mainShown || (state.drawer === undefined && areaView(state.layout, "center")?.kind === "main");
 
 /** The tabs one area holds, in their order. */
 export const tabsOf = (state: State, area: "center" | "right"): readonly Tab[] => state.layout.areas[area].tabs;
@@ -236,6 +244,10 @@ export function initialState(saved: SavedChoices = {}): State {
     answerTargets: new Map(),
     answerChoices: new Map(),
     sending: new Set(),
+    readingImages: 0,
+    composing: false,
+    unsavedDrafts: new Map(),
+    updateOpen: false,
     errors: new Map(),
     agents: new Map(),
     ticketViews: new Map(),
@@ -244,15 +256,17 @@ export function initialState(saved: SavedChoices = {}): State {
     caret: new Map(),
     attachments: new Map(),
     pastes: new Map(),
+    unsavedPastes: new Set(),
     health: { entries: undefined, failed: false, readAt: undefined },
     access: undefined,
     update: undefined,
-    settingsOpen: false,
+    page: undefined,
     finishedOpen: saved.finishedOpen === true,
     handledOpen: saved.handledOpen === true,
     inboxGroupsCollapsed: saved.inboxGroupsCollapsed === true,
     inboxGroupOpen: new Map(),
     readProgressTabs: new Set(),
+    closeOnLeave: new Set(),
     finished: { total: 0, more: false },
     finishedPages: 1,
     theme: saved.theme === "light" || saved.theme === "dark" ? saved.theme : "system",
@@ -278,21 +292,19 @@ export function initialState(saved: SavedChoices = {}): State {
     mainUnread: 0,
     mainShown: true,
     echoes: new Map(),
-    followUps: 0,
   };
 }
 
 /**
  * Topics: `view`, `tabs`, `tickets`, `ticket` (detail: the Ticket id), `conversation` (detail: the viewKey), `rows`
  * (viewKey; a row or a card was opened or shut), `connection`, `health`, `access`, `update`, `agent` (viewKey), `composer`
- * (viewKey), `sent` (viewKey), `picker`, `settings`, `theme`, `sidebar`, `frame`, `query`, `palette`, `workspace`, `inbox`,
+ * (viewKey), `sent` (viewKey), `compose` (viewKey; a waiting message came back to the composer), `picker`, `settings`, `theme`, `sidebar`, `frame`, `query`, `palette`, `workspace`, `inbox`,
  * `inbox`, `jobs` (the job list is asked for), `inbox-list`, `inbox-shown`, `inbox-marks`, `report-focus`, `visit`, `sheet`, `diagram`, `status`, `main-news`,
- * `echo` (viewKey), `follow-ups`.
+ * `echo` (viewKey).
  */
 export type Topic =
-  | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access" | "update"
-  | "agent" | "composer" | "sent" | "picker" | "settings" | "theme" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "jobs" | "inbox-list" | "inbox-shown" | "inbox-marks" | "report-focus" | "visit" | "sheet" | "picture" | "status" | "main-news" | "echo"
-  | "follow-ups";
+  | "snapshot" | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access" | "update"
+  | "agent" | "composer" | "sent" | "compose" | "picker" | "settings" | "theme" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "jobs" | "inbox-list" | "inbox-shown" | "inbox-marks" | "report-focus" | "visit" | "sheet" | "picture" | "status" | "main-news" | "echo";
 
 export interface Store {
   readonly state: State;

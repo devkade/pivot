@@ -5,6 +5,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { sortedEntries } from "../src/state/actions/selectors.ts";
 import { buildRows, defaultLevel, entry, groupOf, toggleFold, reportBody, reportState, runOf, workedTurn, type Entry, type Row } from "./kit.ts";
 
 /** The rows Main draws: the one view that folds a Ticket's consecutive Reports into a card of their own. */
@@ -165,6 +166,41 @@ test("an answer is its own row, never a step the work folds away", () => {
   ], { role: "main" }).rows;
   assert.deepEqual(rows.map((row) => row.kind), ["steps", "assistant"], "the work folds; the answer stands beside it");
   assert.equal(rows[1]?.text, "The divider no longer takes the rail's presses.", "with its whole text, not inside a fold");
+});
+
+test("a pending edit counts only after its successful result", () => {
+  const edit = entry({ id: "pending", kind: "tool_call", tool: "edit", callId: "a", args: '{"path":"a"}' });
+  const result = entry({ id: "ok", kind: "tool_result", tool: "edit", callId: "a" });
+  assert.equal(runOf(buildRows([edit]).rows).summary.edits, 0);
+  assert.equal(runOf(buildRows([edit, result]).rows).summary.edits, 1);
+});
+
+test("successful edits count distinct raw paths even when captions coincide, and unknown paths separately", () => {
+  const long = "x".repeat(210);
+  const args = [{ path: "a b" }, { path: "a  b" }, { filePath: "a b" }, { path: `${long}a` }, { file_path: `${long}b` }];
+  const partial = '{"path":"unfinished...';
+  const entries = [...args.map((value) => JSON.stringify(value)), "broken", "broken", partial, partial].flatMap((raw, index) => {
+    const tool = index === 2 ? "write" : "edit";
+    const callId = String(index);
+    return [
+      entry({ id: `call${index}`, kind: "tool_call", tool, callId, args: raw }),
+      entry({ id: `result${index}`, kind: "tool_result", tool, callId }),
+    ];
+  });
+  assert.equal(runOf(buildRows(entries).rows).summary.edits, 8);
+});
+
+test("equal-time Reports use Ticket sequence without moving other entries or undated legacy Reports", () => {
+  const items = [
+    entry({ id: "1", at: 20, kind: "report", report: { ticketId: "A", state: "idle", seq: 2, receivedAt: 20, text: "idle" } }),
+    entry({ id: "2", at: 20, kind: "assistant", text: "answer" }),
+    entry({ id: "3", at: 20, kind: "report", report: { ticketId: "B", state: "ready", seq: 9, receivedAt: 20, text: "ready" } }),
+    entry({ id: "4", at: 20, kind: "report", report: { ticketId: "A", state: "progress", seq: 1, receivedAt: 20, text: "queued" } }),
+    entry({ id: "5", at: 10, kind: "report", report: { ticketId: "A", state: "progress", text: "legacy" } }),
+  ];
+  const entries = new Map(items.map((item) => [item.id, item]));
+  const sorted = sortedEntries({ entries, loaded: true, exhausted: true, oldest: undefined, error: undefined });
+  assert.deepEqual(sorted.map((item) => item.id), ["5", "4", "2", "3", "1"]);
 });
 
 test("an edit that failed changed no file, so it is not counted as one", () => {

@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { test } from "node:test";
-import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
+import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
 import { DEFAULT_IMAGE_LIMITS } from "@earendil-works/pi-durable/tools";
-import { PhotonImage } from "@silvia-odwyer/photon/photon_rs.js";
+import { initSync, PhotonImage } from "@silvia-odwyer/photon/photon_rs.js";
 import { imageDimensions, IMAGE_MAX_EDGE, IMAGE_MAX_BASE64_BYTES, IMAGE_UPLOAD_MAX_BYTES, sniffImageMimeType } from "../src/image.ts";
 import { prepareImage } from "../src/prepare-image.ts";
 
-const processor = await createNodePhotonImages({ worker: false });
+// The fixture generator needs Photon even when the processor runs in Pi Images.
+initSync({ module: await readFile(createRequire(import.meta.url).resolve("@silvia-odwyer/photon/photon_rs_bg.wasm")) });
+const processor = await createNodePiImages({ worker: false });
 function png(width: number, height: number, noisy = false): Uint8Array {
   const pixels = new Uint8Array(width * height * 4).fill(200);
   if (noisy) {
@@ -32,6 +36,13 @@ test("prepareImage decodes, upscales tiny images and caps the long edge before s
   assert.ok(large.data.length <= 1_000_000 && large.data.length <= IMAGE_MAX_BASE64_BYTES);
   const narrow = await prepareImage(png(2000, 1000), processor, { maxWidth: 800, maxHeight: 800, maxBytes: 500_000 });
   assert.deepEqual(size(narrow.data), { width: 800, height: 400 });
+});
+
+test("an in-bounds noisy PNG keeps every byte through intake", async () => {
+  const original = png(320, 240, true);
+  const result = await prepareImage(original, processor, DEFAULT_IMAGE_LIMITS);
+  assert.equal(result.mimeType, "image/png");
+  assert.equal(result.data, Buffer.from(original).toString("base64"));
 });
 
 test("prepareImage refuses SVG, corrupt and over-limit uploads instead of falling back", async () => {

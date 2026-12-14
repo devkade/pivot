@@ -38,6 +38,8 @@ export async function deliverFromSource(rt: Runtime, entry: EntryId, ticketId: s
   try {
     const result = await receive(rt, trigger, {
       deliverTo: resolved,
+      // Scheduled work keeps the built-in Executor’s steering policy regardless of the person’s preference.
+      inputMode: "steer",
       sourceDelivery: { entry, max: SOURCE_DELIVERY_MAX },
       refuseWhenWaiting: true,
       noticeReason: "a Source handed it to this Ticket",

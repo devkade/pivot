@@ -1,11 +1,16 @@
 // What a person puts beside a message: the pictures a paste read, and taking one back out. The labels live in the message's
 // own text (an Executor reads them there); these are the bytes that travel with it.
 
-import { type Attachment, IMAGES_MAX, nextLabel, type ReadImage } from "../attachments.ts";
+import { type Attachment, dropLabel, imageLabel, IMAGES_MAX, MESSAGE_MAX_BASE64, nextLabel, type ReadImage } from "../attachments.ts";
 import { draftKey } from "./saved.ts";
 import { viewKey } from "../store.ts";
 import type { View } from "../types.ts";
 import type { Context } from "./context.ts";
+
+/** The bytes these base64 strings occupy in the outgoing JSON. */
+export function encodedSize(images: readonly ReadImage[]): number {
+  return images.reduce((total, image) => total + image.data.length, 0);
+}
 
 /**
  * Adds `images` to `view`'s message, up to the host's limit for one message, and answers the labels it took — none once the
@@ -15,11 +20,16 @@ function addAttachments(ctx: Context, view: View, images: readonly ReadImage[]):
   const { state, store } = ctx;
   const key = viewKey(view);
   const kept = state.attachments.get(key) ?? [];
-  const room = IMAGES_MAX - kept.length;
+  const reserved = ctx.recalling.get(key);
+  const room = IMAGES_MAX - kept.length - (reserved?.count ?? 0);
   if (room <= 0) return [];
   const added: Attachment[] = [];
-  let label = nextLabel(kept, ctx.storage.getItem(draftKey(view)) ?? "");
-  for (const image of images.slice(0, room)) {
+  let label = nextLabel(kept, ctx.drafts.getItem(draftKey(view)) ?? "");
+  let remaining = MESSAGE_MAX_BASE64 - encodedSize(kept) - (reserved?.bytes ?? 0);
+  for (const image of images) {
+    if (added.length === room) break;
+    if (image.data.length > remaining) continue;
+    remaining -= image.data.length;
     // The id is the picture's own, not its label's: taking one out moves the numbers of the ones after it.
     added.push({ id: ctx.randomId(), label, name: image.name, mimeType: image.mimeType, data: image.data });
     label += 1;
@@ -56,11 +66,19 @@ export function attachmentsOf(state: { readonly attachments: Map<string, readonl
  * The pictures that went with the message: those, and only those, leave the composer. A picture pasted while the request was
  * out is still the person's, and still named by the text they are writing.
  */
-export function clearAttachments(ctx: Context, key: string, sent: readonly Attachment[]): void {
-  const kept = ctx.state.attachments.get(key);
-  if (kept === undefined || sent.length === 0) return;
-  const left = kept.filter((item) => !sent.includes(item));
-  if (left.length === kept.length) return;
+export function clearAttachments(ctx: Context, view: View, sent: readonly Attachment[], text: string): void {
+  if (sent.length === 0) return;
+  const key = viewKey(view);
+  const kept = attachmentsOf(ctx.state, key);
+  const ids = new Set(sent.map((item) => item.id));
+  const left = kept.filter((item) => !ids.has(item.id)).map((item, i) => ({ ...item, label: i + 1 }));
+  // Removing a tile changes the read-only field too. Compare the words without the labels each draft owns.
+  const withoutPictures = (value: string, images: readonly Attachment[]) => images.reduceRight((draft, item) => dropLabel(draft, item.label), value);
+  const draft = ctx.drafts.getItem(draftKey(view)) ?? "";
+  if (withoutPictures(draft, kept) === withoutPictures(text, sent)) {
+    if (left.length === 0) ctx.drafts.removeItem(draftKey(view));
+    else ctx.drafts.setItem(draftKey(view), left.map((item) => imageLabel(item.label)).join(" "));
+  }
   if (left.length === 0) ctx.state.attachments.delete(key);
   else ctx.state.attachments.set(key, left);
   ctx.store.emit("composer", key);

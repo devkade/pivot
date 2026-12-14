@@ -1,3 +1,4 @@
+import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { Models, ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { HarnessOptions, ModelRef, RegistryReader, Storage } from "@earendil-works/pi-durable";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
@@ -8,6 +9,7 @@ import type { PivotEvent } from "./events.ts";
 import type { PivotTestHooks } from "./failpoints.ts";
 import type { MainCompactionPolicy } from "./harness-settings.ts";
 import type { IdentityResolution } from "./migrate-identity.ts";
+import type { InputMode } from "./input-mode.ts";
 
 // A Ticket's repository as create_ticket stored it: the repository's root, the branch the Ticket's worktree takes, and
 // the commit it starts from (null: the remote's default branch, fetched when the worktree is made).
@@ -83,6 +85,7 @@ export interface ExecutorEntryOptions {
 
 export interface PivotCoreOptions {
   models: Models | (() => Models);
+  readonly executorImages?: ImageProcessor;
   mainModel: ModelRef;
   // The model of every Executor without a model of its own: the built-in one and entries that name none.
   executorModel: ModelRef;
@@ -90,6 +93,9 @@ export interface PivotCoreOptions {
   // every new Ticket is named in it and detection is skipped (language.ts). Absent: the message that opens each Ticket
   // decides, by its script.
   reportLanguage?: string;
+  // `input.mode`: how a person's own message reaches a turn that is already going, in the Main Session and in a Ticket's
+  // Executor. Absent or "queue": it waits for the turn to end, which is what Pivot did before the setting existed.
+  inputMode?: InputMode;
   // Main's thinking level, and the level every Executor falls back to.
   thinkingLevel?: ModelThinkingLevel;
   // The level every Executor's Tickets run at, when the settings file gives the Executor one of its own
@@ -181,6 +187,8 @@ export interface LiveSettings {
   readonly executorThinkingLevel?: ModelThinkingLevel;
   /** Null clears the override and restores the built-in default. */
   readonly maxTurns?: number | null;
+  // `input.mode`: read at each admission a person starts, so the next message the person sends follows it.
+  readonly inputMode?: InputMode;
   // Main's composed layers. Written to the Main Session at once, so its next turn carries them; an empty string drops them.
   readonly mainPromptSuffix?: string;
   // The Executors' composed layers. Read at each Assignment, so a Ticket that starts after the change gets them and a
@@ -190,7 +198,7 @@ export interface LiveSettings {
 
 export interface PivotCore {
   readonly facet: Facet<Principal>;
-  open(input: { storage: Storage; registry: RegistryReader }): Promise<RunningPivot>;
+  open(input: { storage: Storage; registry: RegistryReader; standby?: boolean }): Promise<RunningPivot>;
   // Applies `live` to what runs next: the Main Session from its next turn, a Ticket from its next Assignment. A run in
   // progress keeps the settings it started with. Before `open` and after a close it only records the values for the next open.
   reconfigure(live: LiveSettings): Promise<void>;
@@ -198,10 +206,19 @@ export interface PivotCore {
 
 export interface RunningPivot {
   readonly core: ConsoleCore;
+  /** Start recovery and sources only after the supervisor has verified the public route. */
+  activate(): Promise<void>;
+  /** Close admission synchronously, then wait for work already admitted. */
+  drain(signal: AbortSignal): Promise<void>;
+  /** Read the work that a drain would wait for without closing admission. */
+  pendingWork(): Promise<Record<string, number>>;
+  resume(): void;
+  /** Count a host extension call through its last continuation on the same work barrier. */
+  withExtension<T>(call: (core: Pick<ConsoleCore, "receive">) => Promise<T>): Promise<T>;
   readonly closed: Promise<{ kind: "closed" } | { kind: "failed"; error: unknown }>;
   close(): Promise<void>;
   // After an extension hot reload: stops every messenger and Watchdog this open started, then starts the messengers from
   // the extension table as it is now and the Watchdogs from `watchdogs` (absent: the factories it started with). The
   // Harness, Main and running Tickets are untouched; an Executor is looked up in the table at each use already.
-  restartSources(input?: { readonly watchdogs?: readonly WatchdogFactory[] }): Promise<void>;
+  restartSources(input?: { readonly watchdogs?: readonly WatchdogFactory[]; readonly install?: () => Promise<void> }): Promise<void>;
 }

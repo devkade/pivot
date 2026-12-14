@@ -1,7 +1,7 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { AssistantEntry, CompactionEntry, LiveDoc, ResetEntry, SystemEntry, ToolResultEntry, UserEntry } from "@earendil-works/pi-durable";
 import type { Conversation, Cursor, EntryId, EntryQuery, EntryRecord, LiveState } from "@earendil-works/pi-durable";
-import type { BlockEvent, ImageRef } from "@pivot/extension-api";
+import { formatTime, type BlockEvent, type ImageRef } from "@pivot/extension-api";
 import type { ConversationActivity, ConversationEntry, ConversationRef, EntriesPage, EntriesQuery, EntryKind, EntryWatch, PartialAnswer, WatchEntriesInput } from "./api.ts";import { BlockStream, outputSnapshotOf } from "./block-stream.ts";
 import { partialAnswerOf, samePartialAnswer } from "./partial-answer.ts";
 import { conversationOf, validConversationRef } from "./conversations.ts";
@@ -50,11 +50,12 @@ function renderEntry(entry: EntryRecord): ConversationEntry[] {
   const message = entry.model?.[0];
   const at = (message as { timestamp?: number } | undefined)?.timestamp ?? 0;
   const id = String(entry.id);
-  if (entry.kind === "pivot.trigger") {
-    const data = entry.data as { text?: unknown; images?: unknown } | undefined;
+  if (entry.kind === "pivot.trigger" || entry.kind === "pivot.delivery") {
+    const data = entry.data as { text?: unknown; images?: unknown; triggerRef?: unknown } | undefined;
+    const ref = typeof data?.triggerRef === "string" ? { triggerRef: data.triggerRef } : {};
     const text = typeof data?.text === "string" ? data.text : textOf(message);
     const images = imageRefsOf(data?.images);
-    return [{ id, at, kind: "trigger", text, ...(images === undefined ? {} : { images }) }];
+    return [{ id, at, kind: "trigger", text, ...ref, ...(images === undefined ? {} : { images }) }];
   }
   // The user's message went straight to a Ticket's Executor, not to Main: Main's own conversation holds only the notice, so it
   // reads as a note rather than as something a person said in a thread (pivot.trigger, above).
@@ -63,7 +64,10 @@ function renderEntry(entry: EntryRecord): ConversationEntry[] {
     const { report } = reportOf(entry.data);
     return report ? [{ id, at: report.receivedAt ?? at, kind: "report", text: report.text, report }] : [];
   }
-  if (entry.kind === "pivot.report") return [{ id, at, kind: "report", text: textOf(message), ...reportOf(entry.data) }];
+  if (entry.kind === "pivot.report") {
+    const fields = reportOf(entry.data);
+    return [{ id, at: fields.report?.receivedAt ?? at, kind: "report", text: textOf(message), ...fields }];
+  }
   if (entry.kind === "pivot.ticket-created" || entry.kind === "pivot.fault") return [{ id, at, kind: "system", text: textOf(message) }];
   if (UserEntry.is(entry)) {
     const text = textOf(message);
@@ -192,13 +196,21 @@ async function entriesAround(conversation: Conversation, query: Omit<EntryQuery,
   return items;
 }
 
-export function conversationActivityOf(live: LiveState | undefined): ConversationActivity | undefined {
+function waitName(name: string, retry: { from?: number; at?: number } | undefined, timeZone?: string): string {
+  // Older snapshots may predate the start of the backoff. Never restart the clock on reconnect.
+  if (retry?.from === undefined || retry.at === undefined) return name;
+  const clock = (ms: number) => formatTime(ms, timeZone).slice(11, 19);
+  return `${name} (${clock(retry.from)}–${clock(retry.at)})`;
+}
+
+export function conversationActivityOf(live: LiveState | undefined, timeZone?: string): ConversationActivity | undefined {
   if (live?.run === undefined) return undefined;
   const id = String(live.run.taskId);
   const tool = live.tools?.find((slot) => slot.status !== "done" && slot.status !== "pending");
   if (live.run.afterRun !== undefined) return { kind: "waiting", id, name: "후처리" };
-  if (live.compactions?.some((task) => task.blocking)) return { kind: "waiting", id, name: "대화 압축" };
-  if (live.generation?.retry !== undefined) return { kind: "waiting", id, name: "모델 재시도" };
+  const compaction = live.compactions?.find((task) => task.blocking);
+  if (compaction) return { kind: "waiting", id, name: waitName("대화 압축", compaction.retry, timeZone) };
+  if (live.generation?.retry) return { kind: "waiting", id, name: waitName("모델 재시도", live.generation.retry, timeZone) };
   if (tool !== undefined) return { kind: tool.status === "waiting" || tool.status === "sleeping" ? "waiting" : "tool", id: String(tool.taskId ?? tool.callId), name: tool.name };
   return { kind: "model", id };
 }
@@ -237,7 +249,7 @@ export async function watchEntries(
   let lastActivity: string | undefined;
   const deliverActivity = (live: LiveState | undefined): void => {
     if (activityListener === undefined) return;
-    const activity = conversationActivityOf(live);
+    const activity = conversationActivityOf(live, rt.timeZone);
     // A fast failed run can start and end between watch deliveries. Its terminal task still changes the idle frame.
     const signature = JSON.stringify([activity ?? null, live?.runFailure?.taskId]);
     if (signature === lastActivity) return;

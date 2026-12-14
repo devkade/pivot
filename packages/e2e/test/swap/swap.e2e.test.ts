@@ -7,14 +7,16 @@
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { appendFile, cp, mkdtemp, rm } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { createPortProxy, createSupervisor, isChildMessage, type ChildProcess } from "@pivot/host";
+import { createPortProxy, createSupervisor, isChildMessage, pageHashes, publishPage, type ChildProcess } from "@pivot/host";
 import { waitUntil } from "@pivot/extension-api/testing";
+
+import { builtPage, launchBrowser } from "../console/page.ts";
 
 const OPTIONS = { timeout: 120_000 };
 const CHILD = fileURLToPath(new URL("./child.ts", import.meta.url));
@@ -53,14 +55,16 @@ const until = (what: string, check: () => boolean | Promise<boolean>): Promise<v
 // One generation per fork, with the IPC the supervisor speaks.
 function world(dir: string, publicPort: number) {
   const names: string[] = [];
+  const pids: number[] = [];
   const lines: string[] = [];
   let failNext = false;
-  const spawn = (): ChildProcess => {
+  const spawn = ({ cause }: { cause: string }): ChildProcess => {
     const name = `generation ${names.length + 1}`;
     names.push(name);
-    const args = ["--dir", dir, "--name", name, ...(failNext ? ["--fail-prepare"] : [])];
+    const args = ["--dir", dir, "--name", name, ...(cause === "swap" ? ["--standby"] : []), ...(failNext ? ["--fail-prepare"] : [])];
     failNext = false;
     const child = fork(CHILD, args, { stdio: ["ignore", "inherit", "inherit", "ipc"], env: { ...process.env, PIVOT_PUBLIC_PORT: String(publicPort) } });
+    pids.push(child.pid!);
     const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) =>
       child.once("exit", (code, signal) => resolve({ code, signal })),
     );
@@ -71,8 +75,82 @@ function world(dir: string, publicPort: number) {
       onMessage: (listener) => void child.on("message", (message: unknown) => isChildMessage(message) && listener(message)),
     };
   };
-  return { names, lines, spawn, failOnce: () => void (failNext = true) };
+  return { names, pids, lines, spawn, failOnce: () => void (failNext = true) };
 }
+
+test("a Console save keeps the PID, pins lazy assets and rolls a broken boot back only once", OPTIONS, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-page-"));
+  const proxy = await createPortProxy({ port: 0, log: () => undefined, logError: () => undefined });
+  const w = world(dir, proxy.port);
+  let revision = 0;
+  async function publish() {
+    const staged = join(dir, "next");
+    await cp(await builtPage(), staged, { recursive: true });
+    await appendFile(join(staged, "app.css"), `\n:root { --revision: ${++revision}; }`);
+    await appendFile(join(staged, "diagram.js"), `\n// revision ${revision}`);
+    if (revision === 3) await appendFile(join(staged, "app.js"), "\n// failed download");
+    await publishPage(staged, join(dir, "dist"), undefined, await pageHashes(staged));
+  }
+  const supervisor = createSupervisor({
+    proxy, spawn: w.spawn, gate: async () => ({ ok: true, output: "", publish }),
+    paused: () => false, delay: unrefSleep, log: (line) => w.lines.push(line), logError: (line) => w.lines.push(line),
+  });
+  t.after(async () => {
+    await supervisor.stop();
+    await proxy.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  await publish();
+  supervisor.start();
+  const browser = await launchBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const documents: string[] = [];
+  page.on("request", (request) => { if (request.isNavigationRequest()) documents.push(request.url()); });
+  const focus = async () => {
+    const read = page.waitForResponse("**/app.js");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    assert.equal((await read).status(), 200);
+  };
+  const save = async () => {
+    supervisor.changed("packages/console/src/index.css");
+    await supervisor.idle();
+    const replaced = page.waitForEvent("load");
+    await focus();
+    await focus();
+    await replaced;
+  };
+  const url = `http://127.0.0.1:${proxy.port}/`;
+  await page.goto(`${url}#/main`);
+  const field = page.locator('.composer[data-view="main"] .composer-input');
+  await field.fill("keep this draft");
+  const initial = await page.evaluate(() => document.querySelector<HTMLScriptElement>("script[src]")!.src);
+  const old = new URL("diagram.js", initial);
+  assert.match(old.pathname, /^\/[a-f0-9]{64}\/diagram.js$/);
+  const pid = w.pids[0]!;
+  await save();
+  await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue("--revision").trim() === "2");
+  assert.equal(await field.inputValue(), "keep this draft");
+  const retained = await fetch(old);
+  assert.match(retained.headers.get("cache-control")!, /immutable/);
+  assert.match(await retained.text(), /revision 1$/);
+  await focus();
+  await focus();
+  assert.equal(documents.length, 2);
+  const working = await page.evaluate(() => document.querySelector<HTMLScriptElement>("script[src]")!.src);
+  await page.route("**/app.js?v=*", (route) => route.request().url() === working ? route.continue() : route.abort());
+  await save();
+  await waitUntil(() => documents.length >= 4, "rollback", { ms: 9000, pollMs: 25 });
+  assert.equal(await field.inputValue(), "keep this draft");
+  assert.equal(await page.evaluate(() => document.querySelector<HTMLScriptElement>("script[src]")!.src), working);
+  await focus();
+  await focus();
+  assert.equal(documents.length, 4);
+  assert.deepEqual(w.pids, [pid]);
+  process.kill(pid, 0);
+  t.diagnostic(`pid ${pid}, ${revision} builds, ${documents.length} documents including rollback`);
+  await page.close();
+});
 
 // Who held the database, in order: "open <name>" when a generation opened it, "close <name>" when it let go.
 const databaseLog = (dir: string): string[] => {

@@ -1,10 +1,12 @@
 import { mkdir } from "node:fs/promises";
+import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { ModelThinkingLevel, Models } from "@earendil-works/pi-ai";
 import type { CompactionSettings, HarnessOptions, ModelRef, Storage } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
-import type { TelemetryContext } from "@earendil-works/pi-telemetry";
-import { createPivotCore, type BuiltinExecutorOptions, type DoneChecks, type ExecutorEntryOptions, type Workspaces, type IdentityResolution, type LiveSettings, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
-import type { WatchdogFactory } from "@pivot/extension-api";
+import { NOOP_TELEMETRY_CONTEXT, type TelemetryContext } from "@earendil-works/pi-telemetry";
+import { createPivotCore, type BuiltinExecutorOptions, type DoneChecks, type ExecutorEntryOptions, type Workspaces, type IdentityResolution, type InputMode, type LiveSettings, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
+import { entryId, type WebhookAPI, type WebhookRequest, type WatchdogFactory } from "@pivot/extension-api";
+import { mountWebhooks } from "./server/webhooks.ts";
 import { startHostServer, type HostServer, type HostServerOptions } from "./server/index.ts";
 import { runPivot, type RunPivotOptions } from "./open-loop.ts";
 import { loadPivotRegistry, type NamedFacet, type PivotRegistry } from "./registry.ts";
@@ -21,6 +23,7 @@ export interface HostConfig {
   // Called once per open: the same storage location every time (a reopen after a failed session).
   readonly openStorage: () => Promise<Storage>;
   readonly models: Models | (() => Models);
+  readonly executorImages?: ImageProcessor;
   readonly mainModel: ModelRef;
   readonly executorModel: ModelRef;
   readonly thinkingLevel?: ModelThinkingLevel;
@@ -73,6 +76,8 @@ export interface HostConfig {
   // `config.json` `reportLanguage`: the language every Report, question and progress note is written in. Absent: each
   // Ticket reads it off the message that opened it.
   readonly reportLanguage?: string;
+  // `config.json` `input.mode`: how a person's own message reaches a turn that is already going. Absent: "queue".
+  readonly inputMode?: InputMode;
   // The resolved map a stored package name now reads as (compose.ts's `identity`), for the core's one-time migration
   // of stored identity (03). Absent: `{}`, so only the person's own rename to `user` still applies.
   readonly migrateIdentity?: Readonly<Record<string, IdentityResolution>>;
@@ -94,7 +99,7 @@ export interface PivotHost {
   // Hot reload of the extension code: swaps the facets, then restarts the messengers and Watchdogs on the new objects.
   // Main, the Harness and running Tickets keep going. Throws ReloadNeedsRestart if the new shape needs a restart or
   // if the previous extensions cannot be restored. A failure with a successful rollback rethrows the original error.
-  reloadExtensions(next: ExtensionSet): Promise<void>;
+  reloadExtensions(next: ExtensionSet, restore?: () => ExtensionSet): Promise<void>;
   // Graceful shutdown: closes the core (stops extensions, closes the Harness), then the Chord host.
   close(): Promise<void>;
 }
@@ -106,13 +111,14 @@ export interface PreparedHost {
   // The port the HTTP server listens on, or undefined when no server runs.
   readonly serverPort?: number;
   // Opens the database and starts the open loop. The one place storage opens.
-  go(): Promise<PivotHost>;
+  go(standby?: boolean): Promise<PivotHost>;
   // Gives up before opening anything: closes the server and the registry.
   close(): Promise<void>;
 }
 
 // What an extension reload installs; the same fields as HostConfig's.
 export interface ExtensionSet {
+  readonly webhooks?: HostServerOptions["webhooks"];
   readonly extensions: readonly NamedFacet[];
   readonly messengers: readonly string[];
   readonly executors?: Readonly<Record<string, ExecutorEntryOptions>>;
@@ -136,17 +142,22 @@ function shapeChange(from: ExtensionSet, to: ExtensionSet): string | undefined {
   return undefined;
 }
 
-async function replaceExtensions(loaded: PivotRegistry, running: RunningPivot, previous: ExtensionSet, next: ExtensionSet): Promise<void> {
+/** The old generation remains sealed until the supervisor recovers the previous executable. */
+export class ReloadRecoveryFailed extends ReloadNeedsRestart {}
+
+async function replaceExtensions(loaded: PivotRegistry, running: RunningPivot, restore: () => ExtensionSet, next: ExtensionSet): Promise<void> {
+  const install = (set: ExtensionSet) => running.restartSources({
+    watchdogs: set.watchdogs ?? [],
+    install: () => loaded.reload(set.extensions),
+  });
   try {
-    await loaded.reload(next.extensions);
-    await running.restartSources({ watchdogs: next.watchdogs ?? [] });
+    await install(next);
   } catch (error) {
     try {
-      await loaded.reload(previous.extensions);
-      await running.restartSources({ watchdogs: previous.watchdogs ?? [] });
+      await install(restore());
     } catch (rollbackError) {
       // A Watchdog that failed to stop may still be active, even though it can no longer deliver Triggers.
-      throw new ReloadNeedsRestart("the extension reload failed and rollback could not restore the previous extensions", {
+      throw new ReloadRecoveryFailed("the extension reload failed and rollback could not restore the previous extensions", {
         cause: new AggregateError([error, rollbackError]),
       });
     }
@@ -182,11 +193,13 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
 export async function preparePivotHost(config: HostConfig): Promise<PreparedHost> {
   const core = createPivotCore({
     models: config.models,
+    ...(config.executorImages && { executorImages: config.executorImages }),
     mainModel: config.mainModel,
     executorModel: config.executorModel,
     ...(config.thinkingLevel ? { thinkingLevel: config.thinkingLevel } : {}),
     ...(config.executorThinkingLevel === undefined ? {} : { executorThinkingLevel: config.executorThinkingLevel }),
-    ...(config.telemetry ? { telemetry: config.telemetry } : {}),
+    // A supervised child opens telemetry only after go, once the previous writer has released both databases.
+    get telemetry() { return config.telemetry ?? NOOP_TELEMETRY_CONTEXT; },
     ...(config.executors ? { executors: config.executors } : {}),
     ...(config.defaultExecutor ? { defaultExecutor: config.defaultExecutor } : {}),
     ...(config.builtinExecutor ? { builtinExecutor: config.builtinExecutor } : {}),
@@ -222,6 +235,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     ...(config.mainCodemodeInlineBudget === undefined ? {} : { mainCodemodeInlineBudget: config.mainCodemodeInlineBudget }), ...(config.mainLoopRounds === undefined ? {} : { mainLoopRounds: config.mainLoopRounds }),
     ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }),
     ...(config.reportLanguage === undefined ? {} : { reportLanguage: config.reportLanguage }),
+    ...(config.inputMode === undefined ? {} : { inputMode: config.inputMode }),
     ...(config.migrateIdentity === undefined ? {} : { migrateIdentity: config.migrateIdentity }),
   });
   const loaded = await loadPivotRegistry({ core: core.facet, extensions: config.extensions });
@@ -235,18 +249,29 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
   // Bound before the database is open: until it is, every request that needs the core answers `unavailable`, which is
   // what the proxy's hold queue covers.
   let server: HostServer | undefined;
+  let activeRoutes = config.server?.webhooks;
+  function bindRoutes(routes: ReadonlyMap<string, WebhookAPI>): ReadonlyMap<string, WebhookAPI> {
+    return new Map([...routes].map(([name, api]) => {
+      const entry = entryId(name);
+      // A request can finish reading its body after the matched route has retired.
+      const bind = <T>(handle: (request: WebhookRequest) => Promise<T>) => async (request: WebhookRequest) => {
+        if (!current || routes !== activeRoutes) return { status: 503 as const };
+        return current.withExtension((core) => handle({ ...request, emit: async trigger => {
+          await core.receive({ ...trigger, source: { entry } });
+        } }));
+      };
+      return [name, { kind: "webhook", routes: api.routes.map(route => route.trust === "door"
+        ? { ...route, handle: bind(route.handle.bind(route)) }
+        : { ...route, handle: bind(route.handle.bind(route)) }) }];
+    }));
+  }
   try {
     if (config.server) {
       server = await startHostServer({
         ...config.server,
         core: () => current?.core,
         models: modelsOf,
-        // A webhook route's Trigger is written under the entry the route is mounted on, never under one it names.
-        emit: async (entry, trigger) => {
-          const core = current?.core;
-          if (core === undefined) throw new Error("Pivot is not open");
-          await core.receive({ ...trigger, source: { entry } });
-        },
+        ...(activeRoutes && { webhooks: bindRoutes(activeRoutes) }),
       });
     }
   } catch (error) {
@@ -260,15 +285,15 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
       await server?.close();
       await loaded.close();
     },
-    go: () => open(),
+    go: open,
   };
 
-  async function open(): Promise<PivotHost> {
+  async function open(standby = false): Promise<PivotHost> {
     let lateClose: Promise<void> | undefined;
     const done = runPivot(
       async () => {
         if (closing) throw new Error("Pivot host is closing");
-        return core.open({ storage: await config.openStorage(), registry: loaded.registry });
+        return core.open({ storage: await config.openStorage(), registry: loaded.registry, standby: standby && !current });
       },
       {
         ...config.loop,
@@ -295,14 +320,38 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     let closed: Promise<void> | undefined;
     let installed: ExtensionSet = config;
     let reloading: Promise<void> = Promise.resolve();
-    const reloadExtensions = (next: ExtensionSet): Promise<void> => {
+    const reloadExtensions: PivotHost["reloadExtensions"] = (next, restore = () => installed) => {
       const run = reloading.then(async () => {
         const change = shapeChange(installed, next);
         if (change !== undefined) throw new ReloadNeedsRestart(`the extension reload changes ${change}; only a restart applies it`);
         const running = current;
         if (closing || running === undefined) throw new ReloadNeedsRestart("Pivot is not open");
-        await replaceExtensions(loaded, running, installed, next);
-        installed = next;
+        const routes = next.webhooks && mountWebhooks(bindRoutes(next.webhooks));
+        // Pi registrations and sources share state. Hold the whole generation until
+        // U5 seals admission, including the last source delivery and its commit.
+        let recover = false;
+        try {
+          await running.drain(AbortSignal.timeout(45_000));
+          if (closing || current !== running) throw new Error("Pivot changed during extension reload");
+          await replaceExtensions(loaded, running, () => {
+            const previous = restore();
+            if (previous.webhooks) {
+              server?.replaceWebhooks(mountWebhooks(bindRoutes(previous.webhooks)));
+              activeRoutes = previous.webhooks;
+            }
+            return previous;
+          }, next);
+          if (routes) {
+            server?.replaceWebhooks(routes);
+            activeRoutes = next.webhooks;
+          }
+          installed = next;
+        } catch (error) {
+          recover = error instanceof ReloadRecoveryFailed;
+          throw error;
+        } finally {
+          if (!recover) running.resume();
+        }
       });
       reloading = run.catch(() => undefined);
       return run;
@@ -315,7 +364,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
       reloadExtensions,
       close() {
         closing = true;
-        closed ??= shutdownHost(server, () => current?.close(), done, () => lateClose, () => loaded.close());
+        closed ??= reloading.then(() => shutdownHost(server, () => current?.close(), done, () => lateClose, () => loaded.close()));
         return closed;
       },
     };
