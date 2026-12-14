@@ -75,6 +75,14 @@ export type PivotEvent =
       readonly entries: number;
     }
   /**
+   * The provider limit gate (#543) met a rate limit or overload for `provider` and began one shared backoff episode:
+   * `nextTryAt` is when the gate will send its next request, `reason` what the provider refused with. Emitted once per
+   * episode, not once per failed request.
+   */
+  | { readonly kind: "provider-limited"; readonly provider: string; readonly reason: "rate-limited" | "overloaded"; readonly nextTryAt: number }
+  /** The provider answered again and the episode's waiting work continues. Emitted once per episode. */
+  | { readonly kind: "provider-recovered"; readonly provider: string }
+  /**
    * A compaction a person asked for (`Core.compact`): `requested` once it is recorded, then how it ended. `conversation`
    * is "main" or the Ticket's id; token counts are estimates of the model context.
    */

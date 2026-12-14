@@ -4,7 +4,7 @@ import type { ModelThinkingLevel, Models } from "@earendil-works/pi-ai";
 import type { CompactionSettings, HarnessOptions, ModelRef, Storage } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { NOOP_TELEMETRY_CONTEXT, type TelemetryContext } from "@earendil-works/pi-telemetry";
-import { createPivotCore, type BuiltinExecutorOptions, type DoneChecks, type ExecutorEntryOptions, type Workspaces, type IdentityResolution, type InputMode, type LiveSettings, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
+import { createPivotCore, type BuiltinExecutorOptions, type DoneChecks, type ExecutorEntryOptions, type Workspaces, type IdentityResolution, type InputMode, type LiveSettings, type PivotCoreOptions, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
 import type { Panel } from "@pivot/extension-api/browser";
 import { viewChecks, viewDeclarations, type Composed } from "./compose.ts";
 import { entryId, type PanelSnapshot, type WebhookAPI, type WebhookRequest, type WatchdogFactory } from "@pivot/extension-api";
@@ -65,6 +65,8 @@ export interface HostConfig {
   readonly testHooks?: PivotTestHooks;
   // Passed to the core: how many restarts it allows before it gives up.
   readonly restartLimit?: number;
+  // Passed to the core: the provider limit gate's timings (#543). Absent: its defaults; tests shorten the waits.
+  readonly providerGate?: PivotCoreOptions["providerGate"];
   // Main's compaction policy, from `runtime.compaction`, over the common policy every conversation follows. Absent: the common policy.
   readonly compaction?: CompactionSettings;
   readonly watchdogs?: readonly WatchdogFactory[];
@@ -238,6 +240,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
           }),
     ...(config.testHooks ? { testHooks: config.testHooks } : {}), replyNudge: config.replyNudge ?? true,
     ...(config.restartLimit !== undefined ? { restartLimit: config.restartLimit } : {}),
+    ...(config.providerGate === undefined ? {} : { providerGate: config.providerGate }),
     ...(config.compaction ? { compaction: config.compaction } : {}),
     ...(config.onEvent ? { onEvent: config.onEvent } : {}),
     ...(config.mainCodemode === true ? { mainCodemode: true } : {}),

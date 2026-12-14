@@ -36,6 +36,10 @@ function outcomeOf(event: PivotEvent): string {
       return event.state;
     case "compaction-started":
       return event.reason;
+    case "provider-limited":
+      return event.reason;
+    case "provider-recovered":
+      return "recovered";
   }
 }
 

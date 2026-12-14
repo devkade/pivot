@@ -47,6 +47,8 @@ import { createCoreExtensions } from "./tools.ts";
 import { read } from "./read.ts";
 import { CompactionIndexDoc, JobIndexDoc } from "./docs.ts";
 import { createApi, type WorkBarrier } from "./core-api.ts";
+import { createProviderGate, gatedModels, type ProviderGate } from "./provider-limit.ts";
+import { announceProviderLimit } from "./provider-notice.ts";
 
 export type { BuiltinExecutorOptions, ExecutorEntryOptions, LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
 
@@ -210,10 +212,21 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     // A Ticket read goes through its own record now, so a store written before that record existed needs one per Ticket.
     await migrateTicketRecords(input.storage);
     const telemetry = options.telemetry ?? NOOP_TELEMETRY_CONTEXT;
+    // One backoff per provider for every request of this open (#543). The notice it calls reaches the person through
+    // the runtime, which is built after the Harness opens, so the callback reads the variable then.
+    let gateRuntime: Runtime | undefined;
+    const providerGate: ProviderGate = createProviderGate({
+      ...(options.providerGate === undefined ? {} : { timings: options.providerGate }),
+      notice(notice) {
+        const runtime = gateRuntime;
+        if (runtime === undefined) return;
+        void announceProviderLimit(runtime, notice).catch((error: unknown) => runtime.reportExtension(error));
+      },
+    });
     const harness = await Harness.open(
       input.storage,
       {
-        models: options.models,
+        models: gatedModels(options.models, providerGate),
         registry: input.registry,
         telemetry,
         now,
@@ -329,6 +342,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         return ticketId;
       },
     };
+    gateRuntime = runtime;
     const work: WorkBarrier = { state: "standby", count: 0, revision: 0 };
     const { api, continuation, guarded, admit } = createApi(runtime, flags, harness, work);
 
