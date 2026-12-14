@@ -1057,6 +1057,7 @@ test("a failed draft write survives a remount and holds the update until a succe
 function queuedUpdate() {
   return harness(({ path }) => {
     if (path === "/app.js") return { status: 200, body: null, etag: '"next"' };
+    if (path.startsWith("/api/history")) return { status: 200, body: { items: [] } };
     if (path === "/api/withdraw") return { status: 200, body: { result: "withdrawn" } };
     return { status: 200, body: { result: "accepted", delivery: "delivered", inputMode: "queue" } };
   }, undefined, undefined, () => "old");
@@ -1071,6 +1072,25 @@ test("an acknowledged queue row can still be cancelled before a confirmed update
   assert.equal(reloads.count, 0, "keep the withdrawal controls until placement or cancellation");
   assert.ok(await actions.cancelPending(MAIN, "m-1"));
   assert.deepEqual(calls.at(-1)?.body, { clientMessageId: "m-1" });
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 1);
+});
+
+test("a closed Ticket releases the build when its queued input lands", async () => {
+  const { actions, reloads, streams } = queuedUpdate();
+  const view = ticket("T1");
+  const release = actions.watch(view);
+  await actions.baselineBuild();
+  await actions.refreshBuild();
+  assert.ok(await actions.send(view, "later", { mode: "queue" }));
+  release();
+  await setImmediate();
+  await actions.refreshBuild();
+  assert.equal(reloads.count, 0);
+  assert.equal(streams.open.length, 1);
+  streams.open[0]!.push([{ id: "1", at: 1, kind: "trigger", triggerRef: "user:m-1", text: "later" }]);
+  await setImmediate();
+  assert.equal(streams.open.length, 0);
   await actions.refreshBuild();
   assert.equal(reloads.count, 1);
 });
