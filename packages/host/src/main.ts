@@ -336,6 +336,7 @@ const prepared = await preparePivotHost({
   timeZone: config.timeZone,
   ...(config.reportLanguage === undefined ? {} : { reportLanguage: config.reportLanguage }),
   inputMode: config.input.mode,
+  ...(config.telemetry.profile === undefined ? {} : { observationProfile: config.telemetry.profile }),
   ...(config.runtime.restartLimit === undefined ? {} : { restartLimit: config.runtime.restartLimit }),
   ...(config.runtime.compaction === undefined ? {} : { compaction: config.runtime.compaction }),
   onEvent: (event) => {

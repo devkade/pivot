@@ -4,7 +4,7 @@ import type { ModelThinkingLevel, Models } from "@earendil-works/pi-ai";
 import type { CompactionSettings, HarnessOptions, ModelRef, Storage } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { NOOP_TELEMETRY_CONTEXT, type TelemetryContext } from "@earendil-works/pi-telemetry";
-import { createPivotCore, type BuiltinExecutorOptions, type DoneChecks, type ExecutorEntryOptions, type Workspaces, type IdentityResolution, type InputMode, type LiveSettings, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
+import { createPivotCore, type BuiltinExecutorOptions, type DoneChecks, type ExecutorEntryOptions, type Workspaces, type IdentityResolution, type InputMode, type LiveSettings, type ObservationProfile, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
 import type { Panel } from "@pivot/extension-api/browser";
 import { viewChecks, viewDeclarations, type Composed } from "./compose.ts";
 import { entryId, type PanelSnapshot, type WebhookAPI, type WebhookRequest, type WatchdogFactory } from "@pivot/extension-api";
@@ -83,6 +83,8 @@ export interface HostConfig {
   readonly reportLanguage?: string;
   // `config.json` `input.mode`: how a person's own message reaches a turn that is already going. Absent: "queue".
   readonly inputMode?: InputMode;
+  // `config.json` `telemetry.profile` (core observe.ts, #695): which observation records may keep content. Absent: "prod".
+  readonly observationProfile?: ObservationProfile;
   // The resolved map a stored package name now reads as (compose.ts's `identity`), for the core's one-time migration
   // of stored identity (03). Absent: `{}`, so only the person's own rename to `user` still applies.
   readonly migrateIdentity?: Readonly<Record<string, IdentityResolution>>;
@@ -245,6 +247,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }),
     ...(config.reportLanguage === undefined ? {} : { reportLanguage: config.reportLanguage }),
     ...(config.inputMode === undefined ? {} : { inputMode: config.inputMode }),
+    ...(config.observationProfile === undefined ? {} : { observationProfile: config.observationProfile }),
     ...(config.migrateIdentity === undefined ? {} : { migrateIdentity: config.migrateIdentity }),
   });
   const loaded = await loadPivotRegistry({ core: core.facet, extensions: config.extensions });

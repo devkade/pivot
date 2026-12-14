@@ -8,6 +8,7 @@ import type { PivotEvent } from "./events.ts";
 import type { ExecutorSet } from "./executors.ts";
 import type { FailpointName } from "./failpoints.ts";
 import type { PivotCoreOptions } from "./options.ts";
+import type { Observations } from "./observe.ts";
 import type { TicketSpans } from "./telemetry.ts";
 import type { TicketCheckpoint, TicketInput, TicketResult } from "./ticket-types.ts";
 
@@ -27,6 +28,8 @@ export interface Runtime {
   readonly options: PivotCoreOptions;
   readonly now: () => number;
   readonly telemetry: TelemetryContext;
+  // The investigation records (#695), recorded from the commits they describe.
+  readonly observations: Observations;
   readonly spans: TicketSpans;
   readonly ticketTask: TicketTask;
   readonly openingTask: OpeningTask;

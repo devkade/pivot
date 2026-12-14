@@ -1,4 +1,5 @@
 import type { JsonObject, TaskId, Tx } from "@earendil-works/pi-durable";
+import { withTelemetry } from "@earendil-works/chord/context";
 import type { Disposition, ReceiveOptions, ReceiveResult } from "./api.ts";
 import type { EntryId, ImageRef, Trigger } from "@pivot/extension-api";
 import { openQuestions } from "./attention.ts";
@@ -242,14 +243,40 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
   // no person's message, so it keeps the queue it always had whatever `input.mode` says: a setting about the person's own
   // typing never changes what an automatic notice does to a run that is going.
   const inputMode = options[FROM_WATCHDOG] === true ? "queue" : modeFor(options.inputMode, rt.options.inputMode);
+  // #695: what chose this message's mode and what it resolved to, recorded on the message's own span, so a message that
+  // arrived as the wrong mode shows which step picked it before any record of placement is read.
+  const input = {
+    choice: options.inputMode ?? "default",
+    setting: rt.options.inputMode ?? "queue",
+    mode: inputMode,
+    whenBusy: whenBusyOf(inputMode),
+    from: options[FROM_WATCHDOG] === true ? "watchdog" : "person",
+  } as const;
   // Before the commit and before anything is stored: an image the core cannot vouch for is refused whole, so no entry
   // ever holds one that would fail every later request. A repeat of a Trigger already received re-checks its images
   // here, so only a limit tightened between versions can turn a retry from `duplicate` into `invalid_input`.
   const prepared = preparedAttachments(trigger.images);
   return rt.telemetry.startSpan(
-    { name: "pivot.receive", attributes: { entry: trigger.source.entry, triggerId: trigger.triggerId } },
+    {
+      name: "pivot.receive",
+      attributes: {
+        entry: trigger.source.entry,
+        triggerId: trigger.triggerId,
+        "input.choice": input.choice,
+        "input.setting": input.setting,
+        "input.mode": input.mode,
+        "input.whenBusy": input.whenBusy,
+        "input.from": input.from,
+        ...rt.observations.content({}, trigger.text),
+      },
+    },
     async (span) => {
       const key = triggerKeyOf(trigger.source, trigger.triggerId);
+      // The main relay's admission carries this requestId (relay:<triggerKey>): the record of its submission takes the
+      // mode and the message from here, since Durable's own submission record keeps neither.
+      rt.observations.admitted(`relay:${key}`, { whenBusy: input.whenBusy, trigger: triggerRefOf(trigger.source, trigger.triggerId) });
+      // The submission Main's relay was admitted as, when this message went to Main (#695): where it was placed.
+      let mainSubmission: number | undefined;
       await rt.failpoint("receive.before-commit");
       const triggerApi = rt.trigger(trigger.source.entry);
       const channel = rt.channel(trigger.source.entry);
@@ -263,6 +290,8 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
       }
       // A person's `/clear` becomes a reset instead of a relay, and its header is read before the commit that stores both.
       const resetHeader = clearsMain(trigger, options) ? await resetHeaderOf(rt) : undefined;
+      // The commit carries this message's span, so the admission Durable records inside it (`pi.durable.submit`) links
+      // back to the receive record: trigger → submission (#695).
       const result = await rt.harness.commit(async (tx): Promise<ReceiveResult> => {
         const doc = await tx.doc(TriggerDoc, key, null);
         if (doc.received) {
@@ -344,7 +373,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           doc.disposition = disposition;
           route.setAttributes({ disposition: "main-session", candidates: candidates.length });
           // The id this message was admitted as, kept on the Trigger so a person can take it back while it is still queued.
-          doc.mainSubmissionId = Number(await rt.root.admit(tx, {
+          const submissionId = Number(await rt.root.admit(tx, {
             type: "input",
             // The image itself goes into the entry, before the text that names it: Main reads the picture, and the bytes
             // are what Durable stores, so the context (and its prompt cache) never changes under a later request.
@@ -360,13 +389,15 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
               data: relayData(trigger, channel !== undefined, options[FROM_WATCHDOG] === true, images),
             },
           }));
+          doc.mainSubmissionId = submissionId;
+          mainSubmission = submissionId;
           if (options.reply) {
             const inbox = await tx.doc(InboxMarksDoc);
             inbox.replies = [...(inbox.replies ?? []), { requestId: `relay:${key}`, ...options.reply }];
           }
           return { result: "accepted", disposition: toDisposition(disposition), inputMode };
         });
-      }, CTX);
+      }, withTelemetry(span, CTX));
 
       let finalResult = result;
       // The reset is already stored, in the commit above; what is left is the answer a person is owed in their Thread.
@@ -411,7 +442,13 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
         }
       }
 
-      span.setAttributes({ result: finalResult.result, disposition: finalResult.disposition.kind });
+      const destination = finalResult.disposition.kind === "main-session" ? "main" : finalResult.disposition.kind === "ticket" ? finalResult.disposition.ticketId : finalResult.disposition.kind;
+      span.setAttributes({
+        result: finalResult.result,
+        disposition: finalResult.disposition.kind,
+        destination,
+        ...(mainSubmission === undefined ? {} : { submission: mainSubmission }),
+      });
       const source = { entry: trigger.source.entry };
       rt.emit({ kind: "trigger-received", source, triggerId: trigger.triggerId, addressed: trigger.addressed, duplicate: finalResult.result === "duplicate" });
       if (finalResult.result === "accepted") {
