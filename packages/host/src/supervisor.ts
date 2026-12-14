@@ -30,6 +30,8 @@ export interface ProxyControl {
 type Stage = "preparing" | "draining" | "releasing" | "routing" | "active" | "restoring" | "restored" | "cancelled" | "failed";
 
 interface GateResult {
+  readonly changes?: readonly string[];
+  readonly spawn?: (start: ProcessStart) => ChildProcess;
   readonly source?: string;
   readonly verify?: () => Promise<void>;
   readonly current?: () => Promise<boolean>;
@@ -56,8 +58,9 @@ export interface SupervisorDeps {
   readonly proxy?: ProxyControl;
   // A checkout watcher waits for the operator to install the lock on disk.
   installOwed?(): Promise<boolean>;
+  applied?(paths: ReadonlySet<string>): Promise<boolean>;
   // Explicit swaps build by default. A save rebuilds only when Console inputs changed.
-  gate(buildPage?: boolean, reason?: string): Promise<GateResult>;
+  gate(buildPage?: boolean, reason?: string, restart?: boolean): Promise<GateResult>;
   // Blocks new reloads and swaps, but does not interrupt a database handover already in progress: a deploy holds the
   // tree, or an update is prepared and waits for the person to choose when it activates (update-apply.ts).
   paused(): boolean;
@@ -155,9 +158,9 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
   }
 
   // A live launch has no previous database owner to wait for: `prepared` can send `go` directly.
-  function launch(role: "live" | "next", cause: ProcessStart["cause"], reason?: string, recovery = false, source?: string): Running {
+  function launch(role: "live" | "next", cause: ProcessStart["cause"], reason?: string, recovery = false, source?: string, spawn = deps.spawn): Running {
     generation += 1;
-    const child = deps.spawn({ generation, cause, ...(reason === undefined ? {} : { reason }) }, recovery || (role === "live" && recovered), source);
+    const child = spawn({ generation, cause, ...(reason === undefined ? {} : { reason }) }, recovery || (role === "live" && recovered), source);
     const prepared = signal<boolean>();
     const released = signal<boolean>();
     const opened = signal<boolean>();
@@ -331,7 +334,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     const record = (stage: Stage, active: number, failure?: string) => deps.handover?.record(stage, active, gate, failure);
     if (deps.handover) await record("preparing", old.generation);
     if (stopped || old !== running) return;
-    const candidate = launch("next", "swap", reason, false, gate.source);
+    const candidate = launch("next", "swap", reason, false, gate.source, gate.spawn);
     const prepared = await Promise.race([candidate.prepared, deps.delay(PREPARE_WAIT_MS).then(() => false)]);
     if (stopped) return;
     if (!prepared || next !== candidate) {
@@ -516,6 +519,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     const paths = pending;
     pending = new Set();
     if (!paths.size || stopped || changeBlocked("a change arrived")) return;
+    if (!deferred.size && !recovered && await deps.applied?.(paths)) return;
     for (const path of deferred) paths.add(path);
     const installOwed = (await deps.installOwed?.()) ?? false;
     const plan = planUpdate({ source: "watcher", paths, active: { installOwed }, target: {} });
@@ -527,7 +531,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     }
     deferred.clear();
     if (changeBlocked("a change arrived")) return;
-    const gate = await deps.gate(plan.needs.includes("console"));
+    const gate = await deps.gate(plan.needs.includes("console"), undefined, plan.needs.includes("restart"));
     if (!gate.ok) {
       deps.logError(`pivot-supervisor: the change fails the gate; the running process stays as it is\n${gate.output.trim()}`);
       return;
@@ -536,7 +540,11 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     const restart = recovered || plan.needs.includes("restart") || (entry?.ready && gate.api && deps.handover?.compatible &&
       !await deps.handover.compatible(entry.listenPort ?? null, entry.generation, gate.api));
     if (restart || entry === undefined || !entry.ready) {
-      await swap(restart ? "the core changed" : entry === undefined ? "no process is running" : "the process is not open yet", gate);
+      try {
+        await swap(restart ? "the core changed" : entry === undefined ? "no process is running" : "the process is not open yet", gate);
+      } finally {
+        await gate.discard?.();
+      }
       return;
     }
     const publishInPlace = async () => {

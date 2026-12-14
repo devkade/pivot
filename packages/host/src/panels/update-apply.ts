@@ -418,7 +418,7 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
   let task: Promise<void> | undefined;
   let actions = Promise.resolve();
   async function act(action: UpdateAction, policy: ReleasePolicy): Promise<UpdateReply> {
-    const previous = dev && await readRequest(dev);
+    const previous = dev ? await readRequest(dev) : undefined;
     const refused: UpdateReply = { result: "refused", detail: "진행 중인 요청이나 업데이트 대상이 바뀌었습니다. 다시 확인하세요" };
     if (action.kind === "dev-v2" && dev) {
       const known = await readRequest(dev, action.requestId);
@@ -454,6 +454,14 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
       return { result: "canceled" };
     }
     const generation = restartIntent;
+    // Syncing code already on disk needs neither a changelog nor a scan of Console
+    // build inputs. The supervisor checks the actual range and install before swap.
+    if (action.kind === "restart" && action.when === "now" && dev && options.channel !== "main" && options.running?.commit &&
+        !candidate && !applying && !prepare?.restart && previous?.stage !== "complete") {
+      const head = (await git("rev-parse", "HEAD")).trim();
+      if (stale(generation)) return { result: "canceled" };
+      if (head && head !== options.running.commit) return requestRestart("dev", ++restartIntent);
+    }
     const state = await read(undefined, policy);
     if (action.kind === "release-v1") {
       const tag = availableUpdateId(state);

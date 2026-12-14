@@ -25,10 +25,13 @@ async function request(port: number, host: number, generation: number, path: str
 
 /** Check a generation's API and the exact Console it serves through either listener. */
 export async function probeGeneration(endpoint: number, port: number, generation: number, root: string) {
-  const { body: health } = await request(endpoint, port, generation, "/api/health");
+  const [{ body: health }, { body: asset }, expected] = await Promise.all([
+    request(endpoint, port, generation, "/api/health"),
+    request(endpoint, port, generation, "/app.js"),
+    readFile(join(root, "packages/console/dist/app.js")),
+  ]);
   if (!Array.isArray(JSON.parse(health.toString()).entries)) throw new Error("invalid health reply");
-  const { body: asset } = await request(endpoint, port, generation, "/app.js");
-  if (!asset.length || !asset.equals(await readFile(join(root, "packages/console/dist/app.js")))) throw new Error("wrong Console bundle");
+  if (!asset.length || !asset.equals(expected)) throw new Error("wrong Console bundle");
 }
 
 // Keep a private executable before the watcher can observe the next edit. Relative
@@ -77,8 +80,22 @@ export async function handoverFiles(repo: string, parent: string, version: strin
   let requestId = "";
   let saved: typeof previous | undefined;
   let keep = false;
+  let preparing: { copy: Promise<typeof previous>; taken: boolean } | undefined;
   const ui = async (root: string) => port === undefined ? null : digest(await readFile(join(root, "packages/console/dist/app.js")));
-  const handover: NonNullable<SupervisorDeps["handover"]> & { close(): Promise<void> } = {
+  const handover: NonNullable<SupervisorDeps["handover"]> & { close(): Promise<void>; stage(target: string): () => Promise<void> } = {
+    stage(target) {
+      const copy = preserve(checkout, parent, target, previous.root);
+      const entry = { copy, taken: false };
+      preparing = entry;
+      // The gate can still fail. Join the copy at drain or retire it on discard.
+      void copy.catch(() => undefined);
+      return async () => {
+        if (entry.taken) return;
+        if (preparing === entry) preparing = undefined;
+        const unused = await copy.catch(() => undefined);
+        if (unused) await rm(unused.root, { recursive: true, force: true });
+      };
+    },
     async close() {
       if (!keep) await rm(previous.root, { recursive: true, force: true });
     },
@@ -103,7 +120,15 @@ export async function handoverFiles(repo: string, parent: string, version: strin
         source = gate.source ?? checkout;
       }
       const target = gate.target ?? previous.version;
-      if (stage === "draining") saved = await preserve(source, parent, target, previous.root);
+      if (stage === "draining") {
+        if (preparing) {
+          const entry = preparing;
+          preparing = undefined;
+          saved = await entry.copy;
+          entry.taken = true;
+        } else saved = await preserve(source, parent, target, previous.root);
+        if (saved.version !== target) throw new Error("rollback copy target changed");
+      }
       if (stage === "routing" && saved && port !== undefined) {
         const assets = "packages/console/dist";
         await cp(join(source, assets), join(saved.root, assets), { recursive: true });

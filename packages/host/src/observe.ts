@@ -57,7 +57,7 @@ export interface Observer {
   // Settles once the loads queued so far have run; for tests.
   idle(): Promise<void>;
   // Stops watching and settles once the load in flight, if any, has finished. Nothing loads after this.
-  close(): Promise<void>;
+  close(mode?: "exiting"): Promise<void>;
 }
 
 /** A directory could not be watched, independently of whether its files can be loaded. */
@@ -184,9 +184,11 @@ export function observeFiles<T>(input: ObserveInput<T>): Observer {
         if (before === work) return;
       }
     },
-    async close() {
+    async close(mode) {
       closed = true;
-      stopWatching();
+      // During process exit the OS releases the native watches. Closing them
+      // synchronously on macOS can block the DB handoff behind FSEvents.
+      if (mode !== "exiting") stopWatching();
       await work.catch(() => undefined);
     },
   };

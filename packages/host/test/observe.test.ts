@@ -66,6 +66,28 @@ test("with no watch given, the observer registers the platform's own watch on th
   });
 });
 
+test("process exit joins a pending load without blocking on native watch teardown", async () => {
+  const watches = fakeWatches();
+  const path = join(dir, "settings.json");
+  const loading = Promise.withResolvers<void>();
+  const result = Promise.withResolvers<string>();
+  const applied: string[] = [];
+  const observer = observeFiles({
+    paths: () => [path], watch: watches.watch, delay: async () => {},
+    load: () => { loading.resolve(); return result.promise; },
+    apply: (value) => void applied.push(value), onError: assert.fail,
+  });
+  watches.report(path);
+  await loading.promise;
+  const closed = observer.close("exiting");
+  result.resolve("pending");
+  await closed;
+  assert.deepEqual(watches.watching(), [dir]);
+  watches.report(path);
+  await observer.idle();
+  assert.deepEqual(applied, ["pending"]);
+});
+
 test("a change that lands while a load runs is loaded again", async () => {
   const clock = heldClock();
   const applied: string[] = [];

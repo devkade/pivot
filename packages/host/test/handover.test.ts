@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -42,10 +42,15 @@ test("the private install survives cancellation and follows the activated recove
   const initial = files.backup;
   await writeFile(join(initial, "node_modules", "private"), "saved");
   const gate = { target: "next", ok: true, output: "" };
+  const stale = files.stage("earlier");
   for (const end of ["cancelled", "active"] as const) {
+    const discard = files.stage(gate.target);
+    if (end === "cancelled") await stale();
     await files.record("preparing", 1, gate);
     await files.record("draining", 1, gate);
     await files.record(end, 2, gate);
+    await discard();
+    assert.equal((await readdir(parent)).filter((name) => name.startsWith("generation-")).length, 1);
     assert.equal(files.backup === initial, end === "cancelled");
     assert.equal(await readFile(join(files.backup, "node_modules", "private"), "utf8"), "saved");
   }

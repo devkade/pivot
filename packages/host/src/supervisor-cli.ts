@@ -1,4 +1,4 @@
-import { execFile, fork } from "node:child_process";
+import { type ChildProcess as Fork, execFile, fork } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, watch, type FSWatcher } from "node:fs";
 import { cp, rm } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
@@ -9,7 +9,7 @@ import { gitIn } from "./panels/update-check.ts";
 import { discard, owned, registerWatcher, stageRoot, withLease } from "./update/journal.ts";
 import { pageApi } from "./console-page.ts";
 import { checkCandidate, checkPage, checkRange, loadCandidate, publishVerified, verifiedPage } from "./update/stage.ts";
-import { installOwedNow, planUpdate } from "./update/plan.ts";
+import { classifyChange, installOwedNow, planUpdate } from "./update/plan.ts";
 import { logRotationOf, rotateLog } from "./log-rotate.ts";
 import { CONFIG_PATH, LOG_DIR, SUPERVISOR_PAUSE_PATH, UPDATE_HOLD_PATH } from "./paths.ts";
 import { createPortProxy, type PortProxy } from "./proxy.ts";
@@ -116,27 +116,65 @@ const tailnet: TailnetKeeper | undefined =
 let files: Awaited<ReturnType<typeof handoverFiles>> | undefined;
 const staging = installed ? undefined : await stageRoot(UPDATE_HOLD_PATH);
 let liveRoot = staging ? await savedRoot(staging, REPO) : REPO;
-function spawnMain(start: ProcessStart, recovery = false, source?: string): ChildProcess {
+// Keep at most one dependency-only process. Never reuse it across an installation.
+function installKey() {
+  const inputs = ["pnpm-lock.yaml", "pnpm-workspace.yaml", "package.json", "node_modules/.pnpm/lock.yaml", "node_modules/.modules.yaml"];
+  return JSON.stringify(inputs.map((path) => {
+    const file = lstatSync(join(REPO, path), { throwIfNoEntry: false });
+    return file && [file.ino, file.ctimeMs];
+  }));
+}
+let spare: { child: Fork; key: string } | undefined;
+function warmHost() {
+  if (installed || stopping || spare) return;
+  const key = installKey();
+  const child = fork(join(REPO, "packages/host/src/warm-host.lazy.ts"), [], { cwd: REPO, stdio: ["ignore", "inherit", "inherit", "ipc"] });
+  spare = { child, key };
+  child.once("error", (error) => console.error(stamp(`pivot-supervisor: preload failed: ${error.name}`)));
+  child.once("exit", () => { if (spare?.child === child) spare = undefined; });
+}
+
+function checkWarm(child: Fork): Promise<{ ok: boolean; output: string }> {
+  return new Promise((resolve) => {
+    const timeout = setTimeout(() => {
+      child.kill("SIGKILL");
+      resolve({ ok: false, output: "configuration check timed out" });
+    }, 60_000).unref();
+    const failed = () => {
+      clearTimeout(timeout);
+      resolve({ ok: false, output: "configuration checker exited" });
+    };
+    child.once("exit", failed);
+    child.once("message", (result: { type: string; failures: string[] }) => {
+      clearTimeout(timeout);
+      child.off("exit", failed);
+      if (result?.type !== "checked" || !Array.isArray(result.failures)) return failed();
+      resolve({ ok: !result.failures.length, output: result.failures.join("\n") });
+    });
+    child.send("check", (error) => { if (error) failed(); });
+  });
+}
+
+function spawnMain(start: ProcessStart, recovery = false, source?: string, warm?: Fork): ChildProcess {
   // The public port is the supervisor's; a generation binds a loopback port of its own that only the proxy connects to.
   const backup = recovery ? files?.backup : undefined;
   const cwd = backup ?? source ?? (start.cause === "swap" ? REPO : liveRoot);
-  const child = fork(join(cwd, "packages/host/src/main.ts"), [], {
-    cwd,
-    stdio: ["ignore", "inherit", "inherit", "ipc"],
-    env: {
-      ...process.env,
-      [PROCESS_START_ENV]: JSON.stringify(start),
-      PIVOT_SUPERVISOR_PROTOCOL: "1",
-      ...(backup && { PIVOT_RECOVERY_ROOT: backup }),
-      ...(staging && files && { PIVOT_DEV_CHECKOUT: REPO }),
-      ...(proxy === undefined
-        ? {}
-        : {
-            PIVOT_PUBLIC_PORT: String(proxy.port),
-            ...(tailnet?.current.authority === undefined ? {} : { [TAILNET_ENV]: JSON.stringify(tailnet.current.authority) }),
-          }),
-    },
+  const env = {
+    [PROCESS_START_ENV]: JSON.stringify(start),
+    PIVOT_SUPERVISOR_PROTOCOL: "1",
+    ...(backup && { PIVOT_RECOVERY_ROOT: backup }),
+    ...(staging && files && { PIVOT_DEV_CHECKOUT: REPO }),
+    ...(proxy === undefined
+      ? {}
+      : {
+          PIVOT_PUBLIC_PORT: String(proxy.port),
+          ...(tailnet?.current.authority === undefined ? {} : { [TAILNET_ENV]: JSON.stringify(tailnet.current.authority) }),
+        }),
+  };
+  const child = warm ?? fork(join(cwd, "packages/host/src/main.ts"), [], {
+    cwd, stdio: ["ignore", "inherit", "inherit", "ipc"], env: { ...process.env, ...env },
   });
+  if (warm) warm.send(env);
   const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) =>
     child.once("exit", (code, signal) => resolve({ code, signal })),
   );
@@ -148,7 +186,11 @@ function spawnMain(start: ProcessStart, recovery = false, source?: string): Chil
       if (child.exitCode === null && child.signalCode === null) child.kill(signal);
     },
     exited,
-    onMessage: (listener) => child.on("message", (message: unknown) => isChildMessage(message) && listener(message)),
+    onMessage: (listener) => child.on("message", (message: unknown) => {
+      if (!isChildMessage(message)) return;
+      listener(message);
+      if (message.type === "activated" || (message.type === "ready" && start.cause !== "swap")) warmHost();
+    }),
   };
 }
 
@@ -168,14 +210,14 @@ async function checkTypes(repo: string) {
 }
 
 let warming: Promise<unknown> | undefined;
-async function checks(repo: string) {
+async function checks(repo: string, worker?: Fork) {
   await warming;
-  const [types, config] = await Promise.all([checkTypes(repo), run(repo, [join(repo, "packages/host/src/cli/check-config-cli.ts")])]);
+  const [types, config] = await Promise.all([checkTypes(repo), worker ? checkWarm(worker) : run(repo, [join(repo, "packages/host/src/cli/check-config-cli.ts")])]);
   const output = [...types, config.ok ? "" : `check-config failed:\n${config.output}`].filter(Boolean).join("\n");
   return { ok: !output, output };
 }
 
-async function gate(build = true, reason = "") {
+async function gate(build = true, reason = "", restart = !!reason) {
   let cleanup: (() => Promise<void>) | undefined;
   try {
     if (installed) return await checks(REPO);
@@ -185,13 +227,42 @@ async function gate(build = true, reason = "") {
     if (job) cleanup = () => discard(root, job.id).catch((error) => console.error(stamp(String(error))));
     const source = job ? await checkCandidate(root, job) : REPO;
     const target = job?.target ?? await head();
+    let changes: string[] = [];
     if (!job && files?.version && files.version !== target) {
       const paths = (await git("diff", "--name-only", "--no-renames", "-z", files.version, target)).split("\0");
       const plan = planUpdate({ source: "watcher", paths, active: { installOwed: false }, target: {} });
       if (plan.blocks.length) throw new Error(`change held (${plan.blocks.join(", ")})`);
       build ||= plan.needs.includes("console");
+      changes = paths.filter(Boolean);
     }
-    const result = await checks(job?.install === "unchanged" ? REPO : source);
+    let spawn: ((start: ProcessStart) => ChildProcess) | undefined;
+    let worker: Fork | undefined;
+    // A rejected candidate consumed the spare. On retry, start its replacement
+    // alongside type checking so configuration and startup still share imports.
+    if (!job && restart) warmHost();
+    if (!job && restart && spare) {
+      const { child, key } = spare;
+      spare = undefined;
+      if (child.connected && key === installKey()) {
+        worker = child;
+        let used = false;
+        spawn = (start) => {
+          if (!child.connected || key !== installKey()) throw new Error("preloaded dependencies changed");
+          used = true;
+          return spawnMain(start, false, undefined, child);
+        };
+        cleanup = async () => {
+          if (!used) child.kill();
+          warmHost();
+        };
+      } else child.kill();
+    }
+    if (!job && restart && files) {
+      const discardCopy = files.stage(target);
+      const discardWorker = cleanup;
+      cleanup = async () => { await discardWorker?.(); await discardCopy(); };
+    }
+    const result = await checks(job?.install === "unchanged" ? REPO : source, worker);
     if (!result.ok) {
       await cleanup?.();
       return result;
@@ -220,7 +291,7 @@ async function gate(build = true, reason = "") {
     }
     return {
       ok: true, output: "", target, ...(api && { api }), ...(job && { requestId: job.id }),
-      ...(cleanup && { discard: cleanup }),
+      changes, ...(spawn && { spawn }), ...(cleanup && { discard: cleanup }),
       current: async () => target === await head(),
       async publish(stillCurrent: () => boolean, replacing?: boolean) {
         await withLease(git, Date.now, async (assertOwner) => {
@@ -248,6 +319,12 @@ async function gate(build = true, reason = "") {
 
 const supervisor = createSupervisor({
   spawn: spawnMain,
+  async applied(paths) {
+    if (!paths.size || !files || liveRoot !== REPO) return false;
+    const target = files.version;
+    if (![...paths].every((path) => ownChanges.get(path) === target)) return false;
+    return target === await head() && !(await git("status", "--porcelain", "--", ...paths));
+  },
   ...(staging && exclusive && { devUpdate: activateDev({
     root: staging, git, checks, paused, exclusive, live: () => liveRoot, version: () => files?.version,
     activated(source) { liveRoot = source; },
@@ -274,6 +351,7 @@ const supervisor = createSupervisor({
       await files.record(...args);
       if (args[0] === "restored") liveRoot = files.backup;
       if (args[0] === "active" && !args[2].source && staging && previous !== files.backup) {
+        if (args[2].target) for (const path of args[2].changes ?? []) ownChanges.set(path, args[2].target);
         liveRoot = REPO;
         await rm(join(staging, "active"), { force: true });
       }
@@ -335,12 +413,23 @@ function consoleInput(path: string): boolean {
 }
 
 const direct = !installed && process.platform === "darwin";
+const startedAt = Date.now() - process.uptime() * 1_000;
 function observe(path: string, initial = false) {
   if (direct && /^packages\/console\/(src\/|public\/|index\.html$|vite\.config\.ts$)/.test(path)) {
     try {
       if (!consoleInput(path)) return;
     } catch (error) {
       console.error(stamp(`pivot-supervisor: cannot watch ${path} directly (${String(error)})`));
+    }
+  }
+  // FSEvents can deliver an earlier checkout's entire batch after startup.
+  // Ignore only existing, unchanged files that predate this supervisor.
+  if (direct && !initial && classifyChange(path)) {
+    try {
+      const stat = lstatSync(join(REPO, path), { throwIfNoEntry: false });
+      if (stat?.isFile() && stat.ctimeMs < startedAt && stat.mtimeMs < startedAt) return;
+    } catch {
+      // Missing metadata cannot prove that a change is stale.
     }
   }
   if (!initial) changed(path);
@@ -363,6 +452,7 @@ let stopping = false;
 async function shutdown(signal: string): Promise<void> {
   if (stopping) return;
   stopping = true;
+  spare?.child.kill();
   console.log(stamp(`pivot-supervisor: ${signal}, closing`));
   watcher?.close();
   for (const input of inputs.values()) input.watcher.close();
@@ -418,6 +508,7 @@ else {
       // Populate the incremental caches while making the initial rollback copy.
       // Every activation still runs both checks against the selected tree.
       if (liveRoot === REPO) warming = checkTypes(REPO);
+      warmHost();
       files = await handoverFiles(liveRoot, await stageRoot(UPDATE_HOLD_PATH), (await gitIn(liveRoot)("rev-parse", "HEAD")).trim(), proxy?.port, REPO);
     } catch (error) {
       console.error(stamp(`pivot-supervisor: handover disabled, cannot preserve the running tree: ${String(error)}`));

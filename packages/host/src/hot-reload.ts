@@ -44,7 +44,7 @@ interface HotReloadInput {
 export interface HotReload {
   // Settles once the loads queued so far have run; for tests.
   idle(): Promise<void>;
-  close(): Promise<void>;
+  close(mode?: "exiting"): Promise<void>;
 }
 
 function promptPaths(input: Pick<HotReloadInput, "botDir" | "agentDir">): readonly string[] {
@@ -135,8 +135,8 @@ export function startHotReload(input: HotReloadInput): HotReload {
       await promptsObserver.idle();
       await configObserver.idle();
     },
-    async close() {
-      await Promise.all([configObserver.close(), promptsObserver.close()]);
+    async close(mode) {
+      await Promise.all([configObserver.close(mode), promptsObserver.close(mode)]);
     },
   };
 }
