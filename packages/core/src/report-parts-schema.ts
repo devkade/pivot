@@ -30,13 +30,15 @@ const choice = obj({
 });
 
 // One choice a Report shows; the Interview's questions use the same shape. Preview is display-only data, never HTML.
-export const reportOptionSchema = obj({
+const optionFields = {
   key: str(optionKey),
   label: str(optionLabel),
   result: str(optionResult),
   recommended: opt(bool()),
   preview: opt(reportPictureSchema),
-});
+};
+const reportOptionSchema = obj(optionFields);
+export const interviewOptionSchema = obj({ ...optionFields, pros: opt(str(optionResult)), cons: opt(str(optionResult)) });
 
 export const reportPartsSchema = obj(
   {

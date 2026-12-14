@@ -1,6 +1,6 @@
 import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
 import type { JsonObject } from "@earendil-works/pi-durable";
-import type { EntryId, ReportState } from "@pivot/extension-api";
+import type { EntryId, InterviewOption, QuestionContext, ReportState } from "@pivot/extension-api";
 import type { InboxHow, InboxReportRef } from "./api.ts";
 
 // The Reports that end a Ticket's period.
@@ -295,6 +295,7 @@ export const TicketThreadsDoc = defineDocFamily<TicketThreadsState, null>({
 
 // Records written before S5 lack question, blocking and withdraw, so readers treat them as absent.
 export type StoredReport = {
+  context?: QuestionContext;
   state: string;
   text: string;
   evidence: string | null;
@@ -332,7 +333,8 @@ export type QuestionState = {
   seq: number;
   askedAt: number;
   kind?: "choice" | "text";
-  options?: { key: string; label: string; result: string; recommended?: boolean }[];
+  context?: QuestionContext;
+  options?: Omit<InterviewOption, "preview">[];
   input?: "short" | "long" | "number" | "date";
   interviewId?: string;
   // The latest Report carrying this question's answer surface; absent on older records, where `seq` is its origin.

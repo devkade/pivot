@@ -117,6 +117,32 @@ export function executorContractCases(makeAdapter: MakeExecutorAdapter): readonl
       },
     },
     {
+      name: "preserves question/1 context and both sides of every choice through core.report",
+      run: () =>
+        inAdapter(makeAdapter, async (adapter, context, reports) => {
+          const draft: ReportDraft = {
+            state: "blocked",
+            text: "The export is ready for a format decision.",
+            context: {
+              version: "question/1",
+              goal: "Export all orders for the accounting team.",
+              progress: "I verified the totals against the ledger.",
+              issue: "The importer needs one format before I can publish the file.",
+              evidence: "The sample spreadsheet stripped leading zeroes from order ids.",
+              recommendation: "Choose JSON to preserve identifiers without extra setup.",
+            },
+            interview: { questions: [{ text: "Which export format should I publish?", options: [
+              { key: "json", label: "JSON", result: "Write typed records", pros: "Preserves ids", cons: "Requires an importer", recommended: true },
+              { key: "csv", label: "CSV", result: "Write comma-separated rows", pros: "Opens directly", cons: "May truncate order ids" },
+            ] }] },
+          };
+          adapter.driver.script("t1", [draft]);
+          await adapter.extension.start(makeAssignment({ ticketId: "t1" }), context);
+          await adapter.driver.settle();
+          assert.deepEqual(reports, [{ ticketId: "t1", ...draft }]);
+        }),
+    },
+    {
       name: "start resolves while the run is still going and Ready arrives later through core.report",
       run: () =>
         inAdapter(makeAdapter, async (adapter, context, reports) => {

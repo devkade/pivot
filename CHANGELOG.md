@@ -10,6 +10,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - Enable **emphasis** in Settings → Extensions to highlight status markers such as `{{Done}}` in the Console and read `[Done]` in messenger replies. Code, links and stored conversations keep their original text. The extension is off by default.
 
 - The Host API exposes editable extension settings, rejects stale saves and separates panel reads from approval and execution of privileged actions.
+- Executors can include the work completed, the point of decision, evidence, a recommendation and each option’s pros and cons in a versioned question. Pivot keeps this context on open questions and in Report history.
+
 - The Console composer and shortcut list show whether Enter and Option/Alt+Enter send as `steer` or `queue`, and update when the default changes.
 
 ### Changed
