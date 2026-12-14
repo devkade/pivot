@@ -16,6 +16,32 @@ is what the release policy forbids (a tag on `origin` always names what was atte
 
 Several sessions on one host running the suite at once pushed the load past 50 and made 3–4 tests per run miss their wall-clock deadlines; run one after another, the same code failed none.
 
+## Comparing review context on an isolated Ticket
+
+`packages/e2e/test/qa/` is an experiment. The ordinary e2e selector runs its offline tests. It never enables a reviewer, logging or model calls on a deployed instance.
+
+Run `node --test packages/e2e/test/qa/*.test.ts` for the evidence and relay contracts. The opt-in experiment spends model credits. Use a configured Pi provider, a fresh private output directory whose parent exists, a clean checkout and Chrome. Substitute a provider and model from your local registry.
+
+```sh
+node packages/e2e/test/qa/run.ts --yes --provider PROVIDER --model MODEL --out .scratch/qa-run
+```
+
+`--scene ui-1` limits the run to one input. `--arm baseline`, `--arm review` or `--arm compact` selects one delivery method. The full matrix contains 27 Tickets. Each uses an in-memory Pivot core, a temporary Executor directory, a fake channel, an actual model for the built-in Executor and Main, and at most four model calls per role plus one optional independent request. Only `report` and `reply` are exposed to those roles. No instance config or Discord token is needed. Model traffic is real. Keep the run directory private and remove it after analysis.
+
+### Evidence
+
+The collector reads rendered shortcut labels in the built console, rows in the environment guide and records from two silent child processes. Each surface has a positive example, a counterexample and a withheld observation. These small classification tasks measure review of supplied observations. They do not establish that a model can discover a bug unaided, implement a change, or operate a real messenger.
+
+The owner supplies the requirement and reference answer. The reviewer receives the requirement without that answer. The baseline Executor gets the observed record. The full review adds a separate model judgment with its evidence. Compact review gives the Executor a short source label and keeps the independent answer blind. It skips that extra request for a missing record. Each Ticket ends with a `completion/1` investigation report. A negative verdict describes the candidate under review, not a failed attempt to run the investigation.
+
+Read `results.jsonl` for the message actually delivered, the expected and parsed verdict, source mention, event citation and literal observation match after whitespace normalization. A missing record has no quotation score. A matching string measures traceability, not whether an explanation is sound. Inspect disagreements and the actual text. The per-arm JSON files hold the evidence, package, model usage, elapsed time, build and Ticket identity. Sum input, cache reads, cache writes and output once per request. Report cache reads separately. The elapsed interval excludes shared browser setup. A timeout or tool error can leave a partial file. Do not count missing results as successes.
+
+### Using the contract
+
+In `review.ts`, create a new scope for each Ticket revision, build and run. Use non-sensitive identifiers and constraint text. Record events in causal order with a criterion, surface and optional parent, then pass the index returned by `context()` to the reviewer. Use `explain(id)` to resolve the evidence chain. `judge()` checks scope and evidence availability. An expected count enables an exact comparison across all matching observations. For prose, a model or human must still decide whether the supplied evidence supports the claim. The returned observations feed `ReportCompletion.observations` within its existing size limits.
+
+The dev projection accepts synthetic samples only. The prod projection drops sample content and supports count checks without message bodies. Neither projection is a sanitizer for arbitrary input. Do not use real user records, credentials or private material in fixtures or metadata.
+
 ## Compile cache
 
 Measured locally on the e2e suite at `PIVOT_KILL_REPEATS=1`: user CPU 2m58 and 2m52 without the compile cache, 1m40 and 1m34 with (a cold cache each time started from an empty directory).

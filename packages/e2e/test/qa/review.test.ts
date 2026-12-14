@@ -31,11 +31,24 @@ test("missing observations, private samples and a different surface cannot subst
     assert.ok(!JSON.stringify(qa.open("read")).includes(sample.sample));
     assert.equal(qa.judge({ scope: qa.context().scope, findings: [finding] }).verdict, "unknown");
   }
-  const qa = review(spec, { ...run, profile: "prod" });
+  const qa = review({ ...spec, criteria: [{ ...spec.criteria[0]!, expectedCount: 2 }] }, { ...run, profile: "prod" });
   qa.record({ ...sample, count: 0 });
-  const result = qa.judge({ scope: qa.context().scope, findings: [{ ...finding, verdict: "fail" }] });
+  const result = qa.judge({ scope: qa.context().scope, findings: [finding] });
   assert.equal(result.verdict, "fail");
   assert.equal(result.observations[0]?.output, "read observed count=0");
+  assert.equal(result.results[0]?.divergence, "read");
+  qa.record({ ...sample, id: "later", count: 2, parent: "read" });
+  const later = qa.judge({ scope: qa.context().scope, findings: [{ ...finding, evidence: ["later"] }] });
+  assert.equal(later.verdict, "fail");
+  assert.deepEqual(later.results[0]?.evidence, ["later", "read"]);
+});
+
+test("a count alone cannot prove text, and an earlier phase cannot prove delivery", () => {
+  const qa = review({ ...spec, criteria: [{ ...spec.criteria[0]!, phase: "delivery" }] }, run);
+  qa.record(sample);
+  qa.record({ ...sample, sample: "", id: "delivery", phase: "delivery", count: 2, parent: "read" });
+  const { verdict } = qa.judge({ scope: qa.context().scope, findings: [{ ...finding, evidence: ["delivery", "read"] }] });
+  assert.equal(verdict, "unknown");
 });
 
 test("an isolated Ticket relays the review observation through completion/1", { timeout: 30_000 }, async () => {

@@ -5,7 +5,13 @@ export interface Requirement {
   readonly ticket: string;
   readonly revision: number;
   readonly intent: string;
-  readonly criteria: readonly { readonly id: string; readonly expected: string; readonly surface: string }[];
+  readonly criteria: readonly {
+    readonly id: string;
+    readonly expected: string;
+    readonly surface: string;
+    readonly expectedCount?: number;
+    readonly phase?: Event["phase"];
+  }[];
 }
 
 export interface Run {
@@ -46,6 +52,9 @@ export function review(spec: Requirement, run: Run) {
   const requirements = Object.freeze(spec.criteria.map(c => Object.freeze({ ...c })));
   const criteria = new Map(requirements.map(c => [c.id, c]));
   check(criteria.size === spec.criteria.length && spec.criteria.every(c => c.id.trim() && c.expected.trim() && c.surface.trim()), "invalid criteria");
+  for (const { expectedCount } of requirements) {
+    check(expectedCount === undefined || (Number.isSafeInteger(expectedCount) && expectedCount >= 0), "invalid expected count");
+  }
   const events = new Map<string, Event>();
   const { intent } = spec;
   const { profile } = run;
@@ -83,16 +92,27 @@ export function review(spec: Requirement, run: Run) {
       check(criterion && !seen.has(criterion.id), "unknown or duplicate finding");
       seen.add(criterion.id);
       check(["pass", "fail", "unknown", "not_run"].includes(finding.verdict), "invalid verdict");
+      const ids = new Set(finding.evidence);
+      check(ids.size === finding.evidence.length, "duplicate evidence");
       const evidence = finding.evidence.map(open);
       check(evidence.every(e => e.criterion === criterion.id), "unrelated evidence");
-      const direct = evidence.filter(e => e.surface === criterion.surface && (e.sample?.trim() || e.count !== undefined));
-      const verdict = finding.verdict === "not_run" ? "not_run" : direct.length ? finding.verdict : "unknown";
+      // Evaluate all observations of a count, even when the reviewer cited only a later success.
+      const candidates = criterion.expectedCount === undefined ? evidence : [...events.values()].filter(e => e.criterion === criterion.id);
+      const direct = candidates.filter(e => e.surface === criterion.surface && (!criterion.phase || criterion.phase === e.phase)
+        && (criterion.expectedCount === undefined ? e.sample?.trim() : e.count !== undefined));
+      const mismatched = direct.find(e => criterion.expectedCount !== undefined && e.count !== criterion.expectedCount);
+      for (const event of direct) ids.add(event.id);
+      let verdict = finding.verdict;
+      if (verdict !== "not_run") {
+        if (!direct.length) verdict = "unknown";
+        else if (criterion.expectedCount !== undefined) verdict = mismatched ? "fail" : "pass";
+      }
       observations.push({
         claim: `${criterion.id} ${verdict}: ${criterion.expected}`,
-        source: `${scope} ${criterion.surface} [${evidence.map(e => e.id).join(",")}]`,
-        output: direct.length ? direct.map(e => `${e.id} observed ${e.sample ?? `count=${e.count}`}`).join("\n") : `${criterion.id} has no readable observation on the required surface`,
+        source: `${scope} ${criterion.surface} [${[...ids].join(",")}]`,
+        output: direct.length ? direct.map(e => `${e.id} observed ${criterion.expectedCount === undefined ? e.sample : `count=${e.count}`}`).join("\n") : `${criterion.id} has no readable observation on the required surface`,
       });
-      return { ...finding, verdict };
+      return { ...finding, evidence: [...ids], verdict, ...(mismatched ? { divergence: mismatched.id } : {}) };
     });
     check(seen.size === criteria.size, "missing finding");
     const verdict = results.some(r => r.verdict === "fail") ? "fail" : results.every(r => r.verdict === "pass") ? "pass" : "unknown";
