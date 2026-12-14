@@ -711,6 +711,8 @@ test("deploy pause during a reload prevents its fallback swap", async () => {
   h.state.paused = true;
   h.fire(RELOAD_WAIT_MS);
   await h.flush();
+  old.emit({ type: "reload-result", id: 1, outcome: "restart" });
+  await h.supervisor.idle();
 
   assert.equal(h.children.length, 1);
   assert.deepEqual(h.routed, ["hold", "activate:5001"]);
