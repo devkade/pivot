@@ -11,7 +11,7 @@ import {
 } from "@pivot/extension-api";
 import { CoreError } from "./errors.ts";
 import { checkReportPicture, refuseOldPicturePreviews } from "./report-picture.ts";
-import { reportOptionSchema } from "./report-parts-schema.ts";
+import { interviewOptionSchema } from "./report-parts-schema.ts";
 import { checkSurface, SURFACE_ID, SURFACE_LIMITS } from "./surface-schema.ts";
 import { isRecord } from "./type-guards.ts";
 
@@ -19,9 +19,9 @@ import { isRecord } from "./type-guards.ts";
 // display data; the Ticket's attention holds the ids and the open/closed state, and answering is a later phase.
 
 const questionSchema = obj({
-  text: str({ minLength: 1, maxLength: 2_000, description: "One short ask. Put context in Report text and body." }),
+  text: str({ minLength: 1, maxLength: 2_000, description: "One short ask. Use the Report context for background." }),
   kind: opt(oneOf(["choice", "text"])),
-  options: opt(arr(reportOptionSchema, { minItems: 2, maxItems: 5 })),
+  options: opt(arr(interviewOptionSchema, { minItems: 2, maxItems: 5 })),
   input: opt(oneOf(["short", "long", "number", "date"])),
   blocking: opt(bool()),
   required: opt(bool()),
@@ -139,6 +139,8 @@ export function lowerInterviewSurface(input: {
               key: option.key,
               label: option.label,
               result: option.result,
+              ...(option.pros === undefined ? {} : { pros: option.pros }),
+              ...(option.cons === undefined ? {} : { cons: option.cons }),
               ...(option.recommended === undefined ? {} : { recommended: option.recommended }),
               ...(option.preview === undefined ? {} : { preview: option.preview as unknown as SurfaceValue }),
             })),

@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Report } from "@pivot/extension-api";
+import { questionContextFields } from "./question-context.ts";
 import type { QuestionView, TicketStatus } from "./api.ts";
 import type { AttentionState, EndingState, QuestionState, StoredReport, TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
@@ -61,6 +62,7 @@ export function sameReport(stored: StoredReport | null, input: Report & { readon
     stored.evidence === (input.evidence ?? null) &&
     isDeepStrictEqual(stored.parts ?? null, input.parts ?? null) &&
     isDeepStrictEqual(stored.body ?? null, input.body ?? null) &&
+    isDeepStrictEqual(stored.context ?? null, input.context ?? null) &&
     isDeepStrictEqual(stored.interview ?? null, input.interview ?? null) &&
     isDeepStrictEqual(stored.picture ?? null, input.picture ?? null) &&
     (stored.question ?? null) === questionOf(input) &&
@@ -120,6 +122,19 @@ export function applyReport(state: TicketStateValue, input: Report, seq: number,
   const open = (text: string, blocking: boolean, make: () => QuestionState, reopenClosed = false): void => {
     const known = work.open.find((item) => item.text === text);
     if (known) {
+      if (input.context !== undefined && !isDeepStrictEqual(known.context, input.context)) {
+        known.context = input.context;
+        changed = true;
+      }
+      if (input.interview !== undefined) {
+        const next = make();
+        if (next.options) known.options = next.options;
+        else delete known.options;
+        if (next.kind) known.kind = next.kind;
+        if (next.input) known.input = next.input;
+        else delete known.input;
+        if (next.interviewId) known.interviewId = next.interviewId;
+      }
       if (blocking && !known.blocking) {
         known.blocking = true;
         escalated.push(known.id);
@@ -130,6 +145,7 @@ export function applyReport(state: TicketStateValue, input: Report, seq: number,
     // question arrives as a new Report and a new Interview.
     if (!reopenClosed && work.closed.some((item) => item.text === text)) return;
     const item = make();
+    if (input.context !== undefined) item.context = input.context;
     work.open.push(item);
     opened.push(item);
   };
@@ -153,12 +169,7 @@ export function applyReport(state: TicketStateValue, input: Report, seq: number,
         kind,
         ...(kind === "choice"
           ? {
-              options: question.options?.map(({ key, label, result, recommended }) => ({
-                key,
-                label,
-                result,
-                ...(recommended === undefined ? {} : { recommended }),
-              })),
+              options: question.options?.map(({ preview: _preview, ...choice }) => choice),
             }
           : {}),
         ...(question.input === undefined ? {} : { input: question.input }),
@@ -216,7 +227,11 @@ export const openQuestions = (state: TicketStateValue | null | undefined): Quest
 export const questionViews = (state: TicketStateValue | null | undefined): QuestionView[] =>
   [...openQuestions(state)]
     .sort((a, b) => a.seq - b.seq)
-    .map((item) => ({ id: item.id, text: item.text, blocking: item.blocking, askedAt: item.askedAt, reportSeq: item.surfaceSeq ?? item.seq }));
+    .map((item) => ({
+      id: item.id, text: item.text, blocking: item.blocking, askedAt: item.askedAt, reportSeq: item.surfaceSeq ?? item.seq,
+      ...questionContextFields(item.context),
+      ...(item.options === undefined ? {} : { options: item.options }),
+    }));
 
 // The stage table (section 1.2). `ended` is `endedOf(newest period's task)`: undefined while the task is open. `state` is
 // the open period's document; null or undefined before it exists, which counts as `working`.

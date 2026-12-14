@@ -9,6 +9,7 @@ import { diagramFenceProblem } from "./diagram-source.ts";
 import { answerHow } from "./messages.ts";
 import { runDoneCheck } from "./done-check.ts";
 import { checkInterviewInput, lowerInterviewSurface } from "./interview-surface.ts";
+import { checkQuestionContext } from "./question-context.ts";
 import { checkReportPicture } from "./report-picture.ts";
 import { checkReportBody, checkReportParts, surfaceJson, tryLowerReportSurface } from "./report-surface.ts";
 import { recordProgress } from "./progress-latch.ts";
@@ -76,6 +77,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   // model's raw input.
   const interview = input.interview === undefined ? undefined : checkInterviewInput(input.interview);
   const checked = interview === undefined ? input : { ...input, interview };
+  checkQuestionContext(checked);
   // The validated picture is JSON by construction; only its `readonly` arrays keep it out of the document's JsonObject.
   const picture = normalized === undefined ? undefined : (normalized as unknown as JsonObject);
   const ending = endingOf(input.state);
@@ -137,15 +139,19 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     await setReportSeq(tx, input.ticketId, seq);
     // The interview's own surface binds to the questions the reducer opened in this same commit. A question already open
     // keeps its id, so the Interview the page draws and the Inbox row name the same item.
+    const plain = input.context && input.question ? state.attention?.open.find((item) => item.text === input.question?.trim()) : undefined;
+    const answerForm = interview ?? (plain && {
+      questions: [plain.options ? { text: plain.text, options: plain.options } : { text: plain.text, input: plain.input ?? "long" as const }],
+    });
     const interviewSurface =
-      interview === undefined
+      answerForm === undefined
         ? undefined
         : surfaceJson(
             lowerInterviewSurface({
               ticketId: input.ticketId,
               seq,
-              interview,
-              questions: interview.questions.map((question) => {
+              interview: answerForm,
+              questions: answerForm.questions.map((question) => {
                 const item = state.attention?.open.find((open) => open.text === question.text);
                 if (item === undefined) throw new CoreError("invalid_input", "report: interview question did not open");
                 item.surfaceSeq = seq;
@@ -162,6 +168,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       evidence,
       receivedAt: now,
       seq,
+      ...(input.context === undefined ? {} : { context: input.context }),
       question: input.question?.trim() ?? null,
       blocking: input.blocking === true,
       withdraw: [...(input.withdraw ?? [])],
@@ -284,6 +291,7 @@ function reportEntryData(
     replyThreads: fields.replyThreads,
     at: fields.at,
     ...(fields.surface === undefined ? {} : { surface: fields.surface }),
+    ...(input.context === undefined ? {} : { context: input.context }),
     ...(fields.interviewSurface === undefined ? {} : { interview: fields.interviewSurface }),
     ...(fields.picture === undefined ? {} : { picture: fields.picture }),
     question: input.question?.trim() ?? null,

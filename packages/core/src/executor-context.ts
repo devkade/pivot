@@ -63,7 +63,7 @@ const REPORTED_STATES: ReadonlySet<string> = new Set(["ready", "failed", "droppe
 // question still does not count.
 function endsRun(report: StoredReport): boolean {
   if (REPORTED_STATES.has(report.state)) return true;
-  return report.state === "progress" && typeof report.question === "string" && report.question.trim() !== "";
+  return report.state === "progress" && (report.interview !== undefined || (typeof report.question === "string" && report.question.trim() !== ""));
 }
 
 // A Ticket that ended while the run was in flight has a retired document: it is complete, so the run reported.

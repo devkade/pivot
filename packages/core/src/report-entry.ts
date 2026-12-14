@@ -1,6 +1,7 @@
 import type { ReportSurface } from "@pivot/extension-api";
 import type { ConversationEntry } from "./api.ts";
 import { lowerInterviewSurface, readInterviewSurface } from "./interview-surface.ts";
+import { questionContextFields } from "./question-context.ts";
 import { readReportPicture } from "./report-picture.ts";
 import { tryLowerReportSurface } from "./report-surface.ts";
 import { inspectSurface, SURFACE_ID } from "./surface-schema.ts";
@@ -114,6 +115,7 @@ export function reportOf(data: unknown): Pick<ConversationEntry, "report"> {
       ...(typeof at === "number" && Number.isFinite(at) && at > 0 ? { receivedAt: at } : {}),
       ...(stored === undefined && lowered === undefined ? {} : { surface: stored ?? lowered }),
       ...(refused === undefined ? {} : { surfaceUnreadable: refused }),
+      ...questionContextFields(isRecord(data) ? data.context : undefined),
       ...(asked === undefined ? {} : { interview: asked }),
     },
   };
