@@ -54,6 +54,27 @@ export function longCachePayload(request: { readonly model: Model<Api>; readonly
   return payload === undefined ? undefined : { payload };
 }
 
+/** Repair empty Anthropic tool errors on each request, including replay of old history. */
+export function toolErrorHook(): HookRegistration {
+  return hook(GenerationTask, {
+    beforeProviderRequest({ model, payload }) {
+      if (model.api !== "anthropic-messages" || !isPlain(payload) || !Array.isArray(payload.messages)) return undefined;
+      let changed = false;
+      const messages = payload.messages.map((message: unknown) => {
+        if (!isPlain(message) || message.role !== "user" || !Array.isArray(message.content)) return message;
+        const content = message.content.map((block: unknown) => {
+          if (!isPlain(block) || block.type !== "tool_result" || block.is_error !== true) return block;
+          if (!(typeof block.content === "string" && !block.content.trim()) && !(Array.isArray(block.content) && !block.content.length)) return block;
+          changed = true;
+          return { ...block, content: "Tool failed without output." };
+        });
+        return { ...message, content };
+      });
+      return changed ? { payload: { ...payload, messages } } : undefined;
+    },
+  });
+}
+
 // Durable gives a child or a fork of Main the extension it was made with, so the hook asks whose request this is.
 export function createMainCacheHook(runtimeOf: () => Runtime): HookRegistration {
   return hook(GenerationTask, {
