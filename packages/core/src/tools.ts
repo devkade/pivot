@@ -4,7 +4,7 @@ import { relayOverflowHook } from "./overflow.ts";
 import { toolErrorHook } from "./main-cache.ts";
 import { createRequestLabelHook } from "./request-labels.ts";
 import type { Tx } from "@earendil-works/pi-durable";
-import { arr, bool, int, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
+import { arr, bool, compile, int, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
 import { CORE_EXTENSION_NAMES, threadKey } from "@pivot/extension-api";
 import type { CreateTicketResult } from "./api.ts";
 import { CTX } from "./ctx.ts";
@@ -33,10 +33,10 @@ import { DONE_WHEN_MAX_CHARS, doneCheckRefusalText } from "./done-check.ts";
 import { checkReportPicture, refuseOldPicturePreviews, refuseOldPictureShape } from "./report-picture.ts";
 import { isRecord } from "./type-guards.ts";
 import { reportPictureSchema } from "./report-picture-schema.ts";
-import { reportBodySchema, reportPartsSchema } from "./report-parts-schema.ts";
-import { checkReportBody, checkReportParts } from "./report-surface.ts";
+import { REPORT_BODY_SHAPES, REPORT_PARTS_SHAPES, reportBodySchema, reportPartsSchema } from "./report-parts-schema.ts";
+import { bodyShapeHint, checkReportBody, checkReportParts, schemaPath } from "./report-surface.ts";
 import { toolSections } from "./tool-sections.ts";
-import { checkObservation, completionSchema, workSchema } from "./completion.ts";
+import { checkObservation, COMPLETION_SHAPE, completionSchema, workSchema } from "./completion.ts";
 import { findTicketIn, inputOf } from "./ticket-lookup.ts";
 import { cardThreadsOf, type ReportRelay, wrongThread } from "./reply-threads.ts";
 
@@ -49,6 +49,52 @@ async function requiresReport(runtime: Runtime, ticketId: string): Promise<boole
 }
 
 const REPORT_STATES = ["progress", "idle", "ready", "blocked", "failed", "dropped"] as const;
+
+const reportParameters = obj({
+  state: oneOf(REPORT_STATES, { description: "progress, idle, ready, blocked, failed or dropped" }),
+  text: str({ description: "The summary a person reads; required on every Report" }),
+  evidence: opt(str({ description: "On ready: verification from the real surface; tests, lint, typecheck and CI go in one `checks:` line in `text`" })),
+  body: opt(reportBodySchema),
+  parts: opt(reportPartsSchema),
+  picture: opt(reportPictureSchema),
+  question: opt(str({ description: "One short decision for a person. Supply context separately and summarize it in Report text. Work that does not need the answer continues" })),
+  context: opt(questionContextSchema),
+  completion: opt(completionSchema),
+  work: opt(workSchema),
+  interview: opt(interviewInputSchema),
+  blocking: opt(bool({ description: "With question: nothing more can happen until it is answered (implied by state blocked)" })),
+  withdraw: opt(arr(str(), { description: "Ids of your open questions you no longer need answered" })),
+});
+const progressParameters = obj({
+  work: opt(workSchema),
+  evidence: opt(str({ maxLength: 1000, description: "The observed record, output or measurement supporting the update" })),
+  text: str({ maxLength: PROGRESS_TEXT_MAX, description: "The findings, decisions, scope changes or milestones since your last progress report, and what they change. Not a step or liveness update." }),
+});
+const reportValidator = compile(reportParameters, { coerce: true });
+const progressValidator = compile(progressParameters, { coerce: true });
+
+const REPORT_FIELDS = Object.keys((reportParameters as unknown as { properties: Record<string, unknown> }).properties).join(", ");
+
+// A schema refusal names the offending field and the shape that field takes, so the model can build the next call from
+// the refusal instead of guessing the keys a second time.
+function reportArgsRefusal(errors: readonly { readonly path: string; readonly message: string }[]): string {
+  const hints = new Set<string>();
+  for (const error of errors) {
+    const path = schemaPath(error.path);
+    if (path === "body" || path.startsWith("body.")) hints.add(bodyShapeHint());
+    else if (path === "completion" || path.startsWith("completion.")) hints.add(`completion is ${COMPLETION_SHAPE}`);
+    else if (path === "parts" || path.startsWith("parts.")) hints.add(`parts is ${REPORT_PARTS_SHAPES}`);
+    else if (path === "context" || path.startsWith("context.")) hints.add('context (question/1) is {version:"question/1", goal, progress, issue, evidence, recommendation}');
+    else if (path === "interview" || path.startsWith("interview.")) hints.add('interview is {title?, questions:[{text, kind?:"choice"|"text", options?:[{key, label, result, recommended?, pros?, cons?}], input?:"short"|"long"|"number"|"date", blocking?, required?}]}');
+    else if (path === "state") hints.add(`state is one of ${REPORT_STATES.join(", ")}`);
+    else hints.add(`report fields: ${REPORT_FIELDS}; state and text are required on every Report, and body carries the rest`);
+  }
+  return `report: ${errors.map((error) => `${schemaPath(error.path)} ${error.message}`).join("; ")}. ${[...hints].join(". ")}`;
+}
+
+function progressArgsRefusal(errors: readonly { readonly path: string; readonly message: string }[]): string {
+  return `progress: ${errors.map((error) => `${schemaPath(error.path)} ${error.message}`).join("; ")}. progress fields: text (required, at most 600 characters), evidence? (verbatim observed output, at most 1000 characters), work? {branch, pullRequest, ci, merge}`;
+}
 
 /** The tool-only seam the shell runner calls, in either role, when a command outlives its call (`jobs.ts`). */
 export const SHELL_JOB_OPEN = "shell_job_open";
@@ -371,21 +417,6 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     },
   });
 
-  const reportParameters = obj({
-    state: oneOf(REPORT_STATES, { description: "progress, idle, ready, blocked, failed or dropped" }),
-    text: str({ description: "The summary a person reads" }),
-    evidence: opt(str({ description: "On ready: verification from the real surface; tests, lint, typecheck and CI go in one `checks:` line in `text`" })),
-    body: opt(reportBodySchema),
-    parts: opt(reportPartsSchema),
-    picture: opt(reportPictureSchema),
-    question: opt(str({ description: "One short decision for a person. Supply context separately and summarize it in Report text. Work that does not need the answer continues" })),
-    context: opt(questionContextSchema),
-    completion: opt(completionSchema),
-    work: opt(workSchema),
-    interview: opt(interviewInputSchema),
-    blocking: opt(bool({ description: "With question: nothing more can happen until it is answered (implied by state blocked)" })),
-    withdraw: opt(arr(str(), { description: "Ids of your open questions you no longer need answered" })),
-  });
   const reportTool = defineTool({
     name: "report",
     description: readPrompt("tools/report.md"),
@@ -405,7 +436,10 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           for (const question of args.interview.questions) if (isRecord(question)) refuseOldPicturePreviews(question.options);
         }
       }
-      // Preparation only refuses retired picture shapes. The harness still validates and coerces this unchanged value.
+      // The harness would report only the offending field; the refusal names the allowed block and contract shapes so
+      // the model can build the next call from it. Valid arguments pass through unchanged for the harness to coerce.
+      const checked = reportValidator.parse(args);
+      if (!checked.ok) throw new CoreError("invalid_input", reportArgsRefusal(checked.errors));
       return args as Static<typeof reportParameters>;
     },
     async execute(args, api) {
@@ -420,10 +454,17 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         const parts = args.parts === undefined ? undefined : checkReportParts(args.parts, picture);
         const interview = args.interview === undefined ? undefined : checkInterviewInput(args.interview);
         if (await requiresReport(runtime, ticketId)) {
-          if (args.parts || args.picture) throw new CoreError("invalid_input", "report: use ordered body blocks for new Reports");
-          if (args.state === "progress" && !args.context && !args.withdraw?.length) checkObservation("evidence", args.evidence ?? "");
-          if (["ready", "failed", "dropped"].includes(args.state) && !args.completion) throw new CoreError("invalid_input", "report: completion/1 required. Show issue, cause, observations with source and verbatim output, limits and decision inline.");
-          if ((args.state === "blocked" || args.question || interview) && !args.context) throw new CoreError("invalid_input", "report: question/1 context required. Review the decision, evidence and recommendation before asking.");
+          if (args.parts || args.picture) throw new CoreError("invalid_input", `report: use ordered body blocks for new Reports: body blocks are ${REPORT_BODY_SHAPES}; parts and picture are refused on completion/1`);
+          if (args.state === "progress" && !args.context && !args.withdraw?.length) {
+            if (args.evidence === undefined) throw new CoreError("invalid_input", "report: a progress Report without a question needs evidence with the verbatim observed output or a quoted record, not an assertion or link");
+            checkObservation("evidence", args.evidence);
+          }
+          if (["ready", "failed", "dropped"].includes(args.state) && !args.completion) {
+            throw new CoreError("invalid_input", `report: completion/1 required on ready, failed and dropped; send completion: ${COMPLETION_SHAPE}. kind failed or dropped needs state failed or dropped, every other kind needs state ready; implementation and design also need preview, and design needs options, recommendation and steps.`);
+          }
+          if ((args.state === "blocked" || args.question || interview) && !args.context) {
+            throw new CoreError("invalid_input", "report: question/1 context required for a question, interview or blocked Report; send context: {version:\"question/1\", goal, progress, issue, evidence, recommendation} with goal, progress, issue, evidence and recommendation each its own detail, not just the question");
+          }
           if (args.context) checkObservation("context.evidence", args.context.evidence);
         }
         const result = await runtime.api.report({
@@ -454,7 +495,18 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
                   ? ""
                   : `; open questions: ${view.questions.map((item) => `${item.id} (${item.blocking ? "blocking" : "non-blocking"}) ${JSON.stringify(item.text)}`).join("; ")}`
               }`;
-        return text(`report ${result.result}; ${result.result === "ignored" && (result.stage === "completed" || result.stage === "dropped") ? "the period's result is already recorded; " : ""}the ticket is ${result.stage}${tail}`);
+        const interval = args.state === "progress" && result.nextProgressAt !== undefined ? `; next progress allowed in ${Math.max(1, Math.ceil((result.nextProgressAt - runtime.now()) / 1000))} s` : "";
+        const ignored =
+          result.result !== "ignored"
+            ? ""
+            : result.identical === true
+              ? "identical to the last accepted Report; nothing was recorded or relayed; do not send it again; "
+              : result.stage === "completed" || result.stage === "dropped"
+                ? "the period's result is already recorded; "
+                : result.stage === "stopped"
+                  ? "the Ticket was stopped; "
+                  : "the period cannot record a Report right now; ";
+        return text(`report ${result.result}; ${ignored}the ticket is ${result.stage}${interval}${tail}`);
       } catch (error) {
         return failure(error);
       }
@@ -464,28 +516,35 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
   const progressTool = defineTool({
     name: "progress",
     description: readPrompt("tools/progress.md"),
-    parameters: obj({
-      work: opt(workSchema),
-      evidence: opt(str({ maxLength: 1000, description: "The observed record, output or measurement supporting the update" })),
-      text: str({ maxLength: PROGRESS_TEXT_MAX, description: "The findings, decisions, scope changes or milestones since your last progress report, and what they change. Not a step or liveness update." }),
-    }),
+    parameters: progressParameters,
     replay: "safe",
+    prepareArguments(args) {
+      if (isRecord(args)) {
+        const checked = progressValidator.parse(args);
+        if (!checked.ok) throw new CoreError("invalid_input", progressArgsRefusal(checked.errors));
+      }
+      return args as Static<typeof progressParameters>;
+    },
     async execute(args, api) {
       const runtime = runtimeOf();
       const ticketId = await runtime.ticketOfConversation(api.conversationId);
       if (ticketId === undefined) return text("invalid_input: this conversation is not the Executor Session of a ticket", true);
       try {
-        if (await requiresReport(runtime, ticketId)) checkObservation("evidence", args.evidence ?? "");
+        if (await requiresReport(runtime, ticketId)) {
+          if (args.evidence === undefined) throw new CoreError("invalid_input", "progress: evidence is required with the verbatim observed output or a quoted record, not an assertion or link");
+          checkObservation("evidence", args.evidence);
+        }
         const result = await runtime.api.progress({
           ticketId,
           ...(args.work ? { work: args.work } : {}),
           ...(args.evidence ? { evidence: args.evidence } : {}),
           text: args.text,
         });
-        if (result.result === "relayed") return text("progress report relayed to Main; keep working and collect meaningful changes for the next one, never report just because a step or time passed");
-        if (result.result === "repeat") return text("progress report not relayed: the same report was already sent; keep working");
-        if (result.result === "capped") return text(`progress report not relayed: this period already sent ${result.cap} of them; questions and outcome reports remain available`);
-        return text("progress report not relayed: the ticket ended or its stop was decided");
+        const seconds = (at: number) => Math.max(1, Math.ceil((at - runtime.now()) / 1000));
+        if (result.result === "relayed") return text(`progress report relayed to Main; next progress allowed in ${seconds(result.nextProgressAt)} s. Keep working and collect meaningful changes for the next one, never report just because a step or time passed`);
+        if (result.result === "repeat") return text(`progress report ignored: identical to the last progress report; nothing was recorded or relayed; do not send it again${result.nextProgressAt === undefined ? "" : `; next progress allowed in ${seconds(result.nextProgressAt)} s`}`);
+        if (result.result === "capped") return text(`progress report ignored: this period already sent ${result.cap} of them; nothing was recorded or relayed; questions and outcome reports remain available`);
+        return text("progress report ignored: the ticket ended or its stop was decided; nothing was recorded or relayed");
       } catch (error) {
         return failure(error);
       }
