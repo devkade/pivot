@@ -90,6 +90,8 @@ export type Disposition =
 
 /** How `receive` hands a Trigger on (S1a), plus the person's direct route to one Ticket. */
 export interface ReceiveOptions {
+  /** The Report a Console reply handles once Main takes this input. */
+  readonly reply?: { readonly ticketId: TicketId; readonly report: InboxReportRef };
   /**
    * Hands the Trigger to this Ticket instead of relaying it to the Main Session. An ended Ticket resumes, exactly like
    * `deliver`; a Stopped one refuses with `ticket_stopped`. The Trigger is recorded as any other, so a repeat is a

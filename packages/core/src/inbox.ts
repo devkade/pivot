@@ -9,6 +9,7 @@
 // tells nobody, since the run that reported need not be woken for news it can do nothing with. The one bulk sweep at
 // deploy stays quiet too.
 
+import { GenerationTask, hook, type HookRegistration } from "@earendil-works/pi-durable";
 import type { InboxAction, InboxHow, InboxMark, InboxMarks, InboxReportRef, InboxWriteResult, TicketId } from "./api.ts";
 import type { ReportState } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
@@ -148,23 +149,49 @@ function applyReportMark(mark: InboxMarkState, report: LatestReport, action: Ext
   }
 }
 
+/** Resolve queued replies from durable placement even after the sending page closes. */
+export function createInboxReplyHook(runtimeOf: () => Runtime): HookRegistration {
+  return hook(GenerationTask, {
+    async beforeRequest(_request, api, context) {
+      const rt = runtimeOf();
+      if (api.conversationId !== rt.root.id) return undefined;
+      try {
+        const pending = (await api.snapshot(InboxMarksDoc, context))?.replies ?? [];
+        for (const { requestId, ticketId, report } of pending) {
+          await inboxAction(rt, { kind: "handle", how: "reply", ticketId, report }, requestId);
+        }
+      } catch (error) {
+        rt.reportExtension(error);
+      }
+      return undefined;
+    },
+  });
+}
+
 /**
  * One Inbox write. The mark and Main's note commit together; the Executor's delivery follows the commit and is
  * best-effort, because a sealed period has nobody to tell and a closing core may fail the hand-over. A mark handled by a
  * quiet confirmation has neither: it commits alone.
  */
-export async function inboxAction(rt: Runtime, input: InboxAction): Promise<InboxWriteResult> {
+export async function inboxAction(rt: Runtime, input: InboxAction, requestId?: string): Promise<InboxWriteResult> {
   const action = checked(input);
   // The mark this write leaves, so a page can be told one mark instead of the whole Inbox.
   let changed: InboxMark | undefined;
   const outcome = await rt.harness.commit(async (tx): Promise<Handled | undefined> => {
+    const marks = await tx.doc(InboxMarksDoc);
+    if (requestId !== undefined) {
+      if (!marks.replies?.some((reply) => reply.requestId === requestId)) return undefined;
+      const submission = await tx.submissionByRequest(rt.root.id, requestId);
+      if (submission?.status === "queued") return undefined;
+      marks.replies = marks.replies.filter((reply) => reply.requestId !== requestId);
+      if (submission?.entry === undefined) return undefined;
+    }
     const record = await findTicketIn(tx, action.ticketId);
     if (record === undefined) throw new CoreError("unknown_ticket", `inbox: no Ticket ${action.ticketId}`);
     // A terminal task's state document cannot be read in a write transaction; its ending Report is in the task's result.
     const state = record.state.status === "terminal" ? undefined : await tx.doc(TicketStateDoc, record.id);
     const latest = latestOf(record, state);
     const now = rt.now();
-    const marks = await tx.doc(InboxMarksDoc);
     const stored = marks.marks[action.ticketId];
     // A copy, assigned back only when it changed: a document is written by assigning its properties, not by mutating a
     // nested object a reader already held.
