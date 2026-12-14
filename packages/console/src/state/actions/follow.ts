@@ -211,6 +211,8 @@ async function openOnce(ctx: Context, view: View, holder: Holder): Promise<void>
   // Telling the parts about the merged entries can release the last watcher, and its queued close runs before this
   // continuation: a stream opened now would have no owner left to close it.
   if (holder.closed) return;
+  // Catch-up advances the cursor past Ticket changes the live stream will never repeat.
+  if (view.kind === "main" && holder.stream) void refreshTickets(ctx);
   const newest = sortedEntries(conversationIn(ctx.state, view)).at(-1)?.id;
   let initialActivity = true;
   holder.stream = ctx.client.follow(conversationParam(view), newest, {
