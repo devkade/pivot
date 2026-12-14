@@ -152,6 +152,12 @@ export interface ReportParts {
   readonly differences?: string;
 }
 
+/** One actionable choice, including the trade-offs a person needs to compare. */
+export interface InterviewOption extends ReportOption {
+  readonly pros?: string;
+  readonly cons?: string;
+}
+
 /**
  * One question in an Interview: 2–5 display choices or free text, or free text alone. The core assigns each question
  * its id and opens it as an item of the Ticket's attention; answering is a later phase.
@@ -160,7 +166,7 @@ export interface InterviewQuestion {
   readonly text: string;
   /** `choice` needs options; `text` refuses them. Omitted: decided by whether options were sent. */
   readonly kind?: "choice" | "text";
-  readonly options?: readonly ReportOption[];
+  readonly options?: readonly InterviewOption[];
   /** The hint a text answer carries: `short` is one line, `long` a paragraph, `number`/`date` narrow the browser input. */
   readonly input?: "short" | "long" | "number" | "date";
   readonly blocking?: boolean;
@@ -178,7 +184,19 @@ export interface InterviewInput {
   readonly questions: readonly InterviewQuestion[];
 }
 
+/** Shared by the questions of one Report. Each short question names the decision itself. */
+export type QuestionContext = {
+  readonly version: "question/1";
+  readonly goal: string;
+  readonly progress: string;
+  readonly issue: string;
+  readonly evidence: string;
+  readonly recommendation: string;
+};
+
 export interface Report {
+  /** Optional during migration. With context, each choice needs pros and cons. */
+  readonly context?: QuestionContext;
   readonly ticketId: string;
   readonly state: ReportState;
   // The summary a person reads.
