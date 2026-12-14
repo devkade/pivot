@@ -17,6 +17,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- On macOS, saving one Core file no longer starts a loop of process swaps. The supervisor waits for slow extension reloads and retries an incompatible Console page after a Host edit. A running supervisor picks up these fixes on its next restart.
+- The Console build cache keeps four recent pages and protects an approved update. Update controls explain manual steps and stop offering cancellation once a restart has been dispatched.
+- Managed updates use the running installation's directory. If retaining the previous release fails after activation, the new service stays up.
+- Recurring schedules keep their edited time zone and respect cancellation during delivery. Health reports only pending work overdue by more than three sweep intervals.
+- Discord reconnects respect quiet watched channels' saved baselines. Empty tool failures in Anthropic history no longer prevent the next turn.
+- Report answers honor the send shortcut. Queued replies can mark their Report handled after the tab closes, and queued Executor messages stop blocking Console updates once placed.
+- Reconnecting Main refreshes the Ticket list. Following an unknown Ticket link no longer adds an extra browser history entry.
 - Dev sync preloads dependencies in one standby process, retries moving checkouts, resumes durable runs across handover and limits how long connections wait. The Console shows one action for the displayed revision.
 
 ## 0.4.4 — 2026-12-14
