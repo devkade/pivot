@@ -382,5 +382,6 @@ test("a Report may carry an ordered body with several pictures, and never parts 
     );
     await withTimeout(main.whenCalls(1), "the one relayed body Report");
     assert.equal(main.calls.length, 1, "the refused Reports were never relayed");
+    assert.match(main.calls[0]!.text, /The person asks the core\.[\s\S]*person -->\|asks\| core[\s\S]*1 pass[\s\S]*Both pictures are body, in this order\./);
   });
 });
