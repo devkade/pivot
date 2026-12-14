@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import type { ChildProcess } from "node:child_process";
+import { channel } from "node:diagnostics_channel";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -65,4 +67,27 @@ test("the detached launcher must acknowledge ownership before the panel reports 
   writeFileSync(launcher, '#!/bin/sh\necho "$@"\necho started >&3\n');
   assert.equal((await launch()).result, "started");
   assert.equal(readFileSync(log, "utf8").trim(), "update v0.4.5 --pin chosen");
+});
+
+test("a short-lived launcher can exit before its acknowledgement is read", async t => {
+  const file = join(dir, "fast-launcher");
+  writeFileSync(file, '#!/bin/sh\necho started >&3\n', { mode: 0o755 });
+  const launches = channel("child_process");
+  const order: string[] = [];
+  const delayRead = (event: unknown) => {
+    const child = (event as { process: ChildProcess }).process;
+    child.once("spawn", () => {
+      if (child.spawnfile !== file) return;
+      const pipe = child.stdio[3];
+      if (!pipe || !("pause" in pipe)) return;
+      pipe.pause();
+      pipe.once("data", () => order.push("ack"));
+      child.once("exit", () => { order.push("exit"); pipe.resume(); });
+    });
+  };
+  launches.subscribe(delayRead);
+  t.after(() => { launches.unsubscribe(delayRead); });
+  const reply = await launchReleaseUpdate({ launcher: file, log: join(dir, "fast.log") }, version.tag, version.pin, process.env);
+  assert.equal(reply.result, "started");
+  assert.deepEqual(order, ["exit", "ack"]);
 });
