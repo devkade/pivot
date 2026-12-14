@@ -12,8 +12,7 @@ test("pinned Reports and Main survive reload, cleanup and delivered Ctrl+W; unpi
   const { context, page } = await openConsole(browser, `${server.url}#/report/T1/1`, { width: 1440, height: 900 });
   try {
     await page.locator(".report-body").waitFor();
-    assert.match((await page.locator(".report-body").textContent()) ?? "", /이 보고는 Main 대화에서/);
-    assert.doesNotMatch((await page.locator(".report-body").textContent()) ?? "", /Progress worth keeping/, "a saved interim tab redirects to Main without duplicating its body");
+    assert.equal(await page.locator(".report-body").textContent(), "Progress worth keeping");
     const reportTab = page.locator('.tab:has([data-view="report:T1:1"])');
     await reportTab.hover();
     await reportTab.locator(".tab-pin").click();
@@ -21,6 +20,7 @@ test("pinned Reports and Main survive reload, cleanup and delivered Ctrl+W; unpi
     assert.equal(await reportTab.locator(".tab-close").isEnabled(), true);
     await page.reload();
     await reportTab.locator('.tab-pin[aria-pressed="true"]').waitFor();
+    assert.equal(await page.locator(".report-body").textContent(), "Progress worth keeping", "the pinned interim body survives reload");
     await page.locator('.tab-label[data-view="report:T1:1"]').focus();
     await page.keyboard.press("Control+w");
     assert.equal(await reportTab.count(), 1);
