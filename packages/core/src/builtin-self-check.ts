@@ -18,11 +18,13 @@ const MAX_NUDGES = 2;
 
 // A run the Harness cut off is not the session's decision to stop working: the loop continues it without spending a nudge,
 // so a Ticket that needs more than one `maxTurns` window still finishes. Bounded on purpose: a Ticket whose every run is
-// cut off ends with a `failed` Report that names the reason, which is the honest end, instead of running for ever.
+// cut off ends with a `failed` Report that names the reason, which is the honest end, instead of running for ever. The cut
+// itself is only what `executors.builtin.maxTurns` sets: the built-in Executor has no default turn limit (#700, #41), so
+// this path is quiet unless a person configures one.
 export const MAX_CONTINUES = 3;
 
-// The Harness's turn cap (measured: 24 submissions on 16 of 51 Tickets in the dev instance) leaves the work unfinished and the
-// conversation intact; it is not the session choosing to stop.
+// The Harness's turn cap (measured: 24 submissions on 16 of 51 Tickets in the dev instance, when the default was 120)
+// leaves the work unfinished and the conversation intact; it is not the session choosing to stop.
 const CONTINUE_REASON = "turn_limit";
 
 // A `model_error` is the provider's failure after Durable's own retries (`HarnessSettings.retry`), so sending the same

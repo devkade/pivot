@@ -43,6 +43,7 @@ function ticketSnapshot(ticket: TicketView): TicketSnapshot {
     brief: ticket.brief,
     assignments: ticket.assignments,
     ...(ticket.activity?.run !== undefined || ticket.activity?.jobRunning === true ? { executorRunning: true } : {}),
+    ...(ticket.activity?.lastActivityAt === undefined ? {} : { lastActivityAt: ticket.activity.lastActivityAt }),
     startedAt: ticket.startedAt,
     ...(ticket.openingAt === undefined ? {} : { openingAt: ticket.openingAt }),
     ...(ticket.openingAfter === undefined ? {} : { openingAfter: ticket.openingAfter }),

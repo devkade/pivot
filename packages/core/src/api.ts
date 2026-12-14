@@ -384,6 +384,12 @@ export interface QuestionView {
 export interface TicketActivity {
   /** A shell job owned by this Ticket is running, even if the model run has ended to wait for it. */
   readonly jobRunning?: true;
+  /**
+   * The newest moment the Executor's conversation recorded anything (milliseconds since the Unix epoch): its newest
+   * entry, which a model call, a tool result and a hand-off placed for it all write. The Watchdog counts a stall from
+   * here rather than from the last Report alone (ticket-activity.ts, detect.ts).
+   */
+  readonly lastActivityAt?: number;
   /** Present when the Executor runs outside a conversation the core can observe. */
   readonly unavailable?: true;
   /** Present while a run is in flight on the Ticket's Executor conversation. */

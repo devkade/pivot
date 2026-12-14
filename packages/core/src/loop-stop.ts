@@ -1,6 +1,6 @@
-// The loop stop (#140; the runaway run of #41, the `find_tickets` loop of #44): a Main run that sends the same tool calls
-// round after round is told once that it is repeating itself, and if it goes on, its run is ended. Off unless the host
-// sets a count (`main.loopRounds`).
+// The loop stop (#140; the runaway run of #41, the `find_tickets` loop of #44): a run that sends the same tool calls
+// round after round is told once that it is repeating itself, and if it goes on, its run is ended. Main's is opt-in
+// (`main.loopRounds`); the built-in Executor's always runs, because its runs have no default turn limit (#700).
 //
 // The rule, read from the run's own entries after every tool round (`afterTools`): a loop is `rounds` tool rounds in a row
 // whose calls are the same (tool names and arguments, in call order; parallel calls make one round), with no input placed
@@ -22,14 +22,52 @@
 // settle hook is installed with the task, so a restart with the loop stop off or with another count still settles a run
 // the old setting ended. Only detection (`afterTools`) is gated on the count.
 //
-// Main only: the built-in Executor's runs are bounded by its `maxTurns` policy and continued by its self-check
-// (builtin-self-check.ts), and `deliver` steers into an Executor's run, so the same calls there may be waiting for it.
 import type { Context } from "@earendil-works/chord/context";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { AssistantEntry, defineTask, GenerationTask, hook, hookTask } from "@earendil-works/pi-durable";
 import type { AfterToolsDecision, EntryId, EntryRecord, HookApi, HookRegistration, RunSummary } from "@earendil-works/pi-durable";
 import { loopSteerText } from "./messages.ts";
-import type { Runtime } from "./runtime-context.ts";
+import type { FailpointName } from "./failpoints.ts";
+import type { PivotEvent } from "./events.ts";
+
+/**
+ * What the loop stop task reports through: the core's failpoint and event sink. A Runtime satisfies it, and naming only
+ * these two keeps this module out of the Runtime's import cycle (check-deps B16).
+ */
+export interface LoopStopRuntime {
+  failpoint(name: FailpointName): Promise<void>;
+  emit(event: PivotEvent): void;
+}
+
+/**
+ * Which run the loop stop guards: Main's (opt-in) or the built-in Executor's (always on).
+ */
+export type LoopRole = "main" | "executor";
+
+// Roles. Main's loop stop is opt-in (`main.loopRounds`, off by default: a call whose result moves can be a repeat);
+// the built-in Executor's runs have no default turn limit (#700, #41), so its repeat signal always runs. Same rule and
+// same task code, under two task names and two sets of events.
+//
+/**
+ * Rounds of the same tool calls, with no input between, that may appear in one Executor run before the stop steers it.
+ * Measured on the pivot-dev snapshot of 2026-12-15 03:51: of 49,664 stretches of repeated calls in 360 Executor
+ * conversations the longest was 6 rounds (4 stretches reached 6: bash polls of a long command and a read of a job's
+ * output). 8 leaves two rounds over anything ever recorded, so no stretch there would have been steered, and a run that
+ * really loops is told at 8 and ended at 16.
+ */
+export const EXECUTOR_LOOP_ROUNDS = 8;
+
+interface LoopKind {
+  readonly task: string;
+  readonly steered: "main-loop-steered" | "executor-loop-steered";
+  readonly stopped: "main-loop-stopped" | "executor-loop-stopped";
+  readonly steer: "loop-steer" | "loop-steer-executor";
+}
+
+const LOOP_KINDS: Record<LoopRole, LoopKind> = {
+  main: { task: "pivot.loop-stop", steered: "main-loop-steered", stopped: "main-loop-stopped", steer: "loop-steer" },
+  executor: { task: "pivot.executor-loop-stop", steered: "executor-loop-steered", stopped: "executor-loop-stopped", steer: "loop-steer-executor" },
+};
 
 /** The entry kind of the steer, so the walk back over a run tells it from an input that ends the count. */
 const LOOP_STEER_ENTRY = "pivot.loop-steer";
@@ -37,17 +75,18 @@ const LOOP_STEER_ENTRY = "pivot.loop-steer";
 type LoopAction = { readonly action: "steer" | "terminate"; readonly tools: string[]; readonly rounds: number; readonly signature: string };
 type LoopStopInput = LoopAction & { readonly assistant: number };
 
-/** The task an `afterTools` hook asks for when a Main run loops: it places the steer, or ends the run. */
-export function createLoopStopTask(runtimeOf: () => Runtime) {
+/** The task an `afterTools` hook asks for when a run loops: it places the steer, or ends the run. */
+export function createLoopStopTask(runtimeOf: (() => LoopStopRuntime) | undefined, role: LoopRole = "main") {
+  const kind = LOOP_KINDS[role];
   return defineTask<LoopStopInput, { phase: "act" }, AfterToolsDecision | null>({
-    name: "pivot.loop-stop",
+    name: kind.task,
     version: 1,
     initial: () => ({ phase: "act" }),
     phases: {
       act: async (task, rt, context) => {
-        const runtime = runtimeOf();
+        const runtime = runtimeOf?.();
         const { action, tools, rounds, signature, assistant } = task.input;
-        await runtime.failpoint("loop-stop.before-commit");
+        await runtime?.failpoint("loop-stop.before-commit");
         if (action === "terminate") {
           // The marker names the round the loop stop ended, in the commit that asks for the end, for `afterRun` to settle.
           await rt.commit(async (tx) => {
@@ -60,7 +99,7 @@ export function createLoopStopTask(runtimeOf: () => Runtime) {
           await rt.commit(async (tx) => {
             await conversation?.admit(tx, {
               type: "input",
-              content: loopSteerText(tools, rounds),
+              content: loopSteerText(tools, rounds, kind.steer),
               requestId: `loop-steer:${assistant}`,
               whenBusy: "steer",
               entry: { kind: LOOP_STEER_ENTRY, data: { tools, rounds, signature } },
@@ -68,9 +107,9 @@ export function createLoopStopTask(runtimeOf: () => Runtime) {
             return { status: "terminal", outcome: { status: "completed", result: null } };
           }, context);
         }
-        await runtime.failpoint("loop-stop.after-commit");
+        await runtime?.failpoint("loop-stop.after-commit");
         // After the commit and before the generation acts on it: a crash between the two loses the notice, not the effect.
-        runtime.emit({ kind: action === "terminate" ? "main-loop-stopped" : "main-loop-steered", tools, rounds });
+        runtime?.emit({ kind: action === "terminate" ? kind.stopped : kind.steered, tools, rounds });
       },
     },
     abort: (_task, rt, context) => rt.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),
@@ -79,7 +118,7 @@ export function createLoopStopTask(runtimeOf: () => Runtime) {
 
 type LoopStopTask = ReturnType<typeof createLoopStopTask>;
 
-/** Main's loop detection: `afterTools` asks for a steer after `rounds` repeated rounds and for the end after as many more. */
+/** A run's loop detection: `afterTools` asks for a steer after `rounds` repeated rounds and for the end after as many more. */
 export function createLoopStopHook(task: LoopStopTask, rounds: number): HookRegistration {
   return hook(GenerationTask, {
     async afterTools(assistant: EntryId, _results: readonly EntryId[], api: HookApi, context: Context) {

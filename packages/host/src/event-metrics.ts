@@ -24,6 +24,10 @@ function outcomeOf(event: PivotEvent): string {
       return "steered";
     case "main-loop-stopped":
       return "stopped";
+    case "executor-loop-steered":
+      return "steered";
+    case "executor-loop-stopped":
+      return "stopped";
     case "reply-nudged":
       return "nudged";
     case "answer-not-sent":

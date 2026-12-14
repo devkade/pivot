@@ -49,6 +49,9 @@ call the reply tool; text you write here is not delivered
 ## loop-steer
 You have sent the same tool calls with the same arguments for the number of rounds below, with no new input in between. A report, a job's result or a person's message reaches you only after this run ends, so repeating a call to wait for one holds it back. If you owe someone an answer, send it now with the reply tool; otherwise stop calling these tools. If you send the same calls for as many rounds again, Pivot ends this run.
 
+## loop-steer-executor
+You have sent the same tool calls with the same arguments for the number of rounds below, with no new input in between. A background job's result and an answer to a Report reach you only after this run ends, so repeating a call to wait for one holds it back. If you are waiting for something, end this run: what you wait for starts the next one. If the work is done, call report now. If you send the same calls for as many rounds again, Pivot ends this run.
+
 ## instructions-updated
 Your instructions were just replaced. The new instance context quoted below holds from now on, even where your earlier replies in this conversation followed the old instructions.
 

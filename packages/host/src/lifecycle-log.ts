@@ -31,6 +31,10 @@ export function lifecycleLine(event: PivotEvent): string {
       return `pivot: main loop steered tools=${idsOf(event.tools)} rounds=${event.rounds}`;
     case "main-loop-stopped":
       return `pivot: main loop stopped tools=${idsOf(event.tools)} rounds=${event.rounds}`;
+    case "executor-loop-steered":
+      return `pivot: executor loop steered tools=${idsOf(event.tools)} rounds=${event.rounds}`;
+    case "executor-loop-stopped":
+      return `pivot: executor loop stopped tools=${idsOf(event.tools)} rounds=${event.rounds}`;
     case "reply-nudged":
       return `pivot: reply nudged threads=${idsOf(event.threadKeys)}`;
     case "answer-not-sent":

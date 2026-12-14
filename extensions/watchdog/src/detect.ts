@@ -55,11 +55,23 @@ export function detectStalled(tickets: readonly TicketSnapshot[], ctx: StalledCo
     if (ticket.executorRunning === true) continue;
     const report = ticket.latestReport;
     if (report !== undefined && ctx.quietReportStates.includes(report.state)) continue;
-    const source = report?.receivedAt ?? ctx.firstSeen.get(firstSeenKey(ticket));
-    if (source === undefined) continue;
-    const base = Math.max(source, ctx.startedAt);
+    const seenAt = ctx.firstSeen.get(firstSeenKey(ticket));
+    // The clock counts from the last thing the Ticket did or said, not from its last Report alone: a Ticket that is
+    // working for 25 minutes without reporting is not stalled, and neither is one handed work a minute ago
+    // (`lastActivityAt`, the Executor conversation's newest entry). A Report still counts; first sighting is the floor
+    // for a Ticket that has neither yet.
+    const known = [report?.receivedAt, ticket.lastActivityAt, seenAt].filter((at): at is number => at !== undefined);
+    if (known.length === 0) continue;
+    const base = Math.max(ctx.startedAt, ...known);
     if (ctx.now - base < ctx.stalledAfterMs) continue;
-    const anchor = report === undefined ? "none" : `r${report.receivedAt}`;
+    // The anchor names this silence by the newest thing the Ticket itself did or said: its last Report (`r<at>`), or its
+    // Executor's last entry (`a<at>`, `lastActivityAt`) when that is newer, or neither yet (`none`). A later Report or
+    // entry is a new silence with a new anchor; the Watchdog's own start and first sighting are not in the anchor, so a
+    // restart does not notice the same silence again (watchdog.ts keeps a stalled id raised while its Ticket is watched).
+    const reportAt = report?.receivedAt;
+    const activityAt = ticket.lastActivityAt;
+    const newest = Math.max(reportAt ?? Number.NEGATIVE_INFINITY, activityAt ?? Number.NEGATIVE_INFINITY);
+    const anchor = newest === Number.NEGATIVE_INFINITY ? "none" : reportAt !== undefined && reportAt >= newest ? `r${reportAt}` : `a${activityAt}`;
     const fields: Record<string, string | number> = { ticketId: ticket.ticketId, ...(ticket.displayId === undefined ? {} : { displayId: ticket.displayId }), assignments: ticket.assignments };
     if (report !== undefined) {
       fields.lastReportState = report.state;

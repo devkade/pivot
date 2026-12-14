@@ -123,7 +123,7 @@ const builtinExecutorSchema = obj({
     model: str({ minLength: 1, description: "Pi registry model for the built-in Executor; applies by automatic swap. Default: models.executor.model." }),
   })),
   thinking: opt(oneOf(THINKING_LEVELS, { description: "Thinking level for the built-in Executor, overriding models.executor.thinkingLevel; applies by automatic swap. Default: models.executor.thinkingLevel." })),
-  maxTurns: opt(int({ minimum: 1, description: "Tool rounds per built-in Executor run, with up to three continuations of a capped run before a failed Report; applies automatically. Default: 120." })),
+  maxTurns: opt(int({ minimum: 1, description: "Tool rounds per built-in Executor run, with up to three continuations of a capped run before a failed Report; applies automatically. Default: none (no turn limit)." })),
   skills: opt(
     obj({
       paths: opt(arr(str({ minLength: 1 }), { description: "Extra skill directories for the built-in Executor; applies by automatic swap. Default: none." })),

@@ -52,7 +52,7 @@ async function openHost(dir: string) {
   return { host, models: modelConfig.models, turnCap };
 }
 
-test("deleting maxTurns after setting it restores the built-in default without a restart", { timeout: 30_000 }, async (t) => {
+test("deleting maxTurns after setting it restores the built-in default (no turn limit) without a restart", { timeout: 30_000 }, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "pivot-reload-max-turns-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const path = join(dir, "config.json");
@@ -63,7 +63,7 @@ test("deleting maxTurns after setting it restores the built-in default without a
     const lines: string[] = [];
     const reload = () => reloadLive({ path, startedRoot, models, apply: host.reconfigure, log: (line) => void lines.push(line) });
     const baseline = await turnCap("baseline");
-    assert.ok(baseline !== undefined && baseline !== 25);
+    assert.equal(baseline, undefined, "the built-in Executor has no turn limit unless executors.builtin.maxTurns sets one (#41, #700)");
     await writeFile(path, JSON.stringify({ ...config, executors: { builtin: { maxTurns: 25 } } }));
     assert.equal(await reload(), true, lines.join("\n"));
     assert.equal(await turnCap("with override"), 25);
