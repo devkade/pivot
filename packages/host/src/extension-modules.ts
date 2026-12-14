@@ -4,12 +4,17 @@ import { registerHooks } from "node:module";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { LoadedEntry } from "./config.ts";
-import type { Composed } from "./compose.ts";
+import { viewDeclarations, type Composed } from "./compose.ts";
 
 /** Snapshot declarative contracts independently of the Pi implementations a reload replaces. */
 export function extensionContract(entries: readonly LoadedEntry[], set: Composed): string {
   return JSON.stringify({
-    entries: entries.map(({ entryId, packageName, definition }) => [entryId, packageName, definition.stateVersion]),
+    entries: entries.map(({ entryId, packageName, definition, provides, enabled }) => [
+      entryId, packageName, definition.stateVersion, enabled !== false, provides, definition.contracts, definition.settingsSchema,
+    ]),
+    views: viewDeclarations(set.views),
+    triggers: [...set.triggers.keys()],
+    executors: [...set.executorApis.keys()],
     agents: [...set.agents].map(([entry, { scope, durable, subagents }]) => ({
       entry, scope, subagents, name: durable.name, namespace: durable.namespace, namespaces: durable.namespaces,
       tools: durable.tools?.map(({ execute: _execute, ...contract }) => contract),
