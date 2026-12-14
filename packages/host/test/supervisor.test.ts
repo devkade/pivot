@@ -219,6 +219,32 @@ test("a page outside the running API waits for a compatible generation before pu
   assert.equal(h.children.length, 2);
 });
 
+test("a Host edit retries the Console page a previous candidate could not serve", async () => {
+  const h = harness({
+    handover: {
+      backup: "saved",
+      async compatible(_port, generation) { return generation === 3; },
+      async record() {},
+      async probe() {},
+    },
+  });
+  h.supervisor.start();
+  h.children[0]!.open(5001);
+  h.supervisor.changed("packages/console/index.html");
+  await h.flush();
+  h.children[1]!.emit({ type: "prepared", generation: 2, version: "v2", listenPort: 5002 });
+  await h.supervisor.idle();
+  assert.deepEqual(h.pageBuilds, [true]);
+  h.supervisor.changed("packages/host/src/main.ts");
+  await h.flush();
+  assert.deepEqual(h.pageBuilds, [true, true]);
+  h.children[2]!.emit({ type: "prepared", generation: 3, version: "v3", listenPort: 5003 });
+  await h.flush();
+  h.children[2]!.open(5003);
+  await h.supervisor.idle();
+  assert.equal(h.routed.at(-1), "activate:5003");
+});
+
 test("a snapshot event for the same file cannot schedule another swap, but a new edit can", async () => {
   let version: string | undefined = "first";
   const h = harness({ fileVersion: () => version });
