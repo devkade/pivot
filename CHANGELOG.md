@@ -8,6 +8,27 @@ message says why and which tests or runs stand behind it. Releases are identifie
 ### Added
 
 - The Console composer and shortcut list show whether Enter and Option/Alt+Enter send as `steer` or `queue`, and update when the default changes.
+
+### Changed
+
+- Report links open the body directly, including interim updates. The Console reuses Reports received live and fetches older ones individually without paging through Main.
+- Question Reports now show the Report context as document prose, with a compact answer reminder beside the status and a light accent on short questions. Existing choices still send through chat (`report-answer.e2e.test.ts`).
+
+## 0.4.4 — 2026-12-14
+
+### Before updating an installed copy
+
+Pi 1.10.0 upgrades `pivot.sqlite` from schema 2 to 3. Close every Ticket and pause incoming work.
+Use the standalone `scripts/pivot.mjs` launcher from the verified v0.4.4 commit if your launcher lacks
+`--approve-migration`. Preview with `pivot update v0.4.4 --dry-run`. To approve the one-way conversion and
+service restart, run `pivot update v0.4.4 --approve-migration v0.4.4` from your terminal.
+
+Keep the backup of both databases and settings. Once work resumes, Pivot refuses automatic restoration.
+If you need to return to v0.4.3, stop the service and restore the pre-upgrade snapshot with the old release.
+Restoring discards later writes. `pivot rollback` alone cannot undo the conversion.
+
+### Added
+
 - During a model or compaction retry, the wait reason shows the scheduled start and end in the configured time zone, including after reconnecting.
 - Main’s reply reminders can reload through the `reply-policy` extension. A running turn keeps its original wording.
 - If the release recommendation fails or names an unauthorized version, the Console keeps release details visible and disables Update.
@@ -38,8 +59,6 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
-- Report links open the body directly, including interim updates. The Console reuses Reports received live and fetches older ones individually without paging through Main.
-- Question Reports now show the Report context as document prose, with a compact answer reminder beside the status and a light accent on short questions. Existing choices still send through chat (`report-answer.e2e.test.ts`).
 - Supervisor code, protocol and boot settings changes require a separate service restart. An installed update announces the restart before activation.
 - Compatible Console saves update open tabs without restarting the host. Each tab waits for drafts and sends to be safe, keeps its original assets, and returns once to the previous page if the new one cannot boot.
 - Supervised restarts wait for replies, jobs and scheduled deliveries to finish. New requests may receive a retryable response during handover. If the replacement fails its checks, the supervisor starts the saved host and Console after confirming the replacement has exited.
