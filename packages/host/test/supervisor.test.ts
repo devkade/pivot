@@ -685,6 +685,21 @@ for (const [name, change] of [
   });
 }
 
+test("a slow reload can still finish without replacing its owner", async () => {
+  const h = harness({ reloadAnswer: "none" });
+  h.supervisor.start();
+  const old = h.children[0]!;
+  old.open(5001);
+  h.supervisor.changed("extensions/messenger/src/rest.ts");
+  await h.flush();
+  h.fire(RELOAD_WAIT_MS);
+  await h.flush();
+  assert.equal(h.children.length, 1);
+  old.emit({ type: "reload-result", id: 1, outcome: "reloaded" });
+  await h.supervisor.idle();
+  assert.ok(h.lines.some((line) => line.includes("extensions reloaded in process 1")));
+});
+
 test("deploy pause during a reload prevents its fallback swap", async () => {
   const h = harness({ reloadAnswer: "none" });
   h.supervisor.start();
