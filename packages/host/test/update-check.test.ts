@@ -276,6 +276,7 @@ test("deletions and both sides of renames contribute even with unusual filenames
   const state = await readUpdateState({ root: clone });
   assert.deepEqual(state.needs, ["console", "reload"]);
   assert.equal(state.block, "unknown");
+  assert.deepEqual(state.planHolds, [{ block: "unknown", paths: ["한글\nunknown"] }]);
 });
 
 test("both inputs accumulate compatibility blocks and plan install independently of activation", () => {
@@ -297,6 +298,7 @@ test("editing the schema of a report body or the settings file is a core change,
   for (const path of ["packages/core/src/report-parts-schema.ts", "packages/core/src/surface-schema.ts", "packages/host/src/config-schema.ts"]) {
     const plan = planUpdate({ source: "checkout", paths: [path], active: { installOwed: false }, target: {} });
     assert.deepEqual(plan.blocks, [], path);
+    assert.deepEqual(plan.holds, [], path);
     assert.deepEqual(plan.needs, ["restart"], path);
   }
 });
@@ -312,6 +314,7 @@ test("a storage or migration change is still held as a database change", () => {
   for (const path of ["packages/host/src/storage.ts", "packages/host/src/migrate.ts", "packages/host/src/cli/migrate-cli.ts", "packages/core/src/migrate-inbox.ts"]) {
     const plan = planUpdate({ source: "watcher", paths: [path], active: { installOwed: false }, target: {} });
     assert.deepEqual(plan.blocks, ["schema"], path);
+    assert.deepEqual(plan.holds, [{ block: "schema", paths: [path] }], path);
   }
 });
 

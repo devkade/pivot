@@ -16,7 +16,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { webInputs } from "../console-page.ts";
 import { addedBullets, packageVersion, releaseVersion } from "../update/versions.ts";
 import type { DevRequest } from "../update/request.ts";
-import { installOwedNow, planUpdate, type PlanBlock, type UpdateNeed } from "../update/plan.ts";
+import { installOwedNow, planUpdate, type PlanBlock, type PlanHold, type UpdateNeed } from "../update/plan.ts";
 
 export { installOwedNow, type UpdateNeed } from "../update/plan.ts";
 
@@ -135,7 +135,8 @@ export interface UpdateState {
   readonly restartNeeded: boolean;
   /** Why an apply cannot run here now; absent when it can. */
   readonly block?: UpdateBlock;
-  readonly planBlocks?: readonly PlanBlock[];
+  /** The held blocks, each with the changed paths that gave it: what to look at when an update is held. */
+  readonly planHolds?: readonly PlanHold[];
   /** When origin was last reached from this checkout; absent when it never was. */
   readonly fetchedAt?: number;
   readonly checkedAt: number;
@@ -573,7 +574,7 @@ export async function readUpdateState({ root, now = Date.now, git = gitIn(root),
       commits: subjects,
       notes,
       needs: plan.changes,
-      ...(plan.blocks.length ? { planBlocks: plan.blocks } : {}),
+      ...(plan.holds.length ? { planHolds: plan.holds } : {}),
       versions: { ...base.versions, newest: { ...(remoteVersion === undefined ? {} : { version: remoteVersion }), commit: remoteHead } },
       ...(block === undefined ? {} : { block }),
     };
