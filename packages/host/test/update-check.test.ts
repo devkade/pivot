@@ -281,7 +281,7 @@ test("deletions and both sides of renames contribute even with unusual filenames
 test("both inputs accumulate compatibility blocks and plan install independently of activation", () => {
   for (const source of ["checkout", "watcher"] as const) {
     const input = { source, active: { installOwed: false }, target: { runtimeDependenciesChanged: false } };
-    const paths = ["packages/core/src/schema.ts", "packages/host/src/supervisor.ts", "packages/host/src/supervisor-protocol.ts", "new/runtime", "pnpm-lock.yaml"];
+    const paths = ["packages/host/src/storage.ts", "packages/host/src/supervisor.ts", "packages/host/src/supervisor-protocol.ts", "new/runtime", "pnpm-lock.yaml"];
     const plan = planUpdate({ ...input, paths });
     assert.deepEqual(plan.blocks, ["schema", "supervisor", "protocol", "unknown"]);
     assert.deepEqual(plan.needs, ["deps"]);
@@ -290,6 +290,21 @@ test("both inputs accumulate compatibility blocks and plan install independently
     for (const target of [{ extensionContractChanged: true }, { runtimeDependenciesChanged: true }]) {
       assert.deepEqual(planUpdate({ ...input, target, paths: mixed }).needs, ["console", "restart"]);
     }
+  }
+});
+
+test("editing the schema of a report body or the settings file is a core change, not a database hold", () => {
+  for (const path of ["packages/core/src/report-parts-schema.ts", "packages/core/src/surface-schema.ts", "packages/host/src/config-schema.ts"]) {
+    const plan = planUpdate({ source: "checkout", paths: [path], active: { installOwed: false }, target: {} });
+    assert.deepEqual(plan.blocks, [], path);
+    assert.deepEqual(plan.needs, ["restart"], path);
+  }
+});
+
+test("a storage or migration change is still held as a database change", () => {
+  for (const path of ["packages/host/src/storage.ts", "packages/host/src/migrate.ts", "packages/host/src/cli/migrate-cli.ts", "packages/core/src/migrate-inbox.ts"]) {
+    const plan = planUpdate({ source: "watcher", paths: [path], active: { installOwed: false }, target: {} });
+    assert.deepEqual(plan.blocks, ["schema"], path);
   }
 });
 
