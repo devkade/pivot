@@ -5,6 +5,19 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ## Unreleased
 
+## 0.4.4 — 2026-12-14
+
+### Before updating an installed copy
+
+Pi 1.10.0 upgrades `pivot.sqlite` from schema 2 to 3. Close every Ticket and pause incoming work.
+Use the standalone `scripts/pivot.mjs` launcher from the verified v0.4.4 commit if your launcher lacks
+`--approve-migration`. Preview with `pivot update v0.4.4 --dry-run`. To approve the one-way conversion and
+service restart, run `pivot update v0.4.4 --approve-migration v0.4.4` from your terminal.
+
+Keep the backup of both databases and settings. Once work resumes, Pivot refuses automatic restoration.
+If you need to return to v0.4.3, stop the service and restore the pre-upgrade snapshot with the old release.
+Restoring discards later writes. `pivot rollback` alone cannot undo the conversion.
+
 ### Added
 
 - During a model or compaction retry, the wait reason shows the scheduled start and end in the configured time zone, including after reconnecting.
