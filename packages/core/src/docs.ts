@@ -423,7 +423,11 @@ export type InboxMarkState = {
  * same list and a restart keeps it. `migratedAt` is set by the one deploy-time sweep that marks the Reports already
  * waiting handled (`migrate-inbox.ts`); absent or null means the sweep has not run.
  */
-type InboxMarksState = { marks: Record<string, InboxMarkState>; migratedAt: number | null };
+type InboxMarksState = {
+  marks: Record<string, InboxMarkState>;
+  migratedAt: number | null;
+  replies?: { requestId: string; ticketId: string; report: InboxReportRef }[];
+};
 
 export const InboxMarksDoc = defineDoc<InboxMarksState>({
   kind: "pivot.inbox-marks",

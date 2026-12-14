@@ -2,6 +2,7 @@
 // name an earlier build stored, so a root created then still selects it (S8 contract, 3.6).
 import { defineExtension, type Extension } from "@earendil-works/pi-durable";
 import { createCompactionHook } from "./compaction.ts";
+import { createInboxReplyHook } from "./inbox.ts";
 import { createInstructionsNoticeHook } from "./instructions-notice.ts";
 import { createLoopStopHook, createLoopStopTask } from "./loop-stop.ts";
 import { createMainCacheHook } from "./main-cache.ts";
@@ -21,6 +22,7 @@ export function mainExtensionOf(base: Extension, runtimeOf: () => Runtime, optio
       ...(base.hooks ?? []),
       createCompactionHook(runtimeOf),
       createMainCacheHook(runtimeOf),
+      createInboxReplyHook(runtimeOf),
       createInstructionsNoticeHook(),
       // Detection follows the count; settling a run the loop stop touched does not, so a restart that changed the count
       // still asks a run the old one ended for its owed replies.

@@ -170,7 +170,10 @@ async function handleSay(request: Extract<Request, { kind: "say" }>, deps: Handl
         raw: {},
         ...(images.length === 0 ? {} : { images }),
       },
-      modeOption(request.mode),
+      {
+        ...modeOption(request.mode),
+        ...(request.report && request.ticketId && { reply: { ticketId: request.ticketId, report: request.report } }),
+      },
     ),
   );
 }

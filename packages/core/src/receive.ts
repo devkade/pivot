@@ -7,7 +7,7 @@ import { attachableOf, candidateLines, candidatesIn, referencesOf, type Candidat
 import { clearHeader as resetHeaderOf, resetEntry, triggerClearRequestId, triggerClearResult } from "./clear.ts";
 import { CTX } from "./ctx.ts";
 import { deliver, deliverLanded } from "./deliver.ts";
-import { type DispositionState, type ReplyState, ThreadDoc, threadChannelOf, TicketStateDoc, type TicketStateValue, TriggerDoc, type TriggerState } from "./docs.ts";
+import { InboxMarksDoc, type DispositionState, type ReplyState, ThreadDoc, threadChannelOf, TicketStateDoc, type TicketStateValue, TriggerDoc, type TriggerState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { modeFor, whenBusyOf } from "./input-mode.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
@@ -360,6 +360,10 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
               data: relayData(trigger, channel !== undefined, options[FROM_WATCHDOG] === true, images),
             },
           }));
+          if (options.reply) {
+            const inbox = await tx.doc(InboxMarksDoc);
+            inbox.replies = [...(inbox.replies ?? []), { requestId: `relay:${key}`, ...options.reply }];
+          }
           return { result: "accepted", disposition: toDisposition(disposition), inputMode };
         });
       }, CTX);
