@@ -68,6 +68,7 @@ export interface TicketFile {
   readonly path: string;
   readonly kind: "html" | "markdown" | "image" | "video" | "text";
   readonly mime: string;
+  readonly revision?: string;
   readonly text?: string;
   readonly data?: string;
 }
@@ -155,6 +156,12 @@ export interface Entry {
   readonly tag?: string;
   readonly role?: string;
 }
+
+/** A Main Report that can also be addressed by the single-Report lookup. */
+export type ReportEntry = Entry & {
+  readonly kind: "report";
+  readonly report: NonNullable<Entry["report"]> & { readonly ticketId: string; readonly seq: number };
+};
 
 export interface Question {
   readonly id?: string;
