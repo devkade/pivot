@@ -54,6 +54,13 @@ export function admit(headers: Headers, door: Door): Admission {
   return { kind: "tailnet", login, originOk: origin !== undefined };
 }
 
+/** Bind approvals to the admitted local operator or allowlisted login. */
+export function personOf(admission: Admission): string | undefined {
+  if (admission.kind === "local") return "local";
+  if (admission.kind === "tailnet") return `tailnet:${admission.login}`;
+  return undefined;
+}
+
 type Checked = Pick<Request, "kind"> & { readonly route?: { readonly trust: "door" | "public" } };
 
 /** Whether this admission may ask for this request. `undefined`: it may. */

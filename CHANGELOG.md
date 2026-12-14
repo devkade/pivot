@@ -7,6 +7,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- The Host API exposes editable extension settings, rejects stale saves and separates panel reads from approval and execution of privileged actions.
 - The Console composer and shortcut list show whether Enter and Option/Alt+Enter send as `steer` or `queue`, and update when the default changes.
 
 ### Changed

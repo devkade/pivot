@@ -132,6 +132,10 @@ interface PostRoute {
 }
 
 const POST_ROUTES: readonly PostRoute[] = [
+  { pattern: /^\/api\/extensions\/([a-z0-9-]+)\/settings$/, build: (m, _query, body) => ({ kind: "settings-write", entry: boundedPathId(captured(m, 1), "entry"), body }) },
+  { pattern: /^\/api\/extensions\/([a-z0-9-]+)\/panels\/([\w-]+)\/(approve|request)$/, build: (m, _query, body) => ({
+    kind: captured(m, 3) === "approve" ? "approve" : "request", entry: boundedPathId(captured(m, 1), "entry"), key: boundedPathId(captured(m, 2), "panel"), body,
+  }) },
   {
     pattern: /^\/api\/inbox\/([^/]+)\/(seen|handle|unhandle|unread|aside|unaside)$/,
     build: (match, query, body) => {

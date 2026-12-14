@@ -2,6 +2,7 @@ import { clampThinkingLevel, getSupportedThinkingLevels, type Models } from "@ea
 import type { ConsoleCore, ConversationRef, InputChoice } from "@pivot/core";
 import { imageLimits, type ImageLimits, type ImageProcessor } from "@earendil-works/pi-durable/tools";
 import { decodeImageData, prepareImage, entryId, threadKey, type EntryId, type PublicReply, type WebhookRequest, type WebhookTrigger } from "@pivot/extension-api";
+import type { createContributions } from "../panels/contributions.ts";
 import { EntryChangeError, type EntriesPanel } from "../panels/entries-panel.ts";
 import { InputChangeError, type InputPanel } from "../panels/input-panel.ts";
 import { ModelChangeError, type ModelsPanel } from "../panels/models-panel.ts";
@@ -28,6 +29,7 @@ export interface ServerIdentity {
 }
 
 export interface HandleDeps {
+  readonly contributions?: ReturnType<typeof createContributions>;
   readonly images?: ImageProcessor;
   readonly imageLimits?: () => ImageLimits;
   readonly ticketFileRoot?: string;
@@ -250,7 +252,11 @@ async function handleWebhook(request: Extract<Request, { kind: "webhook" }>, dep
   return publicReply(await route.handle(call));
 }
 
-export async function handle(request: Request, deps: HandleDeps): Promise<Reply> {
+function publicRow(row: Awaited<ReturnType<EntriesPanel["list"]>>[number]) {
+  return /^(?:@[\w.-]+\/)?[\w.-]+$/.test(row.package) ? row : { ...row, package: row.id };
+}
+
+export async function handle(request: Request, deps: HandleDeps, person?: string): Promise<Reply> {
   const now = deps.now ?? Date.now;
   const need: Need = () => {
     const core = deps.core();
@@ -271,19 +277,45 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
         throw new RequestError("unavailable", "usage unavailable");
       }
     }
+    case "intent-status":
+    case "panel":
+    case "approve":
+    case "request": {
+      if (!person || !deps.contributions) throw new RequestError("not_found", "unknown panel");
+      try {
+        return json(await deps.contributions(person, request));
+      } catch (error) {
+        if (error instanceof RequestError) throw error;
+        throw new RequestError("unavailable", "panel unavailable");
+      }
+    }
+    case "settings":
+    case "settings-write": {
+      if (!deps.entries?.settings) throw new RequestError("unavailable", "settings unavailable");
+      try {
+        return json(await deps.entries.settings(request.entry, request.kind === "settings" ? undefined : request.body));
+      } catch (error) {
+        const code = error instanceof EntryChangeError ? error.code : "invalid_input";
+        throw new RequestError(code, code === "conflict" ? "read settings again" : "settings unavailable or invalid");
+      }
+    }
     case "entries": {
       if (deps.entries === undefined) throw new RequestError("unavailable", "this server has no settings file to show");
-      return json({ items: await deps.entries.list() });
+      try {
+        return json({ items: (await deps.entries.list()).map(publicRow) });
+      } catch {
+        throw new RequestError("unavailable", "settings unavailable");
+      }
     }
 
     case "entry": {
       if (deps.entries === undefined) throw new RequestError("unavailable", "this server has no settings file to change");
       try {
         const { id, kind: _kind, ...change } = request;
-        return json(await deps.entries.set(id, change));
+        const saved = await deps.entries.set(id, change);
+        return json({ ...saved, entry: publicRow(saved.entry) });
       } catch (error) {
-        if (error instanceof EntryChangeError) throw new RequestError(error.code, error.message);
-        throw error;
+        throw new RequestError(error instanceof EntryChangeError ? error.code : "invalid_input", "extension change refused");
       }
     }
 

@@ -9,7 +9,7 @@ import { IMAGE_UPLOAD_MAX_BYTES, IMAGES_PER_MESSAGE_MAX } from "@pivot/extension
 // webhook's own bounds are the extension API's (WEBHOOK_BODY_BYTES, WEBHOOK_MAX_HEADERS).
 export const BOUNDS = { text: 100_000, id: 200, history: 50, tickets: 25, body: 104_096, path: 512, answers: 8 } as const;
 
-type ApiErrorCode = CoreErrorCode | "not_found" | "forbidden" | "too_many" | "internal";
+type ApiErrorCode = CoreErrorCode | "conflict" | "not_found" | "forbidden" | "too_many" | "internal";
 
 export interface ApiError {
   readonly code: ApiErrorCode;
@@ -31,7 +31,7 @@ export function statusOf(code: ApiErrorCode): number {
   if (code === "invalid_input") return 400;
   if (code === "forbidden") return 403;
   if (code === "unknown_ticket" || code === "not_found") return 404;
-  if (code === "trigger_owned" || code === "ticket_stopped") return 409;
+  if (code === "conflict" || code === "trigger_owned" || code === "ticket_stopped") return 409;
   if (code === "too_many") return 429;
   if (code === "unavailable") return 503;
   return 500;

@@ -4,7 +4,7 @@ import type { Models } from "@earendil-works/pi-ai";
 import type { ImageLimits, ImageProcessor } from "@earendil-works/pi-durable/tools";
 import { CoreError, type ConsoleCore, type ConversationRef } from "@pivot/core";
 import { IMAGE_REQUEST_MAX_BYTES, WEBHOOK_BODY_BYTES, WEBHOOK_MAX_HEADERS, type EntryId, type WebhookAPI, type WebhookTrigger } from "@pivot/extension-api";
-import { admit, allowed, type Door, type Headers } from "./admit.ts";
+import { admit, allowed, personOf, type Door, type Headers } from "./admit.ts";
 import { assetOf, CONSOLE_API, readAsset } from "./assets.ts";
 import { handle, type HandleDeps, type ServerIdentity } from "./handle.ts";
 import type { EntriesPanel } from "../panels/entries-panel.ts";
@@ -25,6 +25,7 @@ const HEARTBEAT_MS = 15_000;
 const MAX_STREAMS_DEFAULT = 32;
 
 export interface HostServerOptions {
+  readonly contributions?: HandleDeps["contributions"];
   readonly images?: ImageProcessor;
   readonly imageLimits?: () => ImageLimits;
   // Main's absolute file references are confined to this instance's ticket tree. Absent: unavailable.
@@ -159,6 +160,7 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
   const deps: HandleDeps = {
     ...(options.ticketFileRoot === undefined ? {} : { ticketFileRoot: options.ticketFileRoot }),
     core: options.core,
+    ...(options.contributions && { contributions: options.contributions }),
     models: options.models,
     ...(options.images === undefined ? {} : { images: options.images }),
     ...(options.imageLimits === undefined ? {} : { imageLimits: options.imageLimits }),
@@ -256,6 +258,7 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
     void (async () => {
       try {
         const url = new URL(req.url ?? "/", "http://localhost");
+        if (url.pathname.startsWith("/api/extensions/") || url.pathname.startsWith("/api/entries")) res.setHeader("cache-control", "no-store");
         const admission = admit(headersOf(req), door);
         if (admission.kind === "refused") return void sendError(res, { code: "forbidden", message: admission.why });
         res.setHeader("x-pivot-contract", String(CONSOLE_API));
@@ -268,7 +271,7 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
         if (request === undefined) return;
         const refusal = allowed(request, admission);
         if (refusal !== undefined) return void sendError(res, refusal);
-        const reply = await handle(request, deps);
+        const reply = await handle(request, deps, personOf(admission));
         if (reply.kind === "asset") return void (await serveAsset(req, res, reply.name));
         if (reply.kind === "stream") {
           answered();

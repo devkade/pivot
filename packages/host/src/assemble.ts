@@ -8,6 +8,7 @@ import { createPivotCore, type BuiltinExecutorOptions, type DoneChecks, type Exe
 import type { Panel } from "@pivot/extension-api/browser";
 import { viewChecks, viewDeclarations, type Composed } from "./compose.ts";
 import { entryId, type PanelSnapshot, type WebhookAPI, type WebhookRequest, type WatchdogFactory } from "@pivot/extension-api";
+import { createContributions, type PanelSource, type PinnedPanel } from "./panels/contributions.ts";
 import { mountWebhooks } from "./server/webhooks.ts";
 import { startHostServer, type HostServer, type HostServerOptions } from "./server/index.ts";
 import { runPivot, type RunPivotOptions } from "./open-loop.ts";
@@ -23,6 +24,7 @@ export const workDirEnv: NonNullable<HarnessOptions["env"]> = async (target) => 
 
 export interface HostConfig {
   readonly views?: Composed["views"];
+  readonly panels?: { sources: readonly PanelSource[]; directory: string };
   // Called once per open: the same storage location every time (a reopen after a failed session).
   readonly openStorage: () => Promise<Storage>;
   readonly models: Models | (() => Models);
@@ -256,6 +258,29 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
   // Bound before the database is open: until it is, every request that needs the core answers `unavailable`, which is
   // what the proxy's hold queue covers.
   let server: HostServer | undefined;
+  let installed: ExtensionSet = config;
+  let generation = 0;
+  const readPanel: PinnedPanel = async (entry, key, read, consume) => {
+    const views = installed.views;
+    const panel = views?.get(entry)?.panels?.find(candidate => candidate.key === key);
+    if (closing || !current || !views || !panel) return undefined;
+    const { project, inputKind } = panel;
+    return current.withExtension(async () => {
+      const { revision, facts } = await read(entry, inputKind);
+      const snapshot = Object.freeze({ ...facts });
+      if (!viewChecks.withinReadLimits(snapshot) || Object.values(snapshot).some(value => value !== null && typeof value === "object")) return undefined;
+      const identity = { version: "panel/1" as const, entry: entryId(entry), key, revision };
+      let copy: Panel = { ...identity, summary: "Panel unavailable", intents: [] };
+      try {
+        const response = { ...project(snapshot), ...identity };
+        if (viewChecks.panel(response, [...views.values()].flatMap(view => view.catalogs))) copy = structuredClone(response);
+      } catch {
+        // An invalid projection may neither supply error text nor authorize a fallback action.
+      }
+      await consume?.(copy);
+      return copy;
+    });
+  };
   let activeRoutes = config.server?.webhooks;
   function bindRoutes(routes: ReadonlyMap<string, WebhookAPI>): ReadonlyMap<string, WebhookAPI> {
     return new Map([...routes].map(([name, api]) => {
@@ -276,6 +301,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     if (config.server) {
       server = await startHostServer({
         ...config.server,
+        ...(config.panels && { contributions: createContributions(config.panels.sources, config.panels.directory, readPanel, () => generation) }),
         core: () => current?.core,
         models: modelsOf,
         ...(activeRoutes && { webhooks: bindRoutes(activeRoutes) }),
@@ -306,6 +332,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
         ...config.loop,
         isClosing: () => closing,
         onOpen(running, attempt) {
+          generation++;
           current = running;
           markOpen();
           if (closing) {
@@ -325,7 +352,6 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
       throw error;
     }
     let closed: Promise<void> | undefined;
-    let installed: ExtensionSet = config;
     let reloading: Promise<void> = Promise.resolve();
     const reloadExtensions: PivotHost["reloadExtensions"] = (next, restore = () => installed) => {
       const run = reloading.then(async () => {
@@ -346,6 +372,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
               server?.replaceWebhooks(mountWebhooks(bindRoutes(previous.webhooks)));
               activeRoutes = previous.webhooks;
             }
+            generation++;
             installed = previous;
             return previous;
           }, next);
@@ -353,6 +380,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
             server?.replaceWebhooks(routes);
             activeRoutes = next.webhooks;
           }
+          generation++;
           installed = next;
         } catch (error) {
           recover = error instanceof ReloadRecoveryFailed;
@@ -370,20 +398,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
       current: () => current,
       reconfigure: (live) => core.reconfigure(live),
       reloadExtensions,
-      async readPanel(entry, key, read) {
-        const views = installed.views;
-        const panel = views?.get(entry)?.panels?.find(candidate => candidate.key === key);
-        if (closing || !current || !views || !panel) return undefined;
-        const { project, inputKind } = panel;
-        return current.withExtension(async () => {
-          const { revision, facts } = await read(entry, inputKind);
-          const snapshot = Object.freeze({ ...facts });
-          if (!viewChecks.withinReadLimits(snapshot) || Object.values(snapshot).some(value => value !== null && typeof value === "object")) return undefined;
-          const result = project(snapshot);
-          const response = { ...result, version: "panel/1", entry, key, revision };
-          return viewChecks.panel(response, [...views.values()].flatMap(view => view.catalogs)) ? structuredClone(response) : undefined;
-        });
-      },
+      readPanel,
       close() {
         closing = true;
         closed ??= reloading.then(() => shutdownHost(server, () => current?.close(), done, () => lateClose, () => loaded.close()));
