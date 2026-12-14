@@ -142,7 +142,8 @@ export async function launchReleaseUpdate(paths: ReleasePaths, tag: string, pin:
       const ack = child.stdio[3];
       const refuse = () => resolve({ result: "refused", detail: `런처 또는 설치 잠금을 확인하세요. ${paths.log}` });
       child.once("error", refuse);
-      child.once("exit", refuse);
+      // Exit can precede data already buffered on fd 3. Close waits for the pipe to drain.
+      child.once("close", refuse);
       ack?.once("error", refuse);
       ack?.once("data", () => {
         ack.destroy();
