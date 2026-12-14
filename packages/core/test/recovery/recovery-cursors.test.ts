@@ -77,6 +77,11 @@ test("seed writes only when absent, list is newest first, capped at 50, and prun
     assert.equal(listed[0]!.threadKey, "fake:t59", "newest first");
     assert.equal(listed.at(-1)!.threadKey, "fake:t10");
 
+    const list: (source: typeof SOURCE, watched?: readonly typeof messenger.channel[]) => ReturnType<typeof cursors.list> = cursors.list;
+    const watched = await list(SOURCE, [messenger.channel]);
+    assert.equal(watched.find((cursor) => cursor.threadKey === messenger.channel)?.after, "0");
+    assert.equal(watched.length, 51);
+
     clock += 15 * DAY;
     assert.deepEqual(await cursors.list(SOURCE), [], "threads quiet for more than 14 days are not caught up");
     await cursors.seed(SOURCE, threadKey("fake:late"), "z");
