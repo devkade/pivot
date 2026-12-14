@@ -350,7 +350,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     body: opt(reportBodySchema),
     parts: opt(reportPartsSchema),
     picture: opt(reportPictureSchema),
-    question: opt(str({ description: "A question for a person. Work that does not need the answer continues" })),
+    question: opt(str({ description: "One short question for a person. Put context in Report text and body. Work that does not need the answer continues" })),
     interview: opt(interviewInputSchema),
     blocking: opt(bool({ description: "With question: nothing more can happen until it is answered (implied by state blocked)" })),
     withdraw: opt(arr(str(), { description: "Ids of your open questions you no longer need answered" })),

@@ -19,7 +19,7 @@ import { isRecord } from "./type-guards.ts";
 // display data; the Ticket's attention holds the ids and the open/closed state, and answering is a later phase.
 
 const questionSchema = obj({
-  text: str({ minLength: 1, maxLength: 2_000 }),
+  text: str({ minLength: 1, maxLength: 2_000, description: "One short ask. Put context in Report text and body." }),
   kind: opt(oneOf(["choice", "text"])),
   options: opt(arr(reportOptionSchema, { minItems: 2, maxItems: 5 })),
   input: opt(oneOf(["short", "long", "number", "date"])),
