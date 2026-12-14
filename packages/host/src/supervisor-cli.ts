@@ -291,7 +291,7 @@ async function gate(build = true, reason = "", restart = !!reason) {
     }
     return {
       ok: true, output: "", target, ...(api && { api }), ...(job && { requestId: job.id }),
-      changes, ...(spawn && { spawn }), ...(cleanup && { discard: cleanup }),
+      changes, ...(page && { pageHashes: page.hashes }), ...(spawn && { spawn }), ...(cleanup && { discard: cleanup }),
       current: async () => target === await head(),
       async publish(stillCurrent: () => boolean, replacing?: boolean) {
         await withLease(git, Date.now, async (assertOwner) => {

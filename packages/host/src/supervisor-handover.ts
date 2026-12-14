@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import { cp, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { get } from "node:http";
 import { join } from "node:path";
-import { ACTIVE_PAGE, digest } from "./console-page.ts";
+import { ACTIVE_PAGE, digest, matchesPage } from "./console-page.ts";
 import type { SupervisorDeps } from "./supervisor.ts";
 
 async function request(port: number, host: number, generation: number, path: string): Promise<{ body: Buffer; api: number }> {
@@ -131,7 +131,8 @@ export async function handoverFiles(repo: string, parent: string, version: strin
       }
       if (stage === "routing" && saved && port !== undefined) {
         const assets = "packages/console/dist";
-        await cp(join(source, assets), join(saved.root, assets), { recursive: true });
+        const destination = join(saved.root, assets);
+        if (!gate.pageHashes || !await matchesPage(destination, gate.pageHashes)) await cp(join(source, assets), destination, { recursive: true });
       }
       const candidate = stage === "routing" || stage === "active";
       const active = candidate && saved ? saved : previous;

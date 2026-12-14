@@ -34,14 +34,16 @@ export const digest = (data: string | Buffer): string => createHash("sha256").up
 export async function pageHashes(dir: string): Promise<Record<string, string>> {
   if (!(await lstat(dir)).isDirectory()) throw new Error("invalid page directory");
   if ((await readdir(dir)).length !== PAGE_FILES.length) throw new Error("unexpected page files");
-  const hashes: Record<string, string> = {};
-  for (const name of PAGE_FILES) {
+  return assetHashes(dir);
+}
+
+async function assetHashes(dir: string): Promise<Record<string, string>> {
+  return Object.fromEntries(await Promise.all(PAGE_FILES.map(async (name) => {
     const path = join(dir, name);
     const file = await lstat(path);
     if (!file.isFile() || file.nlink !== 1 || !file.size) throw new Error(`invalid page file ${name}`);
-    hashes[name] = digest(await readFile(path));
-  }
-  return hashes;
+    return [name, digest(await readFile(path))];
+  })));
 }
 
 /**
@@ -110,8 +112,24 @@ function unlessMissing(error: NodeJS.ErrnoException): void {
   if (error.code !== "ENOENT") throw error;
 }
 
+const pageId = (proof: Record<string, string>) => digest(JSON.stringify(PAGE_FILES.map((name) => proof[name])));
+
+/** Reuse a publication only when its pointer, fixed files and immutable archive agree. */
+export async function matchesPage(live: string, proof: Record<string, string>): Promise<boolean> {
+  const id = pageId(proof);
+  try {
+    const pointer = join(live, ACTIVE_PAGE);
+    if (!(await lstat(live)).isDirectory() || !(await lstat(pointer)).isFile() || await readFile(pointer, "utf8") !== id) return false;
+    const [current, archive] = await Promise.all([assetHashes(live), pageHashes(join(live, `.page-${id}`))]);
+    return PAGE_FILES.every((name) => current[name] === proof[name] && archive[name] === proof[name]);
+  } catch {
+    // A missing or damaged publication must take the checked publish path.
+    return false;
+  }
+}
+
 async function archivePage(live: string, source: (name: string) => string, proof: Record<string, string>): Promise<string> {
-  const id = digest(JSON.stringify(PAGE_FILES.map((name) => proof[name])));
+  const id = pageId(proof);
   const archive = join(live, `.page-${id}`);
   const temp = await mkdtemp(join(live, ".archive-"));
   try {
