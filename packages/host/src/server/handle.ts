@@ -288,7 +288,7 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
     }
 
     case "access":
-      return json({ ...(deps.access() as object), identity: deps.identity });
+      return json({ ...(deps.access() as object), reportLookup: true, identity: deps.identity });
 
     // Off is an answer, not a failure: a page that asks a host with the check switched off gets no chip and no error.
     case "update":
@@ -330,6 +330,12 @@ export async function handle(request: Request, deps: HandleDeps): Promise<Reply>
       );
     }
 
+    case "report": {
+      const result = await need().lookupReport({ ticketId: request.ticketId, seq: request.seq });
+      if (result.result === "found") return json({ id: result.id, at: result.at, kind: "report", report: result.report });
+      if (result.result === "queued") return json({ result: "queued", retryAfterMs: 500 }, 202);
+      return json(result, result.result === "missing" ? 404 : 410);
+    }
     case "ticket": {
       const view = await need().read({ kind: "ticket", ticketId: request.ticketId });
       if (view === undefined) throw new RequestError("unknown_ticket", "no such Ticket");

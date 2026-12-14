@@ -287,6 +287,7 @@ test("parseRequest: one row per route, and every kind in the union has one", () 
     ["GET", "/api/tickets", undefined, "tickets"],
     ["GET", "/api/inbox", undefined, "inbox"],
     ["POST", "/api/inbox/t-1/seen", {}, "inbox-write"],
+    ["GET", "/api/tickets/t-1/reports/1", undefined, "report"],
     ["GET", "/api/tickets/t-1", undefined, "ticket"],
     ["GET", "/api/tickets/t-1/file?path=out/report.html", undefined, "file"],
     ["GET", "/api/main/file?path=out/report.html", undefined, "main-file"],

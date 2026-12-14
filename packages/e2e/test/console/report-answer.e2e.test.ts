@@ -1,5 +1,5 @@
 // A Report's cards stage choices; the shared chat composer answers one open question at a time. Only answering all
-// of the Report's questions handles it quietly. Cold links still read Main back, and ordinary follow-ups name the Report.
+// of the Report's questions handles it quietly. Cold links read the named Report directly, and ordinary follow-ups name the Report.
 import assert from "node:assert/strict";
 import { reportOf } from "@pivot/core";
 import { after, before, test } from "node:test";
@@ -249,7 +249,81 @@ test("a staged question cannot redirect a different Report's follow-up, and surv
   } finally { await server.close(); }
 });
 
-test("a link to an older Report opened cold reads Main back until the Report is in, and its follow-up names that Report", async () => {
+test("a live Report opens without a lookup, including on a return visit", async (t) => {
+  const server = await startConsole({
+    tickets: [{ ticketId: "T1", title: "Live", status: "working", updatedAt: AT }],
+    entries: { main: [] },
+  });
+  t.after(() => server.close());
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
+  t.after(() => context.close());
+  server.push("main", [{ id: "r", kind: "report", at: AT, report: { ticketId: "T1", seq: 1, receivedAt: AT, state: "progress", text: "실시간 진행 상황" } }]);
+  await page.locator('.report-group[data-report-seq="1"]').waitFor();
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    if (/\/api\/(history|tickets\/T1\/reports|inbox\/T1\/seen)/.test(request.url())) reads.push(request.url());
+  });
+  for (let visit = 0; visit < 2; visit++) {
+    await page.goto(`${server.url}#/report/T1/1`);
+    await page.locator(".report-body").filter({ hasText: "실시간 진행 상황" }).waitFor();
+    await page.goto(`${server.url}#/main`);
+    await page.locator(".report-body").waitFor({ state: "detached" });
+  }
+  assert.deepEqual(reads, []);
+});
+
+test("a queued Report retries three times, then waits for a manual retry or live delivery", async (t) => {
+  const server = await startConsole({
+    tickets: [{ ticketId: "T1", title: "Queued", status: "working", updatedAt: AT }],
+    entries: { main: [] },
+  });
+  t.after(() => server.close());
+  const page = await browser.newPage({ viewport: PHONE });
+  t.after(() => page.close());
+  let reads = 0;
+  await page.route("**/api/tickets/T1/reports/1", (route) => {
+    reads++;
+    return route.fulfill({ status: 202, json: { result: "queued", retryAfterMs: reads <= 4 ? 1 : 500 } });
+  });
+  await page.goto(`${server.url}#/report/T1/1`);
+  const retry = page.locator(".report-missing button");
+  await retry.waitFor();
+  assert.equal(reads, 4);
+  await page.clock.install({ time: AT });
+  await page.clock.pauseAt(AT + 1000);
+  const retried = page.waitForResponse("**/api/tickets/T1/reports/1");
+  await retry.click();
+  await retried;
+  server.push("main", [{ id: "r", kind: "report", at: AT, report: { ticketId: "T1", seq: 1, receivedAt: AT, state: "progress", text: "배치 완료" } }]);
+  await page.locator(".report-body").filter({ hasText: "배치 완료" }).waitFor();
+  await page.clock.fastForward(1000);
+  assert.equal(reads, 5);
+});
+
+test("only an old Host's unsupported lookup walks history", async (t) => {
+  const report = { ticketId: "T1", seq: 1, receivedAt: AT, state: "ready", text: "과거 보고" };
+  const server = await startConsole({
+    tickets: [{ ticketId: "T1", title: "History", status: "working", updatedAt: AT }],
+    entries: { main: [{ id: "r", kind: "report", at: AT, report }, ...Array.from({ length: 25 }, (_, i) => ({ id: `f${i}`, at: AT + i, kind: "user", text: "later" }))] },
+  });
+  t.after(() => server.close());
+  for (const legacy of [false, true]) {
+    const page = await browser.newPage({ viewport: DESKTOP });
+    t.after(() => page.close());
+    const history: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/api/history")) history.push(request.url());
+    });
+    if (legacy) await page.route("**/api/access", (route) => route.fulfill({ json: { state: "off" } }));
+    await page.route("**/api/tickets/T1/reports/1", (route) => route.fulfill({ status: 404, json: { message: "no such route" } }));
+    await page.goto(`${server.url}#/report/T1/1`);
+    if (legacy) await page.locator(".report-body").filter({ hasText: report.text }).waitFor();
+    else await page.locator(".report-missing").filter({ hasText: "이 보고가 없습니다" }).waitFor();
+    assert.equal(history.length, legacy ? 2 : 0);
+  }
+});
+
+test("a link to an older Report opened cold reads only that Report, and its follow-up names that Report", async () => {
   const older = { state: "ready", text: "첫 번째 보고: 초안을 올렸습니다.", receivedAt: AT - 10_000, seq: 1 };
   const latest = { state: "ready", text: "두 번째 보고: 최종본을 올렸습니다.", receivedAt: AT, seq: 2 };
   const fillers = Array.from({ length: 80 }, (_, index) => ({ id: `f${index}`, at: AT - 9_000 + index, kind: "assistant", text: `filler ${index}` }));
@@ -267,11 +341,11 @@ test("a link to an older Report opened cold reads Main back until the Report is 
     const { context, page } = await openConsole(browser, `${server.url}#/report/T1/1`, DESKTOP);
     try {
       const doc = ".report-page[data-report-view='report:T1:1']";
-      // Reload with history held at the browser boundary to exercise the always-mounted cold composer.
-      let releaseHistory!: () => void;
-      const historyGate = new Promise<void>((resolve) => { releaseHistory = resolve; });
-      await page.route("**/api/history?**", async (route) => {
-        await historyGate;
+      // Reload with the Report held at the browser boundary to exercise the always-mounted cold composer.
+      let releaseReport!: () => void;
+      const reportGate = new Promise<void>((resolve) => { releaseReport = resolve; });
+      await page.route("**/api/tickets/T1/reports/1", async (route) => {
+        await reportGate;
         await route.continue();
       });
       try {
@@ -282,10 +356,10 @@ test("a link to an older Report opened cold reads Main back until the Report is 
         await page.press(`${doc} .composer-input`, "Enter");
         assert.equal(server.sent.some((each) => each.route === "say"), false);
         assert.equal(await page.inputValue(`${doc} .composer-input`), "초안의 표도 최종본에 넣어 주세요");
-      } finally { releaseHistory(); }
+      } finally { releaseReport(); }
       await page.waitForSelector(`${doc} .report-body`);
       await page.waitForFunction((selector) => !(document.querySelector(selector) as HTMLButtonElement | null)?.disabled, `${doc} .composer-send`);
-      assert.match((await page.textContent(`${doc} .report-body`)) ?? "", /첫 번째 보고/, "the older Report is read back from Main's history");
+      assert.match((await page.textContent(`${doc} .report-body`)) ?? "", /첫 번째 보고/, "the older Report opens directly");
       assert.equal(await page.locator(`${doc} .report-missing`).count(), 0, "and the document no longer says it is loading");
 
       await page.fill(`${doc} .center-composer .composer-input`, "초안의 표도 최종본에 넣어 주세요");

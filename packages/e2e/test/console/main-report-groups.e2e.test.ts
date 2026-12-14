@@ -272,7 +272,7 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
       await page.goto(`${fixture.url}#/report/T1/1`);
       const interim = page.locator('.report-page[data-report-view="report:T1:1"] .report-body');
       await interim.waitFor();
-      assert.equal(await interim.textContent(), "이 보고는 Main 대화에서 볼 수 있습니다.");
+      assert.equal(await interim.textContent(), "dev의 변경 범위와 릴리스 체크리스트를 읽고 있습니다.");
       await page.click('.location-bar .report-action:has-text("Main 대화로")');
       const first = page.locator('.conv[data-view="main"] .report-group [data-report-focus]');
       await first.waitFor();

@@ -114,7 +114,7 @@ test("the server answers a person's reads on loopback and refuses a write with n
     assert.deepEqual(health.json(), { entries: [] });
 
     const access = await send(server.port, "/api/access", { headers: loopback(server) });
-    assert.deepEqual(access.json(), { state: "off", identity: { instance: "test", home: "~", defaultHome: true } });
+    assert.deepEqual(access.json(), { reportLookup: true, state: "off", identity: { instance: "test", home: "~", defaultHome: true } });
 
     const body = JSON.stringify({ text: "hi", clientMessageId: "m1" });
     const noOrigin = await send(server.port, "/api/say", { method: "POST", headers: loopback(server, { "content-type": "application/json" }), body });
@@ -395,7 +395,7 @@ test("a tailnet door serves an allowed login over the published authority, and n
     const admitted = await send(server.port, "/api/health", { headers: { ...remote, "tailscale-user-login": allowed } });
     assert.equal(admitted.status, 200);
     const access = await send(server.port, "/api/access", { headers: { ...remote, "tailscale-user-login": allowed } });
-    assert.deepEqual(access.json(), { state: "ready", url: `https://${dns}:${port}`, allow: [allowed], identity: { instance: "test", home: "~", defaultHome: true } });
+    assert.deepEqual(access.json(), { reportLookup: true, state: "ready", url: `https://${dns}:${port}`, allow: [allowed], identity: { instance: "test", home: "~", defaultHome: true } });
 
     assert.equal((await send(server.port, "/api/health", { headers: { ...remote, "tailscale-user-login": "mallory@example.com" } })).status, 403, "a login outside the allowlist");
     assert.equal((await send(server.port, "/api/health", { headers: remote })).status, 403, "no login at all");

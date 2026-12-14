@@ -6,6 +6,7 @@ import type { Attachment } from "./attachments.ts";
 import type { LeftLayout } from "./left-layout.ts";
 import type { Paste } from "./pastes.ts";
 import { areaView, firstLayout, layoutView, rightShown, type TabArea, type TabLayout } from "./tab-areas.ts";
+import type { createReportCache } from "./report-cache.ts";
 import { MAIN } from "./views.ts";
 import type { Access, Agent, Caret, ConversationState, Echo, HealthRow, InboxMarks, InboxReportRef, MessageMode, OpenPicker, ScrollPosition, Tab, Theme, Ticket, TicketRead, UpdateInfo, View } from "./types.ts";
 import { clampWidth, PANE_DEFAULT } from "./widths.ts";
@@ -15,7 +16,7 @@ export { ALL, JOBS, MAIN, NEW, sameView, viewKey, viewOfKey } from "./views.ts";
 
 /**
  * The `conversation` query parameter the API takes for a view: a Ticket's id, or `main`. A job list has no
- * conversation; a Report's document reads Main's, where the core admitted it.
+ * conversation; a Report document sends follow-ups to Main.
  */
 export const conversationParam = (view: View): string => (view.kind === "ticket" ? view.id : "main");
 
@@ -118,6 +119,7 @@ export interface State {
   // GET /api/health: the entries of the last read that worked (`undefined` before one has), whether the latest read
   // failed, and when the entries were read.
   health: { entries: readonly HealthRow[] | undefined; failed: boolean; readAt: number | undefined };
+  reports?: ReturnType<typeof createReportCache>;
   access: Access | undefined;
   // GET /api/update: this checkout's stand against its origin (`undefined` before a read, and on a host without the
   // check, where the header draws no chip at all).

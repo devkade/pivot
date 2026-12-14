@@ -254,6 +254,7 @@ export interface HealthRow {
 }
 
 export interface Access {
+  readonly reportLookup?: boolean;
   readonly state: string;
   readonly url?: string;
   readonly identity?: { readonly instance?: string; readonly home?: string; readonly defaultHome?: boolean };

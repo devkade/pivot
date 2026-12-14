@@ -73,8 +73,8 @@ test("Report body from Main and from a fresh navigation at three history depths"
       }
       await page.locator(".report-body").waitFor();
       assert.equal(await page.locator(".report-body").textContent(), `ready ${depth}`);
-      // Cold navigation also fetches the shell's first 20 Main entries.
-      await record(t, page, `${cold ? "cold" : "warm"} depth=${depth}`, depth / 20 + Number(cold));
+      // Main already holds the newest Report. All other documents use one direct read.
+      await record(t, page, `${cold ? "cold" : "warm"} depth=${depth}`, Number(cold || depth > 0));
       await page.close();
     }
   }

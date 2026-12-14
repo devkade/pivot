@@ -1,8 +1,8 @@
 // What the actions and the parts read out of the state: a view's entries, its Ticket, where its composer sends.
 
 import { destination, type Destination } from "./destination.ts";
-import { isResult, reportEntryOf } from "../inbox.ts";
-import { MAIN, openTickets, type State, viewKey } from "../store.ts";
+import { isResult } from "../inbox.ts";
+import { openTickets, type State, viewKey } from "../store.ts";
 import type { Agent, CatalogueItem, ConversationState, Entry, InboxReportRef, StreamingAnswer, Ticket, TicketDetail, View } from "../types.ts";
 
 export const roleOfView = (view: View): "main" | "executor" => (view.kind === "main" ? "main" : "executor");
@@ -72,13 +72,13 @@ export function partialsOfView(state: State, view: View): { readonly partial: St
     .sort((a, b) => a.partial.since - b.partial.since || (a.tag ?? "").localeCompare(b.tag ?? ""));
 }
 
-/** The views whose conversations a view reads: All reads the open Tickets, a Report Main, where the core admitted it, a new tab nothing, and any other view its own. */
+/** The views whose conversations a view reads: All reads the open Tickets, documents and new tabs nothing, and any other view its own. */
 export const conversationsOf = (state: State, view: View): View[] =>
-  view.kind === "jobs" || view.kind === "new" || view.kind === "document" ? [] : view.kind === "report" ? [MAIN] : view.kind === "all" ? openTickets(state.tickets).map((ticket): View => ({ kind: "ticket", id: ticket.ticketId })) : [view];
+  view.kind === "jobs" || view.kind === "new" || view.kind === "document" || view.kind === "report" ? [] : view.kind === "all" ? openTickets(state.tickets).map((ticket): View => ({ kind: "ticket", id: ticket.ticketId })) : [view];
 
-/** The Main entry that holds the Report a Report view names, or `undefined` while Main has not been read back to it. */
+/** Shared by the document, its answer controls and the follow-up composer. */
 export const reportEntry = (state: State, view: View & { kind: "report" }): Entry | undefined =>
-  reportEntryOf(sortedEntries(conversationIn(state, MAIN)), { ticketId: view.ticketId, seq: view.seq, receivedAt: 0 });
+  state.reports?.peek(view.ticketId, view.seq);
 
 /**
  * The mark a Report view names: its place in the count, and the time the core accepted it, read from Main's card or
