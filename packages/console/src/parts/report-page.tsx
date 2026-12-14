@@ -12,7 +12,7 @@ import { reportKind, reportKindLabel, reportStateWord } from "../state/model.ts"
 import type { View } from "../state/types.ts";
 import { Composer } from "./composer.tsx";
 import { useReportReaders } from "./conversation.tsx";
-import { Icon } from "./icons.tsx";
+import { askedQuestions, QuestionText } from "./interview.tsx";
 import { ReportContent } from "./transcript.tsx";
 import { reportEvidence } from "./report-surface.tsx";
 
@@ -54,23 +54,17 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
   const isHandled = handled != null && report?.receivedAt !== undefined && sameReport(handled, { seq: view.seq, receivedAt: report.receivedAt });
   const questions = (ticket?.questions ?? []).filter((question) => belongsToReport(question, view, entry));
   const asking = questions.length > 0;
-  // Question links keep their answer document, but an interim Report's body belongs only in Main.
-  const row = entry === undefined ? undefined : report !== undefined && !isResult(report.state)
-    ? { kind: "report", id: entry.id, key: entry.id, at: entry.at, reportTicketId: view.ticketId, reportInterview: report.interview?.messages,
-      ...(report.interview === undefined ? { reportBody: questions.map((question) => question.text ?? "").join("\n\n") || "이 보고는 Main 대화에서 볼 수 있습니다." } : {}) }
-    : buildRows([entry]).rows[0];
+  const hasInterview = report?.interview !== undefined;
+  const mainOnly = report !== undefined && !isResult(report.state) && !asking && !hasInterview;
+  const row = entry === undefined || mainOnly ? undefined : buildRows([entry]).rows[0];
+  const asks = hasInterview ? askedQuestions(report.interview?.messages) : questions;
+  const repeatedLead = asks.some((ask) => ask.text?.trim() === row?.reportBody?.trim());
   const flag = isHandled && !asking ? <span className={cx(CHIP, "text-ok [box-shadow:inset_0_0_0_1px_var(--soft)]")}>처리됨</span>
     : asking ? <span className={WARN_CHIP} data-report-kind="question">답변 필요</span>
     : report === undefined ? null
     // The document says whose report it is as well as how it ended (`작업자 완료 보고`); the word itself is built from the
     // same place the chip and the Inbox row read, so the three cannot drift apart (#556, `reportKindLabel`).
     : <span className={TONE[report.state] ?? QUIET_CHIP} data-report-kind={reportKind({ state: report.state })}>{report.state === "ready" ? `작업자 ${reportKindLabel(reportKind({ state: report.state }))}` : reportStateWord(report.state)}</span>;
-  const gate = asking ? (
-    <div className="report-gate gate-banner mt-1 flex items-start gap-3 rounded-sm bg-page py-2 pr-3 pl-4 text-sm [box-shadow:inset_0_0_0_1px_var(--soft),inset_3px_0_0_color-mix(in_oklch,var(--warn)_60%,transparent)]" role="note">
-      <span className="mt-0.5 flex-none text-warn"><Icon name="warn" size={18} /></span>
-      <span className="flex flex-col"><strong className="font-semibold text-warn">읽음 ≠ 답변</strong><span className="text-ink">확인함으로 닫을 수 없습니다. 질문에 답하고 아래 채팅에서 보내 주세요.</span></span>
-    </div>
-  ) : null;
   return (
     <div className="report-page flex min-h-0 flex-1 flex-col" data-report-view={key}>
       <div className="report-scroller flex-1 overflow-y-auto">
@@ -79,7 +73,10 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
             <h2 className="m-0 text-lg leading-[1.35] font-semibold tracking-[-0.012em] text-ink">{ticket?.title || "Ticket work report"}</h2>
             <p className="m-0 mt-2 flex items-baseline gap-2"><span className="text-sm font-medium">{`${ticket?.displayId ?? "Ticket"} Executor`}</span>{report?.receivedAt === undefined ? null : <time className={cx("ml-auto", META)} dateTime={new Date(report.receivedAt).toISOString()}>{clock(report.receivedAt, Date.now())}</time>}</p>
             <p className={cx("m-0", META)}>{`to you · via Main · Report #${view.seq}`}</p>
-            <div className="report-flags flex flex-wrap gap-2 pt-3">{flag}</div>
+            <div className="report-flags flex flex-wrap items-center gap-2 pt-3">
+              {flag}
+              {asking ? <span className="report-gate text-xs text-mute" role="note">확인함으로 닫을 수 없습니다. 아래 채팅에서 답해 주세요.</span> : null}
+            </div>
             {report === undefined || !isResult(report.state) ? null : (
               <dl className="report-assurance m-0 mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-sm bg-page p-3 text-xs">
                 <dt className="text-mute">독립 검증</dt><dd className="report-verification m-0 text-ink">확인되지 않음</dd>
@@ -87,8 +84,11 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
               </dl>
             )}
           </header>
-          {row === undefined ? <p className={cx("report-missing py-7 text-center", META)}>{state.conversations.get("main")?.exhausted ? "Main 기록에 이 보고가 없습니다" : failed === `${key}:${attempt}` ? <>기록을 불러오지 못했습니다. <button type="button" className="underline" onClick={() => retry((n) => n + 1)}>다시 시도</button></> : "Main 기록에서 이 보고를 불러오는 중…"}</p> : (
-            <div className="report-body mt-3 flex flex-col gap-3 text-base"><ReportContent row={row} markdownKey={`${key}:${row.key ?? row.id}`} readFile={readFile} openQuestions={openQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} afterLead={gate} /></div>
+          {mainOnly ? <p>이 보고는 Main 대화에서 볼 수 있습니다.</p> : row === undefined ? <p className={cx("report-missing py-7 text-center", META)}>{state.conversations.get("main")?.exhausted ? "Main 기록에 이 보고가 없습니다" : failed === `${key}:${attempt}` ? <>기록을 불러오지 못했습니다. <button type="button" className="underline" onClick={() => retry((n) => n + 1)}>다시 시도</button></> : "Main 기록에서 이 보고를 불러오는 중…"}</p> : (
+            <div className="report-body mt-3 flex flex-col gap-3 text-base">
+              <ReportContent row={repeatedLead ? { ...row, reportBody: "" } : row} markdownKey={`${key}:${row.key ?? row.id}`} readFile={readFile} openQuestions={openQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} document />
+              {hasInterview ? null : questions.map(({ id, text }) => <QuestionText key={id} text={text ?? ""} />)}
+            </div>
           )}
           <WorkingIndicator view={view} />
         </article>

@@ -4,7 +4,7 @@ When a picture shows the evidence better than the summary does, add one `picture
 
 When the evidence has a shape, add `parts` beside the summary. A picture goes in `parts.picture`; use `picture` alone only when the Report has no parts, and never both. The parts are extra for the console; the summary (`text`) stays the whole Report a messenger reader gets.
 
-When a person's decision needs choices, send `interview` instead of `question`. A person answers each question once and submits them together. The summary (`text`) still carries the question and the recommendation for a messenger reader.
+For progress or blocked questions, put the goal, findings and consequences in Report prose (`text` and optional `body` blocks). Keep `question` or each `interview.questions[].text` to one short ask. Use `interview` for choices. Make `text` stand alone for messenger readers with the context, decision needed and recommendation. Avoid repeating the exact question in the summary.
 
 In Report text, evidence and parts, write an http/https link a person should open as a bare URL or a markdown link, never inside backticks; backticks are for paths, commands and code.
 

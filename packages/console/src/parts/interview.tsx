@@ -7,6 +7,7 @@ import type { Picture, SurfaceMessages } from "../state/types.ts";
 import { ReportPicture, type ReadFile } from "./picture.tsx";
 import { asText, isRecord, readSurface, resolve, SurfaceFrame, type ComponentProps, type Surface, type SurfaceRegistry } from "./surface.tsx";
 import type { SurfaceComponent } from "../state/types.ts";
+import { Markdown } from "./markdown.tsx";
 
 export const INTERVIEW_CATALOG = "https://example.org/pivot/catalogs/interview/v1";
 export const DECLINE_OPTION = { key: "", label: "선택 안함", result: "" };
@@ -43,7 +44,16 @@ export function askedQuestions(messages: SurfaceMessages | undefined): readonly 
     return id === "" ? [] : [{ id, text: asText(resolve(surface, component.text)), blocking: component.blocking === true }];
   });
 }
+/** Accent a brief ask and keep longer stored questions intact without guessing at sentence boundaries. */
+export function QuestionText({ text, required }: { readonly text: string; readonly required?: boolean }) {
+  const brief = text.length <= 100 && !text.includes("\n");
+  return <div className={cx("prose text-base text-ink [overflow-wrap:anywhere]", brief && "border-l-2 border-brand pl-3 font-semibold")}>
+    <Markdown text={text} />
+    {required ? <span className="text-xs font-normal text-mute">필수</span> : null}
+  </div>;
+}
 interface InterviewContext {
+  readonly document: boolean;
   readonly draft: InterviewDraft;
   readonly open: ReadonlySet<string> | undefined;
   readonly answered: ReadonlySet<string>;
@@ -61,7 +71,7 @@ function Question({ surface, component, context }: ComponentProps<InterviewConte
   const closed = context.answered.has(id) || (context.open !== undefined && !context.open.has(id));
   return (
     <section className="interview-question flex flex-col gap-2 rounded-sm" data-interview-question={id} tabIndex={closed ? undefined : 0} aria-label={text} onFocus={() => { if (!closed) context.onFocusQuestion?.(id); }}>
-      <p className="m-0 text-sm text-ink">{text}{component.required === true ? <span className="ml-2 text-xs text-mute">필수</span> : null}</p>
+      {context.document ? <QuestionText text={text} required={component.required === true} /> : <p className="m-0 text-sm text-ink">{text}{component.required === true ? <span className="ml-2 text-xs text-mute">필수</span> : null}</p>}
       {closed ? <span className="text-xs text-ok">답변함</span> : Array.isArray(options) && options.length > 0 ? (
         <div className="interview-options flex flex-col gap-1" role="radiogroup" aria-label={text}>
           {[...options, DECLINE_OPTION].map((option, index) => {
@@ -87,10 +97,11 @@ function Question({ surface, component, context }: ComponentProps<InterviewConte
 }
 function Interview({ surface, component, render, context }: ComponentProps<InterviewContext>) {
   const children = resolve(surface, component.children);
+  const title = asText(resolve(surface, component.title));
   const waiting = openQuestions(surface, context.open, context.answered).length > 0;
   return (
     <section className="interview-card flex flex-col gap-2" data-interview-state={waiting ? "editing" : "sent"}>
-      <header className="flex items-baseline justify-between gap-2"><strong className="text-sm">{asText(resolve(surface, component.title)) || "질문"}</strong><span className="text-xs text-mute">{waiting ? "아래 채팅에서 답변" : "답변함"}</span></header>
+      {context.document ? (title && <header className="text-sm text-mute">{title}</header>) : <header className="flex items-baseline justify-between gap-2"><strong className="text-sm">{title || "질문"}</strong><span className="text-xs text-mute">{waiting ? "아래 채팅에서 답변" : "답변함"}</span></header>}
       {Array.isArray(children) ? children.map((child) => typeof child === "string" ? <div key={child}>{render(child)}</div> : null) : null}
     </section>
   );
@@ -109,8 +120,9 @@ export const INTERVIEW_REGISTRY: SurfaceRegistry<InterviewContext> = {
   AnswerState: { props: ["state", "answeredAt", "by"], draw: AnswerState },
   Submit: { props: ["label", "enabled"], draw: () => null },
 };
-export function InterviewForm({ messages, draft, open, answered, phase, ticketId, readFile, onChoose, onFocusQuestion }: {
+export function InterviewForm({ document = false, messages, draft, open, answered, phase, ticketId, readFile, onChoose, onFocusQuestion }: {
   readonly messages: SurfaceMessages | undefined;
+  readonly document?: boolean;
   readonly draft: InterviewDraft;
   readonly open: ReadonlySet<string> | undefined;
   readonly answered: ReadonlySet<string>;
@@ -124,9 +136,10 @@ export function InterviewForm({ messages, draft, open, answered, phase, ticketId
   readonly onRetry?: () => void;
   readonly formRef?: Ref<HTMLFormElement> | undefined;
 }) {
-  return <div className="interview-form flex flex-col gap-2 rounded-sm border border-hair bg-paper px-3 py-2"><SurfaceFrame messages={messages} catalogId={INTERVIEW_CATALOG} registry={INTERVIEW_REGISTRY} context={{ draft, open, answered, phase, ticketId, readFile, onChoose, onFocusQuestion }} fallback={<p className="m-0 text-xs text-faint">구조화된 부분을 표시할 수 없습니다.</p>} /></div>;
+  return <div className={cx("interview-form flex flex-col gap-2", !document && "rounded-sm border border-hair bg-paper px-3 py-2")}><SurfaceFrame messages={messages} catalogId={INTERVIEW_CATALOG} registry={INTERVIEW_REGISTRY} context={{ document, draft, open, answered, phase, ticketId, readFile, onChoose, onFocusQuestion }} fallback={<p className="m-0 text-xs text-faint">구조화된 부분을 표시할 수 없습니다.</p>} /></div>;
 }
-export function InterviewCard({ messages, open, ticketId, reportSeq, readFile }: {
+export function InterviewCard({ document = false, messages, open, ticketId, reportSeq, readFile }: {
+  readonly document?: boolean;
   readonly messages: SurfaceMessages | undefined;
   readonly open?: readonly string[] | undefined;
   readonly ticketId?: string | undefined;
@@ -144,5 +157,5 @@ export function InterviewCard({ messages, open, ticketId, reportSeq, readFile }:
     return [id, { ...(choice ? { choice } : {}), text: "" }];
   }));
   const sending = ticketId !== undefined && [...state.sending].some((key) => key === `ticket:${ticketId}` || key.startsWith(`report:${ticketId}:`));
-  return <InterviewForm messages={messages} draft={draft} open={open === undefined ? undefined : new Set(open)} answered={new Set()} phase={sending ? "sending" : "editing"} ticketId={ticketId} readFile={readFile} onFocusQuestion={(id) => { if (ticketId) actions.selectAnswer(ticketId, id); }} onChoose={(id, choice) => { if (ticketId) actions.chooseAnswer(ticketId, id, choice, reportSeq); }} />;
+  return <InterviewForm document={document} messages={messages} draft={draft} open={open === undefined ? undefined : new Set(open)} answered={new Set()} phase={sending ? "sending" : "editing"} ticketId={ticketId} readFile={readFile} onFocusQuestion={(id) => { if (ticketId) actions.selectAnswer(ticketId, id); }} onChoose={(id, choice) => { if (ticketId) actions.chooseAnswer(ticketId, id, choice, reportSeq); }} />;
 }

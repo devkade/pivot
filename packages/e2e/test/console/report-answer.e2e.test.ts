@@ -133,9 +133,11 @@ for (const { viewport, name } of viewports) {
         assert.match((await page.locator('.inbox-band').first().textContent()) ?? "", /정할 것1/);
         await page.click('.inbox-question-row[data-inbox-question="question:T1:q1"] .inbox-open');
         await page.waitForSelector(`${DOC} [data-interview-question="q1"]`);
-        assert.doesNotMatch((await page.textContent(`${DOC} .report-body`)) ?? "", /공개 자료 142건을 모았습니다/, "the answer document keeps questions, not the interim Report body");
+        assert.match(await page.locator(`${DOC} .report-body`).textContent() ?? "", /공개 자료 142건을 모았습니다[\s\S]*74건만 볼까요/);
+        assert.equal(await page.locator(`${DOC} .interview-form`).evaluate((el) => getComputedStyle(el).borderTopWidth), "0px");
+        assert.equal(await page.locator(`${DOC} [data-interview-question="q1"] .prose`).evaluate((el) => getComputedStyle(el).borderLeftWidth), "2px");
         assert.equal(await page.locator('.location-bar .report-action:has-text("Main 대화로")').isEnabled(), true);
-        assert.match((await page.textContent(`${DOC} .report-gate`)) ?? "", /읽음 ≠ 답변/);
+        assert.match((await page.textContent(`${DOC} .report-gate`)) ?? "", /확인함으로 닫을 수 없습니다/);
         assert.equal(await page.textContent(`${DOC} .report-flag`), "답변 필요");
         assert.equal(await page.getAttribute(`${DOC} .report-flag`, "data-report-kind"), "question");
         assert.equal(await page.locator(`${DOC} .interview-form textarea, ${DOC} .interview-form button`).count(), 0);
@@ -161,11 +163,22 @@ for (const { viewport, name } of viewports) {
   });
 }
 
-test("a legacy interim question without an Interview keeps its question text and composer, not the Report body", async () => {
+test("a long stored question stays one unaccented passage with its inline code", async () => {
+  const text = "We reproduced the delay with two queued messages. Can you check the `submit` record? If it is missing, we will document the workaround.";
+  const server = await asking([{ ...SINCE, text }]);
+  const { context, page } = await openConsole(browser, `${server.url}#/report/T1/3`, PHONE);
+  try {
+    const passage = page.locator(`${DOC} .interview-question .prose`);
+    assert.equal(await passage.textContent(), `${text.replaceAll("`", "")}필수`);
+    assert.equal(await passage.evaluate((el) => getComputedStyle(el).borderLeftWidth), "0px");
+  } finally { await context.close(); await server.close(); }
+});
+
+test("a legacy interim question without an Interview shows context and the complete ask above the composer", async () => {
   const server = await startConsole({
     tickets: [{ ticketId: "T1", title: "Legacy question", status: "blocked", updatedAt: AT, latestReport: ASK,
       questions: [{ id: "q1", text: "Which date range?", blocking: true, askedAt: AT, reportSeq: 3 }] }],
-    entries: { main: [{ id: "legacy", kind: "report", at: AT, report: { ...ASK, ticketId: "T1", text: "Interim summary stays in Main" } }] },
+    entries: { main: [{ id: "legacy", kind: "report", at: AT, report: { ...ASK, ticketId: "T1", text: "Check `dates` first." } }] },
   });
   const { context, page } = await openConsole(browser, `${server.url}#/new`, DESKTOP);
   try {
@@ -176,7 +189,7 @@ test("a legacy interim question without an Interview keeps its question text and
     await page.click('.inbox-question-row .inbox-open');
     await page.waitForSelector(`${DOC} .report-gate`);
     assert.match((await page.textContent(`${DOC} .report-body`)) ?? "", /Which date range\?/);
-    assert.doesNotMatch((await page.textContent(`${DOC} .report-body`)) ?? "", /Interim summary stays in Main/);
+    assert.equal(await page.locator(`${DOC} .report-body code`).textContent(), "dates");
     await page.fill(`${DOC} .composer-input`, "Since 2020");
     await page.click(`${DOC} .composer-send`);
     await page.waitForFunction(() => document.querySelector(".status-line")?.textContent?.startsWith("답변 →") === true);

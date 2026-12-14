@@ -38,6 +38,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- Question Reports now show the Report context as document prose, with a compact answer reminder beside the status and a light accent on short questions. Existing choices still send through chat (`report-answer.e2e.test.ts`).
 - Supervisor code, protocol and boot settings changes require a separate service restart. An installed update announces the restart before activation.
 - Compatible Console saves update open tabs without restarting the host. Each tab waits for drafts and sends to be safe, keeps its original assets, and returns once to the previous page if the new one cannot boot.
 - Supervised restarts wait for replies, jobs and scheduled deliveries to finish. New requests may receive a retryable response during handover. If the replacement fails its checks, the supervisor starts the saved host and Console after confirming the replacement has exited.

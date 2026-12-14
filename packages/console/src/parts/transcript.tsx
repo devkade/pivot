@@ -309,15 +309,14 @@ type ReportContentProps = {
   readonly openQuestions: RowListProps["openQuestions"];
   readonly answerInterview: RowListProps["answerInterview"];
   readonly newAnswerId: RowListProps["newAnswerId"];
-  /** What a Report's document draws right under the lead, before the sections (v29p: the gate and the questions). */
-  readonly afterLead?: ReactNode;
+  readonly document?: boolean;
 };
 
 /**
  * A Report's own body: its surface (or its text, picture and evidence) and the Interview it asked with. Main's row and
  * the Report's document draw the same body, so the two never disagree about what the Report said.
  */
-export function ReportContent({ row, markdownKey, readFile, openQuestions, answerInterview, newAnswerId, afterLead }: ReportContentProps) {
+export function ReportContent({ row, markdownKey, readFile, openQuestions, answerInterview, newAnswerId, document = false }: ReportContentProps) {
   const ticketId = row.reportTicketId;
   return (
     <>
@@ -326,7 +325,6 @@ export function ReportContent({ row, markdownKey, readFile, openQuestions, answe
           <div className={REPORT_TEXT_CLASS}>
             <Markdown text={row.reportBody ?? row.text ?? ""} cacheKey={markdownKey} />
           </div>
-          {afterLead}
           {row.reportPicture === undefined
             ? row.reportPictureUnreadable === undefined ? null : <UnreadablePicture type={row.reportPictureUnreadable} />
             : <ReportPicture picture={row.reportPicture} ticketId={ticketId} readFile={readFile} />}
@@ -347,12 +345,12 @@ export function ReportContent({ row, markdownKey, readFile, openQuestions, answe
           ticketId={ticketId}
           readFile={readFile}
           markdownKey={markdownKey}
-          afterLead={afterLead}
         />
       )}
       {row.reportInterview === undefined || ticketId === undefined ? null : (
         <InterviewCard
           messages={row.reportInterview}
+          document={document}
           open={openQuestions(ticketId)}
           ticketId={ticketId}
           reportSeq={row.reportSeq}

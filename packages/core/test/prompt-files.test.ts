@@ -130,7 +130,8 @@ const TOOL_PINS: Record<string, string> = {
   // 27: append one line: a ticket's done-when check is run before a ready report is recorded, and a refusal returns the
   // command's output end so the same run fixes the cause. Appended after 26, so both earlier prefixes still hold; the
   // description measures 6,332 → 6,550 UTF-8 bytes and 998 → 1,039 words.
-  report: "cf72d5953145fb6ae452480f5f47e7704c36930328edee8183927683dfdba983",
+  // Keep the decision in the messenger summary and give the Console a separate, short ask.
+  report: "41ec545a56202450739c2d8af58a8d30a288a18c90a4f8dd448edccb6c97ea3b",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.

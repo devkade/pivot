@@ -17,8 +17,6 @@ interface ReportContext {
   readonly ticketId: string | undefined;
   readonly readFile: ReadFile | undefined;
   readonly markdownKey: string;
-  /** What the document draws right under the lead (v29p: the gate and the questions). */
-  readonly afterLead: ReactNode;
 }
 
 /** One numbered part of the document (v29p's `.report-section`): the number counts within the Report's surface. */
@@ -146,7 +144,6 @@ export const REPORT_REGISTRY: SurfaceRegistry<ReportContext> = {
           <div className={REPORT_TEXT_CLASS}>
             <Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} />
           </div>
-          {context.afterLead}
         </>
       );
     },
@@ -204,11 +201,10 @@ export const REPORT_REGISTRY: SurfaceRegistry<ReportContext> = {
 };
 
 /** The summary and evidence a surface cannot draw: the whole surface is dropped, never a section of it. */
-function Fallback({ text, evidence, markdownKey, afterLead }: { readonly text: string; readonly evidence?: string; readonly markdownKey: string; readonly afterLead: ReactNode }) {
+function Fallback({ text, evidence, markdownKey }: { readonly text: string; readonly evidence?: string; readonly markdownKey: string }) {
   return (
     <div className="flex flex-col gap-2">
       <div className={REPORT_TEXT_CLASS}><Markdown text={text} cacheKey={`${markdownKey}:fallback`} /></div>
-      {afterLead}
       {evidence === undefined ? null : (
         <details className="report-evidence">
           <summary className={SUMMARY_CLASS}>근거</summary>
@@ -237,7 +233,7 @@ export function reportEvidence(report: NonNullable<Entry["report"]>): string | u
 }
 
 /** A Report's structured parts, or the whole Report as text when the surface is outside this page's catalog. */
-export function ReportSurface({ messages, unreadable, traceKey, text, evidence, ticketId, readFile, markdownKey = "", afterLead }: {
+export function ReportSurface({ messages, unreadable, traceKey, text, evidence, ticketId, readFile, markdownKey = "" }: {
   readonly messages: SurfaceMessages | undefined;
   /** The core refused the stored surface: its id and why, never its payload. */
   readonly unreadable?: SurfaceUnreadable;
@@ -248,8 +244,6 @@ export function ReportSurface({ messages, unreadable, traceKey, text, evidence, 
   readonly ticketId?: string;
   readonly readFile?: ReadFile;
   readonly markdownKey?: string;
-  /** What a Report's document draws right under the lead, before the sections. */
-  readonly afterLead?: ReactNode;
 }) {
   const bound = boundPlain(messages);
   return (
@@ -259,8 +253,8 @@ export function ReportSurface({ messages, unreadable, traceKey, text, evidence, 
       traceKey={traceKey}
       catalogId={REPORT_CATALOG}
       registry={REPORT_REGISTRY}
-      context={{ ticketId, readFile, markdownKey, afterLead }}
-      fallback={<Fallback text={text ?? bound.text} evidence={evidence ?? bound.evidence} markdownKey={markdownKey} afterLead={afterLead} />}
+      context={{ ticketId, readFile, markdownKey }}
+      fallback={<Fallback text={text ?? bound.text} evidence={evidence ?? bound.evidence} markdownKey={markdownKey} />}
     />
   );
 }
