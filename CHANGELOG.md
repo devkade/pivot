@@ -25,6 +25,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 ### Fixed
 
 - A short foreground Bash command in Main now ends in the same call when a Report or another job's end arrives, instead of moving to a background job at once. A person's message still moves it to the background immediately.
+- Editing a validation schema such as a Report body's no longer holds a dev sync as a one-way DB change. Only a migration or storage change holds, and a held update names the block and the files behind it.
 - On macOS, saving one Core file no longer starts a loop of process swaps. The supervisor waits for slow extension reloads and retries an incompatible Console page after a Host edit. A running supervisor picks up these fixes on its next restart.
 - The Console build cache keeps four recent pages and protects an approved update. Update controls explain manual steps and stop offering cancellation once a restart has been dispatched.
 - Managed updates use the running installation's directory. If retaining the previous release fails after activation, the new service stays up.

@@ -58,6 +58,15 @@ test("a manual checkout update explains unrecognized paths", () => {
   assert.equal(chip.actions.apply, false);
 });
 
+test("a held dev sync names the block and the paths that caused it", () => {
+  const chip = updateChip(info({ devUpdate: 2, block: "schema", behind: 3,
+    planHolds: [{ block: "schema", paths: ["packages/host/src/storage.ts"] }],
+  }), NOW);
+  assert.match(chip.heading, /백업/);
+  assert.match(chip.heading, /schema: packages\/host\/src\/storage\.ts/);
+  assert.equal(chip.actions.apply, false);
+});
+
 test("dev offers one disk sync without a stale failure or release label", () => {
   const chip = updateChip(info({ devUpdate: 2, restartNeeded: true,
     request: { requestId: crypto.randomUUID(), safe: "b".repeat(40), target: "c".repeat(40), stage: "failed" },

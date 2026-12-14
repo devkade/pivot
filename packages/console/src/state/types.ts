@@ -324,6 +324,8 @@ export interface UpdateInfo {
   readonly restartNeeded: boolean;
   /** Why an update cannot run here now: another branch, local changes, commits of its own, no channel. */
   readonly block?: "unknown" | "install" | "supervisor" | "protocol" | "schema" | "not-tracking" | "detached" | "other-branch" | "dirty" | "diverged" | "no-channel" | "git-failed";
+  /** The held blocks, each with the changed paths that gave it. */
+  readonly planHolds?: readonly { readonly block: string; readonly paths: readonly string[] }[];
   readonly fetchedAt?: number;
   readonly checkedAt: number;
   readonly problem?: "detached" | "no-upstream" | "no-channel" | "git-failed";

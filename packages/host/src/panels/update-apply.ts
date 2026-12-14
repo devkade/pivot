@@ -112,6 +112,12 @@ const BLOCK_TEXT: Readonly<Record<UpdateBlock, string>> = {
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
+/** A hold's words, with the changed paths that gave it, so a refused sync names what to look at. */
+function heldDetail(state: UpdateState, block: UpdateBlock): string {
+  const held = state.planHolds?.find((hold) => hold.block === block)?.paths ?? [];
+  return held.length === 0 ? BLOCK_TEXT[block] : `${BLOCK_TEXT[block]} (${block}: ${held.join(", ")})`;
+}
+
 function runnerIn(root: string): Runner {
   return (command, args) =>
     new Promise((done) => {
@@ -485,7 +491,8 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     }
 
     if (action.kind === "dev-v2") {
-      if (!dev || !state.devUpdate || !options.swap || applying || prepare?.restart || state.block || state.problem ||
+      if (state.block !== undefined) return { result: "refused", detail: heldDetail(state, state.block) };
+      if (!dev || !state.devUpdate || !options.swap || applying || prepare?.restart || state.problem ||
           action.base !== state.versions.installed?.commit || action.target !== state.versions.newest?.commit ||
           (candidate && (candidate.job.base !== action.base || candidate.job.target !== action.target))) return refused;
       if (candidate) {
@@ -505,7 +512,7 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     if (state.kind === "off") return { result: "refused", detail: "update.check가 꺼져 있습니다" };
     if (applying || prepare?.phase === "preparing") return { result: "refused", detail: "이미 업데이트를 준비하고 있습니다" };
     if (state.kind !== "checkout") return { result: "refused", detail: "이 트리에서는 업데이트할 수 없습니다" };
-    if (state.block !== undefined) return { result: "refused", detail: BLOCK_TEXT[state.block] };
+    if (state.block !== undefined) return { result: "refused", detail: heldDetail(state, state.block) };
     if (state.problem !== undefined) return { result: "refused", detail: state.detail ?? "origin과 비교하지 못했습니다" };
     if (!action.base || !action.target || action.base !== state.versions.installed?.commit || action.target !== state.versions.newest?.commit) {
       return { result: "refused", detail: "화면에 표시한 업데이트 범위가 현재 checkout과 일치하지 않습니다. 새로고침 후 다시 확인하세요" };

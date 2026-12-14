@@ -325,6 +325,21 @@ test("a press on a checkout that owes nothing answers current and runs no comman
   assert.equal(one.builds(), 0);
 });
 
+test("a database hold is refused with its block and the paths behind it", async () => {
+  const { seed, clone } = world();
+  commit(seed, "storage", { "packages/host/src/storage.ts": "export const schema = 3;\n" });
+  git(seed, "push", "-q", "origin", "dev");
+  const one = panel(clone);
+  const state = await one.panel.read();
+  assert.equal(state.block, "schema");
+  assert.deepEqual(state.planHolds, [{ block: "schema", paths: ["packages/host/src/storage.ts"] }]);
+  const refused = await one.panel.act(approval(state));
+  assert.equal(refused.result, "refused");
+  assert.match(refused.detail ?? "", /단방향 DB/);
+  assert.match(refused.detail ?? "", /schema: packages\/host\/src\/storage\.ts/);
+  assert.equal(git(clone, "rev-parse", "HEAD"), state.versions.installed?.commit, "and moves nothing");
+});
+
 test("a blocked tree is refused in words, before any git runs", async () => {
   const { seed, clone } = world();
   commit(seed, "저쪽", { "packages/core/src/api.ts": "export const api = 1;\n" });

@@ -172,6 +172,13 @@ function prepareOf(info: UpdateInfo, state: UpdateChipState, now: number): Updat
   return { phase: prepare.phase, lines: [...(prepare.error ? [prepare.error] : []), "적용하면 Pivot이 재시작됩니다. 지금 적용하면 Main이 작성 중인 답변이 중단됩니다."] };
 }
 
+/** What a held update says: the block's words, then the block and the paths that gave it when the planner named them. */
+function heldWords(info: UpdateInfo): string {
+  const words = BLOCKS[info.block ?? ""] ?? PROBLEMS[info.problem ?? ""] ?? "업데이트를 확인할 수 없습니다";
+  const held = info.planHolds?.find((hold) => hold.block === info.block)?.paths ?? [];
+  return held.length === 0 ? words : `${words} (${info.block}: ${held.join(", ")})`;
+}
+
 function stateOf(info: UpdateInfo): UpdateChipState {
   const target = info.prepare;
   if (target?.phase === "failed" || target?.phase === "preparing") return target.phase;
@@ -219,7 +226,7 @@ export function updateChip(info: UpdateInfo, now: number): UpdateChip {
     return {
       dev, state, label, attention: state !== "current", channel: "dev · origin/dev",
       heading: working ? `${target} · ${label}` : failed ? (disk ? restart?.error : request?.failure?.recovery) ?? "기존 버전으로 계속 실행 중입니다" :
-        blocked ? BLOCKS[info.block ?? ""] ?? PROBLEMS[info.problem ?? ""] ?? "업데이트를 확인할 수 없습니다" :
+        blocked ? heldWords(info) :
         disk ? "재시작하면 현재 checkout을 실행합니다" : update ? `${target} 동기화 후 필요한 경우 자동으로 재시작합니다` : "동기화 완료",
       versions: [`실행 중 ${short(running?.commit) || "미확인"}`, ...(state !== "current" && target ? [`대상 ${target}`] : [])],
       ...(active && request.waiting && { progress: [request.waiting] }),

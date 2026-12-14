@@ -25,6 +25,11 @@ export async function installOwedNow(root: string): Promise<boolean> {
 export type UpdateNeed = "deps" | "console" | "reload" | "restart";
 /** Independent reasons a batch cannot be applied automatically. */
 export type PlanBlock = "schema" | "supervisor" | "protocol" | "unknown" | "install";
+/** One reason a batch is held, with the changed paths that gave it. */
+export interface PlanHold {
+  readonly block: PlanBlock;
+  readonly paths: readonly string[];
+}
 type ChangeKind = "core" | "extension" | "console" | "manifest" | Exclude<PlanBlock, "install">;
 
 // These modules stay resident when the supervisor replaces its child.
@@ -79,13 +84,15 @@ interface PlanInput {
 /** A single gate validates all needs together. A swap loads the extensions too. */
 export function planUpdate({ source, paths, active, target }: PlanInput) {
   const blocks = new Set<PlanBlock>();
+  const holds = new Map<PlanBlock, string[]>();
   let install = false;
   let page = false;
   let reload = false;
   let swap = target.runtimeDependenciesChanged || target.extensionContractChanged;
   for (const path of paths) {
     const kind = classifyChange(path);
-    const manifest = installInput.test(path.replace(/^\.\//, ""));
+    const file = path.replace(/^\.\//, "");
+    const manifest = installInput.test(file);
     if (manifest) install = true;
     switch (kind) {
       case "console": page = true; break;
@@ -96,7 +103,12 @@ export function planUpdate({ source, paths, active, target }: PlanInput) {
         break;
       case "manifest": break;
       case undefined: break;
-      default: blocks.add(kind);
+      default: {
+        blocks.add(kind);
+        const held = holds.get(kind);
+        if (held === undefined) holds.set(kind, [file]);
+        else held.push(file);
+      }
     }
   }
   function actions(deps: boolean, consolePage: boolean): UpdateNeed[] {
@@ -112,5 +124,5 @@ export function planUpdate({ source, paths, active, target }: PlanInput) {
   if (active.installOwed && source === "watcher") blocks.add("install");
   const changes = actions(install, page);
   const needs = actions(install || active.installOwed, page || active.buildOwed === true);
-  return { target, changes, needs, blocks: [...blocks] };
+  return { target, changes, needs, blocks: [...blocks], holds: [...holds].map(([block, heldPath]): PlanHold => ({ block, paths: heldPath })) };
 }
