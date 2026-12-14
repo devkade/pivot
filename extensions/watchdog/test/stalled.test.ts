@@ -102,6 +102,47 @@ describe("stalled-ticket", () => {
     }
   });
 
+  it("T6 the silence counts from the Ticket's newest Executor entry, not from its last Report alone (#710)", async () => {
+    const r = rig();
+    const seen = r.clock.now();
+    const a = addTicket(r, ticket("A", { startedAt: seen }));
+    const { wd } = await r.start();
+    await wd.tick();
+    // The Executor recorded entries 25 minutes in and the Ticket has not been running since: a Ticket working without a
+    // Report is not stalled (100 of the snapshot's 128 notices had an entry under 30 minutes old).
+    const activity = seen + 25 * MIN;
+    r.clock.advance(25 * MIN);
+    r.reader.tickets[0] = { ...a, lastActivityAt: activity };
+    await wd.tick();
+    r.clock.advance(29 * MIN);
+    await wd.tick();
+    assert.equal(r.rx.accepted.length, 0, "the Ticket worked 29 minutes ago");
+    r.clock.advance(MIN);
+    await wd.tick();
+    assert.deepEqual(r.rx.accepted.map((t) => t.triggerId), [`stalled:A:1:a${activity}`]);
+    assert.equal(noticeFields(r.rx.accepted[0]!.text).silent_for_minutes, "30");
+  });
+
+  it("T7 one silence is one notice even when the Ticket looks busy for a tick in between (#710)", async () => {
+    const r = rig();
+    const seen = r.clock.now();
+    const a = addTicket(r, ticket("A", { startedAt: seen }));
+    const { wd } = await r.start();
+    await wd.tick();
+    r.clock.advance(STALL);
+    await wd.tick();
+    assert.equal(r.rx.accepted.length, 1);
+    // A run starts and ends between two ticks: the finding is absent for a tick while the silence goes on.
+    r.reader.tickets[0] = { ...a, executorRunning: true };
+    await wd.tick();
+    r.clock.advance(MIN);
+    r.reader.tickets[0] = { ...a };
+    await wd.tick();
+    r.clock.advance(MIN);
+    await wd.tick();
+    assert.equal(r.receiveCalls(), 1, "the same silence is noticed once, however the run state flickers");
+  });
+
   it("T5 nothing is older than the Watchdog's start; first sighting is the base", async () => {
     const r = rig();
     addTicket(r, ticket("A", { latestReport: { state: "progress", text: "p", receivedAt: r.clock.now() - 3 * HOUR } }));

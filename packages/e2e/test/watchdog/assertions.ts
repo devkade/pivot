@@ -49,7 +49,9 @@ export function assertWatchdog(ctx: WatchdogContext, scenario: Scenario): void {
   else assert.equal(found.latestReport, null, "the Ticket never reported");
 
   const id = stalledId(ctx);
-  assert.match(id, scenario === "stalled" ? new RegExp(`^stalled:${ticketId}:1:none$`) : new RegExp(`^stalled:${ticketId}:1:r\\d+$`));
+  // The anchor names the newest thing the Ticket did or said: a Report (`r<at>`), an Executor entry (`a<at>`, #710), or
+  // neither yet (`none`).
+  assert.match(id, new RegExp(`^stalled:${ticketId}:1:(?:r\\d+|a\\d+|none)$`));
   const raisedEverywhere = new Set(watchdog.flatMap((e) => (e.t === "tick" ? e.raised : [])));
   assert.deepEqual([...raisedEverywhere], [id], "every process raised the same one finding id (a stable id)");
   assert.equal(found.dispositions[id], "main-session", "the core relayed the notice to the Main Session");

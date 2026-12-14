@@ -13,6 +13,13 @@ export interface TicketSnapshot {
   readonly assignments: number;
   /** A model/tool call or owned background job is running, read from runtime state rather than Report age. */
   readonly executorRunning?: boolean;
+  /**
+   * The newest moment the Ticket's Executor recorded anything (milliseconds since the Unix epoch): its newest
+   * conversation entry, which an input placed for it also writes. Absent when the Ticket has no Executor conversation yet
+   * (or a fake reader omits it). The stall clock counts from here and from the last Report: a Ticket that was working, or
+   * was handed work, within `stalledAfterMs` is not stalled (detect.ts).
+   */
+  readonly lastActivityAt?: number;
   // The start Trigger's `receivedAt`: when this Ticket's work began. 0 when the Trigger's record is absent.
   readonly startedAt: number;
   /** When this Ticket opened with an answer channel. Absent when no announcement was tracked. */

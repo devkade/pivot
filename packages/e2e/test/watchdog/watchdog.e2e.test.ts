@@ -268,7 +268,7 @@ test("E-STALL: a Ticket with no Report is noticed once and the notice reaches Ma
     const first = await s.stall();
     assert.equal(first.raised.length, 1, "exactly one notice at the threshold");
     const id = first.raised[0]!;
-    assert.match(id, new RegExp(`^stalled:${ticketId}:1:none$`));
+    assert.match(id, new RegExp(`^stalled:${ticketId}:1:(?:r\\d+|a\\d+|none)$`));
     await s.noticeReplies.reached(1, "Main to answer the notice");
     for (let i = 0; i < 3; i++) assert.equal((await s.current().tick()).raised.length, 0, "a later tick raises nothing");
 

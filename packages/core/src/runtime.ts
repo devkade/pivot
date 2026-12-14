@@ -74,7 +74,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
             },
             { jobRunning: (ticketId) => ticketJobRunning(currentRuntime(), ticketId) },
           ),
-          extensions: builtinExecutorExtensions(),
+          extensions: builtinExecutorExtensions(currentRuntime),
         }
       : undefined;
 

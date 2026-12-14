@@ -80,9 +80,10 @@ export function createWatchdog(options: WatchdogOptions): Watchdog {
   async function runTick(take: Receive): Promise<TickSummary> {
     const now = clock.now();
     let findings: Finding[];
+    let open: readonly TicketSnapshot[] = [];
     try {
       const board = await reader.health();
-      const open = (await reader.openTickets()).filter((t) => config.watchStages.includes(t.stage));
+      open = (await reader.openTickets()).filter((t) => config.watchStages.includes(t.stage));
       const heard = await heardTickets(reader, open);
       const live = new Set<string>();
       for (const ticket of open) {
@@ -145,7 +146,15 @@ export function createWatchdog(options: WatchdogOptions): Watchdog {
         emit({ type: "receive-failed", id: finding.id, error, phase: accepted ? "after-accept" : "before-accept" });
       }
     }
-    for (const id of [...raised]) if (!found.has(id)) raised.delete(id);
+    // One notice per silence: a stalled finding's id names the silence (`findings`, detect.ts), so a Ticket that is still
+    // watched keeps that id raised even when the finding drops out for a tick (a run that starts and ends between two
+    // ticks is the same silence). A new Report, entry or Assignment starts a new silence with a new id.
+    const watched = new Set(open.map((ticket) => ticket.ticketId));
+    for (const id of [...raised]) {
+      if (found.has(id)) continue;
+      if (id.startsWith("stalled:") && watched.has(id.split(":")[1] ?? "")) continue;
+      raised.delete(id);
+    }
     lastUnknownThreads = unknownThreads;
     emit({ type: "tick-done", findings: findings.length, raised: done.length, deferred: todo.length - taken - unknownThreads });
     return { status: "done", findings: findings.length, raised: done };

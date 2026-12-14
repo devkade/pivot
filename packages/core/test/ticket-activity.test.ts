@@ -93,7 +93,7 @@ test("TA1: a tool call in flight shows with its argument and its age, in the det
   }
 });
 
-test("59d96c69: built-in Assignments run with the configured turn cap or default to 120", TEST_OPTIONS, async () => {
+test("59d96c69: built-in Assignments run with the configured turn cap, and with none by default (#700)", TEST_OPTIONS, async () => {
   const dir = mkdtempSync(join(tmpdir(), "pivot-turn-limit-"));
   try {
     const caps = fc.option(fc.oneof(fc.integer({ min: 116, max: 124 }), fc.integer({ min: 1, max: 250 })), { nil: undefined });
@@ -110,7 +110,7 @@ test("59d96c69: built-in Assignments run with the configured turn cap or default
         const { ticketId } = await pivot.core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
         await withTimeout(exec.whenCalls(1), "the Executor model to start");
         const view = await pivot.core.read({ kind: "ticket", ticketId, activity: true });
-        assert.equal(view?.activity?.run?.maxTurns, cap ?? 120);
+        assert.equal(view?.activity?.run?.maxTurns, cap, "a run carries a turn cap only when one is configured");
       } finally {
         finish.resolve();
         await pivot.stop();
@@ -144,7 +144,9 @@ test("TA2: a run the turn cap cut off reads as no run in flight, ended turn_limi
     };
     const capped = await start("work until the cap");
     const cut = await activityWhen(pivot, capped, (activity) => activity?.lastRun !== undefined, "the capped run to end");
-    assert.deepEqual(cut.activity, { lastRun: { ended: "turn_limit", detail: "1 turn" } });
+    const { lastActivityAt, ...rest } = cut.activity ?? {};
+    assert.deepEqual(rest, { lastRun: { ended: "turn_limit", detail: "1 turn" } });
+    assert.equal(typeof lastActivityAt, "number", "the newest entry's time is the Ticket's last activity, which the Watchdog's stall clock counts from (#710)");
     const quiet = await start("chat a little");
     await activityWhen(pivot, quiet, (activity) => activity?.lastRun !== undefined, "the idle run to end");
 

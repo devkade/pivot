@@ -135,8 +135,10 @@ test("JB2: an Executor's command that outlives its call becomes the Ticket's own
     await until(async () => (await pivot.core.read({ kind: "ticket", ticketId, activity: true }))?.activity?.run === undefined, "the run to finish while its own job is still running");
     const waiting = await pivot.core.read({ kind: "ticket", ticketId, activity: true });
     assert.match(activityText(waiting?.activity, Date.now()), /background job running/);
-    assert.equal((await watchdogReaderOf(pivot.core).openTickets()).find((ticket) => ticket.ticketId === ticketId)?.executorRunning, true,
+    const snapshot = (await watchdogReaderOf(pivot.core).openTickets()).find((ticket) => ticket.ticketId === ticketId);
+    assert.equal(snapshot?.executorRunning, true,
       "a background job keeps the Watchdog's activity signal true after the model run ends");
+    assert.equal(typeof snapshot?.lastActivityAt, "number", "and the snapshot says when the Executor last recorded anything (#710)");
 
     assert.equal(
       exec.calls.some((item) => item.role === "user" && item.text.includes("You ended without reporting")),

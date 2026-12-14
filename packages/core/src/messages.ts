@@ -49,10 +49,12 @@ export function clearedText(result: "cleared" | "queued"): string {
     : "Main is working now, so its session starts over at its next step. Anything waiting behind the reset is answered in the fresh context.";
 }
 
-// The steer the loop stop places into a Main run that repeats the same tool calls (loop-stop.ts). It names the tools and
-// the count so the model sees which calls it repeated.
-export function loopSteerText(tools: readonly string[], rounds: number): string {
-  return `[pivot] ${card("loop-steer")}\ntools: ${tools.join(", ")}\nrounds: ${rounds}`;
+// The steer the loop stop places into a run that repeats the same tool calls (loop-stop.ts). It names the tools and
+// the count so the model sees which calls it repeated. Main and the built-in Executor read different cards: what a
+// repeated call holds back is the reply for Main and the next hand-off (a job's end, a person's message, a Report's
+// answer) for an Executor.
+export function loopSteerText(tools: readonly string[], rounds: number, section: "loop-steer" | "loop-steer-executor" = "loop-steer"): string {
+  return `[pivot] ${card(section)}\ntools: ${tools.join(", ")}\nrounds: ${rounds}`;
 }
 
 /** Append only Core-selected destinations, reusing the delivery instruction when a policy is unavailable. */

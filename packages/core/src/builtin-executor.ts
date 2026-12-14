@@ -14,6 +14,7 @@ import { briefAgainText } from "./messages.ts";
 import { readPrompt } from "./prompt-files.ts";
 import { toolSections } from "./tool-sections.ts";
 import { runSelfCheck, SELF_CHECK_SECTION_KEY, SELF_CHECK_TEXT } from "./builtin-self-check.ts";
+import { createLoopStopHook, createLoopStopTask, EXECUTOR_LOOP_ROUNDS, type LoopStopRuntime } from "./loop-stop.ts";
 import type { BuiltinExecutorOptions } from "./options.ts";
 
 // The core's own Execution capability: an Executor Session in the core's Harness with the coding tools, the
@@ -22,7 +23,6 @@ import type { BuiltinExecutorOptions } from "./options.ts";
 
 const BUILTIN_EXECUTOR_NAME = "pivot.builtin-executor";
 export const BUILTIN_EXTENSION_NAME = "pivot.core.builtin-executor";
-const BUILTIN_DEFAULT_MAX_TURNS = 120;
 // The id a Ticket stores for the built-in Executor. Executor entries cannot take it (the core refuses it at creation).
 export const BUILTIN_EXECUTOR_ID = "builtin";
 const BUILTIN_EXECUTOR_DESCRIPTION = readPrompt("executor-description.md");
@@ -45,20 +45,29 @@ export function builtinExecutorPrompt(): string {
 }
 
 // The tools and prompt sections of the built-in Executor; the Ticket's conversation selects it by name through agentProfile.
-export function builtinExecutorExtension(): Extension {
+// `runtimeOf` is the core's runtime for the event and failpoint the loop stop reports through; an Embedder that builds
+// this extension outside a core (an eval, a plain harness) passes none, and the stop still acts, just unobserved.
+export function builtinExecutorExtension(runtimeOf?: () => LoopStopRuntime): Extension {
+  // The built-in Executor has no default turn limit (#700, #41): a run is bounded by what else notices it — the repeat
+  // loop stop below, the Watchdog's notices and Main — and `executors.builtin.maxTurns` restores a count when a person
+  // wants one. A run that sends the same tool calls round after round is what a runaway looks like, so the same hook
+  // Main has steers it once and then ends that run (loop-stop.ts); the self-check's nudge then asks it to report.
+  const loopStop = createLoopStopTask(runtimeOf, "executor");
   return defineExtension({
     name: BUILTIN_EXTENSION_NAME,
     // The coding tools are entries now (`@pivot/coding-tools`); the core's own bundle keeps the self-check section, so a
     // Pivot with no tool entry still has an Executor and a prompt.
     sections: [...toolSections("executor"), section(SELF_CHECK_SECTION_KEY, () => SELF_CHECK_TEXT)],
+    tasks: [loopStop],
+    hooks: [createLoopStopHook(loopStop, EXECUTOR_LOOP_ROUNDS)],
   }) as Extension;
 }
 
 
 // Every extension the built-in Executor's profile names, in order: its own first, then the experiment's.
-export function builtinExecutorExtensions(): Extension[] {
+export function builtinExecutorExtensions(runtimeOf?: () => LoopStopRuntime): Extension[] {
   // The coding tools and codemode are entries now (`@pivot/coding-tools`); the core's bundle is its section alone.
-  return [builtinExecutorExtension()];
+  return [builtinExecutorExtension(runtimeOf)];
 }
 
 // The input one Assignment puts into the Executor's conversation: the brief, then the self-check's own text. The brief stays
@@ -138,7 +147,9 @@ export function createBuiltinExecutor(options: BuiltinExecutorOptions, core: Bui
         ],
         prompt: builtinExecutorPrompt(),
         workDir: join(options.workRoot, assignment.ticketId),
-        maxTurns: options.maxTurns ?? BUILTIN_DEFAULT_MAX_TURNS,
+        // Absent unless `executors.builtin.maxTurns` sets it: Durable bounds a run's tool rounds by this and reads none
+        // as no limit (#41, #700). A run cut off by a configured count is continued by the self-check (builtin-self-check.ts).
+        ...(options.maxTurns === undefined ? {} : { maxTurns: options.maxTurns }),
         ...(options.thinkingLevel === undefined ? {} : { thinkingLevel: options.thinkingLevel }),
       };
     },

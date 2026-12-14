@@ -53,6 +53,21 @@ async function ranBefore(rt: ReadRuntime, lane: ConversationId): Promise<boolean
   return rt.harness.commit(async (tx) => (await tx.scanTasks({ conversationId: lane, kind: "pi.generation" }, 1)).items.length > 0, CTX);
 }
 
+// The newest moment the conversation recorded anything: the newest entries read back, whose messages carry their own
+// timestamps (`model[].timestamp`). A few are read because a bookkeeping entry (a Report's marker, a reset) carries none.
+const NEWEST_ENTRIES = 6;
+async function lastActivityAtOf(rt: ReadRuntime, lane: ConversationId): Promise<number | undefined> {
+  const page = await rt.harness.commit((tx) => tx.scanEntries({ conversationId: lane, order: "descending" }, NEWEST_ENTRIES), CTX);
+  let newest: number | undefined;
+  for (const entry of page.items) {
+    for (const message of entry.model ?? []) {
+      const at = (message as { readonly timestamp?: unknown }).timestamp;
+      if (typeof at === "number" && (newest === undefined || at > newest)) newest = at;
+    }
+  }
+  return newest;
+}
+
 /**
  * The activity of an open Ticket's Executor conversation. If the start phase settled without one, the Executor's
  * activity is unavailable. A conversation that ran before and is not busy reports how its newest run ended: Durable
@@ -64,15 +79,17 @@ async function activityOf(rt: ReadRuntime, record: TicketRecord): Promise<Ticket
   if (lane === null) return checkpointOf(record)?.phase === "settle" ? { unavailable: true } : undefined;
   const state = await rt.harness.snapshot(LiveDoc, lane, CTX);
   if (state === undefined) return undefined;
+  const lastActivityAt = await lastActivityAtOf(rt, lane);
+  const seen = lastActivityAt === undefined ? {} : { lastActivityAt };
   const run = state.run;
   if (run === undefined) {
     const failure = state.runFailure;
-    if (failure === undefined) return (await ranBefore(rt, lane)) ? { lastRun: { ended: "answered" } } : undefined;
-    return { lastRun: { ended: failure.reason, ...(failure.detail === undefined ? {} : { detail: failure.detail }) } };
+    if (failure === undefined) return (await ranBefore(rt, lane)) ? { lastRun: { ended: "answered" }, ...seen } : undefined;
+    return { lastRun: { ended: failure.reason, ...(failure.detail === undefined ? {} : { detail: failure.detail }) }, ...seen };
   }
   const maxTurns = (await rt.harness.snapshot(AgentDoc, lane, CTX))?.maxTurns;
   const now = await rt.harness.commit((tx) => inFlight(tx, state, run.taskId), CTX);
-  return { run: { turns: run.turns, ...(maxTurns === undefined ? {} : { maxTurns }), ...now } };
+  return { run: { turns: run.turns, ...(maxTurns === undefined ? {} : { maxTurns }), ...now }, ...seen };
 }
 
 /** `{ activity }` for a TicketView, or nothing when there is no activity to describe. */
