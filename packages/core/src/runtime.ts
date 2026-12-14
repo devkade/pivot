@@ -36,6 +36,7 @@ import { migrateTicketRecords } from "./migrate-ticket-record.ts";
 import { listCursors, seedCursor } from "./source-cursors.ts";
 import { commitExtensionState, readExtensionState } from "./extension-state.ts";
 import { deliverFromSource } from "./source-deliver.ts";
+import { observeHarness } from "./observe.ts";
 import { createTicketSpans } from "./telemetry.ts";
 import { createTicketTasks } from "./ticket-task.ts";
 import { allTicketsIn } from "./ticket-lookup.ts";
@@ -255,6 +256,10 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     });
     await reconcileRoot(root, mainBundle);
 
+    // The investigation records (#695): every commit from here on is observed, and the profile decides whether a record
+    // may carry a short content sample.
+    const observations = observeHarness(harness, telemetry, options.observationProfile ?? "prod", now);
+
     const flags = { closing: false, ended: false };
     const tails = new Map<string, Promise<void>>();
     const conversationTickets = new Map<number, string>();
@@ -271,6 +276,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       timeZone: options.timeZone ?? DEFAULT_TIME_ZONE,
       now,
       telemetry,
+      observations,
       spans: createTicketSpans(telemetry),
       ticketTask: tasks.Ticket,
       openingTask: tasks.Opening,
@@ -407,6 +413,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
 
     const ended = harness.closed.then(async (end) => {
       flags.ended = true;
+      observations.detach();
       await stopSweeper();
       await stopExtensions();
       await runtime.spans.closeAll();

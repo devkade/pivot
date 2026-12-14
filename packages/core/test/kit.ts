@@ -26,7 +26,7 @@ import { pivotExtension as codingTools } from "@pivot/coding-tools";
 import { createPivotCore, type IdentityResolution } from "../src/index.ts";
 import { ticketIdFrom } from "../src/slug.ts";
 import { canonicalTestId, observeTicket, shownTestId } from "./ticket-alias-kit.ts";
-import type { BuiltinExecutorOptions, DoneChecks, InputMode, PivotCoreOptions, PivotEvent, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
+import type { BuiltinExecutorOptions, DoneChecks, InputMode, ObservationProfile, PivotCoreOptions, PivotEvent, PivotProbe, PivotTestHooks, RunningPivot } from "../src/index.ts";
 
 export const ctx = BACKGROUND_CONTEXT;
 // The entry id the kit gives the single `executor` extension of a StartConfig.
@@ -329,6 +329,8 @@ export interface StartConfig {
     readonly backgroundSeconds?: number;
   }[];
   readonly telemetry?: TelemetryContext;
+  // `telemetry.profile` (#695): `dev` lets a record keep a content sample; absent: `prod`.
+  readonly observationProfile?: ObservationProfile;
   readonly testHooks?: PivotTestHooks;
   readonly restartLimit?: number;
   // The provider limit gate's timings (#543, provider-limit.ts). Absent: its defaults.
@@ -465,6 +467,7 @@ export async function startPivot(config: StartConfig) {
       ? {}
       : { mainExtensions: [...(config.mainAgent === undefined ? [] : [config.mainAgent.name]), ...toolEntries("main").map((entry) => entry.name)] }),
     ...(config.telemetry ? { telemetry: config.telemetry } : {}),
+    ...(config.observationProfile === undefined ? {} : { observationProfile: config.observationProfile }),
     ...(config.restartLimit === undefined ? {} : { restartLimit: config.restartLimit }),
     ...(config.providerGate === undefined ? {} : { providerGate: config.providerGate }),
     ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }),

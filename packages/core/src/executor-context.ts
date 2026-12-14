@@ -8,6 +8,7 @@ import { createFileClaimStore } from "./claim-store.ts";
 import { CTX } from "./ctx.ts";
 import { TicketStateDoc, TriggerDoc, type StoredReport } from "./docs.ts";
 import { CoreError } from "./errors.ts";
+import { triggerRefOf } from "./ids.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { endedOf, findTicketIn, isEnded } from "./ticket-lookup.ts";
 import { reportSeqOf } from "./period.ts";
@@ -142,8 +143,15 @@ export async function submitToExecutor(
   let entry: { readonly kind: string; readonly data: { readonly [key: string]: string } } | undefined;
   if (trigger !== undefined) entry = { kind: "pivot.delivery", data: { triggerRef: `${trigger.source.entry}:${trigger.triggerId}` } };
   else if (jobId !== undefined) entry = { kind: "pivot.job", data: { jobId } };
+  const requestId = `exec:${ticketId}:${key}`;
+  const whenBusy = options?.whenBusy ?? "followUp";
+  // #695: the submission records take their mode and the message they carry from the admission the core made.
+  rt.observations.admitted(requestId, {
+    whenBusy,
+    ...(trigger === undefined ? {} : { trigger: triggerRefOf(trigger.source, trigger.triggerId) }),
+  });
   const submission = await conversation.submit(
-    { type: "input", content: input, ...(entry ? { entry } : {}), requestId: `exec:${ticketId}:${key}`, whenBusy: options?.whenBusy ?? "followUp" },
+    { type: "input", content: input, ...(entry ? { entry } : {}), requestId, whenBusy },
     CTX,
   );
   if (deliveryKey) {
