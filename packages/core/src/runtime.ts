@@ -413,10 +413,10 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
         },
       },
       cursors: {
-        list: (source) =>
+        list: (source, watched) =>
           access(async () => {
             if (source.entry !== name) throw new CoreError("invalid_input", `cursors: the source ${source.entry} is not the entry ${name}`);
-            return (await listCursors(runtime, source)).map((cursor) => ({ threadKey: makeThreadKey(cursor.threadKey), after: cursor.after }));
+            return (await listCursors(runtime, source, watched)).map((cursor) => ({ threadKey: makeThreadKey(cursor.threadKey), after: cursor.after }));
           }),
         seed: (source, threadKey, after) =>
           access(async () => {

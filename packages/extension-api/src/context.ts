@@ -22,7 +22,8 @@ export interface ThreadCursor {
 // cursor is never ahead of what the core took; the extension catches up from it after a restart or a reconnect.
 export interface SourceCursors {
   // The Threads of this Source instance worth catching up on, newest activity first (bounded by the core).
-  list(source: SourceInstance): Promise<readonly ThreadCursor[]>;
+  // Include retained baselines for explicitly watched Threads even outside the recent activity window.
+  list(source: SourceInstance, watched?: readonly ThreadKey[]): Promise<readonly ThreadCursor[]>;
   // First-start baseline. Writes only when no cursor exists for the Thread; never moves a cursor backwards.
   seed(source: SourceInstance, threadKey: ThreadKey, after: string): Promise<void>;
 }

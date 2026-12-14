@@ -42,14 +42,15 @@ export async function seedCursor(rt: Runtime, source: SourceInstance, threadKey:
   }, CTX);
 }
 
-// Newest activity first, at most CATCH_UP_MAX_THREADS, nothing quiet for longer than the retention.
-export async function listCursors(rt: Runtime, source: SourceInstance): Promise<readonly { threadKey: string; after: string }[]> {
+// Explicitly watched baselines share the retention cutoff with the most recent Threads.
+export async function listCursors(rt: Runtime, source: SourceInstance, watched: readonly string[] = []): Promise<readonly { threadKey: string; after: string }[]> {
   const doc: Readonly<SourceState> | undefined = await rt.harness.snapshot(SourceDoc, sourceKeyOf(source), CTX);
   if (!doc) return [];
   const oldest = rt.now() - CATCH_UP_RETENTION_MS;
+  const include = new Set(watched);
   return Object.entries(doc.threads ?? {})
     .filter(([, cursor]) => cursor.at >= oldest)
     .sort(([, a], [, b]) => b.at - a.at)
-    .slice(0, CATCH_UP_MAX_THREADS)
+    .filter(([key], index) => index < CATCH_UP_MAX_THREADS || include.has(key))
     .map(([threadKey, cursor]) => ({ threadKey, after: cursor.after }));
 }
