@@ -8,13 +8,13 @@ import { arr, bool, int, obj, oneOf, opt, str, type Static } from "@earendil-wor
 import { CORE_EXTENSION_NAMES, threadKey } from "@pivot/extension-api";
 import type { CreateTicketResult } from "./api.ts";
 import { CTX } from "./ctx.ts";
-import { ThreadDoc, threadChannelOf } from "./docs.ts";
+import { ReceiptDoc, ThreadDoc, threadChannelOf } from "./docs.ts";
 import { THINKING_LEVELS } from "./agent-settings.ts";
 import { CoreError } from "./errors.ts";
 import type { JobTask } from "./job-task.ts";
 import type { JobOrigin } from "./docs.ts";
 import { isJobGroupLeader, openJobIn } from "./jobs.ts";
-import { parseTriggerRef, threadDocKeyOf } from "./ids.ts";
+import { parseTriggerRef, replyMessageId, threadDocKeyOf } from "./ids.ts";
 import { resolveLegacyExtension } from "./migrate-identity.ts";
 import { createdText } from "./messages.ts";
 import { shortTitle } from "./ticket-names.ts";
@@ -36,7 +36,17 @@ import { reportPictureSchema } from "./report-picture-schema.ts";
 import { reportBodySchema, reportPartsSchema } from "./report-parts-schema.ts";
 import { checkReportBody, checkReportParts } from "./report-surface.ts";
 import { toolSections } from "./tool-sections.ts";
-import { cardThreadsOf, wrongThread } from "./reply-threads.ts";
+import { checkObservation, completionSchema, workSchema } from "./completion.ts";
+import { findTicketIn, inputOf } from "./ticket-lookup.ts";
+import { cardThreadsOf, type ReportRelay, wrongThread } from "./reply-threads.ts";
+
+async function requiresReport(runtime: Runtime, ticketId: string): Promise<boolean> {
+  if (runtime.options.builtinExecutor?.reportContract !== "completion/1") return false;
+  return runtime.harness.commit(async tx => {
+    const record = await findTicketIn(tx, ticketId);
+    return !!record && (inputOf(record).executor ?? runtime.options.defaultExecutor ?? "builtin") === "builtin";
+  }, CTX);
+}
 
 const REPORT_STATES = ["progress", "idle", "ready", "blocked", "failed", "dropped"] as const;
 
@@ -230,19 +240,35 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     description: readPrompt("tools/reply.md"),
     parameters: obj({
       threadKey: str({ description: "The thread key to answer in" }),
-      text: str({ description: "What to say" }),
+      text: opt(str({ description: "What to say for an ordinary message" })),
+      reportRef: opt(str({ description: "For a card with reportRef, copy its reference and threadKey. Core delivers the accepted Report verbatim." })),
     }),
     replay: "safe",
     async execute(args, api, context) {
       try {
-        const refused = wrongThread(await api.commit((tx) => cardThreadsOf(tx, api.conversationId), context), args.threadKey);
+        const relays: ReportRelay[] = [];
+        const refused = wrongThread(await api.commit((tx) => cardThreadsOf(tx, api.conversationId, relays), context), args.threadKey);
         if (refused !== undefined) return text(refused, true);
+        const candidates = relays.filter(r => r.thread === args.threadKey);
+        const relay = candidates.find(r => r.ref === args.reportRef);
+        if (args.reportRef !== undefined && !relay) return text("invalid_input: reportRef must belong to a current Report and its destination thread", true);
+        if (!relay && candidates.length) {
+          const pending = await api.commit(async tx => {
+            const refs: string[] = [];
+            for (const candidate of candidates) {
+              const receipt = await tx.doc(ReceiptDoc, replyMessageId(`relay:${candidate.ref}`), null);
+              if (receipt.threadKey !== args.threadKey) refs.push(candidate.ref);
+            }
+            return refs;
+          }, context);
+          if (pending.length) return text(`invalid_input: relay the accepted Report with reportRef ${pending.join(" or ")}`, true);
+        }
         const { receipt } = await runtimeOf().api.reply({
           threadKey: threadKey(args.threadKey),
-          text: args.text,
+          text: relay?.text ?? args.text ?? "",
           // Per call, not per run: a run that answers twice (two threads of one card, two messages) must produce two
           // Receipts. `callId` is stable across a replay, so a rerun after a crash still lands on the same Receipt.
-          idempotencyKey: `tool:${api.taskId}:${api.callId}`,
+          idempotencyKey: relay ? `relay:${relay.ref}` : `tool:${api.taskId}:${api.callId}`,
         });
         return text(`message ${receipt.messageId} is ${receipt.status}`);
       } catch (error) {
@@ -354,6 +380,8 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     picture: opt(reportPictureSchema),
     question: opt(str({ description: "One short decision for a person. Supply context separately and summarize it in Report text. Work that does not need the answer continues" })),
     context: opt(questionContextSchema),
+    completion: opt(completionSchema),
+    work: opt(workSchema),
     interview: opt(interviewInputSchema),
     blocking: opt(bool({ description: "With question: nothing more can happen until it is answered (implied by state blocked)" })),
     withdraw: opt(arr(str(), { description: "Ids of your open questions you no longer need answered" })),
@@ -391,8 +419,17 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         const body = args.body === undefined ? undefined : checkReportBody(args.body);
         const parts = args.parts === undefined ? undefined : checkReportParts(args.parts, picture);
         const interview = args.interview === undefined ? undefined : checkInterviewInput(args.interview);
+        if (await requiresReport(runtime, ticketId)) {
+          if (args.parts || args.picture) throw new CoreError("invalid_input", "report: use ordered body blocks for new Reports");
+          if (args.state === "progress" && !args.context && !args.withdraw?.length) checkObservation("evidence", args.evidence ?? "");
+          if (["ready", "failed", "dropped"].includes(args.state) && !args.completion) throw new CoreError("invalid_input", "report: completion/1 required. Show issue, cause, observations with source and verbatim output, limits and decision inline.");
+          if ((args.state === "blocked" || args.question || interview) && !args.context) throw new CoreError("invalid_input", "report: question/1 context required. Review the decision, evidence and recommendation before asking.");
+          if (args.context) checkObservation("context.evidence", args.context.evidence);
+        }
         const result = await runtime.api.report({
           ticketId,
+          ...(args.completion ? { completion: args.completion } : {}),
+          ...(args.work ? { work: args.work } : {}),
           state: args.state,
           text: args.text,
           ...(args.evidence === undefined ? {} : { evidence: args.evidence }),
@@ -428,6 +465,8 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     name: "progress",
     description: readPrompt("tools/progress.md"),
     parameters: obj({
+      work: opt(workSchema),
+      evidence: opt(str({ maxLength: 1000, description: "The observed record, output or measurement supporting the update" })),
       text: str({ maxLength: PROGRESS_TEXT_MAX, description: "The findings, decisions, scope changes or milestones since your last progress report, and what they change. Not a step or liveness update." }),
     }),
     replay: "safe",
@@ -436,8 +475,11 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       const ticketId = await runtime.ticketOfConversation(api.conversationId);
       if (ticketId === undefined) return text("invalid_input: this conversation is not the Executor Session of a ticket", true);
       try {
+        if (await requiresReport(runtime, ticketId)) checkObservation("evidence", args.evidence ?? "");
         const result = await runtime.api.progress({
           ticketId,
+          ...(args.work ? { work: args.work } : {}),
+          ...(args.evidence ? { evidence: args.evidence } : {}),
           text: args.text,
         });
         if (result.result === "relayed") return text("progress report relayed to Main; keep working and collect meaningful changes for the next one, never report just because a step or time passed");

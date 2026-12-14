@@ -12,7 +12,7 @@
 // - A call that cannot be answered rejects with a `CoreError`. `retryable` says whether the same call may be repeated
 //   unchanged; every entry point is safe to repeat (see its idempotency note).
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { BlockEvent, HealthEntry, ImageRef, InterviewOption, QuestionContext, Report, StoredReportPicture, ReportState, ReportSurface, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
+import type { BlockEvent, HealthEntry, ImageRef, InterviewOption, QuestionContext, Report, ReportWork, StoredReportPicture, ReportState, ReportSurface, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
 import type { AbortCompactionResult, ClearInput, ClearResult, CompactInput, CompactionStatus, CompactResult, ConversationRef } from "./api-conversation.ts";
 import type { InputChoice, InputMode } from "./input-mode.ts";
 
@@ -302,6 +302,8 @@ export type ReportResult =
 
 /** A meaningful report of findings, decisions, scope changes or milestones since the last one. @slice S10 */
 export interface ProgressInput {
+  readonly work?: ReportWork;
+  readonly evidence?: string;
   readonly ticketId: TicketId;
   /** Findings, decisions, scope changes or milestones and their consequence. At most 600 characters, never trimmed. */
   readonly text: string;

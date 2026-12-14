@@ -1,6 +1,7 @@
 import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
 import type { JsonObject } from "@earendil-works/pi-durable";
-import type { EntryId, InterviewOption, QuestionContext, ReportState } from "@pivot/extension-api";
+import type { ReportHistory } from "./completion.ts";
+import type { EntryId, InterviewOption, QuestionContext, ReportState, ReportWork } from "@pivot/extension-api";
 import type { InboxHow, InboxReportRef } from "./api.ts";
 
 // The Reports that end a Ticket's period.
@@ -295,6 +296,7 @@ export const TicketThreadsDoc = defineDocFamily<TicketThreadsState, null>({
 
 // Records written before S5 lack question, blocking and withdraw, so readers treat them as absent.
 export type StoredReport = {
+  work?: ReportWork;
   context?: QuestionContext;
   state: string;
   text: string;
@@ -365,6 +367,7 @@ export type DoneCheckState = {
 
 export type TicketStateValue = {
   latestReport: StoredReport | null;
+  reportHistory?: ReportHistory;
   // How this period ended: its own ending Report (`ready`, `dropped` or `failed`). `seq` is its place in the Ticket's
   // report count, stored with the text and times so a reader never pairs one record's sequence with another's text.
   result: { state: EndingState; text: string; evidence: string | null; at: number; seq?: number } | null;
