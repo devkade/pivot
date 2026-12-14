@@ -7,6 +7,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- Executors can include the work completed, the point of decision, evidence, a recommendation and each option’s pros and cons in a versioned question. Pivot keeps this context on open questions and in Report history.
+
 - The Console composer and shortcut list show whether Enter and Option/Alt+Enter send as `steer` or `queue`, and update when the default changes.
 - During a model or compaction retry, the wait reason shows the scheduled start and end in the configured time zone, including after reconnecting.
 - Main’s reply reminders can reload through the `reply-policy` extension. A running turn keeps its original wording.

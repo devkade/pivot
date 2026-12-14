@@ -59,6 +59,24 @@ to its entry ID. The supervisor requests a new process on save. An unsupervised 
 Verify that Main can call `schedule_list` and the Executor has no schedule tools. Alternate IDs append `_<id>` to each
 tool name. Disable Schedule before disabling its channel. Re-enable the same entry to use its existing schedules.
 
+## Executor question context
+
+An `executor/1` extension can send `Report.context` with `version: "question/1"`. This is an additive payload on
+`core.report`. It grants no permissions. Older callers may omit it. A contextual Report needs a short `question`
+or `interview` naming the decision, including for `blocked`. Use one shared context for related questions.
+
+- `goal` describes the intended outcome. `progress` records completed work and current status.
+- `issue` identifies the step that needs a decision. `evidence` records the observation that led to it.
+- `recommendation` explains the proposed action. For each choice question mark one option `recommended` and include
+  a label, result, `pros` and `cons` on every option. Display-only Report suggestions keep their existing shape.
+
+Core rejects unsupported context versions and incomplete fields before committing. Each context field allows 800
+characters and needs at least eight letters or digits. Each trade-off allows 160 characters and needs at least four
+letters or digits. Repeated fields and status-only placeholders can also fail validation. Correct the named field and
+resubmit. Core keeps the original context on each history entry and updates the open question by text, retaining its ID.
+Readers ignore an unknown context version and keep the original question. No stored records need rewriting.
+`runExecutorContract` checks that a scripted decision reaches Core with the context and both trade-offs intact.
+
 ## Device notifications
 
 In **Settings → Extensions**, switch on `notifications` (`@pivot/extension-notify`). The extension starts off because a person must choose where work activity may appear. Saving requests a new host process. Without a supervisor the change takes effect on the next start. Wait for that change before registering devices.
