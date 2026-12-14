@@ -121,7 +121,7 @@ test("report rejects table submissions before storing and accepts Markdown in te
     for (const extra of [{ picture: table }, { parts: { picture: table } }]) {
       await assert.rejects(pivot.core.report({ ticketId, state: "progress", text: "results", ...extra } as never), tableError);
     }
-    assert.deepEqual(await pivot.core.report({ ticketId, state: "progress", text: markdown, parts: { how: markdown } }), { result: "accepted", stage: "open" });
+    assert.partialDeepStrictEqual(await pivot.core.report({ ticketId, state: "progress", text: markdown, parts: { how: markdown } }), { result: "accepted", stage: "open" });
     await withTimeout(main.whenCalls(1), "the Markdown report relay");
     const reports = (await pivot.core.entries({ conversation: "main", limit: 20 })).items.filter((entry) => entry.kind === "report");
     assert.equal(reports.length, 1, "refused tables did not create Report entries");

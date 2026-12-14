@@ -23,6 +23,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- A refused Report now tells the Executor how to fix the call: a body or completion schema refusal names the allowed block shapes and the missing `completion/1` field, an accepted progress Report names when the next one is allowed, and an identical progress Report is ignored as identical instead of refused for the interval.
 - On macOS, saving one Core file no longer starts a loop of process swaps. The supervisor waits for slow extension reloads and retries an incompatible Console page after a Host edit. A running supervisor picks up these fixes on its next restart.
 - The Console build cache keeps four recent pages and protects an approved update. Update controls explain manual steps and stop offering cancellation once a restart has been dispatched.
 - Managed updates use the running installation's directory. If retaining the previous release fails after activation, the new service stays up.

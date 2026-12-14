@@ -4,8 +4,14 @@ import type { Report, ReportBlock, ReportCompletion, ReportWork } from "@pivot/e
 import { CoreError } from "./errors.ts";
 
 const field = (maxLength = 600) => str({ minLength: 1, maxLength });
+/** The keys of the completion contract in one line: advertised on the tool and repeated by every completion refusal. */
+export const COMPLETION_SHAPE =
+  '{version:"completion/1", kind:"implementation"|"design"|"research"|"investigation"|"operations"|"failed"|"dropped", issue, cause, observations:[{claim, source, output}], limits, decision, preview?:{before, after, mode:"observed"|"proposed"}, options?:[{key, label, result, pros, cons, recommended?}], recommendation?, steps?:[{step, branch, scope, dependsOn, doneWhen}]}';
 /** A snapshot supplied by the writer, never a live provider query. */
-export const workSchema = obj({ branch: field(180), pullRequest: field(300), ci: field(300), merge: field(160) });
+export const workSchema = obj(
+  { branch: field(180), pullRequest: field(300), ci: field(300), merge: field(160) },
+  { description: "The work as it stands: {branch, pullRequest, ci, merge}, each a single nonblank line. Omit a field you do not know yet rather than leaving it blank." },
+);
 /** The tool and extension API share the same wire constraints. */
 export const completionSchema = obj({
   version: lit("completion/1"),
@@ -16,11 +22,16 @@ export const completionSchema = obj({
   options: opt(arr(obj({ key: field(32), label: field(80), result: field(160), pros: field(160), cons: field(160), recommended: opt(bool()) }), { minItems: 2, maxItems: 5 })),
   recommendation: opt(field()),
   steps: opt(arr(obj({ step: field(80), branch: field(120), scope: field(160), dependsOn: field(100), doneWhen: field(180) }), { minItems: 1, maxItems: 16 })),
+}, {
+  description: `completion/1 for ready, failed and dropped Reports: ${COMPLETION_SHAPE}. implementation and design need preview (mode observed for implementation, proposed for design); design also needs options with exactly one recommended, recommendation and steps; each observation needs its source and verbatim output.`,
 });
 const completion = compile(completionSchema);
 const work = compile(workSchema);
 const invalid = (why: string) => new CoreError("invalid_input", `report: ${why}`);
 const normalized = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+// A pi-schema error path is a JSON Pointer; the model reads it as a dotted field path.
+const dotted = (pointer: string): string => pointer.slice(1).split("/").map((segment) => segment.replace(/~1/g, "/").replace(/~0/g, "~")).join(".");
+const atPath = (prefix: string, pointer: string): string => (pointer === "" ? prefix : `${prefix}.${dotted(pointer)}`);
 const assertion = /^(?:ok|done|success|passed?|checked|verified|confirmed|(?:i|we)?(?:verified|checked|tested)(?:it|this|everything|successfully)?|(?:it|everything)works|allcheckspassed|tests?passed|n[oa]|none|unknown|tbd|todo|미확인|미검증|없음|(?:확인|검증|완료|성공|통과|테스트|정상|작동|했습니다|되었습니다|완료했습니다|함|됨|입니다|모두|실행|정상적으로)+)$/u;
 const pointer = /https?:\/\/\S+|(?:\S+\.(?:md|html?|txt|pdf|png|json|log)\b)|(?:see|refer to|details in|the file|attached|설계서는|보고서는|첨부|문서를|파일을|참조|참고|하세요|에 있습니다)/giu;
 
@@ -28,7 +39,7 @@ function detail(path: string, text: string, seen: Set<string>, min = 6): void {
   const value = normalized(text);
   const substance = normalized(text.replace(pointer, ""));
   if (substance.length < min || !/\p{L}/u.test(substance) || assertion.test(substance) || seen.has(value)) {
-    throw invalid(`${path} needs distinct inline detail, not a status, copy or file reference`);
+    throw invalid(`${path} needs its own inline detail of at least ${min} letters or digits: not a status, a copy of another field or a file reference`);
   }
   seen.add(value);
 }
@@ -45,14 +56,15 @@ export function checkObservation(path: string, output: string): void {
 export function checkCompletion(input: Report): Report {
   if (input.work !== undefined) {
     const result = work.validate(input.work);
-    if (!result.ok || Object.values(result.value).some(v => !v.trim() || /[\r\n]/.test(v))) throw invalid("work needs branch, pullRequest, ci and merge on single lines");
+    if (!result.ok) throw invalid(`${result.errors.map((e) => `${atPath("work", e.path)} ${e.message}`).join("; ")}; work is {branch, pullRequest, ci, merge}, each a single nonblank line`);
+    if (Object.values(result.value).some(v => !v.trim() || /[\r\n]/.test(v))) throw invalid("work needs branch, pullRequest, ci and merge on single nonblank lines");
   }
   if (input.completion === undefined) return input;
   const result = completion.validate(input.completion);
-  if (!result.ok) throw invalid(result.errors.map(e => `completion${e.path} ${e.message}`).join(", "));
+  if (!result.ok) throw invalid(`${result.errors.map((e) => `${atPath("completion", e.path)} ${e.message}`).join("; ")}; completion is ${COMPLETION_SHAPE}`);
   const c: ReportCompletion = result.value;
   const state = c.kind === "failed" || c.kind === "dropped" ? c.kind : "ready";
-  if (input.state !== state || input.parts || input.picture) throw invalid(`completion.kind ${c.kind} needs ${state} and ordered body blocks only`);
+  if (input.state !== state || input.parts || input.picture) throw invalid(`completion.kind ${c.kind} needs ${state} and ordered body blocks only (no parts or picture)`);
   const seen = new Set<string>();
   detail("text", input.text.split(/\nchecks:/)[0] ?? "", seen);
   for (const key of ["issue", "cause", "decision", "limits"] as const) detail(`completion.${key}`, c[key], seen);
@@ -63,7 +75,7 @@ export function checkCompletion(input: Report): Report {
     checkObservation(`${path}.output`, observation.output);
     if (seen.has(normalized(observation.output)) || observation.output.trim() === observation.source.trim()) throw invalid(`${path}.output must show the observation, not repeat the claim or input`);
   }
-  if ((c.kind === "implementation" || c.kind === "design") && !c.preview) throw invalid("completion.preview needs before and after for changes and proposals");
+  if ((c.kind === "implementation" || c.kind === "design") && !c.preview) throw invalid(`completion.preview is missing for kind ${c.kind}: send preview:{before, after, mode:"${c.kind === "design" ? "proposed" : "observed"}"}`);
   if (c.preview) {
     if (c.kind === "implementation" && c.preview.mode !== "observed") throw invalid("completion.preview must show the observed change");
     if (c.kind === "design" && c.preview.mode !== "proposed") throw invalid("completion.preview must label the proposed result");
@@ -71,9 +83,9 @@ export function checkCompletion(input: Report): Report {
     if (!c.preview.before.trim() || !c.preview.after.trim()) throw invalid("completion.preview needs two nonblank rendered examples");
     if (c.preview.before.trim() === c.preview.after.trim()) throw invalid("completion.preview needs a visible difference");
   }
-  if (c.kind === "design" && (!c.options || !c.steps)) throw invalid("design needs completion.options with trade-offs and completion.steps");
+  if (c.kind === "design" && (!c.options || !c.steps)) throw invalid("completion.kind design needs completion.options:[{key, label, result, pros, cons, recommended?}] and completion.steps:[{step, branch, scope, dependsOn, doneWhen}], with exactly one recommended option");
   if (c.options) {
-    if (new Set(c.options.map(o => normalized(o.key))).size !== c.options.length || c.options.filter(o => o.recommended).length !== 1) throw invalid("completion.options need unique keys and one recommendation");
+    if (new Set(c.options.map(o => normalized(o.key))).size !== c.options.length || c.options.filter(o => o.recommended).length !== 1) throw invalid(`completion.options need distinct keys and exactly one option with recommended:true (found ${c.options.filter(o => o.recommended).length})`);
     detail("completion.recommendation", c.recommendation ?? "", seen);
     for (const [i, option] of c.options.entries()) {
       if (!normalized(option.key) || !normalized(option.label)) throw invalid(`completion.options[${i}] needs a key and label`);

@@ -262,7 +262,7 @@ test("QS10: repeats are ignored; the same question under another summary opens n
   await withTicket(async (world) => {
     const draft: Draft = { state: "progress", text: "s1", question: "limit?" };
     assert.deepEqual(await world.report(draft), { result: "accepted", stage: "open" });
-    assert.deepEqual(await world.report(draft), { result: "ignored", stage: "open" });
+    assert.deepEqual(await world.report(draft), { result: "ignored", stage: "open", identical: true }, "a repeat changes nothing and says it was identical");
     assert.deepEqual(await world.report({ state: "progress", text: "s2", question: "limit?" }), { result: "accepted", stage: "open" });
     assert.deepEqual((await world.view()).questions.map((item) => item.id), ["q1"]);
 

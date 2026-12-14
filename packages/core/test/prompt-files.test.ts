@@ -131,13 +131,17 @@ const TOOL_PINS: Record<string, string> = {
   // command's output end so the same run fixes the cause. Appended after 26, so both earlier prefixes still hold; the
   // description measures 6,332 → 6,550 UTF-8 bytes and 998 → 1,039 words.
   // Keep the decision in the messenger summary and give the Console a separate, short ask.
-  report: "ad4320ff97157b349956a58f66bc05b385ebb28d015f09caf906cab9fc28fcc8",
+  // 28 (#703): name the body block keys and the required state and text in the prompt itself, and say an ignored
+  // identical Report was already accepted, so the model does not spend a call relearning the shape.
+  report: "d856c4fca2a0910f4924f072b45e6c5130053d398bcf214513b337a93a464738",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.
   // One progress description replaces the heartbeat/news split and folds stage completions into one report; never
   // scheduled. It measures 1,311 characters.
-  progress: "ea5beb6e9a6c7d1f5eb625df58dd8fa9536a2b9f2ffe45affe96a05b19a2054b",
+  // 28 (#703): the tool result says when the next progress report is allowed, and a refused or identical one records
+  // nothing, so the prompt tells the model to read the interval before spending a call.
+  progress: "bbecb67c92f13b560530977a1a4d080b83970a51fdb97e9fda53bced904d02ee",
 };
 
 test("the core's prompt texts are exactly the pinned wording", () => {

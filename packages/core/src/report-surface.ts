@@ -13,7 +13,7 @@ import {
 } from "@pivot/extension-api";
 import { CoreError } from "./errors.ts";
 import { checkReportPicture, refuseOldPicturePreviews, refuseOldPictureShape } from "./report-picture.ts";
-import { reportBodySchema, reportPartsSchema } from "./report-parts-schema.ts";
+import { REPORT_BODY_SHAPES, REPORT_PARTS_SHAPES, reportBodySchema, reportPartsSchema } from "./report-parts-schema.ts";
 import { inspectSurface, SURFACE_ID, SURFACE_LIMITS } from "./surface-schema.ts";
 import { isRecord } from "./type-guards.ts";
 
@@ -21,6 +21,20 @@ const validator = compile(reportPartsSchema);
 const bodyValidator = compile(reportBodySchema);
 
 const invalid = (message: string): CoreError => new CoreError("invalid_input", `report: ${message}`);
+
+/** A pi-schema error path is a JSON Pointer; the model reads it as a dotted field path (`body.0.step`). */
+export function schemaPath(pointer: string): string {
+  if (pointer === "") return "value";
+  return pointer
+    .slice(1)
+    .split("/")
+    .map((segment) => segment.replace(/~1/g, "/").replace(/~0/g, "~"))
+    .join(".");
+}
+/** The offending field and the shapes a body block may have, so the next call can be built from the refusal. */
+export function bodyShapeHint(): string {
+  return `allowed body blocks: ${REPORT_BODY_SHAPES}`;
+}
 
 // A Report's surface travels in the Durable entry; a large one would bloat every history page that reads it. The parts
 // and the body are one input to that surface, so they share its ceiling.
@@ -35,7 +49,7 @@ export function checkReportParts(value: unknown, picture: ReportPicture | undefi
       if (isRecord(value.next)) refuseOldPicturePreviews(value.next.options);
     }
     const first = parsed.errors[0];
-    throw invalid(`parts ${first === undefined ? "is not a set of parts" : `${first.path === "" ? "value" : first.path} ${first.message}`}`);
+    throw invalid(`parts ${first === undefined ? "is not a set of parts" : `${schemaPath(first.path)} ${first.message}`}; allowed parts: ${REPORT_PARTS_SHAPES}`);
   }
   const parts = parsed.value as ReportParts;
   if (Buffer.byteLength(JSON.stringify(parts), "utf8") > MAX_PARTS_BYTES) throw invalid("parts is larger than 64 KiB");
@@ -74,7 +88,7 @@ export function checkReportBody(value: unknown): readonly ReportBlock[] {
   if (!parsed.ok) {
     if (Array.isArray(value)) refuseOldPictures(value);
     const first = parsed.errors[0];
-    throw invalid(`body ${first === undefined ? "is not a list of blocks" : `${first.path === "" ? "value" : first.path} ${first.message}`}`);
+    throw invalid(`body ${first === undefined ? "is not a list of blocks" : `${schemaPath(first.path)} ${first.message}`}; ${bodyShapeHint()}`);
   }
   const body = parsed.value as ReportBlock[];
   if (Buffer.byteLength(JSON.stringify(body), "utf8") > MAX_PARTS_BYTES) throw invalid("body is larger than 64 KiB");

@@ -83,7 +83,7 @@ test("a diagram the page could not draw is refused at the Report, with its line 
       pivot.core.report({ ticketId, state: "progress", text: "prose\n\n```mermaid\nflowchart LR\n  a -->|x (y)| b\n```" }),
       /a mermaid fence does not parse \(line 2\)[\s\S]*quote an edge label/,
     );
-    assert.deepEqual(
+    assert.partialDeepStrictEqual(
       await pivot.core.report({ ticketId, state: "progress", text: "with a diagram", picture: { type: "pele", source: source.replace("|watch (new, optional)|", '|"watch (new, optional)"|') } }),
       { result: "accepted", stage: "open" },
       "the same drawing with the label quoted is accepted",
@@ -110,10 +110,10 @@ test("report records and relays states, ignores repeats and ends the Ticket only
       (error: unknown) => error instanceof CoreError && error.code === "invalid_input",
     );
 
-    assert.deepEqual(await core.report({ ticketId, state: "progress", text: "halfway" }), { result: "accepted", stage: "open" });
+    assert.partialDeepStrictEqual(await core.report({ ticketId, state: "progress", text: "halfway" }), { result: "accepted", stage: "open" });
     const picture = { type: "sequence", actors: ["person", "executor"], messages: [{ from: "person", to: "executor", label: "fix it" }] } as const;
-    assert.deepEqual(await core.report({ ticketId, state: "progress", text: "with a picture", picture }), { result: "accepted", stage: "open" });
-    assert.deepEqual(await core.report({ ticketId, state: "progress", text: "with a picture", picture }), { result: "ignored", stage: "open" }, "a repeat with the same picture changes nothing");
+    assert.partialDeepStrictEqual(await core.report({ ticketId, state: "progress", text: "with a picture", picture }), { result: "accepted", stage: "open" });
+    assert.partialDeepStrictEqual(await core.report({ ticketId, state: "progress", text: "with a picture", picture }), { result: "ignored", stage: "open", identical: true }, "a repeat with the same picture changes nothing");
     const parts = {
       how: "Rebuilt the wrapper.",
       changed: { lines: ["+ added.ts"], files: ["added.ts"] },
@@ -126,8 +126,8 @@ test("report records and relays states, ignores repeats and ends the Ticket only
         ],
       },
     } as const;
-    assert.deepEqual(await core.report({ ticketId, state: "progress", text: "with parts", parts }), { result: "accepted", stage: "open" });
-    assert.deepEqual(await core.report({ ticketId, state: "progress", text: "with parts", parts }), { result: "ignored", stage: "open" }, "a repeat with the same parts changes nothing");
+    assert.partialDeepStrictEqual(await core.report({ ticketId, state: "progress", text: "with parts", parts }), { result: "accepted", stage: "open" });
+    assert.partialDeepStrictEqual(await core.report({ ticketId, state: "progress", text: "with parts", parts }), { result: "ignored", stage: "open", identical: true }, "a repeat with the same parts changes nothing");
     const interview = {
       title: "Merge 전 확인",
       questions: [
@@ -143,13 +143,13 @@ test("report records and relays states, ignores repeats and ends the Ticket only
         { text: "One line for the notes?", kind: "text" as const, input: "long" as const },
       ],
     };
-    assert.deepEqual(await core.report({ ticketId, state: "progress", text: "with an interview", interview }), { result: "accepted", stage: "open" });
-    assert.deepEqual(
+    assert.partialDeepStrictEqual(await core.report({ ticketId, state: "progress", text: "with an interview", interview }), { result: "accepted", stage: "open" });
+    assert.partialDeepStrictEqual(
       await core.report({ ticketId, state: "progress", text: "with an interview", interview }),
-      { result: "ignored", stage: "open" },
+      { result: "ignored", stage: "open", identical: true },
       "a repeat with the same interview changes nothing",
     );
-    assert.deepEqual(await core.report({ ticketId, state: "blocked", text: "need a key" }), { result: "accepted", stage: "open" });
+    assert.partialDeepStrictEqual(await core.report({ ticketId, state: "blocked", text: "need a key" }), { result: "accepted", stage: "open" });
     const open = await core.read({ kind: "ticket", ticketId });
     assert.equal(open?.stage, "open");
     assert.equal(open?.latestReport?.state, "blocked");
@@ -347,8 +347,8 @@ test("a Report may carry an ordered body with several pictures, and never parts 
         "one Report says its body once",
       );
     }
-    assert.deepEqual(await core.report({ ticketId, state: "progress", text: "with a body", body }), { result: "accepted", stage: "open" });
-    assert.deepEqual(await core.report({ ticketId, state: "progress", text: "with a body", body }), { result: "ignored", stage: "open" }, "a repeat with the same body changes nothing");
+    assert.partialDeepStrictEqual(await core.report({ ticketId, state: "progress", text: "with a body", body }), { result: "accepted", stage: "open" });
+    assert.partialDeepStrictEqual(await core.report({ ticketId, state: "progress", text: "with a body", body }), { result: "ignored", stage: "open", identical: true }, "a repeat with the same body changes nothing");
     for (const blocks of [
       [],
       [{ kind: "markdown", text: "" }],
