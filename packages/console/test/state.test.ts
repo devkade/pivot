@@ -2326,7 +2326,7 @@ test("a reconnect after more than one history page of new entries fills the gap 
   // 140..121 and the one below it 120..101, which is the range no cursor of the page pointed at.
   let reconnected = false;
   const { store, actions, timers } = harness((call) => {
-    if (!call.path.startsWith("/api/history")) return undefined;
+    if (!call.path.startsWith("/api/history")) return listed([{ ticketId: "T1", status: "completed" }], call);
     const before = /[?&]before=(\d+)/.exec(call.path)?.[1];
     if (!reconnected) return page(100, 81, "81");
     if (before === undefined) return page(140, 121, "121");
@@ -2342,6 +2342,7 @@ test("a reconnect after more than one history page of new entries fills the gap 
   FakeEventSource.streams.open[0]!.onerror?.();
   timers.shift()!();
   await setImmediate();
+  assert.equal(store.state.tickets[0]?.status, "completed");
   assert.deepEqual(ids(), Array.from({ length: 60 }, (_, index) => 81 + index), "every entry from 101 to 140 is in the page");
   assert.equal(store.state.conversations.get("main")?.oldest, "81", "Load older still walks below what the page already held");
   release();
