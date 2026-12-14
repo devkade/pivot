@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { ReleaseResult, UpdateState, UpdateVersion } from "./update-check.ts";
 import type { ReleasePolicy } from "../update/policy.ts";
 import { newerRelease, releaseVersion, stableTag } from "../update/versions.ts";
@@ -96,6 +96,7 @@ export function createReleaseWatch({ run, launcher, root, now = Date.now, everyM
 /** Where the launcher sits, and where an update run's own words go: the release tool writes them, not the host. */
 export interface ReleasePaths {
   readonly launcher: string;
+  readonly installDir?: string;
   readonly log: string;
 }
 
@@ -107,8 +108,10 @@ export function releasePathsOf({
   env = process.env,
   home = homedir(),
   log,
-}: { readonly env?: Readonly<Record<string, string | undefined>>; readonly home?: string; readonly log?: string } = {}): ReleasePaths {
+  root,
+}: { readonly root?: string; readonly env?: Readonly<Record<string, string | undefined>>; readonly home?: string; readonly log?: string } = {}): ReleasePaths {
   return {
+    ...(root && basename(dirname(root)) === "releases" && { installDir: dirname(dirname(root)) }),
     launcher: env.PIVOT_LAUNCHER ?? join(home, ".local/bin/pivot"),
     log: log ?? join(home, ".pivot/bot/state/logs/pivot-update.log"),
   };

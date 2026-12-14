@@ -208,7 +208,8 @@ const updateHold = holdAt(UPDATE_HOLD_PATH);
 if (config.update.check && !standby) await updateHold.clear();
 // A release installation's `main` channel is the published release set; a checkout has no `gh` read to make.
 const released = (await installedRelease(REPO)) !== undefined;
-const releasePaths = releasePathsOf({ log: join(LOG_DIR, "pivot-update.log") });
+const releasePaths = releasePathsOf({ log: join(LOG_DIR, "pivot-update.log"), root: released ? resolve(REPO) : undefined });
+if (releasePaths.installDir) updateEnv.PIVOT_INSTALL_DIR = releasePaths.installDir;
 const releaseWatch = released ? createReleaseWatch({ run: runInCheckout, launcher: releasePaths.launcher, root: resolve(REPO) }) : undefined;
 const checkout = canSwap && !released ? process.env.PIVOT_DEV_CHECKOUT : undefined;
 if (checkout && start?.cause === "restart") await interruptUpdate(await stageRoot(UPDATE_HOLD_PATH), "child");
