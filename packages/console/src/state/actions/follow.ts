@@ -7,7 +7,7 @@ import { answerWords } from "../status.ts";
 import type { ConversationState, Entry, Page, StreamingAnswer, StreamingEvent, View } from "../types.ts";
 import { setConnected } from "./connection.ts";
 import { message, type Context, type Holder } from "./context.ts";
-import { refreshTickets } from "./lists.ts";
+import { refreshAccess, refreshTickets } from "./lists.ts";
 import { conversationIn, conversationsOf, roleOfView, sortedEntries, ticketOf } from "./selectors.ts";
 
 const RETRY_MS = 2000;
@@ -212,7 +212,11 @@ async function openOnce(ctx: Context, view: View, holder: Holder): Promise<void>
   // continuation: a stream opened now would have no owner left to close it.
   if (holder.closed) return;
   // Catch-up advances the cursor past Ticket changes the live stream will never repeat.
-  if (view.kind === "main" && holder.stream) void refreshTickets(ctx);
+  if (view.kind === "main" && holder.stream) {
+    void refreshTickets(ctx);
+    // The replacement host can have different live catalogs even when the page build is unchanged.
+    void refreshAccess(ctx);
+  }
   const newest = sortedEntries(conversationIn(ctx.state, view)).at(-1)?.id;
   let initialActivity = true;
   holder.stream = ctx.client.follow(conversationParam(view), newest, {

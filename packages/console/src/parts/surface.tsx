@@ -1,12 +1,47 @@
 // The A2UI frame every Pivot surface shares: read the stored three messages, resolve their @path bindings against the
 // data model, and drop the whole surface when anything is outside the catalog. A catalog supplies a component registry;
 // the frame never draws a component itself, so a new surface adds a registry, not a second renderer.
-import type { ReactNode } from "react";
+import { createContext, Fragment, useContext, useMemo, type ReactNode } from "react";
+import { viewRenderer } from "@pivot/extension-api/render";
 import type { SurfaceComponent, SurfaceMessages, SurfacePath, SurfaceUnreadable, SurfaceValue } from "../state/types.ts";
 
 // The caps the core enforces on one stored surface, copied because the page bundles no core code: any surface over one
 // is tampered or older data. `report-catalog.test.ts` fails when these drift from the core's `SURFACE_LIMITS`.
 export const SURFACE_LIMITS = { bytes: 64 * 1024, components: 128, depth: 8, dataNodes: 2_000 } as const;
+
+const tones = {
+  ok: "bg-ok/10 text-ok", fail: "bg-error/10 text-error", attention: "bg-warn/15 text-warn",
+  consequence: "bg-error text-paper", work: "bg-brand/10 text-brand", ownership: "bg-brand text-on-brand", context: "bg-soft text-ink",
+};
+
+/** Render validated semantic views as React elements in declared order. */
+export function reactViews(catalogs: unknown) {
+  return viewRenderer<ReactNode>(catalogs, ({ role, level }, content, id) => {
+    const body = role === "list" && Array.isArray(content)
+      ? <ul>{content.map((item, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: ordered children in a fixed snapshot.
+        <li key={index}>{item}</li>
+      ))}</ul> : content;
+    if (!level) return <Fragment key={id}>{body}</Fragment>;
+    return <strong key={id} data-level={level} className={`rounded-sm px-1.5 py-0.5 text-[0.9em] ${tones[level]}`}>
+      <span className="sr-only">{{ ok: "성공", fail: "실패", attention: "주의", consequence: "영향", work: "작업", ownership: "소유", context: "맥락" }[level]} </span>{body}
+    </strong>;
+  });
+}
+
+/** Suspend prose markers inside links. */
+export const ProseViews = createContext<ReturnType<typeof reactViews> | undefined>(undefined);
+
+/** Keep a catalog snapshot for the conversation. */
+export function LiveViews({ catalogs, children }: { catalogs: unknown; children?: ReactNode }) {
+  const views = useMemo(() => reactViews(catalogs), [catalogs]);
+  return <ProseViews.Provider value={views}>{children}</ProseViews.Provider>;
+}
+
+/** Read only a plain Markdown text token. */
+export function ProseText({ text }: { text: string }) {
+  return useContext(ProseViews)?.prose(text) ?? text;
+}
 
 export interface Surface {
   readonly data: SurfaceValue;

@@ -6,6 +6,7 @@ import { createContext, useContext, Fragment, memo, useEffect, useMemo, useRef, 
 import { Marked, type Token, type Tokens } from "marked";
 import cjkFriendly from "marked-cjk-friendly";
 import { highlight as sugarHighlight, type LanguageName } from "sugar-high";
+import { ProseText, ProseViews } from "./surface.tsx";
 import { PeleDiagram } from "./pele.tsx";
 import type { TicketFile } from "../state/types.ts";
 
@@ -231,7 +232,7 @@ function blockOf(token: Token): ReactNode {
       return <p>{inlinesOf((token as Tokens.Paragraph).tokens)}</p>;
     case "text": {
       const text = token as Tokens.Text;
-      return text.tokens === undefined ? text.text : inlinesOf(text.tokens);
+      return text.tokens === undefined ? (text.text.includes("{{") ? <ProseText text={text.text} /> : text.text) : inlinesOf(text.tokens);
     }
     case "list": {
       const list = token as Tokens.List;
@@ -447,7 +448,7 @@ function inlineOf(token: Token, images: boolean): ReactNode {
   switch (token.type) {
     case "text": {
       const text = token as Tokens.Text;
-      return text.tokens === undefined ? text.text : inlinesOf(text.tokens, images);
+      return text.tokens === undefined ? (text.text.includes("{{") ? <ProseText text={text.text} /> : text.text) : inlinesOf(text.tokens, images);
     }
     case "escape":
       return (token as Tokens.Escape).text;
@@ -463,13 +464,13 @@ function inlineOf(token: Token, images: boolean): ReactNode {
       return <br />;
     case "link": {
       const link = token as Tokens.Link;
-      return SAFE_LINK.test(link.href) ? (
+      return <ProseViews.Provider value={undefined}>{SAFE_LINK.test(link.href) ? (
         <a href={link.href} target="_blank" rel="noopener noreferrer">
           {inlinesOf(link.tokens, images)}
         </a>
       ) : (
         inlinesOf(link.tokens, images)
-      );
+      )}</ProseViews.Provider>;
     }
     case "image": {
       const image = token as Tokens.Image;

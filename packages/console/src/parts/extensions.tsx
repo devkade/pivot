@@ -24,7 +24,7 @@ interface Entry {
   readonly scope?: string;
   readonly scopes: readonly string[];
   readonly builtin: boolean;
-  readonly setup?: "messenger" | "notify" | "notifications";
+  readonly setup?: "messenger" | "notify" | "notifications" | "empty";
   readonly preferences?: Preferences;
   readonly channels?: readonly string[];
 }

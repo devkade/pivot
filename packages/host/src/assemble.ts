@@ -301,6 +301,11 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     if (config.server) {
       server = await startHostServer({
         ...config.server,
+        access: () => {
+          const access = config.server?.access?.() ?? { state: "off" };
+          const catalogs = [...(installed.views?.values() ?? [])].flatMap(view => view.catalogs);
+          return catalogs.length ? { ...access, catalogs } : access;
+        },
         ...(config.panels && { contributions: createContributions(config.panels.sources, config.panels.directory, readPanel, () => generation) }),
         core: () => current?.core,
         models: modelsOf,

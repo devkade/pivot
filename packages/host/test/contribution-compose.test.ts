@@ -4,6 +4,8 @@ import { defineExtension } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { obj } from "@earendil-works/pi-schema";
 import { entryId, type ExtensionAPIs, type ExtensionContracts, type ViewAPI, type WebhookAPI } from "@pivot/extension-api";
+import { VIEW_LIMITS } from "@pivot/extension-api/render";
+import { BOUNDS } from "../src/server/request-fields.ts";
 import { ReloadNeedsRestart, startPivotHost } from "../src/assemble.ts";
 import { SURFACE_LIMITS as CORE_LIMITS } from "@pivot/core/surface";
 import { composeFromConfig, SURFACE_LIMITS } from "../src/compose.ts";
@@ -15,6 +17,8 @@ import { deferred, fauxModels, say, scripted, send } from "./kit.ts";
 
 test("Host uses Core's surface budget", () => {
   assert.deepEqual(SURFACE_LIMITS, CORE_LIMITS);
+  const { id, text, body } = BOUNDS;
+  assert.deepEqual(VIEW_LIMITS, { ...CORE_LIMITS, id, text, body });
 });
 
 function entry(id: string, apis: ExtensionAPIs, contracts: ExtensionContracts = {}): LoadedEntry {

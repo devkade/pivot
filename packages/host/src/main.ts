@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
 import { imageLimits } from "@earendil-works/pi-durable/tools";
 import { preparePivotHost, ReloadNeedsRestart, ReloadRecoveryFailed, type PivotHost } from "./assemble.ts";
-import { agentBundles, BUNDLED_ENTRIES, type AgentBundles } from "./agent-entries.ts";
+import { agentBundles, bundledViewGrants, type AgentBundles } from "./agent-entries.ts";
 import { composeFromConfig, type Composed } from "./compose.ts";
 import { CONFIG_EXIT_CODE, loadPivotConfig, type LoadedConfig } from "./config.ts";
 import { ConfigError } from "./config-error.ts";
@@ -123,14 +123,10 @@ const runInCheckout = (command: string, args: readonly string[]): Promise<{ read
       done({ ok: error === null, output: `${stdout}${stderr}`.trimEnd() }),
     );
   });
-const viewGrants = new Map([
-  ["notifications", { packageName: BUNDLED_ENTRIES.notifications.package, inputKinds: ["notifications"] }],
-  ["update", { packageName: "@pivot/extension-update", inputKinds: ["update"] }],
-]);
 const compose = (from: LoadedConfig): Composed =>
   composeFromConfig({
     config: from,
-    viewGrants,
+    viewGrants: bundledViewGrants(from.entries),
     status: {
       consolePort: () => from.server.enabled ? publicPort ?? prepared.serverPort : undefined,
       async availableUpdate() {

@@ -1,5 +1,6 @@
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { Schema } from "@earendil-works/pi-schema";
+import type { ViewCatalog } from "./browser.ts";
 import type { Clock } from "./clock.ts";
 import type { EntryId } from "./entry.ts";
 import { CONTRACT_VERSIONS, type ExtensionContracts, type ExtensionAPIs } from "./attach-points.ts";
@@ -14,6 +15,8 @@ export interface MessengerRef {
 // The host's services to one extension entry. There is deliberately no accessor for the whole config: an extension sees its own
 // `settings` slice (the argument of `create`) and what is listed here.
 export interface HostServices {
+  /** Read at delivery, once all entries have composed. Only public vocabulary crosses entries. */
+  readonly viewCatalogs?: () => readonly ViewCatalog[];
   // The deployment's instance name (config root `instance`).
   readonly instance: string;
   /** Local console port, when serving, and an applicable update's opaque identity. */

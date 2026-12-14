@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { obj, str } from "@earendil-works/pi-schema";
 import { definePivotExtension, definePivotExtensionDefinition } from "@pivot/extension-api";
-import { agentBundles } from "../src/agent-entries.ts";
+import { agentBundles, bundledViewGrants } from "../src/agent-entries.ts";
 import { composeFromConfig } from "../src/compose.ts";
 import { loadPivotConfig } from "../src/config.ts";
 import { createEntriesPanel, EntryChangeError, type Applied } from "../src/panels/entries-panel.ts";
@@ -78,7 +78,7 @@ test("the panel lists every entry, the host's own included, with the scopes its 
   const byId = new Map(rows.map((row) => [row.id, row]));
   assert.deepEqual(
     rows.map((row) => row.id),
-    ["room", "tool-bash", "tool-read", "tool-write", "tool-edit", "tool-codemode", "skills", "reply-policy", "messenger", "schedule", "watchdog", "notifications"],
+    ["room", "tool-bash", "tool-read", "tool-write", "tool-edit", "tool-codemode", "skills", "reply-policy", "messenger", "schedule", "watchdog", "emphasis", "notifications"],
   );
   assert.deepEqual(byId.get("tool-codemode"), { id: "tool-codemode", package: "@pivot/coding-tools", enabled: true, scope: "both", scopes: ["both", "main", "executor"], builtin: true });
   assert.deepEqual(byId.get("room")?.scopes, [], "a package with no scope setting offers no scope");
@@ -101,11 +101,33 @@ test("every shipped extension resolves from the host and is discoverable without
   }
   const rows = await panel.list();
   assert.deepEqual(new Set(rows.map((row) => row.package)), shipped);
-  assert.deepEqual(rows.filter((row) => !row.enabled).map((row) => row.id), ["messenger", "schedule", "watchdog", "notifications"]);
+  assert.deepEqual(rows.filter((row) => !row.enabled).map((row) => row.id), ["messenger", "schedule", "watchdog", "emphasis", "notifications"]);
   for (const id of ["messenger", "schedule", "watchdog"]) {
     await assert.rejects(panel.set(id, { enabled: true }), EntryChangeError);
   }
   assert.deepEqual(JSON.parse(await readFile(path, "utf8")).extensions, {});
+});
+
+test("the opt-in display entry enables, disables and re-enables both roles without a channel", async () => {
+  const { path, dir } = await setup(JSON.stringify({ ...FILE, extensions: {} }));
+  const load = async (candidate: string) => {
+    const config = await loadPivotConfig({ path: candidate });
+    return composeFromConfig({ config, agentDir: dir, viewGrants: bundledViewGrants(config.entries) });
+  };
+  const panel = createEntriesPanel({
+    settings: createSettingsFile({ path, backupDir: join(dir, "backups") }),
+    compose: config => composeFromConfig({ config, agentDir: dir, viewGrants: bundledViewGrants(config.entries) }),
+    validate: async candidate => void await load(candidate),
+    apply: () => "swapping",
+  });
+  for (const enabled of [false, true, false, true]) {
+    await panel.set("emphasis", { enabled });
+    const set = await load(path);
+    assert.equal(set.views.get("emphasis")?.catalogs[0]?.terms.length ?? 0, enabled ? 57 : 0);
+    const bundles = agentBundles(set.agents);
+    for (const bundle of [bundles.main, bundles.executor]) assert.equal(bundle.includes("pivot.emphasis"), enabled);
+  }
+  await assert.rejects(panel.set("emphasis", { scope: "main" }), EntryChangeError);
 });
 
 test("a scope change writes the entry into the file, backs the old file up first and asks for a new process", async () => {
