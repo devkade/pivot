@@ -193,6 +193,7 @@ else
       const {tag,commit} = JSON.parse(readFileSync(join(root, "pivot-release.json")));
       writeFileSync(join(process.env.PIVOT_INSTALL_DIR, ".install-lock/ready"), tag + " " + commit);
       resume();
+      if (process.env.BLOCK_RETENTION) (await import("node:fs")).mkdirSync(join(process.env.PIVOT_INSTALL_DIR, "previous"));
     }' "$working"
   echo 'pivot: open (attempt 1)' >> "$log"
 fi`);
@@ -406,6 +407,17 @@ test("a Console pin survives a newer publication and both readers see the lock o
   assert.equal(readlinkSync(f.current), `releases/${tag}`, readFileSync(log, "utf8"));
   assert.deepEqual(result, read());
   assert.equal(result?.tag, tag);
+});
+
+test("a retention failure leaves the admitted release running", (t) => {
+  const f = fixture(t);
+  installFirst(f);
+  f.publish("v0.11.0");
+  const result = f.pivot(["update"], { BLOCK_RETENTION: "1" });
+  assert.notEqual(result.status, 0);
+  assert.equal(readlinkSync(f.current), "releases/v0.11.0");
+  assert.match(f.serviceCalls().trim(), /bootstrap$/);
+  assert.match(result.stderr, /retention/);
 });
 
 test("preview is read-only and update keeps the previous release; an explicit lightweight tag also works", (t) => {
