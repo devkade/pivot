@@ -6,11 +6,14 @@
 import { defineTask } from "@earendil-works/pi-durable";
 import { JobDoc, JobIndexDoc, type JobDelivery, type JobState } from "./docs.ts";
 import { deliverJobEnd } from "./deliver.ts";
-import { deleteDroppedFiles, KILLED_BY_TICKET_END, jobEnd, killGroup, readTail, retire } from "./jobs.ts";
+import { deleteDroppedFiles, KILLED_BY_TICKET_END, jobEnd, killGroup, readTail, retire, watching } from "./jobs.ts";
 import type { Runtime } from "./runtime-context.ts";
 
-/** How often the watch phase looks at the process and the clock. */
-const WATCH_INTERVAL_MS = 1_000;
+// A running job's exit file is read this often (#704): the file is one cheap read, and a job's end reaches its Ticket a
+// fraction of a second sooner than a once-a-second look would. The liveness check is a `ps` of its own, so it keeps its
+// own slower cadence.
+const POLL_MS = 200;
+const LIVENESS_INTERVAL_MS = 1_000;
 
 // How long delivery keeps asking a Ticket that has not reached its Executor's start since this open. Past it the record
 // ends with nobody told: a Ticket whose Executor never comes up must not hold one commit a second for ever, and the
@@ -55,7 +58,7 @@ export function createJobTask(runtimeOf: () => Runtime) {
             await rt.commit(() => ({ status: "running", checkpoint: { phase: "deliver" } }), context);
             return;
           }
-          const ended = await jobEnd(record.process);
+          const ended = await jobEnd(record.process, watching(record.process, LIVENESS_INTERVAL_MS, () => rt.now()));
           if (ended !== undefined) {
             await rt.commit(async (tx) => {
               const stored = await tx.doc(JobDoc, id, null);
@@ -70,7 +73,7 @@ export function createJobTask(runtimeOf: () => Runtime) {
             }, context);
             return;
           }
-          await sleep(rt, WATCH_INTERVAL_MS);
+          await sleep(rt, POLL_MS);
         }
       },
 
@@ -117,7 +120,7 @@ export function createJobTask(runtimeOf: () => Runtime) {
             if (outcome === "delivered") delivered = { kind: "ticket", ticketId };
             if (outcome !== "later") break;
             if (rt.now() >= giveUpAt) break;
-            await sleep(rt, WATCH_INTERVAL_MS);
+            await sleep(rt, POLL_MS);
           }
         }
         // Before the terminal commit: a crash between the two reruns this phase, and a repeat finds nothing to delete.

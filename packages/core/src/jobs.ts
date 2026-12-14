@@ -43,7 +43,7 @@ export async function processStartedAt(pid: number): Promise<string | undefined>
 }
 
 /** Whether the recorded process is still the one that was started: same pid and same start time. */
-async function groupAlive(process: JobProcess): Promise<boolean> {
+export async function groupAlive(process: JobProcess): Promise<boolean> {
   return (await processStartedAt(process.pid)) === process.startedAt;
 }
 
@@ -87,7 +87,27 @@ async function readExitCode(path: string): Promise<number | undefined> {
 }
 
 /** The two facts a job's end is decided from. Injected only by tests that force the order they are read in. */
-type EndProbe = { readonly readExit: () => Promise<number | undefined>; readonly alive: () => Promise<boolean> };
+export type EndProbe = { readonly readExit: () => Promise<number | undefined>; readonly alive: () => Promise<boolean> };
+
+/**
+ * The probe a watcher polls with: the exit file is one cheap read, so it is read on every poll, while the liveness check
+ * is a `ps` of its own and runs at most once per `aliveEveryMs` while the process is alive (#704). A process seen gone is
+ * gone: no later poll asks again.
+ */
+export function watching(job: JobProcess, aliveEveryMs: number, now: () => number): EndProbe {
+  let checkedAt: number | undefined;
+  let alive = true;
+  return {
+    readExit: () => readExitCode(job.exit),
+    alive: async () => {
+      if (alive && (checkedAt === undefined || now() - checkedAt >= aliveEveryMs)) {
+        alive = await groupAlive(job);
+        checkedAt = now();
+      }
+      return alive;
+    },
+  };
+}
 
 /** The end of a job that is no longer running, or undefined while it runs. */
 export async function jobEnd(job: JobProcess, probe: EndProbe = { readExit: () => readExitCode(job.exit), alive: () => groupAlive(job) }): Promise<JobState | undefined> {

@@ -1,10 +1,11 @@
-import type { ConversationId, TaskId, Tx } from "@earendil-works/pi-durable";
+import type { ConversationId, SubmissionId, TaskId, Tx } from "@earendil-works/pi-durable";
+import type { ExecutorInput } from "@pivot/extension-api";
 import type { DeliverInput, DeliverResult } from "./api.ts";
 import { MAX_IDS, applyAnswers, applyDelivery, openQuestions } from "./attention.ts";
 import { attachableOf } from "./candidates.ts";
 import { triggerFromState } from "./trigger-state.ts";
 import { CTX } from "./ctx.ts";
-import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc, type TriggerState, threadChannelOf } from "./docs.ts";
+import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc, type DeliveryLedgerEntry, type TriggerState, threadChannelOf } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { executorContextFor } from "./executor-context.ts";
 import { replyMessageId, threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
@@ -103,6 +104,79 @@ async function noticeHandoffFailure(rt: Runtime, ticketId: string, entry: { read
   if (pending) void deliverReceipt(rt, messageId).catch(rt.reportExtension);
 }
 
+const JOB_END_PREFIX = "job:";
+
+/** Whether a ledger key names one job's end (`job-task.ts`), the kind of entry a later job's end can join. */
+const isJobEnd = (key: string): boolean => key.startsWith(JOB_END_PREFIX);
+
+/**
+ * Whether a job's end is still waiting to be delivered to the Executor's conversation: recorded and never handed over yet,
+ * or handed and its Durable submission still queued in the conversation's inbox (not placed in the transcript). A
+ * submission that is placed or answered, an entry from before the `handed` field, and an Executor the core cannot inspect
+ * are read (or may be read) already: never fold them.
+ */
+async function stillWaiting(tx: Tx, entry: DeliveryLedgerEntry): Promise<boolean> {
+  if (entry.handed === false) return true;
+  if (entry.handed !== true || entry.submissionId === undefined) return false;
+  return (await tx.submission(entry.submissionId as SubmissionId))?.status === "queued";
+}
+
+// Recorded before the hand-over, so a job's end arriving meanwhile is not folded into a delivery the Executor may already
+// hold (`stillWaiting`).
+async function markHanded(rt: Runtime, taskId: number, key: string): Promise<void> {
+  await rt.harness.commit(async (tx) => {
+    const entry = (await tx.doc(TicketStateDoc, taskId as TaskId)).deliveries?.find((item) => item.key === key);
+    if (entry !== undefined) entry.handed = true;
+  }, CTX);
+}
+
+type JobBatch = { readonly keys: readonly string[]; readonly text?: string };
+
+/**
+ * The message one job's end is delivered as: the job's own end, then the earlier job ends folded into it (`prev`) whose
+ * submission is still waiting for the Executor's next boundary, or was withdrawn before it was placed. The walk stops at
+ * the first one the model already has: its submission carried every older entry too, so nothing before it is repeated.
+ * A head whose own key already has a submission is in the conversation and has nothing to deliver. `keys` names every
+ * entry the batch accounts for, so the caller marks all of them driven.
+ */
+async function jobBatchOf(rt: Runtime, ledger: readonly DeliveryLedgerEntry[], head: DeliveryLedgerEntry): Promise<JobBatch> {
+  const chain: DeliveryLedgerEntry[] = [head];
+  for (let prev = head.prev; prev !== undefined; ) {
+    const entry = ledger.find((item) => item.key === prev);
+    if (entry === undefined) break;
+    chain.push(entry);
+    prev = entry.prev;
+  }
+  const keys = chain.map((entry) => entry.key);
+  if (head.submissionId !== undefined && (await rt.harness.submission(head.submissionId as SubmissionId, CTX)) !== undefined) return { keys };
+  const texts: string[] = [head.text];
+  for (const entry of chain.slice(1)) {
+    // Recorded and never handed over. An entry from before the `handed` field cannot say, so it is left out.
+    if (entry.handed === false) {
+      texts.push(entry.text);
+      continue;
+    }
+    // Handed over to an Executor whose conversation the core cannot inspect: it may be reading the text already.
+    if (entry.handed !== true || entry.submissionId === undefined) break;
+    const submission = await rt.harness.submission(entry.submissionId as SubmissionId, CTX);
+    if (submission === undefined) {
+      texts.push(entry.text);
+      continue;
+    }
+    const status = await submission.status(CTX);
+    if (status.status === "queued") {
+      // Still waiting for the Executor's next boundary: take it back, so this one message carries both job ends.
+      if ((await submission.abort(CTX)) !== "aborted") break;
+      texts.push(entry.text);
+      continue;
+    }
+    // `unanswered`: withdrawn before it reached the transcript, so the model never read it. `placed` or `done`: it did.
+    if (status.status !== "unanswered") break;
+    texts.push(entry.text);
+  }
+  return { keys, text: texts.reverse().join("\n\n") };
+}
+
 // Hands every ledger entry of the Ticket's open period to the Executor extension, in order, once per open. The caller holds
 // `rt.lock(ticketId)`. A period whose Assignment has not reached `extension.start` yet is left alone: the start phase (or
 // Recovery) drives the ledger right after `start` returned, so `start` always comes first.
@@ -118,7 +192,7 @@ export async function driveDeliveries(rt: Runtime, ticketId: string, period?: Ta
   const state = await rt.harness.snapshot(TicketStateDoc, open.taskId as TaskId, CTX);
   if (state?.stopping === true || state?.holdsSession === false) return;
   const ledger = state?.deliveries ?? [];
-  const pending = ledger.filter((entry) => !entry.cancelled && !rt.driven.has(`${open.taskId}:${entry.key}`));
+  const pending = ledger.filter((entry) => !entry.cancelled && entry.absorbedInto === undefined && !rt.driven.has(`${open.taskId}:${entry.key}`));
   // A pending entry reaches the Executor from wherever it is, and two paths deliver one: the caller that just recorded it,
   // and Recovery replaying a delivery a crash left. Both come through here, so the place is tried once before any of them,
   // never per caller. The failure line sends the Executor to a `blocked` Report, which keeps the period open and so keeps
@@ -126,13 +200,23 @@ export async function driveDeliveries(rt: Runtime, ticketId: string, period?: Ta
   // asks the host for nothing at all.
   if (pending.length > 0 && open.lane !== null) await placeDelivered(rt, open.input, open.lane as ConversationId);
   for (const entry of pending) {
-    const marker = `${open.taskId}:${entry.key}`;
     const executor = rt.executors.of(open.input);
+    // A job's end carries the earlier job ends folded into it (#704); the ledger keeps one entry per job, and the delivery
+    // marks every entry of the fold driven with its head.
+    const batch = isJobEnd(entry.key) ? await jobBatchOf(rt, ledger, entry) : undefined;
     await rt.telemetry.startSpan({ name: "pivot.deliver.handoff", attributes: { ticketId, taskId: open.taskId } }, async () => {
       try {
         if (!executor) throw new CoreError("unavailable", `deliver: the Executor "${rt.executors.idOf(open.input)}" of this Ticket is not available; the delivery waits until it is back`);
         const lane = (open.lane ?? undefined) as ConversationId | undefined;
-        const content = entry.images?.length ? await executorInput(rt, open.input, entry.text, entry.images, lane) : entry.text;
+        let content: ExecutorInput;
+        if (batch === undefined) {
+          content = entry.images?.length ? await executorInput(rt, open.input, entry.text, entry.images, lane) : entry.text;
+        } else {
+          // Its submission is already in the Executor's conversation, waiting for the next boundary: nothing to hand over.
+          if (batch.text === undefined) return;
+          await markHanded(rt, open.taskId, entry.key);
+          content = batch.text;
+        }
         await executor.extension.deliver(ticketId, content, executorContextFor(rt, open.input, lane), {
           key: entry.key,
           ...(entry.whenBusy === undefined ? {} : { whenBusy: entry.whenBusy }),
@@ -144,7 +228,7 @@ export async function driveDeliveries(rt: Runtime, ticketId: string, period?: Ta
         throw new CoreError("unavailable", "deliver: the Executor extension failed", { cause: error });
       }
     });
-    rt.driven.add(marker);
+    for (const key of batch?.keys ?? [entry.key]) rt.driven.add(`${open.taskId}:${key}`);
   }
 }
 
@@ -152,9 +236,11 @@ export async function driveDeliveries(rt: Runtime, ticketId: string, period?: Ta
  * Hands a job's end to the Executor of the Ticket that owns the job, the way a person's follow-up is handed over: it is
  * recorded in the open period's delivery ledger under the job's key, then driven like any entry, so a restart that cuts the
  * Executor's run short re-drives it with the same key (the built-in Executor's self-check, and its waits, are in memory).
- * The Executor extension's `deliver` joins a run that is still going, else starts the next one. `nobody`: the Ticket
- * ended or is stopping. `later`: its open period has not reached the Executor's `start` since this open (a restart
- * re-drives it), so the caller asks again.
+ * A job's end that arrives while the earlier job's end has not reached the Executor's transcript yet is folded into the
+ * later one's delivery (`jobBatchOf`), so one message and one turn carry every job result (#704). The Executor
+ * extension's `deliver` joins a run that is still going, else starts the next one. `nobody`: the Ticket ended or is
+ * stopping. `later`: its open period has not reached the Executor's `start` since this open (a restart re-drives it), so
+ * the caller asks again.
  */
 export async function deliverJobEnd(rt: Runtime, ticketId: string, text: string, key: string): Promise<"delivered" | "nobody" | "later"> {
   return rt.lock(ticketId, async () => {
@@ -170,7 +256,19 @@ export async function deliverJobEnd(rt: Runtime, ticketId: string, text: string,
       state.deliveries ??= [];
       // The thread of the newest delivery, so a Report the job's end brings goes where the Ticket was last spoken to.
       if (!state.deliveries.some((entry) => entry.key === key)) {
-        state.deliveries.push({ key, threadKey: state.deliveries.at(-1)?.threadKey ?? input.resume?.threadKey ?? input.startThread, text, at: rt.now() });
+        const threadKey = state.deliveries.at(-1)?.threadKey ?? input.resume?.threadKey ?? input.startThread;
+        const now = rt.now();
+        // A job's end that arrives while the earlier job's end still waits for the Executor's next boundary (or was never
+        // handed over) joins that one's delivery: one message, one turn, every job's own result text (#704).
+        const waiting = isJobEnd(key)
+          ? state.deliveries.findLast((entry) => isJobEnd(entry.key) && entry.absorbedInto === undefined && entry.cancelled !== true)
+          : undefined;
+        if (waiting !== undefined && (await stillWaiting(tx, waiting))) {
+          waiting.absorbedInto = key;
+          state.deliveries.push({ key, threadKey, text, at: now, handed: false, prev: waiting.key });
+        } else {
+          state.deliveries.push({ key, threadKey, text, at: now, handed: false });
+        }
       }
       return record.id as number;
     }, CTX);
