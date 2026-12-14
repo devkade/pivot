@@ -342,6 +342,23 @@ test("a moving disk target is checked again without another restart request", as
   assert.equal(h.routed.at(-1), "activate:5203");
 });
 
+test("drain retries are bounded and restore control to the requesting process", async () => {
+  const h = harness({ target: () => "latest", drain: "drain-failed" });
+  h.supervisor.start();
+  const owner = h.children[0]!;
+  owner.open(5201);
+  owner.emit({ type: "swap-requested", reason: "the code on disk changed since this process started" });
+  for (let index = 1; index <= 3; index++) {
+    await h.flush();
+    h.children[index]!.emit({ type: "prepared", listenPort: 5201 + index, version: "latest" });
+  }
+  await h.supervisor.idle();
+  assert.equal(h.gates(), 3);
+  assert.equal(owner.sent.filter((message) => message.type === "resume").length, 3);
+  assert.equal(owner.sent.at(-1)?.type, "swap-failed");
+  assert.ok(!owner.sent.some((message) => message.type === "release"));
+});
+
 for (const drain of ["drain-failed", "none"] as const) {
   test(`a failed or expired drain reopens admission without releasing the owner (${drain})`, async () => {
     const h = harness({ drain });
@@ -351,7 +368,8 @@ for (const drain of ["drain-failed", "none"] as const) {
     await h.flush();
     h.children[1]!.prepare(5202);
     await h.flush();
-    h.fire(60_000);
+    assert.ok(!h.routed.slice(2).includes("hold"), "drain does not queue connections");
+    h.fire(5_000);
     await h.supervisor.idle();
     assert.deepEqual(h.children[0]!.sent, [{ type: "drain", id: 2 }, { type: "resume", id: 2 }]);
     assert.deepEqual(h.children[1]!.sent, []);

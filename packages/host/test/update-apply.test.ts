@@ -18,6 +18,7 @@ import { busy } from "../src/update/busy.ts";
 import { fauxModels, say, scripted } from "./kit.ts";
 import { PAGE_FILES } from "../src/console-page.ts";
 import { stageRoot } from "../src/update/journal.ts";
+import { interruptUpdate, readRequest, saveRequest } from "../src/update/request.ts";
 import { checkCandidate, loadCandidate, publishVerified, verifiedPage } from "../src/update/stage.ts";
 import { createUpdatePanel, holdAt, type Runner, type UpdatePanel, type UpdateReply } from "../src/panels/update-apply.ts";
 import { gitIn, type UpdateState } from "../src/panels/update-check.ts";
@@ -42,6 +43,16 @@ function commit(cwd: string, subject: string, files: Readonly<Record<string, str
   git(cwd, "add", "--", ...Object.keys(files));
   git(cwd, "commit", "-qm", subject);
 }
+
+test("child replacement ends an orphaned preparation but preserves the supervisor transfer", async () => {
+  const { root } = world();
+  const request = { requestId: randomUUID(), at: Date.now(), base: "a", target: "b", safe: "a" };
+  for (const stage of ["checking", "waiting", "handover", "verifying"] as const) {
+    await saveRequest(root, { ...request, stage });
+    await interruptUpdate(root, "child");
+    assert.equal((await readRequest(root))?.stage, stage === "checking" || stage === "waiting" ? "failed" : stage);
+  }
+});
 
 for (const cancel of [true, false]) test(`dev approval is pinned through reconnect and ${cancel ? "deferral" : "remote movement"}`, async () => {
   const { root, clone, seed } = world();

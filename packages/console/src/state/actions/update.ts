@@ -37,7 +37,7 @@ async function ask(ctx: Context, body: Record<string, string>): Promise<Asked | 
 export const updateActions = (ctx: Context) => {
   /** Poll the chip's state while a press is still preparing, so the phase a person reads changes without a reload. */
   function follow(prepare: UpdatePrepareInfo | undefined, left = POLL_LIMIT): void {
-    if (prepare?.phase !== "preparing" || left <= 0) return;
+    if ((prepare?.phase !== "preparing" && !prepare?.restart) || left <= 0) return;
     ctx.setTimeout(() => {
       void refreshUpdate(ctx).then(() => follow(ctx.state.update?.prepare, left - 1));
     }, POLL_EVERY_MS);
@@ -47,7 +47,7 @@ export const updateActions = (ctx: Context) => {
     const asked = await ask(ctx, body);
     if (asked === undefined && !body.requestId) return;
     if (asked?.result === "started" && body.action === "release-v1") announce(ctx, "게시된 릴리스 검증 후 서비스를 재시작합니다");
-    else if (asked) announce(ctx, asked.result === "started" && body.requestId ? "업데이트를 시작했습니다. 진행 중인 작업이 끝나면 적용합니다" : asked.result === "current" && asked.detail ? asked.detail : wordsOf(asked));
+    else if (asked) announce(ctx, asked.result === "started" && body.requestId ? "표시된 버전으로 동기화를 시작했습니다" : asked.result === "current" && asked.detail ? asked.detail : wordsOf(asked));
     await refreshUpdate(ctx);
     follow(ctx.state.update?.prepare);
   }

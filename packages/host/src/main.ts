@@ -34,6 +34,7 @@ import { startHotReload, type HotReload } from "./hot-reload.ts";
 import { isSupervisorMessage, PROCESS_START_ENV, processStartOf, type ChildMessage, type ReloadResult } from "./supervisor-protocol.ts";
 import { canonicalJson, createChangeRecorder, recordProcessOpen } from "./process-telemetry.ts";
 import { authorityFromEnv } from "./tailnet.ts";
+import { interruptUpdate } from "./update/request.ts";
 import { stageRoot } from "./update/journal.ts";
 import { busy } from "./update/busy.ts";
 import { installedRelease, runningVersion } from "./panels/update-check.ts";
@@ -203,6 +204,7 @@ const released = (await installedRelease(REPO)) !== undefined;
 const releasePaths = releasePathsOf({ log: join(LOG_DIR, "pivot-update.log") });
 const releaseWatch = released ? createReleaseWatch({ run: runInCheckout, launcher: releasePaths.launcher, root: resolve(REPO) }) : undefined;
 const checkout = canSwap && !released ? process.env.PIVOT_DEV_CHECKOUT : undefined;
+if (checkout && start?.cause === "restart") await interruptUpdate(await stageRoot(UPDATE_HOLD_PATH), "child");
 const updatePanel =
   config.update.check
     ? createUpdatePanel({
@@ -214,11 +216,12 @@ const updatePanel =
         run: runInCheckout,
         hold: updateHold,
         ...(canSwap ? { swap: requestSwap } : {}),
-        busy: async () => {
+        busy: async (mode) => {
           const current = host?.current();
-          if (!checkout || !current) return busy(current?.core);
-          const counts = await current.pendingWork();
-          const names: Record<string, string> = { tickets: "Ticket", jobs: "비동기 작업", compactions: "압축", tasks: "응답·도구", calls: "호출", writes: "저장", sources: "전달" };
+          if (!mode || !checkout || !current) return busy(current?.core);
+          const { calls, writes, sources } = await current.pendingWork();
+          const counts = { calls, writes, sources };
+          const names: Record<string, string> = { calls: "호출", writes: "저장", sources: "전달" };
           return Object.entries(counts).filter(([, n]) => n > 0).map(([key, n]) => `${names[key]} ${n}건`).join(" · ") || undefined;
         },
         ...(releaseWatch === undefined ? {} : { newest: () => releaseWatch.read(), releaseResult: () => releaseResult(STATE_DIR) }),
@@ -440,6 +443,7 @@ const told = new Promise<void>((resolve) => (go = resolve));
 process.on("message", (message: unknown) => {
   if (!isSupervisorMessage(message)) return;
   if (message.type === "go") return go();
+  if (message.type === "swap-failed") return updatePanel?.swapFailed();
   if (message.type === "drain") {
     const { id } = message;
     const controller = new AbortController();
@@ -449,7 +453,7 @@ process.on("message", (message: unknown) => {
     void Promise.all([reloading, reloadingExtensions]).then(async () => {
       if (draining?.controller !== controller || recoverPrevious) return;
       draining.started = true;
-      await current.drain(controller.signal);
+      await current.drain(controller.signal, "handover");
     }).then(() => {
       if (!controller.signal.aborted) send({ type: current === host?.current() ? "drained" : "drain-failed", id });
     }, () => send({ type: "drain-failed", id }));

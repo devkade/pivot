@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -10,6 +10,7 @@ import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { commitScheduleState, createSchedule, fireIdOf } from "@pivot/extension-schedule";
 import { createManualClock, NOTIFY_THREAD } from "@pivot/extension-schedule/testing";
 import { runMigrate } from "../src/migrate.ts";
+import { handoverFiles } from "../src/supervisor-handover.ts";
 import { claimHome } from "../src/storage.ts";
 import { preparePivotHost } from "../src/assemble.ts";
 import { deferred, fauxModels, say, scripted } from "./kit.ts";
@@ -31,7 +32,27 @@ test("a missing PID does not authorize migration while another writer holds the 
   claimHome(bot)();
 });
 
-test("a drain waits for Main and the schedule commit, then the next owner deduplicates the uncommitted slot", { timeout: 15000 }, async (t) => {
+test("the private install survives cancellation and follows the activated recovery tree", async (t) => {
+  const parent = await mkdtemp(join(tmpdir(), "rollback-"));
+  t.after(() => rm(parent, { recursive: true, force: true }));
+  const repo = join(parent, "repo");
+  for (const dir of ["packages", "extensions", "node_modules/.pnpm"]) await mkdir(join(repo, dir), { recursive: true });
+  for (const file of ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "node_modules/.pnpm/lock.yaml"]) await writeFile(join(repo, file), "{}");
+  const files = await handoverFiles(repo, parent, "base", undefined);
+  const initial = files.backup;
+  await writeFile(join(initial, "node_modules", "private"), "saved");
+  const gate = { target: "next", ok: true, output: "" };
+  for (const end of ["cancelled", "active"] as const) {
+    await files.record("preparing", 1, gate);
+    await files.record("draining", 1, gate);
+    await files.record(end, 2, gate);
+    assert.equal(files.backup === initial, end === "cancelled");
+    assert.equal(await readFile(join(files.backup, "node_modules", "private"), "utf8"), "saved");
+  }
+  await files.close();
+});
+
+for (const mode of [undefined, "handover"] as const) test(`${mode ?? "reload"} waits for the schedule commit, then the next owner deduplicates the uncommitted slot`, { timeout: 15000 }, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "handover-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const due = 1765000000000;
@@ -93,28 +114,31 @@ test("a drain waits for Main and the schedule commit, then the next owner dedupl
     const sweep = old.schedule.sweep();
     await Promise.all([committing.promise, main.whenCalls(1)]);
     let drained = false;
-    const drain = old.running.drain(AbortSignal.timeout(5000)).then(() => { drained = true; });
+    const drain = old.running.drain(AbortSignal.timeout(5000), mode).then(() => { drained = true; });
     await assert.rejects(old.running.core.compact({ requestId: "later", conversation: "main" }), { code: "unavailable", retryable: true });
     await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(drained, false);
     finish.resolve();
     assert.equal((await sweep).status, "store-failed");
     await new Promise((resolve) => setTimeout(resolve, 100));
-    assert.equal(drained, false);
-    reply.resolve();
+    if (mode) await drain;
+    assert.equal(drained, mode === "handover");
+    if (!mode) reply.resolve();
     await drain;
   } finally {
     finish.resolve();
+    const closing = old.host.close();
     reply.resolve();
-    await old.host.close();
+    await closing;
   }
   const next = await boot(false);
   try {
+    if (mode) await main.whenCalls(2);
     assert.equal((await next.schedule.sweep()).fired, 1);
     assert.equal((await next.schedule.sweep()).due, 0);
     await next.running.drain(AbortSignal.timeout(5000));
     assert.deepEqual(ids, [fireIdOf("s1", due), fireIdOf("s1", due)]);
-    assert.equal(main.calls.length, 1);
+    assert.equal(main.calls.length, mode ? 2 : 1, "only a cut-off turn restarts, never the duplicate delivery");
   } finally {
     await next.host.close();
   }

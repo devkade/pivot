@@ -6,6 +6,9 @@
 // Between them the supervisor asks the old generation to `release` and waits for `released`, so exactly one generation
 // ever holds pivot.sqlite.
 
+/** Identifies a disk restart whose failure must unlock the requesting panel. */
+export const DISK_RESTART = "the code on disk changed since this process started";
+
 // Child to supervisor.
 export type ChildMessage =
   | { readonly type: "drained" | "drain-failed"; readonly id: number }
@@ -33,6 +36,7 @@ export interface ReloadResult {
 
 // Supervisor to child.
 export type SupervisorMessage =
+  | { readonly type: "swap-failed" }
   | { readonly type: "drain" | "resume"; readonly id: number }
   | { readonly type: "activate" }
   // Load the extension packages' code again and restart the messengers and Watchdogs on it.
@@ -45,7 +49,7 @@ export type SupervisorMessage =
 export function isSupervisorMessage(value: unknown): value is SupervisorMessage {
   const message = value as { type?: unknown; id?: unknown } | null;
   if (typeof message !== "object" || message === null) return false;
-  if (message.type === "go" || message.type === "release" || message.type === "activate") return true;
+  if (message.type === "swap-failed" || message.type === "go" || message.type === "release" || message.type === "activate") return true;
   if (message.type === "reload-extensions" && "source" in message && typeof message.source !== "string") return false;
   return (message.type === "reload-extensions" || message.type === "drain" || message.type === "resume") && typeof message.id === "number";
 }

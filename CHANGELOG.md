@@ -14,6 +14,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - Report links open the body directly, including interim updates. The Console reuses Reports received live and fetches older ones individually without paging through Main.
 - Question Reports now show the Report context as document prose, with a compact answer reminder beside the status and a light accent on short questions. Existing choices still send through chat (`report-answer.e2e.test.ts`).
 
+### Fixed
+
+- Dev sync retries moving checkouts, resumes durable runs across handover and limits how long connections wait. The Console shows one action for the displayed revision.
+
 ## 0.4.4 — 2026-12-14
 
 ### Before updating an installed copy

@@ -13,6 +13,7 @@ interface Activation {
   root: string;
   git: Git;
   live(): string;
+  version?(): string | undefined;
   paused(): boolean;
   exclusive(): Promise<void>;
   checks(repo: string): Promise<{ ok: boolean }>;
@@ -51,10 +52,13 @@ export function activateDev(options: Activation): NonNullable<SupervisorDeps["de
       keep = false;
       const source = await checkCandidate(root, job);
       const paths = (await git("diff", "--name-only", "--no-renames", "-z", base, target)).split("\0").filter(Boolean);
-      const plan = planUpdate({ source: "checkout", paths, active: { installOwed: false }, target: { commit: target } });
+      const liveVersion = options.version?.();
+      const missed = job.restart && liveVersion && liveVersion !== base
+        ? (await git("diff", "--name-only", "--no-renames", "-z", liveVersion, base)).split("\0").filter(Boolean) : [];
+      const plan = planUpdate({ source: "checkout", paths: [...missed, ...paths], active: { installOwed: false }, target: { commit: target } });
       if (plan.blocks.length || (plan.needs.includes("console") && !page)) throw new Error("unsupported plan");
       const isolated = job.install === "isolated";
-      const restart = plan.needs.includes("restart") || plan.needs.includes("deps") || (isolated && !page && !plan.needs.length);
+      const restart = !!job.restart || plan.needs.includes("restart") || plan.needs.includes("deps") || (isolated && !page && !plan.needs.length);
       const extensions = plan.needs.includes("reload");
       if (plan.needs.length && !isolated) throw new Error("candidate installation missing");
       if (isolated && !(await options.checks(source)).ok) throw new Error("candidate checks failed");
@@ -77,6 +81,10 @@ export function activateDev(options: Activation): NonNullable<SupervisorDeps["de
         keep = isolated;
         const result = await run({
           ok: true, output: "", source, target, requestId, ...(api && { api }),
+          async current() {
+            await check();
+            return true;
+          },
           async publish(current, replacing) {
             await checkCandidate(root, job);
             await check();
@@ -96,10 +104,12 @@ export function activateDev(options: Activation): NonNullable<SupervisorDeps["de
         if (base !== target) await options.advance(paths, target);
         await saveRequest(root, { ...request, stage: "complete" });
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.message === "another supervisor watches this checkout") recovery = "다른 supervisor도 이 checkout을 사용 중입니다. 하나만 실행한 뒤 다시 시도하세요";
       const record = await regular(join(root, "handover.json")).then((text) => JSON.parse(text)).catch(() => undefined);
       if (record?.requestId === requestId) {
         if (record.stage === "restored" || record.stage === "cancelled") keep = false;
+        if (record.stage === "cancelled" && record.failure?.includes("drain failed")) recovery = "진행 중인 요청을 마치지 못했습니다. 기존 버전으로 계속 실행합니다";
         if (record.stage === "restored") recovery = "이전 세대 복구 완료";
         if (record.stage === "failed") recovery = "복구 실패 · 수동 확인 필요";
       }

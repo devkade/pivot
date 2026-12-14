@@ -209,7 +209,7 @@ export interface RunningPivot {
   /** Start recovery and sources only after the supervisor has verified the public route. */
   activate(): Promise<void>;
   /** Close admission synchronously, then wait for work already admitted. */
-  drain(signal: AbortSignal): Promise<void>;
+  drain(signal: AbortSignal, mode?: "handover"): Promise<void>;
   /** Read the work that a drain would wait for without closing admission. */
   pendingWork(): Promise<Record<string, number>>;
   resume(): void;
