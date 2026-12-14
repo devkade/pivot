@@ -198,6 +198,7 @@ export function composeFromConfig(input: ComposeInput): Composed {
   const entries = config.entries.filter((entry) => entry.enabled !== false);
   const singletons = new Map<string, string>();
   const views = new Map<string, ViewAPI>();
+  let publishedCatalogs: ViewAPI["catalogs"] = [];
   const catalogOwners = new Map<string, string>();
   const allEntryIds = new Set(entries.map((entry) => entry.entryId));
   const builtEntryIds = new Set<string>();
@@ -206,7 +207,7 @@ export function composeFromConfig(input: ComposeInput): Composed {
   const channels = new Map<string, ChannelAPI>();
 
   const servicesFor = (entry: LoadedEntry): HostServices => ({
-    viewCatalogs: () => structuredClone([...views.values()].flatMap(view => view.catalogs)),
+    viewCatalogs: () => structuredClone(publishedCatalogs),
     ...input.status,
     instance: config.instance,
     timeZone: config.timeZone ?? DEFAULT_TIME_ZONE,
@@ -341,7 +342,8 @@ export function composeFromConfig(input: ComposeInput): Composed {
     throw error;
   }
   const declarations = viewDeclarations(views);
-  if (!viewChecks.catalogs(declarations.flatMap(v => v.catalogs)) || !viewChecks.withinReadLimits(declarations) ||
+  const catalogs = declarations.flatMap(v => v.catalogs);
+  if (!viewChecks.catalogs(catalogs) || !viewChecks.withinReadLimits(declarations) ||
       declarations.flatMap(v => v.panels).length > limits.components || declarations.flatMap(v => v.slots).length > limits.components) {
     throw new ConfigError("invalid", "extensions: combined view declarations exceed the limits");
   }
@@ -358,6 +360,8 @@ export function composeFromConfig(input: ComposeInput): Composed {
   // plain text in Main, exactly as today).
   const homeChannel = homeChannelSetting ?? (channels.size === 1 ? [...channels.keys()][0] : undefined);
 
+  // No entry sees a partial declaration set during create, even when its provider came first.
+  publishedCatalogs = catalogs;
   return {
     extensions,
     executors: executorEntries,
