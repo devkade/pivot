@@ -19,6 +19,7 @@ interface FakeChild extends ChildProcess {
 function harness(
   options: {
     gate?: boolean;
+    fileVersion?: (path: string) => string | undefined;
     lostSpares?: number;
     applied?: SupervisorDeps["applied"];
     target?: () => string;
@@ -55,6 +56,7 @@ function harness(
   };
   const deps: SupervisorDeps = {
     proxy,
+    ...(options.fileVersion && { fileVersion: options.fileVersion }),
     ...(options.handover && { handover: options.handover }),
     ...(options.restartOnlySettingsChanged === undefined ? {} : { restartOnlySettingsChanged: options.restartOnlySettingsChanged }),
     spawn(start) {
@@ -215,6 +217,32 @@ test("a page outside the running API waits for a compatible generation before pu
   await h.supervisor.idle();
   assert.deepEqual(events.slice(6), ["preparing", "publish", "active"]);
   assert.equal(h.children.length, 2);
+});
+
+test("a snapshot event for the same file cannot schedule another swap, but a new edit can", async () => {
+  let version: string | undefined = "first";
+  const h = harness({ fileVersion: () => version });
+  h.supervisor.start();
+  h.children[0]!.open(8001);
+  const notify = async () => {
+    h.supervisor.changed("packages/core/src/runtime.ts");
+    await h.flush();
+    const child = h.children.at(-1)!;
+    child.prepare(8000 + child.id);
+    await h.flush();
+    child.open(8000 + child.id);
+    await h.supervisor.idle();
+  };
+  await notify();
+  await notify();
+  assert.equal(h.gates(), 1);
+  version = "second";
+  await notify();
+  version = undefined;
+  await notify();
+  version = "second";
+  await notify();
+  assert.equal(h.gates(), 4);
 });
 
 test("a late watch event for the already activated revision does not queue a second swap", async () => {
