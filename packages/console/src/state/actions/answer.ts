@@ -75,7 +75,7 @@ async function sendAnswer(ctx: Context, view: View, text: string, mode?: Message
     if (view.kind === "report") {
       const entry = reportEntry(ctx.state, view);
       const remaining = (ticket.questions ?? []).flatMap((item) => item.id && item.id !== question.id && belongsToReport(item, view, entry) ? [item.id] : []);
-      await inboxActions(ctx).answerReport(view, answers, id, remaining);
+      await inboxActions(ctx).answerReport(view, answers, id, remaining, mode);
     } else {
       await answerInterview(ctx, ticket.ticketId, answers, id, mode);
     }

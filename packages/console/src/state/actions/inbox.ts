@@ -3,7 +3,7 @@
 // action and take the answer. A Report row opens that Report as its own document; Main still holds the arrival the core
 // admitted, and the document can open Main on it. v29p's 확인함 handles a Report quietly (`how: "read"`): nobody is told.
 
-import type { InboxMark, InboxMarks, InboxReportRef, View } from "../types.ts";
+import type { InboxMark, InboxMarks, InboxReportRef, MessageChoice, View } from "../types.ts";
 import { answerInterview, type InterviewAnswer } from "./answer-delivery.ts";
 import type { Context } from "./context.ts";
 import { installInbox, installMark, markStamp, message, setError } from "./context.ts";
@@ -149,8 +149,8 @@ export function inboxActions(ctx: Context) {
      * the Executor with no Main turn. `remaining` names the Report's questions this send leaves open: the Report leaves
      * the Inbox quietly only once none are, since reading a question does not answer it.
      */
-    async answerReport(view: ReportView, answers: readonly InterviewAnswer[], clientMessageId: string, remaining: readonly string[]): Promise<void> {
-      await answerInterview(ctx, view.ticketId, answers, clientMessageId);
+    async answerReport(view: ReportView, answers: readonly InterviewAnswer[], clientMessageId: string, remaining: readonly string[], mode?: MessageChoice): Promise<void> {
+      await answerInterview(ctx, view.ticketId, answers, clientMessageId, mode);
       const shown = ticketOf(state, view)?.displayId ?? "Ticket";
       if (remaining.length > 0) {
         announce(ctx, `답변 → ${shown} Executor · 남은 질문 ${remaining.length}개`);
