@@ -1,6 +1,6 @@
 # Milestone 2 — execution nodes
 
-**Proposed architecture.** Keep the built-in Executor as the default. Let a person choose an Executor such as Pi or Claude Code once, then place its work on any eligible computer. Start with one local Pi session. A second computer adds a connection to the same protocol. No listener, remote access or migration is enabled by this document.
+**Proposed architecture.** Keep the built-in Executor as the default. Let a person choose an Executor such as Pi or Claude Code once, then place its work on any eligible computer. Start with one local Pi session. A second computer adds a connection to the same protocol. No deployment listener, remote access or migration is enabled. The [fault lab](#local-fault-lab) exercises a subset in disposable processes.
 
 [Boundaries](#ownership) · [Protocol](#execution-protocol) · [Security](#trust-and-authority) · [Recovery](#recovery-and-capacity) · [Operations](#operations) · [Phases](#delivery-phases) · [Decisions](#decisions-before-enabling-remote-execution)
 
@@ -139,7 +139,31 @@ Core commits each state transition and outgoing intent together. The node record
 | Host swap | Pause admission, commit outstanding writes and release the single writer. New owner reconciles before dispatch. Long-running external work survives independently |
 | Incompatible upgrade | Refuse new assignments on unmatched protocol or required features. Preserve old readers and pin active adapters until drained. Never downgrade permissions or report requirements |
 
-**Proposed starting limits for fault tests.** Heartbeat every 10 seconds, suspect after three missed intervals, execution authority expires after 60 seconds without renewal. Use elapsed time that includes sleep and revalidate before acting after wake. Heartbeats indicate connectivity only. Bound handshake and stop acknowledgement separately. After 10 seconds without stop confirmation show pending and escalate locally. Reconnect with randomized exponential delay capped at 30 seconds. Tune these values against fault tests before setting service levels. Loss of contact cannot prove an earlier process stopped.
+**Deployment limits remain open.** Use elapsed time that includes sleep and revalidate before acting after wake. Heartbeats indicate connectivity only. Bound handshake and stop acknowledgement separately. Escalate locally when stop confirmation times out. Randomize reconnect delays and cap them below the renewal window. Loss of contact cannot prove an earlier process stopped.
+
+### Local fault lab
+
+Run `node scripts/execution-node/run.mjs` from a development checkout on macOS with the workspace installed, Git, OpenSSL supporting `-addext`, and `sandbox-exec` available. The default binds ephemeral loopback ports only. Optional `--tailnet` adds a latency probe on the computer's own private Tailscale address. It requires a running local Tailscale client. It does not exercise another machine or an inter-device route. The script creates short-lived certificates, SQLite files and detached disposable Git worktrees under the checkout's ignored scratch directory. It removes them on normal or handled exit. Remove the specific abandoned fixture and its keys after a forced termination.
+
+The [runner](../../scripts/execution-node/run.mjs) launches two successive Pivot Core processes using the repository harness, a single-Assignment HTTPS node and a sandboxed Pi RPC child. The model responses are scripted offline. Pi executes its real write tool. Core commits a question, closes, reopens the same SQLite database and accepts the answer twice under one Trigger ID. The adapter verifies the returned file digest. The run requires one Assignment and one call per expected write. A loopback TCP relay drops the first response during a tool round. A separate process watches the child so a killed network process cannot leave it waiting indefinitely.
+
+[Lab limits](../../scripts/execution-node/link.ts) use 250 ms heartbeats, suspect after four missed intervals and expire after 6 s. Calibration saw a slowest fresh mutual TLS round trip of 167.3 ms and a Core reopen taking 3.292 s. One second allows several missed probes. A 3 s lease would have expired during that reopen, so the lab doubles it. These accelerated settings replace the original untested 10 s and 60 s experiment proposal. Measure again on distinct machines under load, suspend and packet loss before selecting deployment limits.
+
+Two local runs with these settings gave the following elapsed milliseconds. Detection starts at the injected fault or last successful renewal. Recovery starts at detection except for Core, where both values start after the first process exits.
+
+| Fault | Run A | Run B | Observed outcome |
+| --- | --- | --- | --- |
+| Core reopen, then completion | 3292 / 3462 | 1016 / 1303 | Same Pi session and one Assignment |
+| TCP cut, then replay | 1003 / 11 | 1009 / 9 | Two distinct inputs, no repeated write |
+| Withheld heartbeat, then renewal | 1006 / 7 | 1000 / 16 | Live tool round continues |
+| Lease to confirmed exit, then stale rejection | 6238 / 8 | 6059 / 19 | First file remains, interrupted work stays fenced |
+| Node killed after write, then journal reopened | 43 / 213 | 8 / 195 | One write. Uncertain result requires reconciliation |
+| Unsupported version, then valid heartbeat | 10 / 7 | 6 / 5 | Rejected before launch |
+| Repeated delivery, repeated start | 15 / 8 | 6 / 4 | Cached outcomes, no repeated input |
+
+An uncredentialed client, an unrelated client key and an untrusted server certificate fail the TLS exchange. The lab rejects mismatched assignments and conflicting command keys, checks that a synthetic environment secret is absent, and observes `EPERM` reading the node key and writing a parent path. Its local audit includes refusals, starts, denied writes, deliveries and terminal fences. Treat the audit as local evidence only.
+
+Limits of this slice include one pinned peer, a test-only inbound listener, sequential text input, tiny fixed artifacts and the existing external report contract. A process restart during the gap between a question commit and its claim is still untested. There is no general report outbox, credential rotation, cross-machine migration, end-to-end Supervisor swap or proof against hostile native code. A lost session stops at uncertainty. Do not enable remote execution on this evidence alone.
 
 Bound per-node sessions, per-Ticket queues, outstanding bytes, artifact storage and retry budgets. Reserve room for stop and acknowledgements. Coalesce replaceable progress and throttle file transfers before rejecting new starts. Never drop a decision, answer or final report. When durable space runs out, halt admission and show the cause. Keep a bounded local spool while offline. Require a verified checkpoint before pruning it.
 
