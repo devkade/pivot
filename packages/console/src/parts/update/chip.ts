@@ -288,7 +288,7 @@ export function updateChip(info: UpdateInfo, now: number): UpdateChip {
       apply: info.kind === "release" ? newerRelease && !!info.versions.newest?.pin && !info.releaseBlocked && !info.restartNeeded && state !== "preparing" : canApply,
       restartNow: restartWanted && !restartAsked,
       restartAfterWork: restartWanted && !restartAsked,
-      cancel: pending || restartAsked,
+      cancel: (pending || restartAsked) && info.prepare?.restart?.when !== "now",
     },
   };
 }

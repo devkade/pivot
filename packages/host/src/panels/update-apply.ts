@@ -444,6 +444,7 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
     }
     if (closed) return { result: "refused", detail: "the host is closing" };
     if (action.kind === "cancel") {
+      if (prepare?.restart?.when === "now") return { result: "refused", detail: "이미 supervisor에 재시작을 요청해 취소할 수 없습니다" };
       restartIntent += 1;
       prepare = undefined;
       const old = candidate;
