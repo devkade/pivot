@@ -46,6 +46,9 @@ export function activateDev(options: Activation): NonNullable<SupervisorDeps["de
     let keep = true;
     let recovery = "기존 버전 유지";
     try {
+      // Only receipt of the IPC request transfers ownership away from the child.
+      request = { ...request, claimed: true };
+      await saveRequest(root, request);
       const job = await loadCandidate(root, id, hash);
       const { base, target, page } = job;
       if (job.channel !== "dev" || job.requestId !== requestId || base !== request.base || target !== request.target) throw new Error("approval changed");

@@ -13,6 +13,7 @@ export interface DevRequest {
   readonly at: number;
   readonly stage: "checking" | "installing" | "building" | "waiting" | "handover" | "verifying" | "complete" | "failed" | "canceled";
   readonly safe: string;
+  readonly claimed?: true;
   readonly waiting?: string;
   readonly failure?: { stage: DevRequest["stage"]; recovery: string };
   readonly generation?: number;
@@ -62,7 +63,7 @@ export async function saveRequest(root: string, request: DevRequest) {
 export async function interruptUpdate(root: string, owner: "child" | "supervisor") {
   const request = await readRequest(root);
   if (!request || finished(request)) return;
-  if (owner === "child" && (request.stage === "handover" || request.stage === "verifying")) return;
+  if (owner === "child" && (request.stage === "verifying" || (request.stage === "handover" && request.claimed))) return;
   await saveRequest(root, failed(request, "재시작으로 중단 · 다시 확인하세요"));
 }
 
