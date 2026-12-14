@@ -96,6 +96,7 @@ test("a placed submission records its entry, its run and the link to its admissi
     );
     assert.equal(typeof placed.attributes.entry, "number", "the transcript entry it was placed as");
     assert.equal(typeof placed.attributes.run, "number", "the run that placed it");
+    assert.equal(placed.attributes.joined, false, "a followUp queued behind a run is placed by the next run, not the one that was going");
     assert.equal(typeof placed.attributes["wait.ms"], "number", "queue wait, measured at placement");
     assert.ok((placed.attributes["wait.ms"] as number) >= 0);
     assert.ok(String(placed.attributes.request).startsWith("relay:"), "the submission's request key names the trigger");
