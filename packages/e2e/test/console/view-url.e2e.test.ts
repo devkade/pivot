@@ -63,9 +63,11 @@ test("a pasted Ticket fragment opens that Ticket; an unknown one opens Main once
     await page.evaluate(() => (location.hash = "#/ticket/T2"));
     await page.waitForSelector(T2);
     await page.waitForFunction(() => document.title === "T-2 · Write the notes \u00b7 console-test");
+    const before = await page.evaluate(() => history.length);
     await page.evaluate(() => (location.hash = "#/ticket/nope"));
     await page.waitForFunction(() => location.hash === "#/main");
     assert.equal(await page.title(), "Main \u00b7 console-test");
+    assert.equal(await page.evaluate(() => history.length), before + 1, "normalizing the fragment replaces the typed entry");
     // Another view opened and drawn after the fallback: had the page kept asking for the unknown Ticket, it would have.
     await page.click(".left-tickets");
     await page.click('.sidebar .nav-item:has-text("Fix the build")');
