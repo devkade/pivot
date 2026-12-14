@@ -46,6 +46,11 @@ test("the external selector must match this running installation and cache the a
   assert.equal(releasePathsOf({ env: { PIVOT_LAUNCHER: launcher }, home }).launcher, launcher);
 });
 
+test("a managed release supplies its installation to launcher checks and updates", () => {
+  const options = { env: {}, root: join(dir, "custom/releases/v1.2.3") };
+  assert.equal(Reflect.get(releasePathsOf(options), "installDir"), join(dir, "custom"));
+});
+
 test("the standing error stays visible until the next check", async () => {
   let calls = 0;
   const run = async () => { calls++; return { ok: false, output: "gh: HTTP 502" }; };
