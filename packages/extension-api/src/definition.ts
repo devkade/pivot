@@ -2,7 +2,7 @@ import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { Schema } from "@earendil-works/pi-schema";
 import type { Clock } from "./clock.ts";
 import type { EntryId } from "./entry.ts";
-import type { ExtensionAPIs } from "./attach-points.ts";
+import { CONTRACT_VERSIONS, type ExtensionContracts, type ExtensionAPIs } from "./attach-points.ts";
 import type { ThreadKey } from "./thread.ts";
 
 // What one extension entry may ask of another entry's messenger. Only SDK-typed members, never the extension's own settings.
@@ -62,6 +62,8 @@ export interface CheckResult {
 export interface PivotExtensionDefinition<S = unknown> {
   // A pi-schema schema. The host validates `extensions.<entryId>.settings` against it; the extension owns it.
   readonly settingsSchema: Schema<S>;
+  /** Omission preserves the five original calling conventions. Independent of stored stateVersion. */
+  readonly contracts?: ExtensionContracts;
   /** At most one enabled contributor may own this name, including aliases. */
   readonly singleton?: string;
   /** Change with the persisted store format. A different version requires a fresh process. */
@@ -85,6 +87,18 @@ export function definePivotExtensionDefinition<S>(definition: PivotExtensionDefi
   }
   if (candidate.check !== undefined && typeof candidate.check !== "function") {
     throw new TypeError("Pivot extension definition check must be a function");
+  }
+  const { contracts } = definition;
+  if (contracts !== undefined) {
+    if (contracts === null || typeof contracts !== "object" || Array.isArray(contracts) ||
+        ![Object.prototype, null].includes(Object.getPrototypeOf(contracts))) {
+      throw new TypeError("Pivot extension contracts must be a version map");
+    }
+    for (const key of Reflect.ownKeys(contracts)) {
+      if (!Object.hasOwn(CONTRACT_VERSIONS, key) || contracts[key as keyof ExtensionContracts] !== CONTRACT_VERSIONS[key as keyof ExtensionContracts]) {
+        throw new TypeError("Unsupported Pivot extension contract or version");
+      }
+    }
   }
   return definition;
 }

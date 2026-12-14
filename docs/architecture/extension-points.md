@@ -82,6 +82,50 @@ Activity v1 is a live feed of committed facts. Unknown versions and kinds are ig
 
 To verify, register a browser, close the tab, and have a Ticket ask a question. Open its banner, answer and open the ready banner to check the Report. Confirm one per enabled destination, no repeats after a host reopen, and no new deliveries after disabling. Check Health if a send fails. Verify on a physical phone separately from a desktop viewport check.
 
+## Live contributions (experimental)
+
+Core defines these contracts in `@pivot/extension-api`. This stage provides declarations and pure checks only.
+Host, Core and Console do not activate contributions yet. The existing `ATTACH_POINTS` still drives configuration
+and implicit selection. No entry gains a tool, role, route, listener or permission by declaring a version.
+
+`PivotExtensionDefinition.contracts` can name `trigger/1`, `channel/1`, `webhook/1`, `executor/1` and `agent/1`
+under the matching point keys. Omission preserves their current calls, limits and payloads. Judges and watchdog
+stay outside selection. A `create` result with `view` requires `contracts: { view: "view/1" }` and Host approval.
+Only `view` joins the original five when Host supports it. The four other live message versions below negotiate
+independently and never belong in `provides`. The definition helper throws `TypeError` on unknown declarations.
+
+Composition must intersect enabled entries, explicit selections, declared versions, implementations, roles and
+Host permissions. Reject unknown required versions, missing implementations, duplicates and broken references
+before publication with `ConfigError("invalid", …)`. Identify the key and conflicting entries without settings.
+Check singleton and judge ownership, role/kind/name, complete webhook paths, global catalog IDs and the keys
+below across the assembled set. Load order never decides a winner. Disabled entries retain setup guidance only.
+
+| Boundary | Meaning and ownership | Rejection or fallback |
+| --- | --- | --- |
+| `view/1` | `ViewAPI` declares catalogs and optional panels and slots. A `SemanticView` names a catalog, one root and ordered children or leaf text. A term has a unique local key, role and optional level. | Reserve all `SURFACE_CATALOGS` IDs, including board. Never fetch IDs. Unknown fields, terms, roles, levels, missing references, cycles, shared or unreachable nodes invalidate the whole tree. Use trusted fallback text or the original message and report the reason in Health. |
+| `panel/1` | One key per entry. Host selects a permitted `inputKind`, copies public scalar facts and pins them and the synchronous projection for the read. It supplies entry, key and revision and checks the result and every proposed target. | Unknown panel keys get 404. Invalid reads use a trusted summary or built-in view, with no actions. A failed policy cannot authorize a fallback action. |
+| `settings/1` | Host projects unique, explicitly editable schema fields, values and application state. Use stored references for secrets. Unsupported fields need setup guidance. | Reject stale revisions, unknown fields, invalid types, ranges or choices. Preserve private settings, check scope and references, validate the complete candidate before saving. Missing required values can appear during setup. |
+| `intent/1` | Only Host binds `(entry,id)` to a handler and issues `targetRef` for one person, action, target and generation. A proposal carries no approval. | Reject duplicate handlers at composition. Reject unknown, stale, oversized or unauthorized requests before execution. Recheck authentication, Origin, consent and operation-specific rules. Reuse prior status for identical person/request ID retries, reject changed content and reconcile uncertain outcomes before retry. |
+| `slot/1` | Each entry references its own panel. Status claims are unique by `(slot,entry,key)`. One settings claim per entry. Console owns placement and accessibility. | Reject duplicate or dangling claims. Without a compatible reviewed bundle, retain built-in status and setup. Never load code from a supplied URL. |
+
+Use `isViewAPI` for one server declaration. Import `contributionChecks` from `@pivot/extension-api/browser` for
+plain JSON on either side. Pass trusted `SURFACE_LIMITS` and `BOUNDS.id/text/body` from the caller. Apply the
+limits again after combining contributions. A read allows 64 KiB of UTF-8 JSON, 128 components per list
+(and 128 terms across catalogs), depth 8 counting the root and 2,000 JSON values including containers.
+IDs allow 200 characters, text 100,000 and request bodies 104,096 bytes. Enforce raw request size before parsing.
+Reject excess without truncation. Check catalogs before views and panels, and pass a validated current panel or
+settings snapshot to the corresponding write guard. These checks cover shape and references. Host owns authority.
+A projection receives no service object, database, Runtime, command runner or router. In-process JS still requires review.
+
+Pin a compatible snapshot per call through completion. Drain listeners and outstanding work before disposal or
+incompatible replacement. Keep the previous generation on candidate failure and publish compatible UI last.
+Live trees, callbacks and references expire with their generation. Keep `stateVersion` and stored A2UI `1.0`
+report and interview documents independent. Stop writes on unreadable stored versions.
+
+Run `node --test packages/extension-api/test/contributions.test.ts` for update candidates, device notification
+status and a hypothetical board queue using the same vocabulary and checks. These fixtures exercise the contract
+before any integration with the running entries.
+
 ## Written for the job, never for its first consumer
 
 Name a contract for the work it carries (a view, a trigger, a channel, a prompt section) and give it the shape several
