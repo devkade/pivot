@@ -15,7 +15,7 @@ export type Stall =
   // The supervisor gave up starting a generation; `diagnostics` is the line it logged.
   | { readonly kind: "failed"; readonly diagnostics: string };
 
-type Route = { readonly kind: "up"; readonly port: number } | { readonly kind: "held" } | Stall;
+type Route = { readonly kind: "up"; readonly port: number } | { readonly kind: "held"; readonly cold?: boolean } | Stall;
 
 // Connections held at once while no generation listens. Past it the oldest held connection is answered "restarting",
 // which is what a page's own retry already handles.
@@ -31,7 +31,7 @@ export interface PortProxy {
   // Copy to this loopback port, and drain whatever is held. Idempotent for the port already live.
   activate(upstreamPort: number): void;
   // Queue new connections: a generation is starting, stopping or handing over.
-  hold(): void;
+  hold(reason?: "crash"): void;
   // Answer held and new connections with this constant until the next `activate`.
   stall(why: Stall): void;
   close(): Promise<void>;
@@ -152,7 +152,7 @@ export async function createPortProxy(options: PortProxyOptions): Promise<PortPr
       if (index < 0) return;
       pending.splice(index, 1);
       if (!socket.destroyed) answer(socket, { kind: "restarting" });
-    }, 3_000).unref();
+    }, route.cold ? 8_000 : 3_000).unref();
     socket.once("close", () => clearTimeout(deadline));
     while (pending.length > maxPending) {
       const oldest = pending.shift();
@@ -199,9 +199,9 @@ export async function createPortProxy(options: PortProxyOptions): Promise<PortPr
       options.log(`pivot-supervisor: the port now answers from 127.0.0.1:${upstreamPort} (${pending.length} held)`);
       drain();
     },
-    hold() {
+    hold(reason) {
       if (route.kind === "held") return;
-      route = { kind: "held" };
+      route = { kind: "held", cold: reason === "crash" };
       options.log("pivot-supervisor: holding connections on the public port");
     },
     stall(why) {

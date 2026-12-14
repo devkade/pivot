@@ -407,12 +407,12 @@ for (const drain of ["drain-failed", "none"] as const) {
     await h.flush();
     h.children[1]!.prepare(5202);
     await h.flush();
-    assert.ok(!h.routed.slice(2).includes("hold"), "drain does not queue connections");
+    assert.deepEqual(h.routed.slice(2), drain === "none" ? ["hold"] : ["hold", "activate:5201"], "stop routing before the old owner seals");
     h.fire(5_000);
     await h.supervisor.idle();
     assert.deepEqual(h.children[0]!.sent, [{ type: "drain", id: 2 }, { type: "resume", id: 2 }]);
     assert.deepEqual(h.children[1]!.sent, []);
-    assert.equal(h.routed.at(-1), "activate:5201");
+    assert.deepEqual(h.routed.slice(2), ["hold", "activate:5201"], "resume routes the queued requests to the original owner");
   });
 }
 
