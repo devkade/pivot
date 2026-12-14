@@ -43,6 +43,8 @@ import { installedRelease, runningVersion } from "./panels/update-check.ts";
 import { createUpdatePanel, holdAt, type UpdateAction } from "./panels/update-apply.ts";
 import { availableUpdateId, createReleaseWatch, launchReleaseUpdate, releasePathsOf, releaseResult } from "./panels/update-release.ts";
 import { eventCounter } from "./event-metrics.ts";
+import { observeStorage, startEventLoopMonitor, type EventLoopMonitor } from "./contention.ts";
+import { activateWithRecord, drainWithRecord } from "./drain-record.ts";
 import { openTelemetry, type HostTelemetry } from "./telemetry.ts";
 
 // The console page: what `pnpm --filter @pivot/console run build` writes (a checkout builds it; a release carries it).
@@ -156,6 +158,8 @@ try {
 // The file as the loader read it above, not a second read that could see a later save.
 const startedRoot = config.root;
 let telemetry: HostTelemetry;
+// Event loop delay and SQLite commit contention, recorded while the host runs (#695).
+let loopMonitor: EventLoopMonitor | undefined;
 
 // Under the supervisor (supervisor.ts) this process has an IPC channel: it reports what it has prepared and when
 // Pivot is open, opens the database when the supervisor says `go`, releases it on `release`, and reloads the
@@ -261,7 +265,7 @@ if (composed.views.has("update") && updatePanel) sources.push(updateSource("upda
 const prepared = await preparePivotHost({
   views: composed.views,
   panels: { sources, directory: join(STATE_DIR, "panel-requests") },
-  openStorage: () => openSqliteStorage(STORAGE_PATH),
+  openStorage: () => openSqliteStorage(STORAGE_PATH).then((storage) => observeStorage(storage, telemetry.context)),
   ...models,
   ...(images && { executorImages: images }),
   get telemetry() { return telemetry.context; },
@@ -377,6 +381,7 @@ async function shutdown(signal: string, onReleased?: () => void): Promise<void> 
   try {
     await (host === undefined ? prepared.close() : host.close());
   } finally {
+    loopMonitor?.stop();
     await telemetry?.close();
     await releasePidFile();
     releaseHome?.();
@@ -465,7 +470,8 @@ process.on("message", (message: unknown) => {
     void Promise.all([reloading, reloadingExtensions]).then(async () => {
       if (draining?.controller !== controller || recoverPrevious) return;
       draining.started = true;
-      await current.drain(controller.signal, "handover");
+      // Recorded in the host's telemetry: what held the drain and how long it took, beside the supervisor's journal.
+      await drainWithRecord(telemetry.context, { drain: id, ...(start === undefined ? {} : { generation: start.generation }) }, current, controller.signal);
     }).then(() => {
       if (!controller.signal.aborted) send({ type: current === host?.current() ? "drained" : "drain-failed", id });
     }, () => send({ type: "drain-failed", id }));
@@ -480,10 +486,13 @@ process.on("message", (message: unknown) => {
     return;
   }
   if (message.type === "activate") {
-    if (!activated && marked && !stopping) void host?.current()?.activate().then(() => {
-      activated = true;
-      send({ type: "activated" });
-    });
+    const activating = host?.current();
+    if (!activated && marked && !stopping && activating) {
+      void activateWithRecord(telemetry.context, { ...(start === undefined ? {} : { generation: start.generation }) }, () => activating.activate()).then(() => {
+        activated = true;
+        send({ type: "activated" });
+      });
+    }
     return;
   }
   if (message.type === "release") {
@@ -514,6 +523,7 @@ try {
 }
 if (stopping) process.exit(0);
 telemetry = await openTelemetry(undefined, config.telemetry.retentionDays);
+loopMonitor = startEventLoopMonitor(telemetry.context);
 const countEvent = eventCounter(telemetry.context.metrics);
 host = await prepared.go(standby || !!resume);
 // What this generation runs on, as fingerprints of what it parsed and applied (never a re-read of the file), with why the
