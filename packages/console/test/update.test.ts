@@ -52,6 +52,13 @@ test("while a view loads the built-in chip keeps this tab's notes and only its s
   assert.match(html, />업데이트<\/button>/);
 });
 
+test("a manual checkout update explains unrecognized paths", () => {
+  const block = JSON.parse('"unknown"');
+  const chip = updateChip(info({ devUpdate: 2, block, behind: 1 }), NOW);
+  assert.match(chip.heading, /경로.*수동/);
+  assert.equal(chip.actions.apply, false);
+});
+
 test("dev offers one disk sync without a stale failure or release label", () => {
   const chip = updateChip(info({ devUpdate: 2, restartNeeded: true,
     request: { requestId: crypto.randomUUID(), safe: "b".repeat(40), target: "c".repeat(40), stage: "failed" },
