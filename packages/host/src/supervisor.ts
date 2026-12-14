@@ -561,6 +561,8 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     if (restart || entry === undefined || !entry.ready) {
       try {
         await swap(restart ? "the core changed" : entry === undefined ? "no process is running" : "the process is not open yet", gate);
+        // If the old API kept serving, rebuild the unpublished page on the next save.
+        if (entry && running === entry && gate.api && plan.needs.includes("console")) deferred = paths;
       } finally {
         await gate.discard?.();
       }
