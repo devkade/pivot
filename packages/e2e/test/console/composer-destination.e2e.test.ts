@@ -44,9 +44,10 @@ test("a working Ticket's chip names where the text goes, and a click moves it an
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, DESKTOP);
   try {
     await page.waitForSelector(`${composer("T1")} .recipient-select`, { state: "attached" });
+    await page.locator(`${composer("T1")} .composer-hints`).filter({ hasText: "queue" }).waitFor();
     const executor = await words(page, "T1");
     assert.deepEqual([executor.chip, executor.disabled, executor.label, executor.note], ["ticket", false, "이 Ticket의 Executor에게", undefined]);
-    assert.match(executor.hint ?? "", /Enter 보내기/);
+    assert.match(executor.hint ?? "", /Enter queue로 보내기/);
     const before = server.sent.length;
     const url = page.url();
     await page.selectOption(`${composer("T1")} .recipient-select`, "main");
@@ -54,7 +55,7 @@ test("a working Ticket's chip names where the text goes, and a click moves it an
     assert.equal(page.url(), url, "selecting never navigates");
     const main = await words(page, "T1");
     assert.deepEqual([main.chip, main.disabled, main.label], ["main", false, "Main에게 (이 Ticket에 대해)"]);
-    assert.match(main.hint ?? "", /Enter 보내기/);
+    assert.match(main.hint ?? "", /Enter queue로 보내기/);
   } finally {
     await context.close();
   }

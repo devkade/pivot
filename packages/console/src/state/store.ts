@@ -7,7 +7,7 @@ import type { LeftLayout } from "./left-layout.ts";
 import type { Paste } from "./pastes.ts";
 import { areaView, firstLayout, layoutView, rightShown, type TabArea, type TabLayout } from "./tab-areas.ts";
 import { MAIN } from "./views.ts";
-import type { Access, Agent, Caret, ConversationState, Echo, HealthRow, InboxMarks, InboxReportRef, OpenPicker, ScrollPosition, Tab, Theme, Ticket, TicketRead, UpdateInfo, View } from "./types.ts";
+import type { Access, Agent, Caret, ConversationState, Echo, HealthRow, InboxMarks, InboxReportRef, MessageMode, OpenPicker, ScrollPosition, Tab, Theme, Ticket, TicketRead, UpdateInfo, View } from "./types.ts";
 import { clampWidth, PANE_DEFAULT } from "./widths.ts";
 
 // A view's identity belongs to every part of the page, so it is re-exported where it always was read from.
@@ -114,6 +114,7 @@ export interface State {
   pasteStorage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   pastes: Map<string, readonly Paste[]>;
   unsavedPastes: Set<string>;
+  inputMode?: MessageMode;
   // GET /api/health: the entries of the last read that worked (`undefined` before one has), whether the latest read
   // failed, and when the entries were read.
   health: { entries: readonly HealthRow[] | undefined; failed: boolean; readAt: number | undefined };
@@ -303,7 +304,7 @@ export function initialState(saved: SavedChoices = {}): State {
  * `echo` (viewKey).
  */
 export type Topic =
-  | "snapshot" | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "access" | "update"
+  | "snapshot" | "view" | "tabs" | "tickets" | "ticket" | "conversation" | "rows" | "connection" | "health" | "input-mode" | "access" | "update"
   | "agent" | "composer" | "sent" | "compose" | "picker" | "settings" | "theme" | "sidebar" | "frame" | "query" | "palette" | "workspace" | "inbox" | "jobs" | "inbox-list" | "inbox-shown" | "inbox-marks" | "report-focus" | "visit" | "sheet" | "picture" | "status" | "main-news" | "echo";
 
 export interface Store {

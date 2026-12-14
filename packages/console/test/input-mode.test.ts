@@ -9,17 +9,9 @@ import { closeLoader, draw, load, only, walk } from "./tree.ts";
 const part = await load<typeof InputModeModule>("parts/input-mode.tsx");
 after(closeLoader);
 
-const ROW = { mode: "queue", source: "settings", path: "/h/bot/config.json", inEffect: true };
+const ROW = { mode: "queue", source: "settings", path: "/h/bot/config.json", inEffect: true } as const;
 
-test("the Input panel reads the mode from /api/input and draws the two choices with the file's name", async () => {
-  const paths: string[] = [];
-  const api = async (path: string) => {
-    paths.push(path);
-    return { input: ROW };
-  };
-  assert.deepEqual(await part.readInputMode(api as never), ROW);
-  assert.deepEqual(paths, ["/api/input"]);
-
+test("the Input panel draws the two choices with the file's name", () => {
   const sent: string[] = [];
   const box = draw(createElement(part.InputModeView, { row: ROW, note: "", error: "", busy: false, send: async (mode: string) => void sent.push(mode) }));
   const select = only(box, "input-mode-select");
@@ -43,11 +35,4 @@ test("steer says where the message lands, and an unapplied choice says so", () =
   assert.match(box.textContent, /다음 도구 호출 경계에서 곧바로 들어가/, "the mode explains when the message is read");
   assert.match(box.textContent, /아직 적용되지 않음/);
   assert.equal(only(box, "input-mode-select").getAttribute("disabled"), undefined);
-});
-
-test("a refused read or write shows the host's reason", async () => {
-  const api = async () => {
-    throw new Error("the settings file's input does not load; fix /h/bot/config.json by hand or run check-config");
-  };
-  await assert.rejects(part.readInputMode(api as never), /check-config/);
 });

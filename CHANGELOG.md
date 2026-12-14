@@ -7,6 +7,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- The Console composer and shortcut list show whether Enter and Option/Alt+Enter send as `steer` or `queue`, and update when the default changes.
 - During a model or compaction retry, the wait reason shows the scheduled start and end in the configured time zone, including after reconnecting.
 - Main’s reply reminders can reload through the `reply-policy` extension. A running turn keeps its original wording.
 - If the release recommendation fails or names an unauthorized version, the Console keeps release details visible and disables Update.

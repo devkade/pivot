@@ -18,7 +18,7 @@ import { Icon } from "./icons.tsx";
 import { PendingDock } from "./pending-dock.tsx";
 import { answeringQuestion, stagedChoice } from "../state/actions/answer.ts";
 import { isOtherModeSendKey } from "./shortcuts.ts";
-import { shortcutKeys } from "../state/shortcuts.ts";
+import { sendLabels, shortcutKeys } from "../state/shortcuts.ts";
 
 const INPUT_MAX_PX = 320;
 const mono = "font-mono text-xs leading-auto";
@@ -243,6 +243,7 @@ function Destination({ view, inputId, input, actions, state, submit }: {
   // The chip, label, hint and placeholder all name one destination. All is several Tickets, so it has no composer.
   const to = destinationOf(state, view);
   const sending = state.sending.has(key);
+  const labels = state.inputMode && sendLabels(state.inputMode);
   const slash = useCommandMenu(view, key, input);
   const chips = view.kind === "report";
   const ticket = ticketOf(state, view);
@@ -454,7 +455,7 @@ function Destination({ view, inputId, input, actions, state, submit }: {
           ))}
         </div>
       )}
-      <div className={cx("composer-foot flex min-w-0 items-center gap-2 phone:gap-1", view.kind === "ticket" && "phone:flex-wrap phone:[&>.agent-bar]:flex-1 phone:[&>.agent-bar]:justify-end phone:[&_.model-toggle]:font-sans phone:[&_.thinking-toggle]:font-sans")}>
+      <div className={cx("composer-foot flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 phone:flex-nowrap phone:gap-1", view.kind === "ticket" && "phone:[&>.agent-bar]:flex-1 phone:[&>.agent-bar]:justify-end phone:[&_.model-toggle]:font-sans phone:[&_.thinking-toggle]:font-sans")}>
         {view.kind === "ticket" || (view.kind === "report" && hasQuestions) ? (
           <label className="composer-recipient relative flex h-(--target) flex-none items-center gap-1 rounded-md bg-[color-mix(in_oklch,var(--brand)_8%,transparent)] px-3 text-xs text-brand [box-shadow:inset_0_0_0_1px_color-mix(in_oklch,var(--brand)_15%,transparent)] focus-within:outline-2 focus-within:outline-offset-[-2px] focus-within:outline-focus">
             <span aria-hidden="true">{recipient === "ticket" ? "Executor" : "Main"}</span>
@@ -478,8 +479,17 @@ function Destination({ view, inputId, input, actions, state, submit }: {
           </label>
         ) : null}
         <AgentBar view={view} agent={state.agents.get(key)} open={state.openPicker?.key === key ? state.openPicker.which : undefined} actions={actions} />
-        <button type="button" className={cx("composer-hints min-w-0 flex-[0_1_auto] truncate text-faint [&:hover]:text-ink", mono, view.kind === "ticket" && "phone:hidden")} title="모든 단축키" onClick={() => actions.setSheetOpen(true)}>
-          {`${slash.escapeStops ? "Esc 중지 \u00b7 " : ""}Enter 보내기 \u00b7 ${shortcutKeys("send-other").join("")} 이번만 반대 \u00b7 Shift+Enter 줄바꿈${view.kind === "report" ? question ? "" : " \u00b7 보내면 이 보고도 처리됩니다" : ""}`}
+        <button type="button" className={cx("composer-hints min-w-0 text-left text-faint phone:ml-auto phone:shrink-0 phone:px-1 phone:font-sans [&:hover]:text-ink", mono)} title="모든 단축키" onClick={() => actions.setSheetOpen(true)}>
+          {slash.escapeStops && <span className="phone:sr-only">Esc 중지 · </span>}
+          <span className="whitespace-nowrap phone:block">Enter {labels?.send}<span className="phone:sr-only">{labels ? "로 보내기" : "보내기"}</span></span>
+          {labels && (
+            <>
+              <span className="phone:sr-only"> · </span>
+              <span className="whitespace-nowrap phone:block">{shortcutKeys("send-other").join("")} {labels["send-other"]}<span className="phone:sr-only">로 보내기</span></span>
+            </>
+          )}
+          <span className="phone:sr-only"> · Shift+Enter 줄바꿈</span>
+          {view.kind === "report" && !question && <span className="phone:sr-only"> · 보내면 이 보고도 처리됩니다</span>}
         </button>
       </div>
       <span className={cx("composer-error wrap-anywhere text-error empty:hidden", mono)}>
@@ -498,7 +508,7 @@ function Destination({ view, inputId, input, actions, state, submit }: {
 export function Composer({ view }: { readonly view: View }) {
   const key = viewKey(view);
   // The label follows the Ticket's status: an ended Ticket's says that sending reopens it.
-  const { state, actions } = useStore(["composer", key], ["agent", key], "picker", "tickets", "view", ...(view.kind === "report" ? [["conversation", viewKey({ kind: "main" })] as const] : []), ...(view.kind === "ticket" ? [["ticket", view.id] as const] : []));
+  const { state, actions } = useStore("input-mode", ["composer", key], ["agent", key], "picker", "tickets", "view", ...(view.kind === "report" ? [["conversation", viewKey({ kind: "main" })] as const] : []), ...(view.kind === "ticket" ? [["ticket", view.id] as const] : []));
   const input = useDraft(view, key, actions, state);
   // Each input has its own id so its label names it however many composers the shell places.
   const inputId = `composer-input-${useId()}`;

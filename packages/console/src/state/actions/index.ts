@@ -4,7 +4,7 @@
 // (`client.ts`). The groups are split by what they touch; `createActions` joins them.
 
 import { MAIN } from "../store.ts";
-import type { View } from "../types.ts";
+import type { MessageMode, View } from "../types.ts";
 import { agentActions } from "./agent.ts";
 import { attachmentActions } from "./attachments.ts";
 import { pasteActions } from "./pastes.ts";
@@ -43,8 +43,33 @@ async function resolve(ctx: Context, view: View): Promise<View> {
   }
 }
 
+/** The saved input setting and, when different, the mode used for delivery. */
+export interface InputRow {
+  readonly mode: MessageMode;
+  readonly runningMode?: MessageMode;
+  readonly path: string;
+  readonly inEffect: boolean;
+}
+
 function serverActions(ctx: Context) {
+  let inputRead = 0;
+  function applyInputMode(row: InputRow) {
+    // A read started before a save must not roll the hints back.
+    inputRead++;
+    const mode = row.runningMode ?? (row.inEffect ? row.mode : undefined);
+    if (mode !== undefined && mode !== ctx.state.inputMode) {
+      ctx.state.inputMode = mode;
+      ctx.store.emit("input-mode");
+    }
+  }
   return {
+    applyInputMode,
+    async readInputMode() {
+      const read = ++inputRead;
+      const { input } = await ctx.client.request<{ input: InputRow }>("/api/input");
+      if (read === inputRead) applyInputMode(input);
+      return input;
+    },
     /** The client's own request, for a part that lists what a host route returns (the panel's Jobs, Models, Extensions). */
     request: ctx.client.request,
     setConnected: (connected: boolean, detail?: string) => setConnected(ctx, connected, detail),

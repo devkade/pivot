@@ -19,6 +19,8 @@ export interface InputRow {
   readonly source: "settings";
   readonly path: string;
   readonly inEffect: boolean;
+  /** The running mode when a saved change has not taken effect. */
+  readonly runningMode?: InputMode;
 }
 
 /** What writing a change took: applied at once, read by the next start, or nothing because it was already so. */
@@ -72,7 +74,7 @@ export function createInputPanel(deps: InputPanelDeps): InputPanel {
   function rowOf(root: RawRoot): InputRow {
     const mode = modeOf(root);
     const running = deps.effective?.()?.inputMode;
-    return { mode, source: "settings", path: file.path, inEffect: running === mode };
+    return { mode, source: "settings", path: file.path, inEffect: running === mode, ...(running && running !== mode ? { runningMode: running } : {}) };
   }
 
   async function change(mode: InputMode): Promise<{ row: InputRow; applied: InputApplied; warning?: string }> {

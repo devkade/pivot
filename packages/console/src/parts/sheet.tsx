@@ -4,12 +4,13 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "../lib/hooks.ts";
+import type { MessageMode } from "../state/types.ts";
 import { filterShortcuts, modKey } from "../state/shortcuts.ts";
 
 const keyClass = "min-w-5 rounded-sm border border-soft border-b-2 bg-page px-1 text-center text-ink";
 
-export function ShortcutList({ query, mac }: { query: string; mac?: boolean }) {
-  const groups = filterShortcuts(query);
+export function ShortcutList({ query, mac, mode }: { query: string; mac?: boolean; mode?: MessageMode | undefined }) {
+  const groups = filterShortcuts(query, mode);
   const mod = modKey(mac);
   return groups.length === 0 ? (
     <div className="shortcuts-empty py-4 text-mute">일치하는 단축키가 없습니다.</div>
@@ -33,7 +34,7 @@ export function ShortcutList({ query, mac }: { query: string; mac?: boolean }) {
 }
 
 export function ShortcutsSheet({ fallbackFocus }: { fallbackFocus: () => HTMLElement | null | undefined }) {
-  const { actions, state } = useStore("sheet");
+  const { actions, state } = useStore("sheet", "input-mode");
   const open = state.sheetOpen;
   const input = useRef<HTMLInputElement>(null);
   const focusBefore = useRef<Element | null>(null);
@@ -82,7 +83,7 @@ export function ShortcutsSheet({ fallbackFocus }: { fallbackFocus: () => HTMLEle
           onInput={(event) => setQuery(event.currentTarget.value)}
         />
         <div className="shortcuts-list grid max-h-[60vh] grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-x-5 overflow-y-auto px-4 pt-1 pb-3">
-          {query !== undefined && <ShortcutList query={query} />}
+          {query !== undefined && <ShortcutList query={query} mode={state.inputMode} />}
         </div>
         <div className="shortcuts-foot border-t border-hair px-4 py-2 text-xs text-mute">
           <kbd className={keyClass}>esc</kbd>{" 닫기"}
