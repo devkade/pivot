@@ -248,7 +248,7 @@ const runtimeSchema = obj({
           minimum: 1,
           maximum: 99,
           description:
-            "Background compaction starts when Main's context reaches this percent of its model's context window, so the setting keeps its meaning when the model changes; set either this or backgroundTokens; applies by automatic swap. A start at or beyond the blocking threshold disables background compaction. Earlier starts respect keepRecentTokens. Default: none, the token count above.",
+            "Background compaction starts when Main's context reaches this percent of its model's context window, so the setting keeps its meaning when the model changes; set either this or backgroundTokens; applies by automatic swap. A start at or beyond the blocking threshold disables background compaction. Earlier starts respect keepRecentTokens. 30 is the value measured for Main (docs/environments.md). Default: none, the token count above.",
         }),
       ),
     }, { description: "Compaction policy for the Main Session only, over the common policy every conversation follows by its model's window. Executor conversations follow the common policy." }),
