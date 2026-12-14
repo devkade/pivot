@@ -3,9 +3,11 @@
 // any moment and the process keeps running; the core then owns it as a background shell job of the calling role (Main,
 // or the Executor's Ticket) and hands its end back as a message.
 //
-// The call lets go after `backgroundSeconds`, or at once when a message lands in the conversation's inbox (a person's
-// message, a Report, another job's end), so nothing waits behind a long command. The command keeps the deadline it
-// started with wherever it runs: the collector below stops its group then, in the foreground or as a job.
+// The call lets go after `backgroundSeconds`, or when a message lands in the conversation's inbox (a person's message, a
+// Report, another job's end), so nothing waits behind a long command. A person's message lets go at once; a Report or a
+// job's end waits out a short grace first, so a command that was about to end finishes in the call and the turn stays
+// whole (#696). The command keeps the deadline it started with wherever it runs: the collector below stops its group
+// then, in the foreground or as a job.
 import { execFileSync, spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync } from "node:fs";
 import { open, rm } from "node:fs/promises";
@@ -14,7 +16,7 @@ import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Context } from "@earendil-works/chord/context";
-import { defineTool, InboxDoc, type ToolExecutionApi, type ToolExecutionResult, type ToolRegistration } from "@earendil-works/pi-durable";
+import { defineTool, InboxDoc, type InboxState, type ToolExecutionApi, type ToolExecutionResult, type ToolRegistration } from "@earendil-works/pi-durable";
 import { num, obj, opt, str } from "@earendil-works/pi-schema";
 import { agentRole } from "@pivot/extension-api";
 import { inSlot, isHeavy } from "./machine-slot.ts";
@@ -121,8 +123,24 @@ const COLLECT_OUTPUT = `
   });
 `;
 
-/** Queued input that lets go of the command at once: a person's message, a Report or a job's end (`followUp`), or a steer. */
+/** Queued input that frees the call: a steer, or a follow-up (a person's message, a Report, another job's end). */
 const FREEING_MODES = new Set(["followUp", "steer"]);
+
+/**
+ * The entries that wait out the grace below instead of freeing the call at once: a Report, and a job's end. Both arrive
+ * as a follow-up with no person in this conversation waiting on Main's answer, so a command near its end finishes in the
+ * call and the next turn opens with everything it needs (#696). A person's own message is never one of these: it frees
+ * the call at once, as before.
+ */
+const GRACE_KINDS = new Set(["pivot.report", "pivot.job"]);
+
+/**
+ * How long such an entry waits for the command to end before the call lets go. Measured on the 62 commands on pivot-dev
+ * that a message detached (#696): what was still to run when the call let go has a median of 1.2 s and a 75th percentile
+ * of 2.1 s. Two seconds ends 44 of them (71 %) inside the call; the next second ends 8 more and makes every Report a
+ * long command holds wait that much longer.
+ */
+export const ARRIVAL_GRACE_MS = 2000;
 
 interface ShellRunnerOptions {
   /** Seconds a command may hold its call; one still running then keeps running as a background job. */
@@ -176,8 +194,8 @@ export function plainBash(plain: ToolRegistration): ToolRegistration {
 export function shellRunner(plain: ToolRegistration, options: ShellRunnerOptions): ToolRegistration {
   const description =
     `Execute a bash command in the current working directory. Returns combined stdout and stderr, the first and last part of it within ${OUTPUT_BYTES / 1024} KiB. ` +
-    `A command still running after ${options.backgroundSeconds} s, or when a message arrives, moves to the background as a job and keeps its timeout; ` +
-    "its result arrives later as a message. Never poll or sleep to wait for it.";
+    `A command still running after ${options.backgroundSeconds} s moves to the background as a job and keeps its timeout; its result arrives later as a message. ` +
+    `A message arriving while it runs moves it to the background at once, except a Report or a job's end, which wait up to ${ARRIVAL_GRACE_MS / 1000} s for the command to end first. Never poll or sleep to wait for it.`;
   return defineTool({
     name: plain.name,
     description,
@@ -231,10 +249,19 @@ async function follow(
 ): Promise<{ readonly released: boolean; readonly result: ToolExecutionResult }> {
   const startedAtMs = api.now();
 
-  let arrived = false;
+  // When a Report or a job's end was first seen in the inbox: the call holds the command until the grace below ends.
+  let arrivedAtMs: number | undefined;
+  // A freeing input that takes no grace, a person's own message first of all: the call lets go at once.
+  let urgent = false;
   const inbox = await api.watchDoc(InboxDoc, api.conversationId, context);
-  const inspect = (value: { readonly items: readonly { readonly mode: string }[] } | undefined): void => {
-    if (value?.items.some((item) => FREEING_MODES.has(item.mode))) arrived = true;
+  const inspect = (value: Readonly<InboxState> | undefined): void => {
+    for (const item of value?.items ?? []) {
+      if (item.mode === "write" || !FREEING_MODES.has(item.mode)) continue;
+      // A plain person's message has no entry (`pi.user`), and no other kind is a Report or a job's end: those let go
+      // at once, as every arrival did before #696.
+      if (!GRACE_KINDS.has(item.entry?.kind ?? "")) urgent = true;
+      else arrivedAtMs ??= api.now();
+    }
   };
   inbox?.start(async (call) => {
     if (call.kind === "value") inspect(call.value);
@@ -243,7 +270,8 @@ async function follow(
 
   const output = streamOutput(job.out, api);
   const aborted = (): boolean => context.abortSignal?.aborted === true;
-  const stop = await poll(job, output.read, aborted, () => arrived, () => api.now() - startedAtMs >= backgroundSeconds * 1000).finally(() => inbox?.stop());
+  const arrivedDue = (): boolean => urgent || (arrivedAtMs !== undefined && api.now() - arrivedAtMs >= ARRIVAL_GRACE_MS);
+  const stop = await poll(job, output.read, aborted, arrivedDue, () => api.now() - startedAtMs >= backgroundSeconds * 1000).finally(() => inbox?.stop());
 
   // The person asked to stop: the process ends with the call, nothing is left running.
   if (stop.kind === "abort") throw new Error("the command was aborted");
@@ -254,7 +282,9 @@ async function follow(
 
   let code = stop.kind === "exit" ? stop.code : undefined;
   if (code === undefined) {
-    const handoff = await handOver(job, { ...how, startedAtMs, backgroundSeconds, arrival: stop.kind === "arrival" }, api, context);
+    // An input is waiting whether the grace ran out or the threshold came first, so the result names the message and
+    // tells the model to answer it.
+    const handoff = await handOver(job, { ...how, startedAtMs, backgroundSeconds, arrival: urgent || arrivedAtMs !== undefined }, api, context);
     if (handoff.taken) return { released: true, result: handoff.result };
     // The core refuses a pid that is gone, so the likeliest refusal is a command that ended after the last poll: its
     // result is right there, and one more read of the output brings it in.
@@ -273,7 +303,7 @@ async function follow(
   return { released: true, result };
 }
 
-async function poll(job: RunningJob, read: () => Promise<void>, aborted: () => boolean, arrived: () => boolean, thresholdReached: () => boolean): Promise<Stop> {
+async function poll(job: RunningJob, read: () => Promise<void>, aborted: () => boolean, arrivalDue: () => boolean, thresholdReached: () => boolean): Promise<Stop> {
   for (;;) {
     await delay(POLL_MS);
     if (aborted()) return { kind: "abort" };
@@ -282,7 +312,7 @@ async function poll(job: RunningJob, read: () => Promise<void>, aborted: () => b
     await read();
     const code = await readExit(job.exit);
     if (code !== undefined) return { kind: "exit", code };
-    if (arrived()) return { kind: "arrival" };
+    if (arrivalDue()) return { kind: "arrival" };
     if (thresholdReached()) return { kind: "threshold" };
   }
 }

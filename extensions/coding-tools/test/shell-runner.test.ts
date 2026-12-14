@@ -21,11 +21,9 @@ import { CORE_EXTENSION_NAMES } from "@pivot/extension-api";
 import { createFakeHostServices } from "@pivot/extension-api/testing";
 import { BACKGROUND_SECONDS, jobsDirOf, pivotExtension } from "../src/index.ts";
 import { MACHINE_SLOT } from "../src/machine-slot.ts";
-import { DEFAULT_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS, shellRunner } from "../src/shell-runner.ts";
+import { ARRIVAL_GRACE_MS, DEFAULT_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS, shellRunner } from "../src/shell-runner.ts";
 
 const ctx = BACKGROUND_CONTEXT;
-// How long a Report or a job's end waits for the command to end before the runner detaches it (#696), in ms.
-const GRACE_MS = 2000;
 // One directory per test run: the runner writes its jobs under $TMPDIR/pivot-<instance>, so a shared name makes two
 // concurrent runs of this file delete each other's files and fail the "leaves no files" check below.
 const INSTANCE = `main-limit-test-${process.pid}`;
@@ -177,6 +175,9 @@ test("the runner's two numbers are its own, and the setting says the new default
   assert.equal(BACKGROUND_SECONDS, 60);
   assert.equal(DEFAULT_TIMEOUT_SECONDS, 300);
   assert.equal(MAX_TIMEOUT_SECONDS, 3600);
+  // The grace #696 waits before detaching a command for a Report or a job's end: measured on Main's 62 commands that a
+  // message detached, 2 s ends 44 of them inside the call.
+  assert.equal(ARRIVAL_GRACE_MS, 2000);
   const schema = pivotExtension.settingsSchema as { properties: Record<string, { description?: string }> };
   assert.match(schema.properties.backgroundSeconds?.description ?? "", /Default 60\./);
   const apis = pivotExtension.create({ tool: "bash" }, createFakeHostServices({ agentHome: "/agent" }));
@@ -249,7 +250,7 @@ test("a person's message queued during the command frees the call at once, in ei
     opened.length = 0;
     const { text, ms } = await runBash({ role, args: { command: "sleep 20" }, backgroundSeconds: 60, queue: [{ atMs: 300 }] });
     // Before the grace a Report waits: a person's message never takes it (#696).
-    assert.ok(ms < GRACE_MS, `${role}: the call let go after ${ms} ms, not after the grace the message arrived in`);
+    assert.ok(ms < ARRIVAL_GRACE_MS, `${role}: the call let go after ${ms} ms, not after the grace the message arrived in`);
     assert.match(text, /A message arrived, so job j1 moved to the background/);
     assert.match(text, /End your turn now and answer the message/, "the result tells the model to stop and take the message");
     assert.equal(opened.length, 1);
@@ -297,7 +298,7 @@ test("a Report arriving during a command that outlasts the grace detaches it whe
     backgroundSeconds: 60,
     queue: [{ atMs: 300, content: "[report ticket T-1] state: ready", entry: { kind: "pivot.report" } }],
   });
-  assert.ok(ms >= GRACE_MS, `the call let go after ${ms} ms, before the grace it had to wait out`);
+  assert.ok(ms >= ARRIVAL_GRACE_MS, `the call let go after ${ms} ms, before the grace it had to wait out`);
   assert.ok(ms < 8000, `the call let go after ${ms} ms, not 30 s`);
   assert.match(text, /A message arrived, so job j1 moved to the background/);
   assert.match(text, /End your turn now and answer the message/);
@@ -317,7 +318,7 @@ test("a person's message cuts a Report's grace short and frees the call at once"
       { atMs: 600, content: "from the person" },
     ],
   });
-  assert.ok(ms < GRACE_MS, `the call let go after ${ms} ms, not when the person's message reached it`);
+  assert.ok(ms < ARRIVAL_GRACE_MS, `the call let go after ${ms} ms, not when the person's message reached it`);
   assert.match(text, /A message arrived, so job j1 moved to the background/);
   assert.equal(opened.length, 1);
   assert.ok(alive(opened[0]!.pid), "the process keeps running");
