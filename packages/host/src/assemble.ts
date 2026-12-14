@@ -5,7 +5,9 @@ import type { CompactionSettings, HarnessOptions, ModelRef, Storage } from "@ear
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { NOOP_TELEMETRY_CONTEXT, type TelemetryContext } from "@earendil-works/pi-telemetry";
 import { createPivotCore, type BuiltinExecutorOptions, type DoneChecks, type ExecutorEntryOptions, type Workspaces, type IdentityResolution, type InputMode, type LiveSettings, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
-import { entryId, type WebhookAPI, type WebhookRequest, type WatchdogFactory } from "@pivot/extension-api";
+import type { Panel } from "@pivot/extension-api/browser";
+import { viewChecks, viewDeclarations, type Composed } from "./compose.ts";
+import { entryId, type PanelSnapshot, type WebhookAPI, type WebhookRequest, type WatchdogFactory } from "@pivot/extension-api";
 import { mountWebhooks } from "./server/webhooks.ts";
 import { startHostServer, type HostServer, type HostServerOptions } from "./server/index.ts";
 import { runPivot, type RunPivotOptions } from "./open-loop.ts";
@@ -20,6 +22,7 @@ export const workDirEnv: NonNullable<HarnessOptions["env"]> = async (target) => 
 };
 
 export interface HostConfig {
+  readonly views?: Composed["views"];
   // Called once per open: the same storage location every time (a reopen after a failed session).
   readonly openStorage: () => Promise<Storage>;
   readonly models: Models | (() => Models);
@@ -100,6 +103,8 @@ export interface PivotHost {
   // Main, the Harness and running Tickets keep going. Throws ReloadNeedsRestart if the new shape needs a restart or
   // if the previous extensions cannot be restored. A failure with a successful rollback rethrows the original error.
   reloadExtensions(next: ExtensionSet, restore?: () => ExtensionSet): Promise<void>;
+  // Only the Host reads facts. Neither this reader nor its authority crosses into the projection.
+  readPanel(entry: string, key: string, read: (entry: string, inputKind: string) => Promise<{ revision: string; facts: PanelSnapshot }>): Promise<Panel | undefined>;
   // Graceful shutdown: closes the core (stops extensions, closes the Harness), then the Chord host.
   close(): Promise<void>;
 }
@@ -118,6 +123,7 @@ export interface PreparedHost {
 
 // What an extension reload installs; the same fields as HostConfig's.
 export interface ExtensionSet {
+  readonly views?: Composed["views"];
   readonly webhooks?: HostServerOptions["webhooks"];
   readonly extensions: readonly NamedFacet[];
   readonly messengers: readonly string[];
@@ -136,6 +142,7 @@ export class ReloadNeedsRestart extends Error {
 function shapeChange(from: ExtensionSet, to: ExtensionSet): string | undefined {
   const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
   if (!same(from.extensions.map((p) => p.name), to.extensions.map((p) => p.name))) return "the extension packages";
+  if (!same(viewDeclarations(from.views ?? new Map()), viewDeclarations(to.views ?? new Map()))) return "the view contracts";
   if (!same(from.messengers, to.messengers)) return "the messengers";
   if (!same(from.executors ?? {}, to.executors ?? {})) return "the executor entries";
   if ((from.watchdogs ?? []).length !== (to.watchdogs ?? []).length) return "the Watchdogs";
@@ -339,6 +346,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
               server?.replaceWebhooks(mountWebhooks(bindRoutes(previous.webhooks)));
               activeRoutes = previous.webhooks;
             }
+            installed = previous;
             return previous;
           }, next);
           if (routes) {
@@ -362,6 +370,20 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
       current: () => current,
       reconfigure: (live) => core.reconfigure(live),
       reloadExtensions,
+      async readPanel(entry, key, read) {
+        const views = installed.views;
+        const panel = views?.get(entry)?.panels?.find(candidate => candidate.key === key);
+        if (closing || !current || !views || !panel) return undefined;
+        const { project, inputKind } = panel;
+        return current.withExtension(async () => {
+          const { revision, facts } = await read(entry, inputKind);
+          const snapshot = Object.freeze({ ...facts });
+          if (!viewChecks.withinReadLimits(snapshot) || Object.values(snapshot).some(value => value !== null && typeof value === "object")) return undefined;
+          const result = project(snapshot);
+          const response = { ...result, version: "panel/1", entry, key, revision };
+          return viewChecks.panel(response, [...views.values()].flatMap(view => view.catalogs)) ? structuredClone(response) : undefined;
+        });
+      },
       close() {
         closing = true;
         closed ??= reloading.then(() => shutdownHost(server, () => current?.close(), done, () => lateClose, () => loaded.close()));

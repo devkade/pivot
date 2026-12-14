@@ -1,7 +1,10 @@
 import { BUILTIN_EXECUTOR_ID, type BuiltinExecutorOptions, type ExecutorEntryOptions, type IdentityResolution } from "@pivot/core";
 import {
   ATTACH_POINTS,
+  CONTRACT_VERSIONS,
   DEFAULT_TIME_ZONE,
+  definePivotExtensionDefinition,
+  isViewAPI,
   entryId,
   systemClock,
   type AgentAPI,
@@ -10,14 +13,21 @@ import {
   type Clock,
   type CompletionJudge,
   type ExecutorAPI,
+  type ExtensionAPIs,
   type HostServices,
   type StartJudge,
   type SurfaceExtension,
+  type SurfaceLimits,
   type TriggerAPI,
+  type ViewAPI,
   type WatchdogFactory,
   type WebhookAPI,
 } from "@pivot/extension-api";
 import { defineAgentFacet, definePivotExtensionFacet } from "@pivot/extension-api/chord";
+import { contributionChecks } from "@pivot/extension-api/browser";
+import { agentBundles } from "./agent-entries.ts";
+import { BOUNDS } from "./server/request-fields.ts";
+import { mountWebhooks, WebhookMountError } from "./server/webhooks.ts";
 import type { LoadedConfig, LoadedEntry } from "./config.ts";
 import { ConfigError } from "./config-error.ts";
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
@@ -25,7 +35,14 @@ import type { BuiltinExecutorConfig } from "./config.ts";
 import type { NamedFacet } from "./registry.ts";
 import { agentHomeOf, executorSkillsDirOf, ticketWorkRoot } from "./paths.ts";
 
+interface ViewGrant {
+  readonly packageName: string;
+  readonly inputKinds: readonly string[];
+}
+
 export interface ComposeInput {
+  // Host policy by entry. Reusing an id for a different package never transfers access to its facts.
+  readonly viewGrants?: ReadonlyMap<string, ViewGrant>;
   readonly status?: Pick<HostServices, "consolePort" | "availableUpdate">;
   readonly config: Pick<LoadedConfig, "instance" | "entries" | "home"> & {
     readonly defaultExecutor?: string;
@@ -67,6 +84,7 @@ export interface Composed {
   readonly webhooks: ReadonlyMap<string, WebhookAPI>;
   readonly executorApis: ReadonlyMap<string, ExecutorAPI>;
   readonly agents: ReadonlyMap<string, AgentAPI>;
+  readonly views: ReadonlyMap<string, ViewAPI>;
   readonly judges: { readonly start?: StartJudge; readonly completion?: CompletionJudge };
   // The entry a new Thread answers through when its own source has none (issue 05): `config.home.channel` if the
   // settings file names one, else the single channel entry, else absent, a report and not a failure.
@@ -112,6 +130,62 @@ function created<T>(entry: LoadedEntry, build: () => T): T {
   }
 }
 
+/** Kept in lockstep with Core by contribution-compose.test.ts. Host cannot import Core's surface internals. */
+export const SURFACE_LIMITS: SurfaceLimits = { bytes: 64 * 1024, components: 128, depth: 8, dataNodes: 2_000 };
+const limits = { ...BOUNDS, ...SURFACE_LIMITS };
+/** Use the same bounds for each declaration, the entire registration set and every projection. */
+export const viewChecks = contributionChecks(limits);
+
+function selectPoints(entry: LoadedEntry, apis: ExtensionAPIs): Set<AttachPoint> {
+  const { contracts } = entry.definition;
+  const invalid = (key: string) => new ConfigError("invalid", `extensions.${entry.entryId}: invalid contribution ${key}`);
+  if (!apis || typeof apis !== "object" || Array.isArray(apis)) throw invalid("create");
+  for (const key of Object.keys(apis)) {
+    if (!Object.hasOwn(CONTRACT_VERSIONS, key) && !["start", "completion", "watchdog"].includes(key)) throw invalid(key);
+  }
+  if (contracts !== undefined) {
+    try {
+      definePivotExtensionDefinition(entry.definition);
+    } catch {
+      throw invalid("contracts");
+    }
+    for (const key of Reflect.ownKeys(contracts)) {
+      if (apis[key as keyof typeof CONTRACT_VERSIONS] == null) throw invalid(String(key));
+    }
+  }
+  if (apis.view !== undefined && contracts?.view !== CONTRACT_VERSIONS.view) throw invalid("view");
+  const selected = new Set<AttachPoint>();
+  for (const point of entry.provides ?? ATTACH_POINTS.filter(point => apis[point] !== undefined)) {
+    if (!ATTACH_POINTS.includes(point) || selected.has(point)) throw invalid(point);
+    if (apis[point] == null) {
+      throw new ConfigError("invalid", `extensions.${entry.entryId}.provides: "${point}" was not returned by ${entry.packageName}`);
+    }
+    selected.add(point);
+  }
+  if (selected.has("trigger") && typeof apis.trigger?.start !== "function") throw invalid("trigger");
+  if (selected.has("channel") && (typeof apis.channel?.send !== "function" || typeof apis.channel.homeThread !== "function")) throw invalid("channel");
+  if (selected.has("executor") && (typeof apis.executor?.start !== "function" || typeof apis.executor.deliver !== "function" || typeof apis.executor.stop !== "function")) throw invalid("executor");
+  return selected;
+}
+
+function admittedView(entry: LoadedEntry, view: ViewAPI, grant: ViewGrant | undefined): ViewAPI {
+  const invalid = new ConfigError("invalid", `extensions.${entry.entryId}: invalid or unauthorized view`);
+  if (grant?.packageName !== entry.packageName || !isViewAPI(view, entryId(entry.entryId), limits)) throw invalid;
+  const panels = (view.panels ?? []).map(({ key, inputKind, project }) => {
+    if (!grant.inputKinds.includes(inputKind)) throw invalid;
+    return { key, inputKind, project };
+  });
+  return { version: view.version, catalogs: structuredClone(view.catalogs), panels, slots: structuredClone(view.slots ?? []) };
+}
+
+/** The data counted against the combined budget and compared on reload, without projection callbacks. */
+export function viewDeclarations(views: ReadonlyMap<string, ViewAPI>) {
+  return [...views].map(([entry, view]) => ({
+    entry, version: view.version, catalogs: view.catalogs, slots: view.slots ?? [],
+    panels: (view.panels ?? []).map(({ key, inputKind }) => ({ key, inputKind })),
+  }));
+}
+
 // Maps each entry to what the core takes: any number of Executors, messengers and Watchdogs. None is required: the core has a
 // built-in Executor, and a Pivot without a messenger answers in the Main conversation.
 //
@@ -122,7 +196,9 @@ export function composeFromConfig(input: ComposeInput): Composed {
   // An entry with `enabled: false` (P11) composes nothing: it is filtered out before any table is built, so it is as
   // absent to every lookup below as a file that never named it.
   const entries = config.entries.filter((entry) => entry.enabled !== false);
-  const singletons = new Set<string>();
+  const singletons = new Map<string, string>();
+  const views = new Map<string, ViewAPI>();
+  const catalogOwners = new Map<string, string>();
   const allEntryIds = new Set(entries.map((entry) => entry.entryId));
   const builtEntryIds = new Set<string>();
   // Built incrementally below, in settings order. `services.messenger` (B12's Watchdog, transitional) only ever
@@ -163,19 +239,26 @@ export function composeFromConfig(input: ComposeInput): Composed {
 
   for (const entry of entries) {
     const { definition } = entry;
+    if (builtEntryIds.has(entry.entryId)) throw new ConfigError("invalid", `extensions.${entry.entryId}: duplicate entry`);
     if (definition.singleton) {
-      if (singletons.has(definition.singleton)) throw new ConfigError("invalid", `extensions.${entry.entryId}: duplicate ${definition.singleton} entry`);
-      singletons.add(definition.singleton);
+      const owner = singletons.get(definition.singleton);
+      if (owner !== undefined) throw new ConfigError("invalid", `extensions.${entry.entryId}: duplicate ${definition.singleton} entry (already extensions.${owner})`);
+      singletons.set(definition.singleton, entry.entryId);
     }
+    const scope = (entry.settings as { scope?: unknown } | null)?.scope;
     const apis = created(entry, () => definition.create(entry.settings, servicesFor(entry)));
     builtEntryIds.add(entry.entryId);
 
-    for (const point of entry.provides ?? []) {
-      if (apis[point] === undefined) {
-        throw new ConfigError("invalid", `extensions.${entry.entryId}.provides: "${point}" was not returned by ${entry.packageName}`);
+    const provided = selectPoints(entry, apis);
+    if (entry.provides === undefined && apis.view !== undefined) {
+      const view = admittedView(entry, apis.view, input.viewGrants?.get(entry.entryId));
+      for (const { id } of view.catalogs) {
+        const owner = catalogOwners.get(id);
+        if (owner !== undefined) throw new ConfigError("invalid", `extensions.${entry.entryId}: catalog ${id} already belongs to extensions.${owner}`);
+        catalogOwners.set(id, entry.entryId);
       }
+      views.set(entry.entryId, view);
     }
-    const provided = new Set<AttachPoint>(entry.provides ?? ATTACH_POINTS.filter((point) => apis[point] !== undefined));
 
     if ((entry.description !== undefined || entry.model !== undefined) && !provided.has("executor")) {
       throw new ConfigError("invalid", `extensions.${entry.entryId}: only an executor entry takes a description or a model`);
@@ -191,6 +274,11 @@ export function composeFromConfig(input: ComposeInput): Composed {
     if (webhook !== undefined) webhooks.set(entry.entryId, webhook);
     if (executor !== undefined) executorApis.set(entry.entryId, executor);
     if (agent !== undefined) {
+      if (agent.kind !== "agent" || !agent.durable?.name || !["main", "executor", "both"].includes(agent.scope) ||
+          ((scope === "main" || scope === "executor") && scope !== agent.scope) ||
+          (agent.subagents?.length && agent.scope !== "executor")) {
+        throw new ConfigError("invalid", `extensions.${entry.entryId}: invalid agent scope`);
+      }
       agents.set(entry.entryId, agent);
       extensions.push({ name: `${facetName(entry)}__agent`, facet: defineAgentFacet(agent.durable) });
     }
@@ -244,6 +332,19 @@ export function composeFromConfig(input: ComposeInput): Composed {
     if (apis.watchdog !== undefined) watchdogs.push(apis.watchdog);
   }
 
+  agentBundles(agents);
+  try {
+    mountWebhooks(webhooks);
+  } catch (error) {
+    if (error instanceof WebhookMountError) throw new ConfigError("invalid", error.message);
+    throw error;
+  }
+  const declarations = viewDeclarations(views);
+  if (!viewChecks.catalogs(declarations.flatMap(v => v.catalogs)) || !viewChecks.withinReadLimits(declarations) ||
+      declarations.flatMap(v => v.panels).length > limits.components || declarations.flatMap(v => v.slots).length > limits.components) {
+    throw new ConfigError("invalid", "extensions: combined view declarations exceed the limits");
+  }
+
   if (config.defaultExecutor !== undefined && config.defaultExecutor !== BUILTIN_EXECUTOR_ID && executorApis.get(config.defaultExecutor) === undefined) {
     throw new ConfigError("invalid", `executors.default: names no executor entry`);
   }
@@ -279,6 +380,7 @@ export function composeFromConfig(input: ComposeInput): Composed {
     webhooks,
     executorApis,
     agents,
+    views,
     judges: {
       ...(startJudge === undefined ? {} : { start: startJudge.judge }),
       ...(completionJudge === undefined ? {} : { completion: completionJudge.judge }),
