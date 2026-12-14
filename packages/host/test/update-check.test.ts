@@ -301,6 +301,13 @@ test("editing the schema of a report body or the settings file is a core change,
   }
 });
 
+test("no file named for a validation schema is ever a database hold, wherever it sits", () => {
+  for (const path of ["packages/core/src/schema.ts", "packages/core/src/report-surface-schema.ts", "packages/host/src/new-schema.ts", "extensions/x/src/settings-schema.ts"]) {
+    const plan = planUpdate({ source: "watcher", paths: [path], active: { installOwed: false }, target: {} });
+    assert.deepEqual(plan.blocks, [], path);
+  }
+});
+
 test("a storage or migration change is still held as a database change", () => {
   for (const path of ["packages/host/src/storage.ts", "packages/host/src/migrate.ts", "packages/host/src/cli/migrate-cli.ts", "packages/core/src/migrate-inbox.ts"]) {
     const plan = planUpdate({ source: "watcher", paths: [path], active: { installOwed: false }, target: {} });
