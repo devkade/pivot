@@ -2,13 +2,15 @@
 // Kept apart so the fake and the contract each import this file and neither imports the other's types.
 import type { ExecutorContext, ExecutorCore } from "../context.ts";
 import type { ExecutorAPI } from "../extension.ts";
-import type { ReportState } from "../report.ts";
+import type { InterviewInput, QuestionContext, ReportState } from "../report.ts";
 
 /** One Report a scripted run sends: its state and text, plus the evidence, question and withdrawals that state takes. */
 export interface ReportDraft {
   readonly state: ReportState;
   readonly text: string;
   readonly evidence?: string;
+  readonly context?: QuestionContext;
+  readonly interview?: InterviewInput;
   readonly question?: string;
   readonly blocking?: boolean;
   readonly withdraw?: readonly string[];

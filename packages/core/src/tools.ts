@@ -26,6 +26,7 @@ import type { createTicketTasks } from "./ticket-task.ts";
 import { formatEntryWindow, formatHealth, formatPage, formatTicket } from "./view-text.ts";
 import { readPrompt } from "./prompt-files.ts";
 import { ENTRY_WINDOW_MAX, readEntryWindow } from "./entries.ts";
+import { questionContextSchema } from "./question-context.ts";
 import { checkInterviewInput, interviewInputSchema } from "./interview-surface.ts";
 import { DONE_WHEN_MAX_CHARS, doneCheckRefusalText } from "./done-check.ts";
 import { checkReportPicture, refuseOldPicturePreviews, refuseOldPictureShape } from "./report-picture.ts";
@@ -350,7 +351,8 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     body: opt(reportBodySchema),
     parts: opt(reportPartsSchema),
     picture: opt(reportPictureSchema),
-    question: opt(str({ description: "One short question for a person. Put context in Report text and body. Work that does not need the answer continues" })),
+    question: opt(str({ description: "One short decision for a person. Supply context separately and summarize it in Report text. Work that does not need the answer continues" })),
+    context: opt(questionContextSchema),
     interview: opt(interviewInputSchema),
     blocking: opt(bool({ description: "With question: nothing more can happen until it is answered (implied by state blocked)" })),
     withdraw: opt(arr(str(), { description: "Ids of your open questions you no longer need answered" })),
@@ -397,6 +399,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(parts === undefined ? {} : { parts }),
           ...(picture === undefined ? {} : { picture }),
           ...(interview === undefined ? {} : { interview }),
+          ...(args.context === undefined ? {} : { context: args.context }),
           ...(args.question === undefined ? {} : { question: args.question }),
           ...(args.blocking === undefined ? {} : { blocking: args.blocking }),
           ...(args.withdraw === undefined ? {} : { withdraw: args.withdraw }),

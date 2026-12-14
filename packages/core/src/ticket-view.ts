@@ -6,6 +6,7 @@ import { CTX } from "./ctx.ts";
 import { ReceiptDoc, TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
 import { openingMessageId, triggerKeyOf } from "./ids.ts";
 import { shortTitle } from "./ticket-names.ts";
+import { questionContextFields } from "./question-context.ts";
 import { readReportPicture } from "./report-picture.ts";
 import type { ReadRuntime } from "./runtime-context.ts";
 import { endedOf, inputOf, isEnded, resultOf, stageOf, type TicketRecord } from "./ticket-lookup.ts";
@@ -98,6 +99,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
             ticketId: input.ticketId,
             state: latest.state as TicketView["latestReport"] extends infer R ? (R extends { state: infer S } ? S : never) : never,
             text: latest.text,
+            ...questionContextFields(latest.context),
             ...(latest.evidence === null ? {} : { evidence: latest.evidence }),
             ...(picture === undefined ? {} : { picture }),
             receivedAt: latest.receivedAt,

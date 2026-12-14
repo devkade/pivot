@@ -12,7 +12,7 @@
 // - A call that cannot be answered rejects with a `CoreError`. `retryable` says whether the same call may be repeated
 //   unchanged; every entry point is safe to repeat (see its idempotency note).
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { BlockEvent, HealthEntry, ImageRef, Report, StoredReportPicture, ReportState, ReportSurface, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
+import type { BlockEvent, HealthEntry, ImageRef, InterviewOption, QuestionContext, Report, StoredReportPicture, ReportState, ReportSurface, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
 import type { AbortCompactionResult, ClearInput, ClearResult, CompactInput, CompactionStatus, CompactResult, ConversationRef } from "./api-conversation.ts";
 import type { InputChoice, InputMode } from "./input-mode.ts";
 
@@ -360,6 +360,8 @@ export type TicketStatus = "working" | "attention" | "blocked" | "idle" | "compl
 
 /** An open question of a Ticket (S5). */
 export interface QuestionView {
+  readonly context?: QuestionContext;
+  readonly options?: readonly Omit<InterviewOption, "preview">[];
   readonly id: string;
   /** The Report carrying its answer surface, even when Main's current page has not loaded that entry. */
   readonly reportSeq?: number;
@@ -709,6 +711,7 @@ export interface ConversationEntry {
   readonly thinkingLevel?: ModelThinkingLevel;
   /** `report` only: what the Executor reported, without the relay lines `text` carries for Main. */
   readonly report?: {
+    readonly context?: QuestionContext;
     readonly state: string;
     readonly text: string;
     readonly evidence?: string;
