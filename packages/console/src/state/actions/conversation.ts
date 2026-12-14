@@ -89,7 +89,7 @@ function awaitPending(ctx: Context, destination: View, input: PendingInput, held
   if (tookWords(conversation, input, held)) return input.onTaken?.();
   conversation.pending = [...(conversation.pending ?? []).filter((each) => each.id !== input.id), input];
   // The final tab can close before placement. Keep its shared stream until placement or withdrawal.
-  if (destination.kind === "ticket" && (input.mode || ctx.follows.has(viewKey(destination)))) {
+  if (destination.kind === "ticket" && ctx.follows.has(viewKey(destination))) {
     const release = followOne(ctx, destination);
     const stop = ctx.store.on("conversation", () => {
       if (conversation.pending?.includes(input)) return;
@@ -175,6 +175,8 @@ async function send(ctx: Context, view: View, text: string, options: { readonly 
   // A Report's own document answers that Report.
   const reply = toExecutor ? undefined : view.kind === "report" ? (reportRef === undefined ? undefined : { ticketId: view.ticketId, report: reportRef }) : state.replyTarget;
   const retryKey = `pivot.deliver.retry.${key}`;
+  // Bridge a tab closing during the POST without opening history for an unwatched send.
+  const release = toExecutor && ctx.follows.has(key) ? followOne(ctx, destination) : undefined;
   try {
     // The retry record names the message as it was sent, pastes and all: the host's idempotency key must not stand for a
     // message that has since changed.
@@ -224,6 +226,7 @@ async function send(ctx: Context, view: View, text: string, options: { readonly 
     announce(ctx, `전송 실패: ${message(error)}`);
     return false;
   } finally {
+    release?.();
     state.sending.delete(key);
     store.emit("composer", key);
     store.emit("conversation", viewKey(destination));
