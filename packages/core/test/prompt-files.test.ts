@@ -44,7 +44,7 @@ const PINNED = {
   // One bullet after the last one carries the person's decisions into the brief and attributes a ready Report's
   // verification to the worker that claimed it, on top of the merged progress Report: Main measures 11,282 characters
   // (10,983 before it, +299). Every earlier line of main.md is left byte for byte.
-  main: "5ae2ba744cadb91a0d5fb9df1ad708cc84b068237000fa67a5557054183f467c",
+  main: "c1cd51e6a7163d0ead888386abbc92ad4118a22127710c3860fb2744a81ab88a",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   // Keep Main-only substantive-note guidance without encouraging routine updates, retaining the original core text and the existing note limits.
@@ -131,7 +131,7 @@ const TOOL_PINS: Record<string, string> = {
   // command's output end so the same run fixes the cause. Appended after 26, so both earlier prefixes still hold; the
   // description measures 6,332 → 6,550 UTF-8 bytes and 998 → 1,039 words.
   // Keep the decision in the messenger summary and give the Console a separate, short ask.
-  report: "ed89a25a49bfd4201270398f9df5196a1e4f5bb9182f4cbe07179b41a6d782ac",
+  report: "ad4320ff97157b349956a58f66bc05b385ebb28d015f09caf906cab9fc28fcc8",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.
