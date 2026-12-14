@@ -94,6 +94,18 @@ describe("schedule_set", () => {
     assert.equal(stored.items[0]!.request, "평일 8시", "the person's own words are kept");
   });
 
+  it("uses one zone for every slot of an edited schedule", async () => {
+    const world = await startEntry();
+    const { id } = await call(world, "schedule_set", { when: "평일 8시", zone: "UTC", brief: "check" });
+    for (const zone of [undefined, ZONE]) {
+      const edit = await call(world, "schedule_set", { id, when: "평일 10시", ...(zone && { zone }) });
+      const stored = (await readScheduleState(world.runtime.store!)).items[0]!;
+      assert.equal(stored.zone, zone ?? "UTC");
+      assert.equal(new Date(stored.nextDueMs).getUTCHours(), zone ? 1 : 10);
+      for (const slot of edit.next as string[]) assert.match(slot, /10:00/);
+    }
+  });
+
   it("refuses a time it cannot read, with the shapes it takes and nothing stored", async () => {
     const world = await startEntry();
     const answer = await call(world, "schedule_set", { when: "매 5분", brief: "look" });
