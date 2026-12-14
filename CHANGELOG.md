@@ -7,6 +7,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- The built-in Executor now shows decisions, comparisons and observed results inline. Question cards show recent work and each option’s trade-offs. Main can forward the original Report and evidence to a messenger without retyping it.
+
 - Executors can include the work completed, the point of decision, evidence, a recommendation and each option’s pros and cons in a versioned question. Pivot keeps this context on open questions and in Report history.
 
 - The Console composer and shortcut list show whether Enter and Option/Alt+Enter send as `steer` or `queue`, and update when the default changes.

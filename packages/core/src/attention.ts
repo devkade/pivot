@@ -62,6 +62,7 @@ export function sameReport(stored: StoredReport | null, input: Report & { readon
     stored.evidence === (input.evidence ?? null) &&
     isDeepStrictEqual(stored.parts ?? null, input.parts ?? null) &&
     isDeepStrictEqual(stored.body ?? null, input.body ?? null) &&
+    isDeepStrictEqual(stored.work, input.work) &&
     isDeepStrictEqual(stored.context ?? null, input.context ?? null) &&
     isDeepStrictEqual(stored.interview ?? null, input.interview ?? null) &&
     isDeepStrictEqual(stored.picture ?? null, input.picture ?? null) &&
@@ -108,6 +109,7 @@ export function applyReport(state: TicketStateValue, input: Report, seq: number,
     }
   }
 
+  if (input.completion && input.state === "ready" && work.open.length) throw invalid("report: answer or explicitly withdraw open questions before ready");
   let changed = withdrawn.length > 0;
   const ending = endingOf(input.state) !== undefined;
   if (ending) {

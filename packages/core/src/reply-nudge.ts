@@ -7,7 +7,7 @@ import { ThreadDoc, TicketThreadsDoc } from "./docs.ts";
 import { threadDocKeyOf } from "./ids.ts";
 import { loopLeftUnanswered } from "./loop-stop.ts";
 import { replyReminder } from "./messages.ts";
-import { REPLY_NUDGE_ENTRY, replyRoute, ticketReplyOf, triggerRefIn } from "./reply-threads.ts";
+import { REPLY_NUDGE_ENTRY, relaysOf, type ReportRelay, replyRoute, ticketReplyOf, triggerRefIn } from "./reply-threads.ts";
 import type { Runtime } from "./runtime-context.ts";
 
 // The reply nudge: a Main run that was asked to answer in a messenger thread, ended with text, and never called `reply`
@@ -31,10 +31,10 @@ import type { Runtime } from "./runtime-context.ts";
 const PAGE = 100;
 const QUIET_REPORT_STATES: ReadonlySet<string> = new Set(["progress", "idle"]);
 
-type ReplyObligation = { thread: string; alternatives: string[] };
+type ReplyObligation = { thread: string; alternatives: string[]; relay?: ReportRelay };
 
-function answered({ alternatives }: ReplyObligation, replied: ReadonlySet<string>): boolean {
-  return alternatives.some((key) => replied.has(key));
+function answered({ alternatives, relay }: ReplyObligation, replied: ReadonlySet<string>, sent: ReadonlySet<string>): boolean {
+  return relay ? sent.has(JSON.stringify([relay.ref, relay.thread])) : alternatives.some((key) => replied.has(key));
 }
 
 function exactReply(thread: string): ReplyObligation {
@@ -72,6 +72,7 @@ function reportAskedIn(text: string, thread: string): boolean {
 // What one run was asked, what it answered with `reply`, and what an earlier nudge in it already asked for.
 async function readRun(api: HookApi, run: RunSummary, context: Context) {
   const reports: ReplyObligation[] = [];
+  const sent = new Set<string>();
   const triggers = new Map<string, { thread: string; asked: boolean }>();
   const created = new Set<string>();
   const openingOwed = new Set<string>();
@@ -100,13 +101,17 @@ async function readRun(api: HookApi, run: RunSummary, context: Context) {
           const thread = route.threads[0];
           const data = entry.data as { replyOwed?: unknown; text?: unknown } | undefined;
           if (ref !== undefined && thread !== undefined) triggers.set(ref, { thread, asked: typeof data?.replyOwed === "boolean" ? data.replyOwed : triggerAskedIn(textOf(message), thread, data?.text) });
-          if (entry.kind === "pivot.report" && thread !== undefined && reportAskedIn(textOf(message), thread)) reports.push({ thread, alternatives: route.threads });
+          const relay = entry.kind === "pivot.report" ? relaysOf(entry)[0] : undefined;
+          if (relay) reports.push({ thread: relay.thread, alternatives: [relay.thread], relay });
+          else if (entry.kind === "pivot.report" && thread !== undefined && reportAskedIn(textOf(message), thread)) reports.push({ thread, alternatives: route.threads });
         }
         if (message.role !== "assistant") continue;
         for (const part of message.content) {
           if (part.type !== "toolCall" || part.name !== "reply") continue;
           const thread = (part.arguments as { threadKey?: unknown } | undefined)?.threadKey;
           if (typeof thread === "string") {
+            const reportRef = (part.arguments as { reportRef?: unknown }).reportRef;
+            if (typeof reportRef === "string") sent.add(JSON.stringify([reportRef, thread]));
             replied.add(thread);
             openingOwed.delete(thread);
           }
@@ -118,8 +123,8 @@ async function readRun(api: HookApi, run: RunSummary, context: Context) {
   // A creation takes only its own Trigger's answer, even if another Trigger used the same channel.
   const owed = [...openingOwed].map(exactReply);
   for (const [ref, { thread, asked }] of triggers) if (asked && !created.has(ref) && !replied.has(thread)) owed.push(exactReply(thread));
-  for (const report of reports) if (!answered(report, replied)) owed.push(report);
-  return { owed, nudged, replied, restrictReply };
+  for (const report of reports) if (!answered(report, replied, sent)) owed.push(report);
+  return { owed, nudged, replied, sent, restrictReply };
 }
 
 function reminder(rt: Runtime, policy: ReplyPolicy | undefined, ending: ReplySummary["ending"], threads: readonly string[]): string | undefined {
@@ -141,9 +146,9 @@ async function settleRun(rt: Runtime, api: HookApi, run: RunSummary, context: Co
   const loop = !answer || textOf(answer).trim() === "";
   if (loop && !(await loopLeftUnanswered(api, run, context))) return;
   if (!loop && !enabled) return;
-  const { owed: obligations, nudged, replied, restrictReply } = await readRun(api, run, context);
+  const { owed: obligations, nudged, replied, sent, restrictReply } = await readRun(api, run, context);
   // Newly owed answers come from this run's inputs and openings, not from the earlier nudge.
-  const lost = [...new Set(nudged.filter((item) => !answered(item, replied)).map(({ thread }) => thread))];
+  const lost = [...new Set(nudged.filter((item) => !answered(item, replied, sent)).map(({ thread }) => thread))];
   if (lost.length > 0) rt.emit({ kind: "answer-not-sent", threadKeys: lost });
   const threadKeys = [...new Set(obligations.map(({ thread }) => thread))];
   const content = reminder(rt, policy, loop ? "loop" : "text", threadKeys);
@@ -152,7 +157,7 @@ async function settleRun(rt: Runtime, api: HookApi, run: RunSummary, context: Co
   await rt.root.submit(
     {
       type: "input",
-      content,
+      content: [content, ...obligations.flatMap(o => o.relay ? [`reportRef=${o.relay.ref} threadKey=${o.thread}`] : [])].join("\n"),
       requestId: `${loop ? "loop-stopped" : "reply-nudge"}:${run.answer}`,
       whenBusy: "followUp",
       onAbort: "keep",

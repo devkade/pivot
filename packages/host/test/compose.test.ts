@@ -112,7 +112,7 @@ describe("composeFromConfig", () => {
   it("derives the built-in Executor's paths from agentDir", () => {
     const { entries, config } = rig();
     const composed = composeFromConfig({ config: config([entries.chat]), agentDir: "/agent" });
-    assert.deepEqual(composed.builtinExecutor, { workRoot: "/agent/tickets", agentHome: "/agent/home", codemode: true, codemodeInlineBudget: 0 });
+    assert.deepEqual(composed.builtinExecutor, { reportContract: "completion/1", workRoot: "/agent/tickets", agentHome: "/agent/home", codemode: true, codemodeInlineBudget: 0 });
   });
 
   it("builds a Watchdog after the messenger it notifies, so the notice thread is the messenger's homeThread", () => {

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { ProgressInput, ProgressResult } from "./api.ts";
 import { CTX } from "./ctx.ts";
 import { TicketStateDoc } from "./docs.ts";
@@ -23,7 +24,7 @@ export async function progress(rt: Runtime, input: ProgressInput): Promise<Progr
     const state = await tx.doc(TicketStateDoc, record.id);
     if (state.stopping === true || state.result !== null) return "ignored";
     const latest = state.latestReport;
-    if (latest?.state === "progress" && latest.question === null && latest.interview === undefined && latest.text === text) return "repeat";
+    if (latest?.state === "progress" && latest.question === null && latest.interview === undefined && latest.text === text && latest.evidence === (input.evidence ?? null) && isDeepStrictEqual(latest.work, input.work)) return "repeat";
     // Keep the stored counter's old name so an open period retains its allowance after an upgrade.
     if ((state.notes ?? 0) >= PROGRESS_CAP) return "capped";
     return record.id;
@@ -31,7 +32,7 @@ export async function progress(rt: Runtime, input: ProgressInput): Promise<Progr
   if (decision === "ignored") return { result: "ignored" };
   if (decision === "capped") return { result: "capped", cap: PROGRESS_CAP };
   if (decision === "repeat") return { result: "repeat" };
-  const relayed = await report(rt, { ticketId: input.ticketId, state: "progress", text });
+  const relayed = await report(rt, { ticketId: input.ticketId, state: "progress", text, ...(input.work ? { work: input.work } : {}), ...(input.evidence ? { evidence: input.evidence } : {}) });
   if (relayed.result !== "accepted") return { result: "ignored" };
   await rt.harness.commit(async (tx) => {
     const state = await tx.doc(TicketStateDoc, decision);
