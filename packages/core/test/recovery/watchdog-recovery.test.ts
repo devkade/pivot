@@ -189,7 +189,9 @@ async function assertWatchdogRecovered(world: WatchdogWorld): Promise<string> {
   assert.ok(findingIds.length >= 1, "the Watchdog raised a finding");
   assert.equal(new Set(findingIds).size, 1, "every raise, across every open, used the same id (a stable id)");
   const findingId = findingIds[0]!;
-  assert.match(findingId, new RegExp(`^stalled:${TICKET_ID}:1:none$`), "the id is built from the Ticket id and the Report time (none: never reported)");
+  // The anchor is the newest thing the Ticket itself did or said: its last Report (`r<at>`), its Executor's newest entry
+  // (`a<at>`, #710), or neither yet (`none`). A Ticket that never reported but has a conversation names its last entry.
+  assert.match(findingId, new RegExp(`^stalled:${TICKET_ID}:1:(?:a\\d+|r\\d+|none)$`), "the id is the Ticket, its Assignment and the newest thing it did or said");
 
   const disposition = await world.pivot.core.read({ kind: "disposition", source: { entry: entryId(WATCH_ENTRY) }, triggerId: findingId });
   assert.equal(disposition?.kind, "main-session", "the core relayed the notice to the Main Session");
