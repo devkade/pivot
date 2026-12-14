@@ -30,6 +30,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - Reconnecting Main refreshes the Ticket list. Following an unknown Ticket link no longer adds an extra browser history entry.
 - Dev sync preloads dependencies in one standby process, retries moving checkouts, resumes durable runs across handover and limits how long connections wait. The Console shows one action for the displayed revision.
 
+- Question Reports now show the Report context as document prose, with a compact answer reminder beside the status and a light accent on short questions. Existing choices still send through chat (`report-answer.e2e.test.ts`).
+
 ## 0.4.4 — 2026-12-14
 
 ### Before updating an installed copy
