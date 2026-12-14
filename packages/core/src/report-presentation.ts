@@ -1,0 +1,121 @@
+// Assemble the accepted Report once for the Console and text-only channels.
+import type { Report, ReportBlock, ReportPicture } from "@pivot/extension-api";
+import { completionBlocks, type ReportHistory } from "./completion.ts";
+import { viewReader } from "./surface-schema.ts";
+import { checkReportBody } from "./report-surface.ts";
+import type { TicketInput } from "./ticket-types.ts";
+
+function pictureText(picture: ReportPicture): string {
+  switch (picture.type) {
+    case "file": return `${picture.kind} · ${picture.path}`;
+    case "pele": return picture.source;
+    case "sequence": return picture.messages.map(m => `${m.from} → ${m.to} · ${m.label}`).join("\n");
+    case "chart": {
+      const labels = [picture.title, picture.xLabel, picture.yLabel].filter(Boolean).join(" · ");
+      const x = picture.xUnit ?? "", y = picture.yUnit ?? "";
+      const rows = picture.variant === "scatter"
+        ? picture.series.map(s => `${s.name} · ${s.points.map(p => `(${p.x}${x}, ${p.y}${y})`).join(", ")}`)
+        : picture.series.map(s => `${s.name} · ${s.values.map((n, i) => `${picture.categories[i]}${x} → ${n}${y}`).join(", ")}`);
+      return [labels, ...rows].filter(Boolean).join("\n");
+    }
+    default: return picture.lines.join("\n");
+  }
+}
+
+function blockText(block: ReportBlock): string {
+  switch (block.kind) {
+    case "markdown": return block.text;
+    case "changed": return [...block.lines, ...block.files].join("\n");
+    case "commands": return block.items.map(i => [i.command, ...i.output].join("\n")).join("\n");
+    case "next": return [block.question, ...block.options.map(o => `${o.label}${o.recommended ? " ★" : ""} · ${o.result}`)].join("\n");
+    case "picture": return pictureText(block.picture);
+  }
+}
+
+const line = (s: string) => s.replace(/\s+/g, " ").trim();
+const excerpt = (s: string) => s.length > 360 ? `${s.slice(0, 359)}…` : s;
+
+/** Only keep past leads and the latest explicit work facts. Never copy a generated timeline into the next one. */
+export function remember(history: ReportHistory, input: Report, seq: number): ReportHistory {
+  const work = input.work ?? history.work;
+  return { recent: [...(history.recent ?? []), `#${seq} · ${excerpt(line(input.text))}`].slice(-6), ...(work ? { work } : {}) };
+}
+
+/** Merge Core facts with the writer's fields, preserving the order of additional blocks. */
+export function present(input: Report, ticket: TicketInput, history: ReportHistory, body: readonly ReportBlock[] | undefined, structured: boolean): readonly ReportBlock[] | undefined {
+  if (input.parts || input.picture || (!input.completion && !input.context && !structured)) return body;
+  const ko = ticket.reportLanguage === "ko" || (!ticket.reportLanguage && /[가-힣]/.test(input.text));
+  const blocks: ReportBlock[] = [];
+  const add = (text: string) => blocks.push({ kind: "markdown", text });
+  const context = input.context;
+  if (context) {
+    const work = input.work ?? history.work;
+    const unknown = ko ? "미확인" : "unknown";
+    // A brief may also contain private execution instructions. The public title anchors the writer's goal.
+    const goal = excerpt(line(ticket.title ?? "")) || context.goal;
+    add([
+      `**${ko ? "목표" : "Goal"}** · ${goal}`,
+      ...(goal === context.goal ? [] : [context.goal]),
+      ...(history.recent ?? []),
+    ].join("\n\n"));
+    add([
+      `**${ko ? "현재" : "Now"}** · ${context.progress}`,
+      `${ko ? "기록 기준" : "Last reported"} · ${work?.branch ?? ticket.workspace?.branch ?? unknown} · PR ${work?.pullRequest ?? unknown} · CI ${work?.ci ?? unknown} · ${ko ? "병합" : "Merge"} ${work?.merge ?? unknown}`,
+    ].join("\n\n"));
+    add(`**${ko ? "결정이 필요한 이유" : "Issue"}** · ${context.issue}\n\n**${ko ? "관찰" : "Evidence"}** · ${context.evidence}\n\n**${ko ? "권고" : "Recommendation"}** · ${context.recommendation}`);
+  } else if (!input.completion) {
+    const label = ko ? ({ progress: "진행", idle: "대기", blocked: "차단", failed: "실패", dropped: "중단", ready: "완료" } as const)[input.state] : input.state;
+    add(`${history.recent?.at(-1) ?? (ko ? "시작" : "Start")} → **${label}**`);
+    if (input.evidence) add(`**${ko ? "관찰" : "Evidence"}** · ${input.evidence}`);
+  }
+  if (input.work && !context) add(`${input.work.branch} · PR ${input.work.pullRequest} · CI ${input.work.ci} · ${input.work.merge}`);
+  if (input.completion) {
+    const primary = body?.[0]?.kind === "picture";
+    if (primary && body[0]) blocks.push(body[0]);
+    blocks.push(...completionBlocks(input.completion, ko), ...(body?.slice(primary ? 1 : 0) ?? []));
+  } else blocks.push(...(body ?? []));
+  return checkReportBody(blocks);
+}
+
+/** The same ordered fields as Console. A question's answer widgets become numbered alternatives in chat. */
+export function reportText(input: Report, blocks: readonly ReportBlock[] | undefined, proof: string | null, ko: boolean): string {
+  const lines = [input.text, ...(blocks ?? []).map(blockText)];
+  if (proof && !lines.some(text => text.endsWith(` · ${proof}`))) lines.push(proof);
+  if (input.interview?.title) lines.push(input.interview.title);
+  const questions = input.interview?.questions ?? (input.question ? [{ text: input.question }] : []);
+  for (const q of questions) {
+    lines.push(q.text);
+    for (const [i, option] of (q.options ?? []).entries()) {
+      lines.push(`${i + 1}. ${option.label}${option.recommended ? " ★" : ""} · ${option.result}`);
+      if (option.pros) lines.push(`${ko ? "장점" : "Pros"} · ${option.pros}`);
+      if (option.cons) lines.push(`${ko ? "단점" : "Cons"} · ${option.cons}`);
+    }
+  }
+  if (questions.some(q => q.options)) lines.push(ko ? "번호나 의견으로 답해 주세요. 선택 안함도 가능합니다." : "Reply with a number, no selection or a comment.");
+  return relayView(lines, blocks ?? []);
+}
+
+const readView = viewReader({ id: 100, text: 65_536, body: 65_536 });
+const catalog = { id: "pivot.report.inline", terms: [{ key: "report", role: "group" }, { key: "line", role: "prose" }, { key: "literal", role: "code" }] };
+
+/** Keep a trusted plain transcript even when the complete view exceeds the live contribution budget. */
+function relayView(lines: string[], blocks: readonly ReportBlock[]): string {
+  const original = lines.join("\n\n");
+  const leaves = lines.map((text, index) => {
+    const block = blocks[index - 1];
+    const code = block?.kind === "commands" || (block?.kind === "picture" && ["code", "tree", "diff", "pele"].includes(block.picture.type));
+    return { id: `part${index}`, term: code ? "literal" : "line", text };
+  });
+  const result = readView({
+    version: "view/1", catalogId: catalog.id, root: "root", fallbackText: lines[0],
+    nodes: [{ id: "root", term: "report", children: leaves.map(item => item.id) }, ...leaves],
+  }, [catalog], original);
+  if ("fallbackText" in result) return result.fallbackText;
+  const nodes = new Map(result.view.nodes.map(node => [node.id, node]));
+  const order = nodes.get(result.view.root)?.children ?? [];
+  return order.map(id => {
+    const node = nodes.get(id);
+    const text = node?.text ?? "";
+    return node?.term === "literal" && !text.includes("```") ? `\`\`\`text\n${text}\n\`\`\`` : text;
+  }).join("\n\n");
+}

@@ -9,6 +9,8 @@ import { diagramFenceProblem } from "./diagram-source.ts";
 import { answerHow } from "./messages.ts";
 import { runDoneCheck } from "./done-check.ts";
 import { checkInterviewInput, lowerInterviewSurface } from "./interview-surface.ts";
+import { checkCompletion } from "./completion.ts";
+import { present, remember, reportText } from "./report-presentation.ts";
 import { checkQuestionContext } from "./question-context.ts";
 import { checkReportPicture } from "./report-picture.ts";
 import { checkReportBody, checkReportParts, surfaceJson, tryLowerReportSurface } from "./report-surface.ts";
@@ -59,6 +61,8 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     throw new CoreError("invalid_input", "report: ticketId, a known state and text are required");
   }
   checkReportFields(input);
+  const supplemental = input.evidence;
+  input = checkCompletion(input);
   const normalized = input.picture === undefined ? undefined : checkReportPicture(input.picture);
   const parts = input.parts === undefined ? undefined : checkReportParts(input.parts, normalized);
   // A Report says its body once: the ordered blocks of a new Report, or the older fixed-order parts that carry one
@@ -82,17 +86,22 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   const picture = normalized === undefined ? undefined : (normalized as unknown as JsonObject);
   const ending = endingOf(input.state);
 
-  function lower(seq: number, evidence: string | null) {
-    if (parts === undefined && body === undefined && interview === undefined) return undefined;
-    const surface = tryLowerReportSurface({ ticketId: input.ticketId, seq, text: input.text, evidence, parts, body, picture: normalized });
-    if (surface === undefined && (parts !== undefined || body !== undefined)) {
+  function lower(seq: number, evidence: string | null, rendered = body) {
+    if (parts === undefined && rendered === undefined && interview === undefined) return undefined;
+    const surface = tryLowerReportSurface({ ticketId: input.ticketId, seq, text: input.text, evidence, parts, body: rendered, picture: normalized });
+    if (surface === undefined && (parts !== undefined || rendered !== undefined)) {
       throw new CoreError("invalid_input", "report: the body or parts do not fit a stored surface (64 KiB and 2,000 nodes); shorten the summary, evidence or picture");
     }
     return surface;
   }
 
   // Check the submitted surface before running a command. The final sequence and measured evidence can change its size.
-  const doneCheck = input.state === "ready" ? await runDoneCheck(rt, input.ticketId, (seq) => lower(seq, input.evidence ?? null)) : undefined;
+  const preview = input.completion ? await rt.harness.commit(async tx => {
+    const record = await findTicketIn(tx, input.ticketId);
+    if (!record) throw new CoreError("unknown_ticket", `report: no Ticket ${input.ticketId}`);
+    return present(input, inputOf(record), {}, body, true);
+  }, CTX) : body;
+  const doneCheck = input.state === "ready" ? await runDoneCheck(rt, input.ticketId, (seq) => lower(seq, input.evidence ?? null, preview)) : undefined;
   if (doneCheck?.kind === "refused") return { result: "refused", stage: "open", check: doneCheck.check };
   const gateLine = doneCheck?.kind === "accepted" ? doneCheck.line : undefined;
   const evidence = gateLine === undefined ? (input.evidence ?? null) : input.evidence ? `${input.evidence}\n\n${gateLine}` : gateLine;
@@ -133,7 +142,12 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     // whose surface cannot fit them is stored without one and draws as text. Explicit parts are the new write
     // contract: if they cannot be stored as a surface, the call is refused before the Ticket state changes so the
     // Executor can shorten the content in the same call (design #4.5).
-    const lowered = lower(seq, evidence);
+    const ticket = inputOf(record);
+    const structured = rt.options.builtinExecutor?.reportContract === "completion/1" && (ticket.executor ?? rt.options.defaultExecutor ?? "builtin") === "builtin";
+    const history = state.reportHistory ?? {};
+    const rendered = preview && input.completion ? preview : present(checked, ticket, history, body, structured);
+    const lowered = lower(seq, evidence, rendered);
+    state.reportHistory = remember(history, input, seq);
     const surface = lowered === undefined ? undefined : surfaceJson(lowered);
     const effect = applyReport(state, checked, seq, now);
     await setReportSeq(tx, input.ticketId, seq);
@@ -168,6 +182,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       evidence,
       receivedAt: now,
       seq,
+      ...(input.work ? { work: input.work } : {}),
       ...(input.context === undefined ? {} : { context: input.context }),
       question: input.question?.trim() ?? null,
       blocking: input.blocking === true,
@@ -181,7 +196,6 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     };
     if (ending !== undefined) state.result = { state: ending, text: input.text, evidence, at: now, seq };
 
-    const ticket = inputOf(record);
     const { startThread } = ticket;
     const hasChannel = rt.channel(ticket.source.entry) !== undefined;
     const requestId = `report:${input.ticketId}:${seq}`;
@@ -222,14 +236,21 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
           ]
         : [];
     const displayId = await shownIn(tx, input.ticketId);
+    const proof = input.completion ? [supplemental, gateLine].filter(Boolean).join("\n\n") : evidence;
+    const exact = rendered && input.state !== "idle" ? reportText(checked, rendered, proof, ticket.reportLanguage === "ko" || /[가-힣]/.test(input.text)) : undefined;
+    const relay = exact && hasChannel ? { ref: requestId, text: exact, thread: input.question || interview ? startThread : latestMessage ?? startThread } : undefined;
     await rt.root.admit(tx, {
       type: "input",
       content: [
         `[report ticket ${displayId}] state: ${input.state}; ${answerHow(startThread, hasChannel)}`,
-        input.text,
-        ...(evidence === null ? [] : [`evidence: ${evidence}`]),
+        ...(relay ? [`reportRef=${relay.ref} threadKey=${relay.thread}`] : []),
+        exact ?? input.text,
+        ...(exact || evidence === null ? [] : [`evidence: ${evidence}`]),
         ...(input.state === "ready" ? [`verification: ${verification}`] : []),
-        ...questionLines,
+        ...(exact && input.context ? [
+          ...(answerForm?.questions ?? []).map(q => state.attention?.open.find(item => item.text === q.text)).flatMap(q => q ? [`question ${q.id} (${q.blocking ? "blocking" : "non-blocking"})`] : []),
+          ...effect.withdrawn.map(item => `question ${item.id} withdrawn`),
+        ] : questionLines),
         `status: ${statusOf(undefined, state)}`,
         `title: ${shortTitle(ticket.title, ticket.brief)}`,
         threadsLine,
@@ -238,7 +259,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       whenBusy: "followUp", onAbort: "keep",
       entry: {
         kind: "pivot.report",
-        data: reportEntryData(input, { ...fields, replyThreads }, effect, state),
+        data: { ...reportEntryData(input, { ...fields, replyThreads }, effect, state), ...(relay ? { relay } : {}) },
       },
     });
     const kind = input.state === "ready" || input.state === "failed" || input.state === "blocked" ? input.state

@@ -46,6 +46,6 @@ test("progress text is bounded at the API and tool boundaries, never clipped", O
     tools: { name: string; parameters: { properties?: Record<string, { maxLength?: number }> } }[];
   };
   const properties = executor.tools.find((tool) => tool.name === "progress")!.parameters.properties!;
-  assert.deepEqual(Object.keys(properties), ["text"], "the model has one report, not heartbeat and note inputs");
+  assert.deepEqual(Object.keys(properties).sort(), ["evidence", "text", "work"], "a single progress update carries observations and work facts");
   assert.equal(properties.text?.maxLength, PROGRESS_TEXT_MAX);
 });

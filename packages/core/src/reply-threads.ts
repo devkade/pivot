@@ -23,6 +23,17 @@ type RouteData = {
   hasChannel?: unknown;
 };
 
+/** A reference can send only this accepted text to this one destination. */
+export type ReportRelay = { ref: string; thread: string; text: string };
+
+/** Only durable Report entries and Core's own reminders can grant a relay. Never parse user-authored prose. */
+export function relaysOf(entry: EntryRecord): ReportRelay[] {
+  const data = entry.data as { relay?: ReportRelay; obligations?: { relay?: ReportRelay }[] } | undefined;
+  if (entry.kind === "pivot.report" && data?.relay) return [data.relay];
+  if (entry.kind === REPLY_NUDGE_ENTRY) return data?.obligations?.flatMap(o => o.relay ? [o.relay] : []) ?? [];
+  return [];
+}
+
 type TicketReply = { triggerRef: string; startThread: string };
 
 /** Destinations carried by a Report, fault, Trigger, or previously restricted run's nudge. */
@@ -55,7 +66,7 @@ export function ticketReplyOf(entry: EntryRecord): TicketReply | undefined {
 
 // The run's first placed entry is a durable boundary. Current entries carry structured routes.
 // The bounded pages cover long tool turns without letting an earlier run's destinations into this one.
-export async function cardThreadsOf(tx: Tx, conversationId: ConversationId): Promise<ReadonlySet<string> | undefined> {
+export async function cardThreadsOf(tx: Tx, conversationId: ConversationId, relays?: ReportRelay[]): Promise<ReadonlySet<string> | undefined> {
   const first = (await tx.doc(LiveDoc, conversationId)).run?.first;
   if (first === undefined) return undefined;
   const allowed = new Set<string>();
@@ -69,6 +80,7 @@ export async function cardThreadsOf(tx: Tx, conversationId: ConversationId): Pro
     const page = await tx.scanEntries({ conversationId, minEntryId: first, order: "ascending" }, 40, cursor);
     cursor = page.next;
     for (const entry of page.items) {
+      relays?.push(...relaysOf(entry));
       const route = await replyRoute(entry, records);
       restricted ||= route.restricted;
       for (const thread of route.threads) allowed.add(thread);
