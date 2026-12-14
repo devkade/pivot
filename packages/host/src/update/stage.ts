@@ -1,4 +1,5 @@
 // Verify pinned checkout candidates and share immutable Console builds across host generations.
+import type { Dirent } from "node:fs";
 import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { digest, discardPage, PAGE_FILES, pageHashes, publishPage, stagePage, viteBin } from "../console-page.ts";
@@ -8,22 +9,30 @@ import { installOwedNow } from "./plan.ts";
 
 /** The API has no negotiated version yet. Pin its exact contract until a wider range is declared. */
 export async function pageKey(repo: string): Promise<string> {
-  const inputs: [string, string][] = [];
-  async function include(path: string): Promise<void> {
+  const paths: string[] = [];
+  async function include(path: string, entry?: Dirent): Promise<void> {
     const file = join(repo, path);
-    const info = await lstat(file).catch((error: NodeJS.ErrnoException) => {
+    const info = entry ?? await lstat(file).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "ENOENT") throw error;
     });
     if (!info) return;
-    if (info.isFile()) inputs.push([path, digest(await readFile(file))]);
+    if (info.isFile()) paths.push(path);
     else if (info.isDirectory()) {
-      for (const name of (await readdir(file)).sort()) {
+      const entries = await readdir(file, { withFileTypes: true });
+      for (const child of entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
+        const name = child.name;
         if (name === "node_modules" || name.startsWith(".dist-next-") || (path === "packages/console" && name === "dist")) continue;
-        await include(`${path}/${name}`);
+        await include(`${path}/${name}`, child);
       }
     } else throw new Error(`invalid console input ${path}`);
   }
   for (const path of ["packages/console", "packages/host/src/server", "packages/extension-api/src", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.json", "tsconfig.base.json", ".npmrc"]) await include(path);
+  // Bound open files and keep the original traversal order in the proof.
+  const inputs: [string, string][] = [];
+  for (let i = 0; i < paths.length; i += 16) {
+    const batch = paths.slice(i, i + 16);
+    inputs.push(...await Promise.all(batch.map(async (path): Promise<[string, string]> => [path, digest(await readFile(join(repo, path)))])));
+  }
   const env = Object.keys(process.env).filter((name) => /^(VITE_|NODE_ENV$|NODE_OPTIONS$|PIVOT_URL$|BROWSERSLIST|SOURCE_DATE_EPOCH$|TZ$|LANG$)/.test(name)).sort().map((name) => [name, process.env[name]]);
   const vite = await readFile(join(dirname(viteBin(repo)), "../package.json"));
   return digest(JSON.stringify({ inputs, env, node: process.version, platform: process.platform, arch: process.arch, vite: digest(vite), files: PAGE_FILES }));

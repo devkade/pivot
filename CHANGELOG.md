@@ -16,7 +16,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
-- Dev sync retries moving checkouts, resumes durable runs across handover and limits how long connections wait. The Console shows one action for the displayed revision.
+- Dev sync preloads dependencies in one standby process, retries moving checkouts, resumes durable runs across handover and limits how long connections wait. The Console shows one action for the displayed revision.
 
 ## 0.4.4 — 2026-12-14
 

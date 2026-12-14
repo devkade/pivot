@@ -361,7 +361,7 @@ async function shutdown(signal: string, onReleased?: () => void): Promise<void> 
   stopping = true;
   log(`pivot: ${signal}, closing`);
   await updatePanel?.close();
-  await hotReload?.close();
+  await hotReload?.close(onReleased ? "exiting" : undefined);
   try {
     await (host === undefined ? prepared.close() : host.close());
   } finally {

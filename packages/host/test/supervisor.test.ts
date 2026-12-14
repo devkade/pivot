@@ -19,6 +19,7 @@ interface FakeChild extends ChildProcess {
 function harness(
   options: {
     gate?: boolean;
+    applied?: SupervisorDeps["applied"];
     target?: () => string;
     handover?: SupervisorDeps["handover"];
     installOwed?: () => Promise<boolean>;
@@ -93,6 +94,7 @@ function harness(
       children.push(child);
       return child;
     },
+    ...(options.applied && { applied: options.applied }),
     ...(options.installOwed ? { installOwed: options.installOwed } : {}),
     async gate(build = true) {
       pageBuilds.push(build);
@@ -193,6 +195,21 @@ test("a page outside the running API waits for a compatible generation before pu
   await h.supervisor.idle();
   assert.deepEqual(events.slice(6), ["preparing", "publish", "active"]);
   assert.equal(h.children.length, 2);
+});
+
+test("a late watch event for the already activated revision does not queue a second swap", async () => {
+  const h = harness({ applied: async (paths) => paths.size === 1 && paths.has("packages/host/src/main.ts") });
+  h.supervisor.start();
+  h.children[0]!.open(5001);
+  h.supervisor.changed("packages/host/src/main.ts");
+  await h.supervisor.idle();
+  assert.equal(h.gates(), 0);
+  h.supervisor.changed("packages/host/src/main.ts");
+  h.supervisor.changed("packages/core/src/api.ts");
+  await h.flush();
+  assert.equal(h.gates(), 1);
+  assert.equal(h.children.length, 2);
+  await h.supervisor.stop();
 });
 
 test("a local lock change holds the entire batch until the installed lock catches up", async () => {
