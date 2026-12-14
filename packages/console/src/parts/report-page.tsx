@@ -55,8 +55,10 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
   const questions = (ticket?.questions ?? []).filter((question) => belongsToReport(question, view, entry));
   const asking = questions.length > 0;
   const hasInterview = report?.interview !== undefined;
-  const mainOnly = report !== undefined && !isResult(report.state) && !asking && !hasInterview;
-  const row = entry === undefined || mainOnly ? undefined : buildRows([entry]).rows[0];
+  // Direct links to ordinary interim updates still point back to Main.
+  const row = entry === undefined ? undefined : report !== undefined && !isResult(report.state) && !asking && !hasInterview
+    ? { kind: "report", id: entry.id, key: entry.id, at: entry.at, reportBody: "이 보고는 Main 대화에서 볼 수 있습니다." }
+    : buildRows([entry]).rows[0];
   const asks = hasInterview ? askedQuestions(report.interview?.messages) : questions;
   const repeatedLead = asks.some((ask) => ask.text?.trim() === row?.reportBody?.trim());
   const flag = isHandled && !asking ? <span className={cx(CHIP, "text-ok [box-shadow:inset_0_0_0_1px_var(--soft)]")}>처리됨</span>
@@ -84,7 +86,7 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
               </dl>
             )}
           </header>
-          {mainOnly ? <p>이 보고는 Main 대화에서 볼 수 있습니다.</p> : row === undefined ? <p className={cx("report-missing py-7 text-center", META)}>{state.conversations.get("main")?.exhausted ? "Main 기록에 이 보고가 없습니다" : failed === `${key}:${attempt}` ? <>기록을 불러오지 못했습니다. <button type="button" className="underline" onClick={() => retry((n) => n + 1)}>다시 시도</button></> : "Main 기록에서 이 보고를 불러오는 중…"}</p> : (
+          {row === undefined ? <p className={cx("report-missing py-7 text-center", META)}>{state.conversations.get("main")?.exhausted ? "Main 기록에 이 보고가 없습니다" : failed === `${key}:${attempt}` ? <>기록을 불러오지 못했습니다. <button type="button" className="underline" onClick={() => retry((n) => n + 1)}>다시 시도</button></> : "Main 기록에서 이 보고를 불러오는 중…"}</p> : (
             <div className="report-body mt-3 flex flex-col gap-3 text-base">
               <ReportContent row={repeatedLead ? { ...row, reportBody: "" } : row} markdownKey={`${key}:${row.key ?? row.id}`} readFile={readFile} openQuestions={openQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} document />
               {hasInterview ? null : questions.map(({ id, text }) => <QuestionText key={id} text={text ?? ""} />)}

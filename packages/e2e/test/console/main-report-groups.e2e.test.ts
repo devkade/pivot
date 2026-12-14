@@ -270,7 +270,9 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
 
       // The card's own line carries its first Report's key, so a Report inside it is found by the item, not the card.
       await page.goto(`${fixture.url}#/report/T1/1`);
-      await page.waitForSelector('.report-page[data-report-view="report:T1:1"] .report-body');
+      const interim = page.locator('.report-page[data-report-view="report:T1:1"] .report-body');
+      await interim.waitFor();
+      assert.equal(await interim.textContent(), "이 보고는 Main 대화에서 볼 수 있습니다.");
       await page.click('.location-bar .report-action:has-text("Main 대화로")');
       const first = page.locator('.conv[data-view="main"] .report-group [data-report-focus]');
       await first.waitFor();
