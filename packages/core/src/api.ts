@@ -772,6 +772,17 @@ export interface EntriesQuery {
   readonly limit?: number;
 }
 
+/** A Report's identity within a Ticket, independent of its position in Main. */
+export interface ReportQuery {
+  readonly ticketId: TicketId;
+  readonly seq: number;
+}
+
+/** Only a queued Report can still be placed. An unplaced Report ended without an entry. */
+export type ReportLookup =
+  | { readonly result: "found"; readonly id: string; readonly at: number; readonly report: NonNullable<ConversationEntry["report"]> }
+  | { readonly result: "queued" | "unplaced" | "missing" };
+
 /** A page of rendered entries, newest first. @slice S9 */
 export interface EntriesPage {
   readonly items: readonly ConversationEntry[];
@@ -954,6 +965,9 @@ export interface Core {
    */
   entries(query: EntriesQuery): Promise<EntriesPage>;
 
+  /** Reads one accepted Report without marking it seen. Requires a Ticket id and a positive safe integer sequence. */
+  lookupReport(query: ReportQuery): Promise<ReportLookup>;
+
   /**
    * Calls `listener` with each batch of entries that arrive in the conversation, oldest first, in order, one call at a
    * time. When `partialListener` is given, it also receives the answer being written (and `undefined` once that answer
@@ -1095,7 +1109,7 @@ export type S4EntryPoint = S1aEntryPoint | "deliver";
 
 export type S4Core = Pick<Core, S4EntryPoint>;
 
-/** What the host's HTTP server uses: S4's entry points plus `stop`, `retry`, `entries`, `watchEntries`, `progress` and `setAgent`, the job, Main and compaction controls the page drives, and closing a failed Receipt. */
-export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob" | "dismissReceipt" | "compact" | "abortCompaction" | "clearMain" | "inbox" | "withdraw";
+/** What the host's HTTP server uses: S4's entry points plus `stop`, `retry`, `entries`, `lookupReport`, `watchEntries`, `progress` and `setAgent`, the job, Main and compaction controls the page drives, and closing a failed Receipt. */
+export type ConsoleEntryPoint = S4EntryPoint | "stop" | "retry" | "entries" | "lookupReport" | "watchEntries" | "progress" | "setAgent" | "abortMain" | "jobs" | "killJob" | "dismissReceipt" | "compact" | "abortCompaction" | "clearMain" | "inbox" | "withdraw";
 
 export type ConsoleCore = Pick<Core, ConsoleEntryPoint>;
