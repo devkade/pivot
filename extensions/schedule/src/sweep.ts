@@ -6,7 +6,8 @@ import { fireTrigger, lateMinutes, type FireSentence } from "./fire.ts";
 import { zonedParts } from "./zone.ts";
 import { endNoticeTrigger } from "./notice.ts";
 import { nextDueAfter, slotsDue } from "./next-due.ts";
-import { commitScheduleState, readScheduleState, ScheduleVersionError, VERSION_MISMATCH, withItem, type EndReason, type FireKind, type RefusalWhy, type ScheduleItem, type ScheduleState } from "./store.ts";
+import { isDeepStrictEqual } from "node:util";
+import { commitScheduleState, readScheduleState, scheduleOf, ScheduleVersionError, VERSION_MISMATCH, withItem, type EndReason, type FireKind, type RefusalWhy, type ScheduleItem, type ScheduleState } from "./store.ts";
 
 /** One thing that happened during a look, in the words the host log carries. */
 export type ScheduleEvent =
@@ -241,11 +242,17 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
     if (autoPaused) deps.onEvent?.({ type: "paused-auto", id: item.id, failures });
   }
 
+  const superseded = new Set<string>();
   try {
     // One commit for the whole look, after every fire: the slots it stands for move together with the results, and the look
     // leaves its own heartbeat so a stopped look is visible from outside.
     await commitScheduleState(store, (current) => {
-      const kept = transitions.reduce((state, item) => withItem(state, item), current);
+      // Delivery yields to tools. An edit can share the sweep's millisecond timestamp.
+      const kept = transitions.reduce((next, item) => {
+        if (isDeepStrictEqual(scheduleOf(current, item.id), scheduleOf(state, item.id))) return withItem(next, item);
+        superseded.add(item.id);
+        return next;
+      }, current);
       const oldest = now - deps.endedRetentionDays * 24 * 3_600_000;
       const items = kept.items.filter((item) => item.state !== "ended" || item.updatedAt >= oldest);
       if (items.length !== kept.items.length) deps.onEvent?.({ type: "pruned", count: kept.items.length - items.length });
@@ -255,6 +262,7 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
     return { status: storeFailure(error), due: due.length, fired, failed };
   }
   for (const ending of endings) {
+    if (superseded.has(ending.item.id)) continue;
     deps.onEvent?.({ type: "ended", id: ending.item.id, reason: ending.reason });
     await notify(deps, ending.item, ending.reason);
   }
