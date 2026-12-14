@@ -53,8 +53,7 @@ test("while a view loads the built-in chip keeps this tab's notes and only its s
 });
 
 test("a manual checkout update explains unrecognized paths", () => {
-  const block = JSON.parse('"unknown"');
-  const chip = updateChip(info({ devUpdate: 2, block, behind: 1 }), NOW);
+  const chip = updateChip(info({ devUpdate: 2, block: "unknown", behind: 1 }), NOW);
   assert.match(chip.heading, /경로.*수동/);
   assert.equal(chip.actions.apply, false);
 });

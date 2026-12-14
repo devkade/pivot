@@ -322,7 +322,7 @@ export interface UpdateInfo {
   /** The code on disk is newer than the process that runs it: an update is not what this needs, a restart is. */
   readonly restartNeeded: boolean;
   /** Why an update cannot run here now: another branch, local changes, commits of its own, no channel. */
-  readonly block?: "detached" | "other-branch" | "dirty" | "diverged" | "no-channel" | "git-failed";
+  readonly block?: "unknown" | "install" | "supervisor" | "protocol" | "schema" | "not-tracking" | "detached" | "other-branch" | "dirty" | "diverged" | "no-channel" | "git-failed";
   readonly fetchedAt?: number;
   readonly checkedAt: number;
   readonly problem?: "detached" | "no-upstream" | "no-channel" | "git-failed";
