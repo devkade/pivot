@@ -47,6 +47,7 @@ export interface SweepDeps {
   readonly timeZone: string;
   // The Thread the fire's Trigger carries: a real Thread a person can answer in.
   readonly threadKey: ThreadKey;
+  readonly tickMs: number;
   readonly maxFiresPerTick: number;
   // Long-run policy: how old a slot may be before it is skipped, how many fires a day one schedule may make, and how many
   // failures in a row pause it.
@@ -242,11 +243,12 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
     if (autoPaused) deps.onEvent?.({ type: "paused-auto", id: item.id, failures });
   }
 
+  let committed: ScheduleState;
   const superseded = new Set<string>();
   try {
     // One commit for the whole look, after every fire: the slots it stands for move together with the results, and the look
     // leaves its own heartbeat so a stopped look is visible from outside.
-    await commitScheduleState(store, (current) => {
+    committed = await commitScheduleState(store, (current) => {
       // Delivery yields to tools. An edit can share the sweep's millisecond timestamp.
       const kept = transitions.reduce((next, item) => {
         if (isDeepStrictEqual(scheduleOf(current, item.id), scheduleOf(state, item.id))) return withItem(next, item);
@@ -267,7 +269,7 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
     await notify(deps, ending.item, ending.reason);
   }
   deps.onEvent?.({ type: "tick-done", active: active.length, due: due.length, fired });
-  const overdue = active.filter((item) => now - item.nextDueMs > 3 * Math.max(1, deps.maxFiresPerTick) * 1000).map((item) => item.id);
+  const overdue = committed.items.filter((item) => item.state === "active" && now - item.nextDueMs > 3 * deps.tickMs).map((item) => item.id);
   return { status: "done", due: due.length, fired, failed, skippedStale: stale, skippedCapped: capped, ...(overdue.length === 0 ? {} : { overdue }) };
 }
 
