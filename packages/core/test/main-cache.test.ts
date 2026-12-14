@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -57,12 +58,11 @@ test("another API's request is left as it is, and so is a model that says it has
 
 // A model call that also hands Durable's `beforeProviderRequest` chain a payload, the way pi-ai's Anthropic provider does
 // before it sends, and keeps what the chain made of it.
-function asking(router: (last: Last) => AssistantMessage, seen: unknown[]): Scripted {
+function asking(router: (last: Last) => AssistantMessage, seen: unknown[], payload: unknown = payloadWith(SHORT)): Scripted {
   const base = scripted(router);
   return {
     ...base,
     factory: async (context, options, ...rest) => {
-      const payload = payloadWith(SHORT);
       const changed = await options?.onPayload?.(payload, { api: "anthropic-messages" } as never);
       seen.push(changed ?? payload);
       return base.factory(context, options, ...rest);
@@ -78,6 +78,20 @@ async function inTempDir(body: (dir: string) => Promise<void>): Promise<void> {
     await rm(dir, { recursive: true, force: true });
   }
 }
+
+test("an empty failed tool result in Main history remains sendable without cache markers", OPTIONS, async () => {
+  const failed = { type: "tool_result", tool_use_id: "a", is_error: true, content: "" };
+  const success = { ...failed, tool_use_id: "b", is_error: false };
+  const payload = { messages: [{ role: "user", content: [failed, success] }] };
+  const seen: unknown[] = [];
+  const main = asking(() => say("ok"), seen, payload);
+  await withPivot({ main, executor: createFakeExecutor(), providerApi: "anthropic-messages", messengerless: true }, async (pivot) => {
+    await pivot.core.receive(consoleTrigger("m1", "continue"));
+    await quiesce(pivot);
+  });
+  assert.deepEqual(seen[0], { messages: [{ role: "user", content: [{ ...failed, content: "Tool failed without output." }, success] }] });
+  assert.equal(failed.content, "");
+});
 
 test("Main's Anthropic requests ask for the one-hour cache and an Executor's keep the short one", OPTIONS, async () => {
   await inTempDir(async (dir) => {
