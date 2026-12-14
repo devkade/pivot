@@ -9,7 +9,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { digest, type stagePage } from "../console-page.ts";
 import { begin, discard, owned, stageRoot, withLease } from "../update/journal.ts";
-import { checkCandidate, checkRange, verifiedPage, type Candidate } from "../update/stage.ts";
+import { cachePage, checkCandidate, checkRange, type Candidate } from "../update/stage.ts";
 import {
   createUpdateWatch,
   fetchOrigin,
@@ -307,7 +307,7 @@ export function createUpdatePanel(options: UpdatePanelOptions): UpdatePanel {
         }
         if (stale(intent)) return;
         if (did.includes("console")) await progress("building");
-        const page = did.includes("console") ? await verifiedPage(root, repo, target, options.build) : undefined;
+        const page = did.includes("console") ? await cachePage(root, repo, target, options.build) : undefined;
         const job: Candidate = { id, base, target, channel, install, ...(request && { requestId: request.requestId, restart: state.restartNeeded }), ...(page && { page }) };
         await writeFile(join(dir, "candidate.json"), JSON.stringify(job), { flag: "wx" });
         await checkCandidate(root, job);
