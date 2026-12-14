@@ -17,7 +17,7 @@ after(async () => {
   await browser?.close();
 });
 
-type Option = { readonly key: string; readonly label: string; readonly result: string };
+type Option = { readonly key: string; readonly label: string; readonly result: string; readonly pros?: string; readonly cons?: string };
 type Question = { readonly id: string; readonly text: string; readonly required: boolean; readonly options?: readonly Option[] };
 
 const SCOPE: Question = {
@@ -25,7 +25,7 @@ const SCOPE: Question = {
   text: "74건만 볼까요, 전체 142건을 쓸까요?",
   required: true,
   options: [
-    { key: "a", label: "2024년 이후 74건", result: "최신 구조만 본문에" },
+    { key: "a", label: "2024년 이후 74건", result: "최신 구조만 본문에", pros: "빠른 검토", cons: "이전 추세 누락" },
     { key: "b", label: "전체 142건", result: "연도별로 묶어 본문에 모두" },
   ],
 };
@@ -135,6 +135,7 @@ for (const { viewport, name } of viewports) {
         await page.click('.inbox-question-row[data-inbox-question="question:T1:q1"] .inbox-open');
         await page.waitForSelector(`${DOC} [data-interview-question="q1"]`);
         assert.match(await page.locator(`${DOC} .report-body`).textContent() ?? "", /공개 자료 142건을 모았습니다[\s\S]*74건만 볼까요/);
+        assert.match(await page.locator(`${DOC} [data-interview-option="a"]`).textContent() ?? "", /장점\s*빠른 검토\s*단점\s*이전 추세 누락/);
         assert.equal(await page.locator(`${DOC} .interview-form`).evaluate((el) => getComputedStyle(el).borderTopWidth), "0px");
         assert.equal(await page.locator(`${DOC} [data-interview-question="q1"] .prose`).evaluate((el) => getComputedStyle(el).borderLeftWidth), "2px");
         assert.equal(await page.locator('.location-bar .report-action:has-text("Main 대화로")').isEnabled(), true);

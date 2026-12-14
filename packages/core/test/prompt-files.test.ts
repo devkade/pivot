@@ -44,7 +44,7 @@ const PINNED = {
   // One bullet after the last one carries the person's decisions into the brief and attributes a ready Report's
   // verification to the worker that claimed it, on top of the merged progress Report: Main measures 11,282 characters
   // (10,983 before it, +299). Every earlier line of main.md is left byte for byte.
-  main: "56ef375c31b86a8136038c434ae6733a826169b066d2074ec031cffe3ecb6c01",
+  main: "5ae2ba744cadb91a0d5fb9df1ad708cc84b068237000fa67a5557054183f467c",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   // Keep Main-only substantive-note guidance without encouraging routine updates, retaining the original core text and the existing note limits.
@@ -93,7 +93,7 @@ const TOOL_PINS: Record<string, string> = {
   create_ticket: "52dc49c2e5252b89788e0f00e2952f5fb05446038355f8d59a8ebac1eb9b6b19",
   // The optional context and pointsAt: when a message points back at something, Main adds its reading beside it.
   deliver: "52d1f304aa6cf7dde1d00ca02ce6833bf3a52552098cc385972892a4062fad48",
-  reply: "e862933c37e354909f0ca01033769c44fa89c7e5bed80a3cf0ea745f4c6dde73",
+  reply: "e06e303b620b4a13858d096939c94de1672b8f28f2d9e8a4c82933d26471fa5e",
   stop_ticket: "32512efcbad7fb4a1c6afe26193254aee7f03af95605082e4e67e17ede33f010",
   // find_tickets' wording with read_ticket's folded in (a ticketId reads one ticket) and the activity it now shows.
   read_tickets: "562b19b2dd6756b27d6b0b2f6631b184cf42bbb43e2f53dc9668599a02495256",
@@ -131,13 +131,13 @@ const TOOL_PINS: Record<string, string> = {
   // command's output end so the same run fixes the cause. Appended after 26, so both earlier prefixes still hold; the
   // description measures 6,332 → 6,550 UTF-8 bytes and 998 → 1,039 words.
   // Keep the decision in the messenger summary and give the Console a separate, short ask.
-  report: "66509223f924952141e16f81435699e2f2ca755c9551d099dc6bba2084df0299",
+  report: "ed89a25a49bfd4201270398f9df5196a1e4f5bb9182f4cbe07179b41a6d782ac",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.
   // One progress description replaces the heartbeat/news split and folds stage completions into one report; never
   // scheduled. It measures 1,311 characters.
-  progress: "62218f9c3955ede98465d2ee0331810dddc71add93102c5f776c9d23fda6d5c0",
+  progress: "ea5beb6e9a6c7d1f5eb625df58dd8fa9536a2b9f2ffe45affe96a05b19a2054b",
 };
 
 test("the core's prompt texts are exactly the pinned wording", () => {

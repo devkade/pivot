@@ -194,7 +194,48 @@ export type QuestionContext = {
   readonly recommendation: string;
 };
 
+/** Each observation links a conclusion to its original input and literal result. */
+export interface ReportObservation {
+  readonly claim: string;
+  readonly source: string;
+  readonly output: string;
+}
+
+/** A plan names earlier steps by their one-based row numbers or external prerequisites. */
+export interface ReportStep {
+  readonly step: string;
+  readonly branch: string;
+  readonly scope: string;
+  readonly dependsOn: string;
+  readonly doneWhen: string;
+}
+
+/** Inline findings shared by the tool and extension writers. Core checks state-specific requirements. */
+export interface ReportCompletion {
+  readonly version: "completion/1";
+  readonly kind: "implementation" | "design" | "research" | "investigation" | "operations" | "failed" | "dropped";
+  readonly issue: string;
+  readonly cause: string;
+  readonly observations: readonly ReportObservation[];
+  readonly decision: string;
+  readonly limits: string;
+  readonly preview?: { readonly before: string; readonly after: string; readonly mode: "observed" | "proposed" };
+  readonly options?: readonly (ReportChoice & { readonly pros: string; readonly cons: string })[];
+  readonly recommendation?: string;
+  readonly steps?: readonly ReportStep[];
+}
+
+/** Work facts reported by the writer, kept apart from independently measured checks. */
+export type ReportWork = {
+  readonly branch: string;
+  readonly pullRequest: string;
+  readonly ci: string;
+  readonly merge: string;
+};
+
 export interface Report {
+  readonly completion?: ReportCompletion;
+  readonly work?: ReportWork;
   /** Optional during migration. With context, each choice needs pros and cons. */
   readonly context?: QuestionContext;
   readonly ticketId: string;
@@ -213,7 +254,7 @@ export interface Report {
    * evidence needs. This is the form new Reports use.
    */
   readonly body?: readonly ReportBlock[];
-  // Evidence the console draws beside the summary. The messenger relay carries `text` alone. Kept as an older
+  // Evidence the console draws beside the summary. Kept as an older
   // Executor's way to carry one picture; new Executors put it in `parts.picture`.
   readonly picture?: ReportPicture;
   // A question for a person. Work that does not need the answer continues. Non-blocking unless `blocking` or state "blocked".

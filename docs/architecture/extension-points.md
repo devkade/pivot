@@ -59,6 +59,16 @@ to its entry ID. The supervisor requests a new process on save. An unsupervised 
 Verify that Main can call `schedule_list` and the Executor has no schedule tools. Alternate IDs append `_<id>` to each
 tool name. Disable Schedule before disabling its channel. Re-enable the same entry to use its existing schedules.
 
+## Inline Executor Reports
+
+The packaged host enables `builtinExecutor.reportContract = "completion/1"`. Embedders can enable it when their built-in prompts are ready. An `executor/1` writer can still omit `Report.completion`. Supplying it opts into the same checks on both paths. Stored Reports remain readable without a migration.
+
+For `ready`, send `completion` with `version: "completion/1"`, `kind` (`implementation`, `design`, `operations`, `research` or `investigation`), `issue`, `cause`, `decision`, `limits` and `observations`. Each observation pairs a `claim` with the `source` and literal `output`. A failed or dropped Report uses the matching kind and shows the error or stop request. State uncertainty explicitly. Shape checks can reject empty assertions but cannot prove a claim is true. A comparison in `preview` carries `before`, `after` and `mode` (`observed` for implementation or `proposed` for design). A design includes `options` with trade-offs and one recommended choice, `recommendation` and ordered `steps`. Use `body` for additional pictures and explanations. The generated blocks and submitted body share the same surface limits.
+
+The progress tool takes `evidence` alongside its bounded lead. Supply `work` with the latest `branch`, `pullRequest`, `ci` and `merge` when these change. Questions show the Ticket title, supplied goal, up to six previous leads in this period and last reported work facts. Missing status is unknown. No repository credentials or polling are required. Treat all fields as visible to the person and keep credentials and private output out of them.
+
+For a messenger card marked `reportRef`, Main calls `reply` with that reference and `threadKey`. The accepted transcript stays bound to that destination and has one receipt per report. The channel splits long text. Pictures use their source data or file reference in plain text, so include the observed values inline. Only supplementary files require a separate viewer.
+
 ## Executor question context
 
 An `executor/1` extension can send `Report.context` with `version: "question/1"`. This is an additive payload on

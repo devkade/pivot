@@ -85,6 +85,10 @@ function Question({ surface, component, context }: ComponentProps<InterviewConte
                 <input id={control} type="radio" value={key} className="m-0 mt-1 accent-[var(--brand)]" name={prefix} checked={checked} disabled={context.phase === "sending"} onChange={() => context.onChoose(id, { key, label })} />
                 <div className="min-w-0 flex-1">
                   <label htmlFor={control} className="flex flex-wrap gap-x-2"><strong>{label}</strong><span className="text-mute">{asText(option.result)}</span>{option.recommended === true ? <span className="text-brand">추천</span> : null}</label>
+                  {option.pros && option.cons ? <dl className="m-0 mt-1 grid grid-cols-[auto_1fr] gap-x-2 text-sm">
+                    <dt className="text-brand">장점</dt><dd className="m-0">{asText(option.pros)}</dd>
+                    <dt className="text-mute">단점</dt><dd className="m-0">{asText(option.cons)}</dd>
+                  </dl> : null}
                   {isRecord(option.preview) && typeof option.preview.type === "string" ? <ReportPicture picture={option.preview as unknown as Picture} ticketId={context.ticketId} readFile={context.readFile} /> : null}
                 </div>
               </div>
