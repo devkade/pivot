@@ -291,7 +291,7 @@ test("JB6: abortMain stops the run and Main receives the queued Trigger and Repo
     await withTimeout(started.promise, "Main's held request");
     const before = main.calls.length;
     await pivot.messenger.emit({ text: queued });
-    assert.deepEqual(await pivot.core.report({ ticketId, state: "progress", text: result }), { result: "accepted", stage: "open" });
+    assert.partialDeepStrictEqual(await pivot.core.report({ ticketId, state: "progress", text: result }), { result: "accepted", stage: "open" }, "an accepted progress Report also names the next allowed time");
     assert.equal(main.calls.length, before, "neither queued input reached the held request");
 
     await withTimeout(pivot.core.abortMain(), "Main to stop");
