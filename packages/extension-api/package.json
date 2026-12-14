@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./render": "./src/render.ts",
     "./browser": "./src/browser.ts",
     "./chord": "./src/chord.ts",
     "./testing": "./src/testing/index.ts"

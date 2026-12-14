@@ -26,6 +26,7 @@
     "@earendil-works/pi-schema": "1.10.0",
     "@earendil-works/pi-telemetry": "1.10.0",
     "@pivot/agent-skills": "workspace:*",
+    "@pivot/extension-emphasis": "workspace:*",
     "@pivot/reply-policy": "workspace:*",
     "@pivot/coding-tools": "workspace:*",
     "@pivot/core": "workspace:*",

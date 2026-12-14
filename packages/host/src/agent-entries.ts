@@ -24,8 +24,23 @@ export const BUNDLED_ENTRIES = {
   messenger: { package: "@pivot/extension-messenger", setup: "messenger" },
   schedule: { package: "@pivot/extension-schedule", setup: "notify" },
   watchdog: { package: "@pivot/extension-watchdog", setup: "notify" },
+  emphasis: { package: "@pivot/extension-emphasis", setup: "empty" },
   notifications: { package: "@pivot/extension-notify", setup: "notifications" },
 } as const;
+
+/** Grant bundled catalogs no panel inputs. Only the named status panels may read their public facts. */
+export function bundledViewGrants(entries: readonly { entryId: string; packageName: string }[]) {
+  const grants = new Map([
+    ["notifications", { packageName: BUNDLED_ENTRIES.notifications.package, inputKinds: ["notifications"] }],
+    ["update", { packageName: "@pivot/extension-update", inputKinds: ["update"] }],
+  ]);
+  for (const { entryId, packageName } of entries) {
+    if (packageIdentity(packageName) === packageIdentity(BUNDLED_ENTRIES.emphasis.package)) {
+      grants.set(entryId, { packageName, inputKinds: [] });
+    }
+  }
+  return grants;
+}
 
 /** Explicit public keys for bundled schemas that predate settings/1. New properties stay private. */
 export function publicSettings(packageName: string): readonly string[] {

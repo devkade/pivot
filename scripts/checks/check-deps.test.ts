@@ -124,6 +124,15 @@ describe("check:deps rules, each with a violating fixture", () => {
     ]);
   });
 
+  it("B3: only messenger can parse outgoing Markdown with its pinned dependencies", async () => {
+    for (const pkg of ["micromark", "micromark-extension-gfm-autolink-literal"]) {
+      const source = `import "${pkg}";
+`;
+      assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/messenger/src/view.ts": source }), []);
+      assert.deepEqual(await rulesOf({ ...CLEAN, "extensions/watchdog/src/view.ts": source }), ["B3"]);
+    }
+  });
+
   it("B3: only shared image preparation and its test may import Photon directly", async () => {
     const photon = 'import "@silvia-odwyer/photon/photon_rs.js";\n';
     assert.deepEqual(await rulesOf({ ...CLEAN, "packages/extension-api/src/prepare-image.ts": photon, "packages/extension-api/test/prepare-image.test.ts": photon }), []);

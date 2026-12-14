@@ -9,7 +9,9 @@
   },
   "dependencies": {
     "@pivot/extension-api": "workspace:*",
-    "agent-messenger": "2.34.0"
+    "agent-messenger": "2.34.0",
+    "micromark": "4.0.2",
+    "micromark-extension-gfm-autolink-literal": "2.1.0"
   },
   "peerDependencies": {
     "@earendil-works/chord": "1.10.0",

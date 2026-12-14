@@ -30,7 +30,7 @@ interface EntryRow {
   readonly scopes: readonly Scope[];
   // True when the settings file names no such entry and the host supplies it (agent-entries.ts).
   readonly builtin: boolean;
-  readonly setup?: "messenger" | "notify" | "notifications";
+  readonly setup?: "messenger" | "notify" | "notifications" | "empty";
   readonly preferences?: Record<string, unknown>;
   // For notify setup, absent means discovery failed. An empty list means no channel is enabled.
   readonly channels?: readonly string[];
@@ -172,7 +172,7 @@ export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
         throw new EntryChangeError("invalid_input", "invalid notification preferences");
       }
     }
-    if (!current && before.setup === "notifications" && request.enabled) current = { package: before.package, settings: {} };
+    if (!current && (before.setup === "notifications" || before.setup === "empty") && request.enabled) current = { package: before.package, settings: {} };
     if (current === undefined) {
       if (request.enabled !== true) {
         if (patch && Object.keys(patch).length) throw new EntryChangeError("invalid_input", "enable this entry during setup");

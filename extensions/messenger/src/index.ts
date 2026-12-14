@@ -51,6 +51,7 @@ export type {
 } from "./transport.ts";
 
 export interface DiscordMessengerConfig {
+  readonly viewCatalogs?: HostServices["viewCatalogs"];
   // The entry id this messenger's own Triggers carry as their source (02): identity, not a deployment name.
   readonly entry: string;
   readonly guildId: string;
@@ -201,7 +202,7 @@ export function createDiscordMessenger(
     },
   });
 
-  const sender = createSender({ transport, now, nonceWindowMs: config.nonceWindowMs, botUserId: () => botUserId, botMessageIds, postedNonces, replyTarget });
+  const sender = createSender({ viewCatalogs: config.viewCatalogs, transport, now, nonceWindowMs: config.nonceWindowMs, botUserId: () => botUserId, botMessageIds, postedNonces, replyTarget });
 
   const extension: DiscordMessenger = {
     name: DISCORD_EXTENSION_NAME,
@@ -287,7 +288,7 @@ interface MessengerDeps {
 
 export function messengerFromSettings(
   settings: MessengerSettings,
-  services: Pick<HostServices, "entryId">,
+  services: Pick<HostServices, "entryId" | "viewCatalogs">,
   deps: MessengerDeps = {},
 ): DiscordMessenger {
   const tokenSource = deps.tokenSource ?? agentMessengerTokenSource();
@@ -296,6 +297,7 @@ export function messengerFromSettings(
   return createDiscordMessenger(
     {
       entry: services.entryId,
+      viewCatalogs: services.viewCatalogs,
       guildId: settings.guildId,
       channelId: settings.channelId,
       ...(settings.extraChannelIds !== undefined ? { extraChannelIds: settings.extraChannelIds } : {}),

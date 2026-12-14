@@ -206,6 +206,7 @@ export function composeFromConfig(input: ComposeInput): Composed {
   const channels = new Map<string, ChannelAPI>();
 
   const servicesFor = (entry: LoadedEntry): HostServices => ({
+    viewCatalogs: () => structuredClone([...views.values()].flatMap(view => view.catalogs)),
     ...input.status,
     instance: config.instance,
     timeZone: config.timeZone ?? DEFAULT_TIME_ZONE,

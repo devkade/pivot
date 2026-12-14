@@ -13,6 +13,7 @@ import { placeEchoes } from "./echo.tsx";
 import { RowList, StreamingRow } from "./transcript.tsx";
 import { WorkingIndicator } from "./working.tsx";
 import { TicketTail } from "./ticket-head.tsx";
+import { LiveViews } from "./surface.tsx";
 import { MarkdownFiles } from "./markdown.tsx";
 
 const NEAR_BOTTOM_PX = 80;
@@ -121,7 +122,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   const specs = conversations.map((name): TopicSpec => ["conversation", name]);
   // A Ticket's own view read (its ended summary) can land after its entries: a transcript at its bottom follows the
   // summary it gained (#422).
-  const { actions, state } = useStore("tickets", "inbox", "report-focus", ["rows", key], ["echo", key], ["ticket", view.kind === "ticket" ? view.id : ""], ...specs);
+  const { actions, state } = useStore("access", "tickets", "inbox", "report-focus", ["rows", key], ["echo", key], ["ticket", view.kind === "ticket" ? view.id : ""], ...specs);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const rowsRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLButtonElement>(null);
@@ -305,10 +306,12 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
           <button type="button" className={cx("conv-older self-center rounded-sm border border-soft px-3 text-mute [&:hover]:text-ink", MONO)} hidden={hideOlder} onClick={() => void actions.loadOlder(view)}>이전 기록 불러오기</button>
           {/* Prose gets air; machine rows sit tight. Only the newest row fades in. */}
           <div className="conv-rows flex flex-col gap-1 [&>.row.user]:mx-0 [&>.row.user]:mt-4 [&>.row.user]:mb-0 [&>.row.assistant]:mx-0 [&>.row.assistant]:mt-4 [&>.row.assistant]:mb-0 [&>.row.report]:mx-0 [&>.row.report]:my-4 [&>.quiet.divider]:mx-0 [&>.quiet.divider]:my-3 [&>*:last-child]:animate-fade-in" ref={rowsRef}>
+            <LiveViews catalogs={state.access?.catalogs}>
             <MarkdownFiles.Provider value={readMarkdownFile}>
             {built.rows.length || partials.length ? <RowList ticketNames={new Map(state.tickets.map((ticket) => [ticket.ticketId, ticket]))} rows={built.rows} overrides={overrides} cards={cardsFor(state, view)} runningRowId={built.runningRowId} onToggle={toggleRow} onCard={(itemId, open) => actions.rememberCard(view, itemId, open)} now={Date.now()} cacheKey={key} after={echoes.after} readFile={readFile} openQuestions={openQuestions} ticketQuestions={ticketQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} onOpenReport={view.kind === "main" ? (ticketId, seq) => actions.open({ kind: "report", ticketId, seq }, "center") : undefined} speaker={speaker} /> : <Placeholder state={state} view={view} />}
             {partials.map(({ partial, tag }) => <StreamingRow key={`${tag ?? ""}:${partial.gen}`} partial={partial} tag={tag} now={Date.now()} speaker={speaker} />)}
             </MarkdownFiles.Provider>
+            </LiveViews>
             {echoes.tail}
             {view.kind === "ticket" ? <TicketTail view={view} /> : null}
           </div>

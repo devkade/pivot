@@ -267,3 +267,19 @@ export function contributionChecks(limits: ContributionLimits) {
 
   return { withinReadLimits: read, catalogs, view, slots, panel, intent, settings, change };
 }
+
+type ViewRead = { readonly view: SemanticView; readonly catalog: ViewCatalog } | { readonly fallbackText: string };
+
+/** Validate and pin the vocabulary once for a render. Untrusted fallback text never replaces the caller's source. */
+export function pinViews(limits: ContributionLimits, catalogs: unknown) {
+  const checks = contributionChecks(limits);
+  const known = checks.catalogs(catalogs) ? structuredClone(catalogs) : [];
+  function read(value: unknown, fallbackText: string): ViewRead {
+    if (checks.view(value, known)) {
+      const catalog = known.find(c => c.id === value.catalogId);
+      if (catalog) return { view: structuredClone(value), catalog };
+    }
+    return { fallbackText };
+  }
+  return { catalogs: known, read };
+}

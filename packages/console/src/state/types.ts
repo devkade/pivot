@@ -260,6 +260,7 @@ export interface HealthRow {
 }
 
 export interface Access {
+  readonly catalogs?: unknown;
   readonly reportLookup?: boolean;
   readonly state: string;
   readonly url?: string;

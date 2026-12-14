@@ -22,7 +22,8 @@ export interface CheckResult {
 const ALLOWED_BARE: RegExp[] = [/^@pivot\/extension-api(\/|$)/, /^@earendil-works\//, /^node:/];
 
 // agent-messenger is pinned by the Discord messenger extension alone (contract S1a section 7, point 2).
-const MESSENGER_ONLY: RegExp[] = [/^agent-messenger(\/|$)/];
+// Only the outgoing text adapter needs Markdown source offsets, including bare links.
+const MESSENGER_ONLY: RegExp[] = [/^agent-messenger(\/|$)/, /^micromark$/, /^micromark-extension-gfm-autolink-literal$/];
 
 const SPEC_RE = /\b(?:from|import|require)\s*\(?\s*["']([^"'\n]+)["']/g;
 // The extension naming convention: any @pivot/extension-* except the extension API, which core and the host may use.
