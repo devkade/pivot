@@ -18,6 +18,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- The tuning guide gives a measured background-compaction start for Main, `runtime.compaction.backgroundPercent: 30`. Main's compaction writes its durable Ticket snapshot with no model call, so an earlier start halves Main's model cost and its cold cache writes on the same data, and every summary carries the same live Tickets and `read_tickets` fallback.
 - Report links open the body directly, including interim updates. The Console reuses Reports received live and fetches older ones individually without paging through Main.
 - Question Reports now show the Report context as document prose, with a compact answer reminder beside the status and a light accent on short questions. Existing choices still send through chat (`report-answer.e2e.test.ts`).
 

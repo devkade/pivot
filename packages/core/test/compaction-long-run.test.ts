@@ -161,6 +161,34 @@ test("CP9: only the Main Session is compacted; the Executor conversations are no
   });
 });
 
+// Lowering Main's compaction start (issue #702) is a value of `runtime.compaction.backgroundPercent`: a percent of the
+// window of the model Main reads. On this 20,000-token window a start at 50% is 10,000 tokens, well above the session's
+// own base context and well below the blocking threshold (19,000), so each compaction is the lower start's. Main's summary
+// is the durable Ticket snapshot at any start, and the bound and the read_tickets fallback (#507) are the same renderer's:
+// what a lower start changes is when the context is replaced, never what the replacement carries.
+const LOWER_START = { enabled: true, reserveTokens: 1000, keepRecentTokens: 400, backgroundPercent: 50 } as const;
+
+test("LR6: at a lower Main start every summary still carries the live Tickets, the bound and the read_tickets footer", TEST_OPTIONS, async () => {
+  await withCompaction({ mainContextWindow: 20_000, compaction: LOWER_START }, async (world) => {
+    const { a, b, c } = await threeTickets(world);
+    const open = [a.ticketId, b.ticketId].sort();
+    let seen = 0;
+    for (let round = 1; round <= 3; round += 1) {
+      await world.driveUntilCompactions(seen + 1, 400);
+      seen = await world.pivot.probe.mainCompactions();
+      const { summary } = await world.pivot.probe.mainContext();
+      assert.ok(summary, `compaction ${round} wrote a summary`);
+      assert.ok(summary.length <= SUMMARY_MAX_CHARS, "the summary stays inside its bound");
+      assert.match(summary, /^note: a snapshot taken at compaction; read_tickets and read_health show the current truth\.$/m, "and ends by sending Main to read_tickets");
+      const parsed = parseSummary(summary);
+      assert.deepEqual(parsed.open.map((entry) => entry.ticketId).sort(), open, `compaction ${round} lists every live Ticket`);
+      assert.ok(parsed.ended.some((entry) => entry.ticketId === c.ticketId), "and the ended one");
+      assert.ok(parsed.digest.length > 0, "with what was said before it");
+      if (round === 1) assert.ok(parsed.digest.some((line) => line.startsWith("· report ")), "the Reports that preceded the first compaction");
+    }
+  });
+});
+
 test("CP10: a reopen after a compaction keeps the summary; Main answers and still lists the live Tickets", TEST_OPTIONS, async () => {
   const parts = heldAfterAnswer();
   let summary: string | undefined;

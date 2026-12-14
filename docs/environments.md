@@ -45,9 +45,24 @@ A model whose `contextWindow` in models.json is larger than what its provider ac
 
 Where background compaction starts is `runtime.compaction.backgroundPercent`: a percent of the context window of the model Main reads, so one setting keeps its meaning when Main moves to a model of another window. `backgroundTokens` names the same start as a count of tokens below the blocking threshold (`window - reserveTokens`), which cannot follow such a move, and a settings file names one or the other, never both. A percent at or beyond the blocking threshold disables background compaction. Earlier starts are bounded by the recent context a summary keeps verbatim (`harness-settings.ts`'s `mainCompactionOf`, `packages/core/test/harness-policy.test.ts`).
 
+### Main's compaction start
+
+Main's compaction costs no model call: `beforeCompact` writes the durable Ticket snapshot (`packages/core/src/compaction.ts`), so an earlier start only writes the shortened prefix to the prompt cache again. What an earlier start buys is a smaller prompt on every turn and a smaller cold write when the cache has gone cold.
+
+Measured on a 3,820-call Main series on a 1,000,000-token window (Anthropic Opus 5.5, 19 days, conversation 1 of `pivot.sqlite`): prompts p50 251k, p90 535k, p99 836k; 65 calls (1.7%) wrote 100k tokens or more to the cache, $184 of Main's $485 model cost, at prompt p50 549k, p50 5.1 s each and 24.7 s at most. 47 of the 65 came after an idle gap past the cache's lifetime (an hour with the one-hour cache, five minutes before it), 8 after a new model or a changed system prompt, and 10 after a prefix change within seconds that the stored entries do not explain. Replaying the same series with the context reset at each start (compaction free, the same miss cadence):
+
+| start at | `backgroundPercent` | compactions | prompt p50 | p90 | Main cost |
+|---|---:|---:|---:|---:|---:|
+| 836k, the default | none | 2 | 260k | 683k | $469 |
+| 500k | 50 | 6 | 225k | 411k | $319 |
+| 300k | 30 | 16 | 161k | 266k | $263 |
+| 200k | 20 | 29 | 131k | 189k | $234 |
+
+`runtime.compaction.backgroundPercent: 30` is the value measured for Main: about half the model cost over that period and cold writes down from $181 to $73, for 14 more compactions (under one a day, each summary written with no model call, the next request one second after the one that crossed the start). The default stays by the window: the same profile governs every conversation on that window, an Executor's compaction is a real summarizer call, and how much of Main's history stays verbatim is the person's call. A lower start changes when the context is replaced, never what the replacement carries — the same bounded snapshot, which drops whole Ticket blocks and names `read_tickets` when it cannot fit (`packages/core/test/compaction-long-run.test.ts` LR6, `packages/core/test/compaction-summary.test.ts` CP4b).
+
 ### Compacting on request
 
-What it costs: Main's summary makes no model call. The one-time cost is that the next response writes the new, short prefix (the snapshot plus about `keepRecentTokens` of recent context) to the prompt cache instead of reading the old one; at Opus 5.5's $5 per million cache-written tokens that is about $0.1, after which each response reads tens of thousands of tokens instead of ~800k (about $0.16 a response at $0.20 per million). An Executor's summarizer reads the part it compacts once, uncached: about $3 for 800k tokens at Opus 5.5's $4 per million input.
+What it costs: Main's summary makes no model call. The one-time cost is that the next response writes the new prefix (the snapshot, the system prompt and tools, and about `keepRecentTokens` of recent context: about 74,000 tokens where a 1M window keeps 60,000) to the prompt cache instead of reading the old one, about $0.6 at the $8 per million one-hour write price Main's requests ask for (`packages/core/src/main-cache.ts`). After that each response reads tens of thousands of tokens instead of ~800k (about $0.16 a response at $0.20 per million). An Executor's summarizer reads the part it compacts once, uncached: about $3 for 800k tokens at Opus 5.5's $4 per million input.
 
 Main has no tool to compact itself: when to give up the verbatim context is a person's call, compaction already runs on its own near the window, and a tool Main calls mid-run would drop the context the run is using.
 
