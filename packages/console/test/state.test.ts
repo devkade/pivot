@@ -1076,14 +1076,16 @@ test("an acknowledged queue row can still be cancelled before a confirmed update
   assert.equal(reloads.count, 1);
 });
 
-test("a closed Ticket releases the build when its queued input lands", async () => {
+for (const early of [true, false]) test(`a closed Ticket releases the build when its queued input lands (closed before acknowledgement=${early})`, async () => {
   const { actions, reloads, streams } = queuedUpdate();
   const view = ticket("T1");
   const release = actions.watch(view);
   await actions.baselineBuild();
   await actions.refreshBuild();
-  assert.ok(await actions.send(view, "later", { mode: "queue" }));
-  release();
+  const sent = actions.send(view, "later", { mode: "queue" });
+  if (early) release();
+  assert.ok(await sent);
+  if (!early) release();
   await setImmediate();
   await actions.refreshBuild();
   assert.equal(reloads.count, 0);
