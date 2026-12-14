@@ -760,6 +760,18 @@ test("a restart hands off the verified bytes once and rejects a changed page or 
   const root = `${one.hold}.stage`;
   const job = await loadCandidate(root, id!, hash!);
   const repo = await checkCandidate(root, job);
+  const input = join(repo, "packages/console/src/app.tsx");
+  const original = readFileSync(input);
+  for (let index = 0; index < 8; index++) {
+    writeFileSync(input, `change ${index}`);
+    await verifiedPage(root, repo, job.target, async () => {
+      const dir = mkdtempSync(join(repo, "packages/console/.dist-next-"));
+      for (const name of PAGE_FILES) writeFileSync(join(dir, name), name);
+      return { ok: true, dir, output: "" };
+    });
+  }
+  writeFileSync(input, original);
+  assert.ok(readdirSync(root).filter((name) => /^[a-f0-9]{64}$/.test(name)).length <= 5);
   assert.deepEqual(await verifiedPage(root, repo, job.target, async () => assert.fail("rebuilt")), job.page);
   assert.equal(one.builds(), 1);
   const page = join(root, job.page!.key, "page/app.js");
