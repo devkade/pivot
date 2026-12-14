@@ -9,7 +9,7 @@ import { stateLabel } from "../tools.ts";
 import { type Attachment, MESSAGE_MAX_BASE64 } from "../attachments.ts";
 import { withPastes } from "../pastes.ts";
 import type { Caret, Entry, InboxReportRef, MessageChoice, MessageMode, Page, PendingInput, ScrollPosition, View } from "../types.ts";
-import { addEntries, tookWords } from "./follow.ts";
+import { addEntries, followOne, tookWords } from "./follow.ts";
 import { announce } from "./connection.ts";
 import { message, setError, type Context } from "./context.ts";
 import { refreshAccess, refreshTickets } from "./lists.ts";
@@ -88,6 +88,15 @@ function awaitPending(ctx: Context, destination: View, input: PendingInput, held
   const conversation = conversationIn(ctx.state, destination);
   if (tookWords(conversation, input, held)) return input.onTaken?.();
   conversation.pending = [...(conversation.pending ?? []).filter((each) => each.id !== input.id), input];
+  // The final tab can close before placement. Keep its shared stream until placement or withdrawal.
+  if (destination.kind === "ticket" && (input.mode || ctx.follows.has(viewKey(destination)))) {
+    const release = followOne(ctx, destination);
+    const stop = ctx.store.on("conversation", () => {
+      if (conversation.pending?.includes(input)) return;
+      stop();
+      release();
+    });
+  }
   ctx.store.emit("conversation", viewKey(destination));
 }
 
