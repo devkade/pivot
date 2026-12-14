@@ -11,6 +11,16 @@ import type { MainCompactionPolicy } from "./harness-settings.ts";
 import type { IdentityResolution } from "./migrate-identity.ts";
 import type { InputMode } from "./input-mode.ts";
 
+/** The provider limit gate's tunable timings (#543, provider-limit.ts); every field has `DEFAULT_PROVIDER_GATE_TIMINGS`'s value when omitted. */
+export interface ProviderGateTimings {
+  readonly baseDelayMs?: number;
+  readonly maxDelayMs?: number;
+  readonly maxHintWaitMs?: number;
+  readonly maxWaits?: number;
+  readonly refuseForMs?: number;
+  readonly releaseSpacingMs?: number;
+}
+
 // A Ticket's repository as create_ticket stored it: the repository's root, the branch the Ticket's worktree takes, and
 // the commit it starts from (null: the remote's default branch, fetched when the worktree is made).
 export interface TicketWorkspace {
@@ -147,6 +157,9 @@ export interface PivotCoreOptions {
   // host sets it from `main.loopRounds`.
   mainLoopRounds?: number;
   restartLimit?: number;
+  // The provider limit gate's timings (#543, provider-limit.ts): the waits of the one backoff per provider that every
+  // model request shares. Absent: DEFAULT_PROVIDER_GATE_TIMINGS; the host leaves it unset, tests shorten it.
+  providerGate?: ProviderGateTimings;
   // Main's compaction policy, over the common policy (harness-settings.ts) every conversation follows by its model's window. Omitted
   // fields and Executor conversations take the common policy. `backgroundPercent` is where background compaction starts as a
   // percent of the window of the model that reads Main, resolved by `mainCompactionOf` so it follows a change of model. @slice S8

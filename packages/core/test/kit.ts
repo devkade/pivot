@@ -331,6 +331,8 @@ export interface StartConfig {
   readonly telemetry?: TelemetryContext;
   readonly testHooks?: PivotTestHooks;
   readonly restartLimit?: number;
+  // The provider limit gate's timings (#543, provider-limit.ts). Absent: its defaults.
+  readonly providerGate?: PivotCoreOptions["providerGate"];
   readonly watchdogs?: readonly WatchdogFactory[];
   readonly onWatchdogError?: (error: unknown) => void;
   // The faux Main model's context window (default 128000) and Durable's compaction policy for the Main Session, a percent of
@@ -464,6 +466,7 @@ export async function startPivot(config: StartConfig) {
       : { mainExtensions: [...(config.mainAgent === undefined ? [] : [config.mainAgent.name]), ...toolEntries("main").map((entry) => entry.name)] }),
     ...(config.telemetry ? { telemetry: config.telemetry } : {}),
     ...(config.restartLimit === undefined ? {} : { restartLimit: config.restartLimit }),
+    ...(config.providerGate === undefined ? {} : { providerGate: config.providerGate }),
     ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }),
     ...(config.reportLanguage === undefined ? {} : { reportLanguage: config.reportLanguage }),
     ...(config.inputMode === undefined ? {} : { inputMode: config.inputMode }),

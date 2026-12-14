@@ -29,6 +29,8 @@ test("each lifecycle event adds one to pivot.events, by kind and outcome, with n
     { kind: "receipt", messageId: "m3", threadKey: thread, result: "failed", attempts: 2, error: "boom" },
     { kind: "compaction", conversation: "main", requestId: "r2", state: "failed", tokensBefore: 900 },
     { kind: "compaction-started", conversation: "executor", conversationId: 41, reason: "threshold", entries: 120 },
+    { kind: "provider-limited", provider: "anthropic", reason: "rate-limited", nextTryAt: 1_000 },
+    { kind: "provider-recovered", provider: "anthropic" },
   ];
   for (const event of events) count(event);
   const rows = telemetry.getMetrics().filter((row) => row.name === EVENTS_COUNTER);
@@ -52,8 +54,10 @@ test("each lifecycle event adds one to pivot.events, by kind and outcome, with n
       [1, { kind: "receipt", outcome: "failed" }],
       [1, { kind: "compaction", outcome: "failed", conversation: "main" }],
       [1, { kind: "compaction-started", outcome: "threshold", conversation: "executor" }],
+      [1, { kind: "provider-limited", outcome: "rate-limited" }],
+      [1, { kind: "provider-recovered", outcome: "recovered" }],
     ],
   );
   const leaked = JSON.stringify(rows.map((row) => row.attributes));
-  for (const id of ["t1", "k1", "m1", "m2", "m3", "t2", "r1", "r2", "boom", "c/1", "read_tickets"]) assert.ok(!leaked.includes(id), `no ${id} in a counter label`);
+  for (const id of ["t1", "k1", "m1", "m2", "m3", "t2", "r1", "r2", "boom", "c/1", "read_tickets", "anthropic"]) assert.ok(!leaked.includes(id), `no ${id} in a counter label`);
 });
