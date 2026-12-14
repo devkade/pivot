@@ -317,7 +317,18 @@ async function gate(build = true, reason = "", restart = !!reason) {
   }
 }
 
+function fileVersion(path: string): string | undefined {
+  try {
+    const stat = lstatSync(join(REPO, path), { bigint: true, throwIfNoEntry: false });
+    if (stat?.isFile()) return `${stat.ino}:${stat.ctimeNs}:${stat.mtimeNs}:${stat.size}`;
+  } catch {
+    // A missing or unreadable file must reach the gate.
+  }
+  return undefined;
+}
+
 const supervisor = createSupervisor({
+  ...(process.platform === "darwin" && { fileVersion }),
   spawn: spawnMain,
   async applied(paths) {
     if (!paths.size || !files || liveRoot !== REPO) return false;

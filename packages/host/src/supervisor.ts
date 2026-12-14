@@ -60,6 +60,7 @@ export interface SupervisorDeps {
   // A checkout watcher waits for the operator to install the lock on disk.
   installOwed?(): Promise<boolean>;
   applied?(paths: ReadonlySet<string>): Promise<boolean>;
+  fileVersion?(path: string): string | undefined;
   // Explicit swaps build by default. A save rebuilds only when Console inputs changed.
   gate(buildPage?: boolean, reason?: string, restart?: boolean): Promise<GateResult>;
   // Blocks new reloads and swaps, but does not interrupt a database handover already in progress: a deploy holds the
@@ -122,6 +123,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
   let recovered = false;
   let waitingForChange = false;
   let pending = new Set<string>();
+  const observed = new Map<string, string>();
   let deferred = new Set<string>();
   let settle: Promise<void> | undefined;
   let work: Promise<void> = Promise.resolve();
@@ -596,6 +598,13 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     },
     changed(path) {
       if (stopped || (classifyChange(path) === undefined && !(deferred.size && path === INSTALLED_LOCK))) return;
+      // A rollback clone can notify the source watcher again after this batch has settled.
+      if (deps.fileVersion) {
+        const version = deps.fileVersion(path);
+        if (version === undefined) observed.delete(path);
+        else if (observed.get(path) === version) return;
+        else observed.set(path, version);
+      }
       pending.add(path);
       if (settle) return;
       settle = deps.delay(SETTLE_MS).then(() => {
