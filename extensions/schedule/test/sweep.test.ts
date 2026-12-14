@@ -12,13 +12,16 @@ import { fireIdOf } from "../src/fire.ts";
 const START_MS = 1_765_000_000_000;
 const MINUTE = 60_000;
 
-async function start(options: { readonly tickMs?: number; readonly maxFiresPerTick?: number; readonly startMs?: number } = {}) {
+async function start(options: { readonly tickMs?: number; readonly maxFiresPerTick?: number; readonly startMs?: number; readonly onFire?: () => Promise<void> } = {}) {
   const clock = createManualClock(options.startMs ?? START_MS);
   const recorder = sourceRecorder();
   // A test drives the looks itself unless it is the one about the loop: a long tick keeps the timer out of the way of
   // an assertion about how many fires a due slot made.
   const schedule = createSchedule({ entry: "schedule", clock, config: { tickMs: options.tickMs ?? 60 * MINUTE, maxFiresPerTick: options.maxFiresPerTick ?? 4 }, notifyThread: NOTIFY_THREAD });
-  const handle = await schedule.start(recorder.receive, recorder.context);
+  const handle = await schedule.start(async (trigger) => {
+    await options.onFire?.();
+    return recorder.receive(trigger);
+  }, recorder.context);
   return {
     handle,
     clock,
@@ -49,6 +52,20 @@ async function start(options: { readonly tickMs?: number; readonly maxFiresPerTi
 const interval = (everyMs: number, anchorMs = START_MS) => ({ kind: "interval" as const, everyMs, anchorMs });
 
 describe("B1: a due fires once", () => {
+  it("preserves a cancellation committed while delivery was in flight", async () => {
+    const running = await start({ onFire: async () => {
+      await commitScheduleState(running.recorder.store, (state) => ({
+        ...state, items: state.items.map((item) => ({ ...item, state: "ended", endReason: "cancelled" })),
+      }));
+    } });
+    await running.put({ id: "s1", rule: interval(MINUTE), nextDueMs: START_MS });
+    await running.schedule.sweep();
+    running.clock.advance(MINUTE);
+    await running.schedule.sweep();
+    assert.equal(running.recorder.received.length, 1);
+    assert.equal((await running.itemOf("s1"))?.endReason, "cancelled");
+  });
+
   it("fires the due slot, records it, and does not fire it again on the next looks", async () => {
     const running = await start();
     await running.put({ id: "s1", rule: interval(10 * MINUTE), nextDueMs: START_MS + 10 * MINUTE });
