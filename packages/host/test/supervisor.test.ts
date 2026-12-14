@@ -19,6 +19,7 @@ interface FakeChild extends ChildProcess {
 function harness(
   options: {
     gate?: boolean;
+    lostSpares?: number;
     applied?: SupervisorDeps["applied"];
     target?: () => string;
     handover?: SupervisorDeps["handover"];
@@ -100,6 +101,7 @@ function harness(
       pageBuilds.push(build);
       gates++;
       await options.gateWait;
+      if (gates <= (options.lostSpares ?? 0)) return { ok: true, output: "", spawn() { throw new Error("lost standby"); } };
       return state.gate ? { ok: true, output: "", ...(options.target && { target: options.target() }), ...(options.handover && { api: [2, 3] as const }), ...(options.publish && { publish: options.publish }) } : { ok: false, output: "src/x.ts(1,1): error TS1005" };
     },
     paused: () => state.paused,
@@ -338,6 +340,26 @@ test("no two generations hold the database: the next one is told to go only afte
   assert.deepEqual(h.children[1]!.sent, []);
   assert.equal(h.routed.at(-1), "stall:failed");
   assert.ok(h.lines.some((line) => line.includes("did not release the database")));
+});
+
+for (const lostSpares of [1, 3]) test(`losing ${lostSpares} checked standbys never releases the owner before a fresh check`, async () => {
+  const stages: string[] = [];
+  const h = harness({ lostSpares, handover: { backup: "saved", async record(stage) { stages.push(stage); }, async probe() {} } });
+  h.supervisor.start();
+  h.children[0]!.open(5201);
+  h.supervisor.requestSwap("disk changed");
+  await h.flush();
+  assert.equal(h.gates(), Math.min(lostSpares + 1, 3));
+  assert.equal(stages.filter((stage) => stage === "cancelled").length, lostSpares);
+  assert.deepEqual(h.children[0]!.sent, []);
+  if (lostSpares === 1) {
+    h.children[1]!.emit({ type: "prepared", generation: 3, listenPort: 5203, version: "verified" });
+    await h.flush();
+    h.children[1]!.open(5203);
+  }
+  await h.supervisor.idle();
+  assert.equal(stages.at(-1), lostSpares === 1 ? "active" : "cancelled");
+  assert.equal(h.routed.at(-1), lostSpares === 1 ? "activate:5203" : "activate:5201");
 });
 
 test("a moving disk target is checked again without another restart request", async () => {
