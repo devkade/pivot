@@ -142,7 +142,7 @@
     "packages/core/src/place.ts": 5,
     "packages/core/src/probe.ts": 1,
     "packages/core/src/progress-latch.ts": 1,
-    "packages/core/src/progress-rate.ts": 2,
+    "packages/core/src/progress-rate.ts": 1,
     "packages/core/src/progress.ts": 2,
     "packages/core/src/prompt-files.ts": 3,
     "packages/core/src/read.ts": 2,

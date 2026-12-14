@@ -15,7 +15,7 @@ import { checkQuestionContext } from "./question-context.ts";
 import { checkReportPicture } from "./report-picture.ts";
 import { checkReportBody, checkReportParts, surfaceJson, tryLowerReportSurface } from "./report-surface.ts";
 import { recordProgress } from "./progress-latch.ts";
-import { checkProgressRate } from "./progress-rate.ts";
+import { checkProgressRate, nextProgressAt } from "./progress-rate.ts";
 import { settleKeyOf, TicketSettled } from "./settle-signal.ts";
 import { shortTitle, shownIn } from "./ticket-names.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -27,6 +27,10 @@ const STATES: ReadonlySet<string> = new Set<ReportState>(["progress", "idle", "r
 type Committed = {
   readonly kind: "accepted" | "ignored";
   readonly stage: TicketStage;
+  // The Report repeated the latest accepted one in every field: nothing was written or relayed.
+  readonly identical?: boolean;
+  // When the Ticket accepts a limited progress Report again (epoch ms); absent when it accepts one now.
+  readonly nextProgressAt?: number;
   // The period task an ending Report decides: its settle phase is woken with `TicketSettled` under this task's key.
   readonly settle?: number;
   // A non-ending Report changed open items or their blocking flags.
@@ -35,6 +39,11 @@ type Committed = {
 };
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+const windowOf = (lastAcceptedAt: number | undefined, now: number) => {
+  const next = nextProgressAt(lastAcceptedAt, now);
+  return next === undefined ? {} : { nextProgressAt: next };
+};
 
 // An ended period reads `open` when it failed: the Ticket stays retryable.
 const endedStage = (state: EndingState): TicketStage => (state === "ready" ? "completed" : state === "dropped" ? "dropped" : "open");
@@ -51,15 +60,11 @@ function reportProse(text: string, parts: ReportParts | undefined, body: readonl
 }
 
 export async function report(rt: Runtime, input: ReportInput): Promise<ReportResult> {
-  if (
-    typeof input?.ticketId !== "string" ||
-    input.ticketId === "" ||
-    !STATES.has(input.state) ||
-    typeof input.text !== "string" ||
-    (input.evidence !== undefined && typeof input.evidence !== "string")
-  ) {
-    throw new CoreError("invalid_input", "report: ticketId, a known state and text are required");
-  }
+  // Name the field that is wrong, not that something is required: a model fixes what the refusal names.
+  if (typeof input?.ticketId !== "string" || input.ticketId === "") throw new CoreError("invalid_input", "report: ticketId is required (a nonempty Ticket id)");
+  if (!STATES.has(input.state)) throw new CoreError("invalid_input", `report: state must be one of ${[...STATES].join(", ")}, got ${JSON.stringify(input.state)}`);
+  if (typeof input.text !== "string") throw new CoreError("invalid_input", "report: text is required (the summary a person reads)");
+  if (input.evidence !== undefined && typeof input.evidence !== "string") throw new CoreError("invalid_input", "report: evidence must be a string");
   checkReportFields(input);
   const supplemental = input.evidence;
   input = checkCompletion(input);
@@ -131,8 +136,11 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const latest = state.latestReport;
     const now = rt.now();
     const limited = input.state === "progress" && !input.question?.trim() && interview === undefined;
-    if (limited) await checkProgressRate(tx, input.ticketId, now);
-    if (sameReport(latest, checked)) return { kind: "ignored", stage: "open" };
+    const progress = await tx.doc(TicketRecordDoc, input.ticketId, null);
+    // A repeat is judged before the interval: telling the model the Report was already accepted, and to send nothing,
+    // is more use than a wait for a Report that would change nothing.
+    if (sameReport(latest, checked)) return { kind: "ignored", stage: "open", identical: true, ...windowOf(progress.lastProgressReportAt, now) };
+    if (limited) checkProgressRate(progress.lastProgressReportAt, now);
     // The Ticket's one counter (TicketRecordDoc) is what keeps a relay key unique across generations; nothing mirrors it.
     const seq = (await reportSeqOf(tx, input.ticketId)) + 1;
     // The Report's surface is built here, where the sequence number and the acceptance time exist. It is data only:
@@ -175,7 +183,8 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
           );
     // P7's progress signal, moved by the accepted commit that records the Report, never by a skipped or ignored one.
     if (input.state === "progress") state.lastProgressAt = recordProgress(state, now);
-    if (limited) (await tx.doc(TicketRecordDoc, input.ticketId, null)).lastProgressReportAt = now;
+    if (limited) progress.lastProgressReportAt = now;
+    const progressWindow = windowOf(progress.lastProgressReportAt, now);
     state.latestReport = {
       state: input.state,
       text: input.text,
@@ -208,7 +217,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
         type: "write", requestId,
         entry: { kind: "pivot.status", data: reportEntryData(input, { ...fields, replyThreads: [] }, effect, state) },
       });
-      return { kind: "accepted", stage: "open" };
+      return { kind: "accepted", stage: "open", ...progressWindow };
     }
     const threads = (await tx.doc(TicketThreadsDoc, input.ticketId, null)).threads;
     const attached = threads.filter((thread) => thread.kind === "attached").map((thread) => thread.threadKey);
@@ -270,6 +279,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       stage: ending === undefined ? "open" : endedStage(ending),
       settle: ending === undefined ? undefined : settle,
       attention: ending === undefined && effect.changed,
+      ...progressWindow,
     };
   }, CTX);
 
@@ -280,7 +290,12 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   // that recorded nothing sends nothing. A Report the commit ignored because the result was already recorded still sends
   // it: the key holds one value, so a second delivery is a duplicate the period wakes on once.
   if (committed.settle !== undefined) await rt.harness.signal(committed.settle as TaskId, TicketSettled, settleKeyOf(committed.settle), {}, CTX);
-  return { result: committed.kind, stage: committed.stage };
+  return {
+    result: committed.kind,
+    stage: committed.stage,
+    ...(committed.identical ? { identical: true as const } : {}),
+    ...(committed.nextProgressAt === undefined ? {} : { nextProgressAt: committed.nextProgressAt }),
+  };
 }
 
 // The Ticket's live state document is task-scoped and goes when the period ends; this entry is kept for ever, so it

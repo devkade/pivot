@@ -287,12 +287,24 @@ export type ReportResult =
    * `stage: "open"` and status `failed`. The other states are recorded and relayed to the Main Session without a stage change;
    * from S5 `blocked`, `idle` and `question` change `TicketView.status` (never `stage`).
    */
-  | { readonly result: "accepted"; readonly stage: TicketStage }
+  | {
+      readonly result: "accepted";
+      readonly stage: TicketStage;
+      /** When the Ticket accepts a limited progress Report again, epoch ms. Absent when it accepts one now. */
+      readonly nextProgressAt?: number;
+    }
   /**
    * The period already has a result, ended, or the Report is a repeat. A Report that arrives after a stop was decided is
-   * also ignored, with `stage: "stopped"` (S6).
+   * also ignored, with `stage: "stopped"` (S6). A repeat is marked `identical`: it repeated the latest accepted Report
+   * in every field, so nothing was recorded or relayed.
    */
-  | { readonly result: "ignored"; readonly stage: TicketStage }
+  | {
+      readonly result: "ignored";
+      readonly stage: TicketStage;
+      readonly identical?: true;
+      /** When the Ticket accepts a limited progress Report again, epoch ms. Absent when it accepts one now. */
+      readonly nextProgressAt?: number;
+    }
   /**
    * A `ready` Report the Ticket's `doneWhen` check refused (done-check.ts): nothing was recorded, and the session can fix
    * the cause and report ready again in the same run. `check.output` is the end of the command's output; `round` counts
@@ -311,10 +323,10 @@ export interface ProgressInput {
 
 /** @slice S10 */
 export type ProgressResult =
-  /** The progress report was recorded and relayed to the Main Session. */
-  | { readonly result: "relayed"; readonly at: number }
+  /** The progress report was recorded and relayed to the Main Session. `nextProgressAt` is when one is accepted again. */
+  | { readonly result: "relayed"; readonly at: number; readonly nextProgressAt: number }
   /** The report repeats the latest one: nothing was written or relayed. */
-  | { readonly result: "repeat" }
+  | { readonly result: "repeat"; readonly nextProgressAt?: number }
   /** This period already relayed its progress-report cap. */
   | { readonly result: "capped"; readonly cap: number }
   /** The Ticket ended, or a stop was decided: nothing reaches the Main Session. */

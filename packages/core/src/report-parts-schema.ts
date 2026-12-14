@@ -21,6 +21,17 @@ const changedFiles = arr(str(file), { maxItems: 100 });
 
 const changed = obj({ lines: changedLines, files: changedFiles });
 
+/**
+ * The keys of each body block kind in one line. The advertised schema, the Report prompt and every generated refusal
+ * carry it, so the shape is learnable before the first call and from the first failure instead of only from the
+ * offending field.
+ */
+export const REPORT_BODY_SHAPES =
+  '{kind:"markdown", text} | {kind:"picture", picture} | {kind:"changed", lines, files} | {kind:"commands", items:[{command, output}]} | {kind:"next", question, options:[{key, label, result, recommended?}]}';
+/** The keys of the older parts form in one line, carried by its schema description and its refusals. */
+export const REPORT_PARTS_SHAPES =
+  '{how, changed:{lines, files}, picture, commands:[{command, output}], next:{question, options:[{key, label, result, recommended?, preview?}]}, differences}';
+
 // A new Report's choices carry no preview picture: a choice is a label, a predicted result and a recommendation.
 const choice = obj({
   key: str(optionKey),
@@ -55,8 +66,7 @@ export const reportPartsSchema = obj(
     differences: opt(str(text)),
   },
   {
-    description:
-      "Older fixed-order form of the show-me parts, in this order: how, changed:{lines, files}, picture, commands:[{command, output}], next:{question, options:[{key, label, result, recommended?, preview?}]}, differences. New Reports send `body` instead. Next is display-only: a person answers through the Report's question. Send at most one picture, here or in picture.",
+    description: `Older fixed-order form of the show-me parts: ${REPORT_PARTS_SHAPES}. New Reports send body instead. Next is display-only: a person answers through the Report's question. Send at most one picture, here or in picture.`,
   },
 );
 
@@ -79,6 +89,5 @@ export const reportBlockSchema = union(
 export const reportBodySchema = arr(reportBlockSchema, {
   minItems: 1,
   maxItems: 24,
-  description:
-    "The Report's body, read top to bottom: prose, pictures, changes, commands and next choices in the order they should appear, with as many pictures as the claims need. Send `body` or `parts`, never both. Keep `text` the standalone conclusion a messenger reader sees; `evidence` stays the folded proof.",
+  description: `The Report's body, read top to bottom, as blocks: ${REPORT_BODY_SHAPES}. Prose, pictures, changes, commands and next choices in the order they should appear, with as many pictures as the claims need. Send body or parts, never both. Keep text the standalone conclusion a messenger reader sees; evidence stays the folded proof.`,
 });
