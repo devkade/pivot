@@ -3,7 +3,7 @@ import type { Dirent } from "node:fs";
 import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { digest, discardPage, matchesPage, PAGE_FILES, pageHashes, publishPage, stagePage, viteBin, webInputs } from "../console-page.ts";
-import { directory, owned, regular } from "./journal.ts";
+import { directory, owned, regular, withLease } from "./journal.ts";
 import { gitIn, tracksChannel, type Git, type UpdateChannel } from "../panels/update-check.ts";
 import { installOwedNow } from "./plan.ts";
 
@@ -96,8 +96,45 @@ async function verify(root: string, proof: PageProof): Promise<string> {
   return page;
 }
 
-/** Start, watcher and user updates share one immutable copy for each set of inputs. */
+const PAGE_LIMIT = 4;
+
+async function approvedPage(root: string): Promise<string | undefined> {
+  try {
+    const id = await regular(join(root, "owner"));
+    const candidate: Candidate = JSON.parse(await regular(join(await owned(root, id), "candidate.json")));
+    return candidate.page?.key;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return undefined;
+  }
+}
+
+/** Keep the current page and three recent builds, plus any approved handover. */
 export async function verifiedPage(root: string, repo: string, target: string, build = stagePage): Promise<PageProof> {
+  const proof = await cachePage(root, repo, target, build);
+  // Only the supervisor evicts. Its publications are serialized, and the checkout lease
+  // excludes a child between selecting a page and recording its approved candidate.
+  try {
+    const pages = (await readdir(root, { withFileTypes: true })).filter((entry) => entry.isDirectory() && /^[a-f0-9]{64}$/.test(entry.name) && entry.name !== proof.key);
+    if (pages.length >= PAGE_LIMIT) await withLease(gitIn(repo), Date.now, async (check) => {
+      const pinned = await approvedPage(root);
+      const entries = await Promise.all(pages.filter(({ name }) => name !== pinned).map(async ({ name }) => {
+        const path = join(root, name);
+        return { path, time: (await lstat(path)).mtimeMs };
+      }));
+      for (const { path } of entries.sort((a, b) => b.time - a.time).slice(PAGE_LIMIT - 1)) {
+        await check();
+        await rm(path, { recursive: true, force: true });
+      }
+    });
+  } catch (error) {
+    console.warn(`Console cache cleanup deferred: ${String(error)}`);
+  }
+  return proof;
+}
+
+/** Prepare an immutable page without evicting a supervisor's in-flight build. */
+export async function cachePage(root: string, repo: string, target: string, build = stagePage): Promise<PageProof> {
   await directory(root);
   const key = await pageKey(repo);
   const entry = join(root, key);
