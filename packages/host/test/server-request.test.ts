@@ -279,6 +279,12 @@ test("parseRequest: one row per route, and every kind in the union has one", () 
   const rows: readonly (readonly [string, string, unknown, string])[] = [
     ["GET", "/app.js", undefined, "asset"],
     ["GET", "/api/entries", undefined, "entries"],
+    ["GET", "/api/extensions/chat/settings", undefined, "settings"],
+    ["POST", "/api/extensions/chat/settings", {}, "settings-write"],
+    ["GET", "/api/extensions/chat/panels/status", undefined, "panel"],
+    ["GET", "/api/extensions/chat/panels/status/requests/123", undefined, "intent-status"],
+    ["POST", "/api/extensions/chat/panels/status/approve", {}, "approve"],
+    ["POST", "/api/extensions/chat/panels/status/request", {}, "request"],
     ["POST", "/api/entries/tool-codemode", { enabled: false }, "entry"],
     ["GET", "/api/access", undefined, "access"],
     ["GET", "/api/update", undefined, "update"],

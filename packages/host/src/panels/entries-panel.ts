@@ -6,8 +6,10 @@
 // new process (the supervisor's swap), and the panel says so instead of pretending it is live.
 import { isDeepStrictEqual } from "node:util";
 import { compile } from "@earendil-works/pi-schema";
-import { BUNDLED_ENTRIES, DEFAULT_AGENT_ENTRIES, packageIdentity } from "../agent-entries.ts";
-import { composeFromConfig, type Composed } from "../compose.ts";
+import type { EntrySettings } from "@pivot/extension-api";
+import { projectSettings, revisionOf } from "./contributions.ts";
+import { BUNDLED_ENTRIES, DEFAULT_AGENT_ENTRIES, packageIdentity, publicSettings } from "../agent-entries.ts";
+import { composeFromConfig, viewChecks, type Composed } from "../compose.ts";
 import { loadConfigSnapshot, type LoadedConfig } from "../config.ts";
 import { ConfigError } from "../config-error.ts";
 import { AGENT_DIR } from "../paths.ts";
@@ -50,13 +52,14 @@ export type Applied = "swapping" | "restart" | "unchanged";
 /** The page's Extensions view: it lists the settings file's entries and changes one entry's `enabled` or `scope`. */
 export interface EntriesPanel {
   list(): Promise<readonly EntryRow[]>;
+  settings?(id: string, edit?: unknown): Promise<EntrySettings>;
   set(id: string, change: EntryChange): Promise<{ readonly entry: EntryRow; readonly applied: Applied }>;
 }
 
 /** A refused panel write, carrying the answer its route gives: `invalid_input` or `not_found`. */
 export class EntryChangeError extends Error {
-  readonly code: "invalid_input" | "not_found";
-  constructor(code: "invalid_input" | "not_found", message: string) {
+  readonly code: "invalid_input" | "not_found" | "conflict";
+  constructor(code: EntryChangeError["code"], message: string) {
     super(message);
     this.name = "EntryChangeError";
     this.code = code;
@@ -88,7 +91,7 @@ export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
   const file = deps.settings;
   const readRoot = async (): Promise<RawRoot> => (await file.read()) as RawRoot;
 
-  async function rows(root: RawRoot, includeSetup = true): Promise<EntryRow[]> {
+  async function readEntries(root: RawRoot, includeSetup = true) {
     const configured = root.extensions ?? {};
     const config = await loadConfigSnapshot(root, file.path, deps.importPackage);
     const loaded = config.entries;
@@ -102,16 +105,22 @@ export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
         package: entry.packageName,
         enabled: entry.enabled !== false,
         ...(packageIdentity(entry.packageName) === packageIdentity(BUNDLED_ENTRIES.notifications.package)
-          ? { setup: "notifications" as const, preferences: settings } : {}),
+          ? { setup: "notifications" as const, preferences: Object.fromEntries(Object.entries(settings).filter(([key]) => publicSettings(entry.packageName).includes(key))) } : {}),
         ...scopeOf(settings.scope, schema.properties?.scope?.default),
         scopes,
         builtin: configured[entry.entryId] === undefined && DEFAULT_AGENT_ENTRIES[entry.entryId] !== undefined,
       };
     });
-    if (!includeSetup) return result;
+    const project = async (row: EntryRow) => {
+      const active = loaded.find(entry => entry.entryId === row.id);
+      // Only missing bundled entries need an import. File data goes through loadConfigSnapshot.
+      const definition = active?.definition ?? (await import(row.package)).pivotExtension;
+      return projectSettings(row, revisionOf([row.id, root]), definition.settingsSchema, (active?.settings ?? {}) as Record<string, unknown>, channels ?? []);
+    };
     const packages = new Set(loaded.map((entry) => packageIdentity(entry.packageName)));
     // A file edited outside the panel can have a broken reference. Keep its toggles usable for repair.
     let channels: readonly string[] | undefined;
+    if (!includeSetup) return { rows: result, project };
     try {
       const composed = deps.compose?.(config) ?? composeFromConfig({ config, agentDir: AGENT_DIR });
       channels = [...composed.channels.keys()];
@@ -124,16 +133,32 @@ export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
       for (let suffix = 2; Object.hasOwn(configured, id); suffix++) id = `${base}-${suffix}`;
       result.push({ id, ...item, enabled: false, builtin: true, scopes: [], ...(item.setup === "notify" && channels !== undefined ? { channels } : {}) });
     }
-    return result;
+    return { rows: result, project };
   }
 
-  async function change(id: string, request: EntryChange): Promise<{ entry: EntryRow; applied: Applied }> {
+  async function select(root: RawRoot, id: string, settings: boolean, includeSetup = true) {
+    const { rows, project } = await readEntries(root, includeSetup);
+    const entry = rows.find(row => row.id === id);
+    if (!entry) throw new EntryChangeError("not_found", "unknown extension");
+    return { entry, ...(settings && { settings: await project(entry) }) };
+  }
+
+  async function change(id: string, request: EntryChange, edit?: unknown): Promise<{ entry: EntryRow; applied: Applied; settings?: EntrySettings }> {
     // Read with the text and target this write expects to find again when it publishes: an editor saving the file while
     // the candidate is checked must cost the request, not its setting.
     const { root: raw, snapshot } = await file.readSnapshot();
     const root = raw as RawRoot;
-    const before = (await rows(root)).find((row) => row.id === id);
-    if (before === undefined) throw new EntryChangeError("not_found", `no extension entry ${id}`);
+    const selected = await select(root, id, edit !== undefined);
+    const before = selected.entry;
+    let patch: Record<string, unknown> | undefined;
+    if (selected.settings) {
+      const current = selected.settings;
+      if ((edit as { revision?: unknown } | null)?.revision !== current.revision) throw new EntryChangeError("conflict", "read settings again");
+      if (!viewChecks.change(edit, current)) throw new EntryChangeError("invalid_input", "invalid settings change");
+      request = { ...(edit.enabled !== undefined && { enabled: edit.enabled }), ...(edit.scope && { scope: edit.scope }),
+        ...(before.setup === "notify" && typeof edit.patch?.notify === "string" && { notify: edit.patch.notify }) };
+      patch = edit.patch;
+    }
     if (request.scope !== undefined && !before.scopes.includes(request.scope)) {
       throw new EntryChangeError("invalid_input", `${id} takes no scope ${request.scope}${before.scopes.length === 0 ? " (it has no scope setting)" : ""}`);
     }
@@ -141,10 +166,18 @@ export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
       throw new EntryChangeError("invalid_input", "notify is only accepted when setting up a new notification source");
     }
     let current = root.extensions?.[id] ?? DEFAULT_AGENT_ENTRIES[id];
-    if (request.preferences !== undefined && before.setup !== "notifications") throw new EntryChangeError("invalid_input", "this entry has no notification preferences");
+    if (request.preferences !== undefined) {
+      const allowed = publicSettings(before.package);
+      if (before.setup !== "notifications" || Object.keys(request.preferences).some(key => !allowed.includes(key))) {
+        throw new EntryChangeError("invalid_input", "invalid notification preferences");
+      }
+    }
     if (!current && before.setup === "notifications" && request.enabled) current = { package: before.package, settings: {} };
     if (current === undefined) {
-      if (request.enabled !== true) return { entry: before, applied: "unchanged" };
+      if (request.enabled !== true) {
+        if (patch && Object.keys(patch).length) throw new EntryChangeError("invalid_input", "enable this entry during setup");
+        return { ...selected, applied: "unchanged" };
+      }
       if (before.setup === "messenger") throw new EntryChangeError("invalid_input", "run messenger setup first");
       const channels = before.channels;
       if (!channels) throw new EntryChangeError("invalid_input", "repair the extension configuration before selecting a notification channel");
@@ -156,28 +189,36 @@ export function createEntriesPanel(deps: EntriesPanelDeps): EntriesPanel {
     if (request.enabled === true) delete next.enabled;
     if (request.enabled === false) next.enabled = false;
     if (request.scope !== undefined) next.settings = { ...((current.settings ?? {}) as object), scope: request.scope };
-    if (request.preferences) next.settings = { ...(current.settings as object), ...request.preferences };
-    if ((!request.preferences || isDeepStrictEqual(current.settings, next.settings)) && (request.enabled ?? before.enabled) === before.enabled && (request.scope ?? before.scope) === before.scope) return { entry: before, applied: "unchanged" };
+    patch ??= request.preferences;
+    if (patch) next.settings = { ...(next.settings as object), ...patch };
+    if ((!patch || isDeepStrictEqual(current.settings, next.settings)) && (request.enabled ?? before.enabled) === before.enabled && (request.scope ?? before.scope) === before.scope) return { ...selected, applied: "unchanged" };
 
     const nextRoot: RawRoot = { ...root, extensions: { ...(root.extensions ?? {}), [id]: next } };
-    let entry: EntryRow | undefined;
+    let saved = selected;
     // `ready` reads the row before the rename, so nothing after it can fail between the new file and the request for a
     // new process.
     await file.replace(nextRoot, deps.validate, {
       expected: snapshot,
-      // Validation already composed the candidate. Its saved row needs no setup choices.
+      // Legacy writes need only a row. Settings edits also need the updated reference choices.
       ready: async () => {
-        entry = (await rows(nextRoot, false)).find((row) => row.id === id)!;
+        saved = await select(nextRoot, id, edit !== undefined, edit !== undefined);
       },
     });
     const what = [request.enabled === undefined ? undefined : request.enabled ? "on" : "off", request.scope === undefined ? undefined : `scope ${request.scope}`]
       .filter(Boolean)
       .join(", ");
-    return { entry: entry!, applied: deps.apply(`the page changed extension entry ${id} (${what})`) };
+    return { ...saved, applied: deps.apply(`the page changed extension entry ${id} (${what})`) };
   }
 
   return {
-    list: async () => rows(await readRoot()),
+    list: async () => (await readEntries(await readRoot())).rows,
+    async settings(id, edit) {
+      if (edit === undefined) return (await select(await readRoot(), id, true)).settings!;
+      return file.exclusive(async () => {
+        const saved = await change(id, {}, edit);
+        return { ...saved.settings!, applied: saved.applied };
+      });
+    },
     set: (id, request) => file.exclusive(() => change(id, request)).catch((error: unknown) => {
       if (error instanceof SettingsRefused) throw new EntryChangeError("invalid_input", `the change was not written: ${error.message}`);
       throw error;

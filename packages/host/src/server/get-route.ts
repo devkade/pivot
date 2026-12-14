@@ -55,6 +55,11 @@ interface GetRoute {
 }
 
 const GET_ROUTES: readonly GetRoute[] = [
+  { pattern: /^\/api\/extensions\/([a-z0-9-]+)\/panels\/([\w-]+)\/requests\/([^/]+)$/, build: m => ({
+    kind: "intent-status", entry: boundedPathId(captured(m, 1), "entry"), key: boundedPathId(captured(m, 2), "panel"), requestId: boundedPathId(captured(m, 3), "requestId"),
+  }) },
+  { pattern: /^\/api\/extensions\/([a-z0-9-]+)\/settings$/, build: m => ({ kind: "settings", entry: boundedPathId(captured(m, 1), "entry") }) },
+  { pattern: /^\/api\/extensions\/([a-z0-9-]+)\/panels\/([\w-]+)$/, build: m => ({ kind: "panel", entry: boundedPathId(captured(m, 1), "entry"), key: boundedPathId(captured(m, 2), "panel") }) },
   // One file the Main Session wrote, then one inside a Ticket's folder: each names its path in the query.
   { pattern: /^\/api\/main\/file$/, build: (_match, query) => ({ kind: "main-file", path: filePathOf(query, "a file path is required") }) },
   {

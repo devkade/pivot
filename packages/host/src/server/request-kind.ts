@@ -17,6 +17,11 @@ export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 export type Request =
   | { readonly kind: "asset"; readonly name: string }
   | { readonly kind: "entries" }
+  | { kind: "settings"; entry: string }
+  | { kind: "settings-write"; entry: string; body: Record<string, unknown> }
+  | { kind: "intent-status"; entry: string; key: string; requestId: string }
+  | { kind: "panel"; entry: string; key: string }
+  | { kind: "approve" | "request"; entry: string; key: string; body: Record<string, unknown> }
   | { readonly kind: "entry"; readonly id: string; readonly enabled?: boolean; readonly scope?: Scope; readonly notify?: string; readonly preferences?: Record<string, unknown> }
   | { readonly kind: "access" }
   // This tree's stand against its update channel: read-only, and nothing an update would do.
@@ -103,6 +108,12 @@ export type RequestKind = Request["kind"];
 export const WRITES: { readonly [K in RequestKind]: boolean } = {
   asset: false,
   entries: false,
+  settings: false,
+  "settings-write": true,
+  panel: false,
+  "intent-status": false,
+  approve: true,
+  request: true,
   entry: true,
   access: false,
   update: false,
@@ -150,6 +161,12 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
 export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   asset: "person",
   entries: "person",
+  settings: "person",
+  "settings-write": "person",
+  panel: "person",
+  "intent-status": "person",
+  approve: "person",
+  request: "person",
   entry: "person",
   access: "person",
   update: "person",

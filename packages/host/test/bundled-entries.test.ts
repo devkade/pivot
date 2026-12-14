@@ -17,6 +17,25 @@ import { loadPivotConfig } from "../src/config.ts";
 import { createEntriesPanel, EntryChangeError } from "../src/panels/entries-panel.ts";
 import { createSettingsFile } from "../src/settings-file.ts";
 
+test("settings/1 discovers defaults, preserves old notification edits and restricts schedule references", async t => {
+  const { panel, saved } = await fixture(t, { chat: room });
+  const notifications = await panel.settings!("notifications");
+  assert.equal(notifications.enabled, false);
+  assert.equal(notifications.fields.find(f => f.key === "browser")?.default, true);
+  assert.equal(notifications.fields.find(f => f.key === "mac")?.default, false);
+  const edit = { version: "settings/1", entry: "notifications", revision: notifications.revision, enabled: true, patch: { mac: true } };
+  assert.equal((await panel.settings!("notifications", edit)).applied, "restart");
+  await panel.set("notifications", { preferences: { quiet: "22:00-07:30" } });
+  assert.deepEqual((await panel.settings!("notifications")).values, { mac: true, quiet: "22:00-07:30" });
+  const schedule = await panel.settings!("schedule");
+  assert.deepEqual(schedule.fields.map(field => field.type === "entry" && field.choices), [["chat"]]);
+  const setup = { ...edit, entry: "schedule", revision: schedule.revision };
+  await assert.rejects(panel.settings!("schedule", { ...setup, patch: { notify: "notifications" } }), EntryChangeError);
+  await panel.settings!("schedule", { ...setup, patch: { notify: "chat" } });
+  assert.deepEqual((await saved()).schedule.settings, { notify: "chat" });
+  assert.doesNotMatch(JSON.stringify(await panel.settings!("chat")), /private-bot/);
+});
+
 test("notification preferences are optional, validated, and survive disabling and re-enabling", async (t) => {
   const { panel, boot, saved } = await fixture(t, {});
   assert.equal((await boot()).triggers.has("notifications"), false);

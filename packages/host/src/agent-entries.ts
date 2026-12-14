@@ -27,6 +27,15 @@ export const BUNDLED_ENTRIES = {
   notifications: { package: "@pivot/extension-notify", setup: "notifications" },
 } as const;
 
+/** Explicit public keys for bundled schemas that predate settings/1. New properties stay private. */
+export function publicSettings(packageName: string): readonly string[] {
+  const identity = packageIdentity(packageName);
+  if (identity === packageIdentity(BUNDLED_ENTRIES.notifications.package)) {
+    return ["browser", "mac", "question", "blocked", "ready", "failed", "scheduled", "update", "resources", "memoryPercent", "quiet"];
+  }
+  return [BUNDLED_ENTRIES.schedule, BUNDLED_ENTRIES.watchdog].some(item => packageIdentity(item.package) === identity) ? ["notify"] : [];
+}
+
 // Each coding tool has its own entry so disabling one leaves the others untouched.
 export const DEFAULT_AGENT_ENTRIES: Readonly<Record<string, DefaultAgentEntry>> = Object.fromEntries(
   Object.entries(BUNDLED_ENTRIES).flatMap(([id, entry]) => "settings" in entry ? [[id, entry]] : []),
