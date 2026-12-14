@@ -310,21 +310,22 @@ type ReportContentProps = {
   readonly answerInterview: RowListProps["answerInterview"];
   readonly newAnswerId: RowListProps["newAnswerId"];
   readonly document?: boolean;
+  readonly omitLead?: boolean;
 };
 
 /**
  * A Report's own body: its surface (or its text, picture and evidence) and the Interview it asked with. Main's row and
  * the Report's document draw the same body, so the two never disagree about what the Report said.
  */
-export function ReportContent({ row, markdownKey, readFile, openQuestions, answerInterview, newAnswerId, document = false }: ReportContentProps) {
+export function ReportContent({ row, markdownKey, readFile, openQuestions, answerInterview, newAnswerId, document = false, omitLead = false }: ReportContentProps) {
   const ticketId = row.reportTicketId;
   return (
     <>
       {row.reportSurface === undefined && row.reportSurfaceUnreadable === undefined ? (
         <>
-          <div className={REPORT_TEXT_CLASS}>
+          {omitLead ? null : <div className={REPORT_TEXT_CLASS}>
             <Markdown text={row.reportBody ?? row.text ?? ""} cacheKey={markdownKey} />
-          </div>
+          </div>}
           {row.reportPicture === undefined
             ? row.reportPictureUnreadable === undefined ? null : <UnreadablePicture type={row.reportPictureUnreadable} />
             : <ReportPicture picture={row.reportPicture} ticketId={ticketId} readFile={readFile} />}
@@ -338,6 +339,7 @@ export function ReportContent({ row, markdownKey, readFile, openQuestions, answe
       ) : (
         <ReportSurface
           messages={row.reportSurface}
+          omitLead={omitLead}
           unreadable={row.reportSurfaceUnreadable}
           traceKey={row.key ?? row.id}
           text={row.reportBody}
