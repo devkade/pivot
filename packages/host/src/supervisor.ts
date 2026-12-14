@@ -30,6 +30,7 @@ export interface ProxyControl {
 type Stage = "preparing" | "draining" | "releasing" | "routing" | "active" | "restoring" | "restored" | "cancelled" | "failed";
 
 interface GateResult {
+  readonly pageHashes?: Record<string, string>;
   readonly changes?: readonly string[];
   readonly spawn?: (start: ProcessStart) => ChildProcess;
   readonly source?: string;
@@ -334,7 +335,16 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     const record = (stage: Stage, active: number, failure?: string) => deps.handover?.record(stage, active, gate, failure);
     if (deps.handover) await record("preparing", old.generation);
     if (stopped || old !== running) return;
-    const candidate = launch("next", "swap", reason, false, gate.source, gate.spawn);
+    let candidate: Running;
+    try {
+      candidate = launch("next", "swap", reason, false, gate.source, gate.spawn);
+    } catch (error) {
+      const failure = `candidate launch failed: ${String(error)}`;
+      deps.logError(`pivot-supervisor: ${failure}`);
+      await record("cancelled", old.generation, failure);
+      if (gate.spawn && running === old) return "retry";
+      return;
+    }
     const prepared = await Promise.race([candidate.prepared, deps.delay(PREPARE_WAIT_MS).then(() => false)]);
     if (stopped) return;
     if (!prepared || next !== candidate) {
@@ -342,7 +352,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       const failure = prepared ? "exited after preparing" : "never prepared";
       if (!stopped) deps.logError(`pivot-supervisor: process ${candidate.generation} ${failure}; process ${old.generation} keeps serving`);
       await record("cancelled", old.generation, failure);
-      if (gate.current && !await gate.current()) return "retry";
+      if (gate.spawn || (gate.current && !await gate.current())) return "retry";
       return;
     }
     const id = candidate.generation;

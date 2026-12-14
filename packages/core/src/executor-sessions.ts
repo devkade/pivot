@@ -61,11 +61,13 @@ export async function finishReservation(rt: Runtime, taskId: TaskId | undefined,
 // matches its own naming for Tickets that are no longer open, and leaves the open ones to Recovery. An Executor with no
 // reconcile runs nothing, and a failure reaches the host's error reporter instead of stopping the open.
 export async function reconcileExecutors(rt: Runtime, onError: (error: unknown) => void): Promise<void> {
+  const executors = rt.executors.available();
+  if (!executors.some(({ extension }) => extension.reconcile)) return;
   const records = await rt.harness.commit((tx) => allTicketsIn(tx), CTX);
   const openTickets: string[] = [];
   for (const { record } of records) if (!isEnded(record)) openTickets.push(inputOf(record).ticketId);
   const workRoot = workRootOf(rt);
-  for (const executor of rt.executors.available()) {
+  for (const executor of executors) {
     const reconcile = executor.extension.reconcile;
     if (reconcile === undefined) continue;
     try {

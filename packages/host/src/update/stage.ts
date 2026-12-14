@@ -2,7 +2,7 @@
 import type { Dirent } from "node:fs";
 import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { digest, discardPage, PAGE_FILES, pageHashes, publishPage, stagePage, viteBin } from "../console-page.ts";
+import { digest, discardPage, matchesPage, PAGE_FILES, pageHashes, publishPage, stagePage, viteBin } from "../console-page.ts";
 import { directory, owned, regular } from "./journal.ts";
 import { gitIn, tracksChannel, type Git, type UpdateChannel } from "../panels/update-check.ts";
 import { installOwedNow } from "./plan.ts";
@@ -148,11 +148,12 @@ export async function checkPage(root: string, repo: string, target: string, proo
 
 /** Publish a disposable copy after rechecking ownership and the exact bytes. */
 export async function publishVerified(root: string, repo: string, target: string, proof: PageProof, check: () => Promise<void>, destination = repo): Promise<void> {
-  const page = await checkPage(root, repo, target, proof);
+  const live = join(destination, "packages/console/dist");
+  const [page, current] = await Promise.all([checkPage(root, repo, target, proof), matchesPage(live, proof.hashes)]);
+  if (current) return check();
   const temp = await mkdtemp(join(root, ".publish-"));
   try {
     for (const name of PAGE_FILES) await copyFile(join(page, name), join(temp, name));
-    const live = join(destination, "packages/console/dist");
     await mkdir(live, { recursive: true });
     await directory(live);
     await publishPage(temp, live, undefined, proof.hashes, async () => {
