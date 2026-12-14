@@ -127,7 +127,8 @@ ${SET_ACTION}`,
             answer = refusal("with id, set state (active or paused), or give when/brief to replace the rule", { shapes: SCHEDULE_SHAPES });
             return current;
           }
-          const parsed = args.when === undefined ? undefined : parseWhen(args.when, { now, zone, minIntervalMs: config.minIntervalMs, oneShotMaxLeadMs: config.maxLeadDays * 86_400_000 });
+          const editZone = args.zone ?? found.zone;
+          const parsed = args.when === undefined ? undefined : parseWhen(args.when, { now, zone: editZone, minIntervalMs: config.minIntervalMs, oneShotMaxLeadMs: config.maxLeadDays * 86_400_000 });
           if (parsed !== undefined && !parsed.ok) {
             answer = refusal(parsed.reason, { shapes: parsed.shapes });
             return current;
@@ -141,7 +142,7 @@ ${SET_ACTION}`,
           const { pauseReason: _paused, endReason: _ended, ...rest } = found;
           const clean: ScheduleItem = {
             ...rest,
-            ...(parsed?.ok === true ? { rule, request: args.when ?? found.request } : {}),
+            ...(parsed?.ok === true ? { rule, zone: editZone, request: args.when ?? found.request } : {}),
             ...(args.brief === undefined ? {} : { brief: args.brief }),
             ...(args.name === undefined ? {} : { name: nameOf(args.name, found.brief, config.nameMaxChars) }),
             ...(args.ticketId === undefined ? {} : { target: targetOf(args.ticketId) }),
