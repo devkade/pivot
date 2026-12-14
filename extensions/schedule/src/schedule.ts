@@ -55,6 +55,7 @@ export function createSchedule(options: ScheduleOptions): Schedule {
           entry: config.entry,
           timeZone: config.timeZone,
           threadKey: threadKey(config.notifyThread ?? ""),
+          tickMs: config.tickMs,
           maxFiresPerTick: config.maxFiresPerTick,
           catchUpWindowMs: config.catchUpWindowMs,
           maxFiresPerDay: config.maxFiresPerDay,
