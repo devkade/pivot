@@ -317,6 +317,14 @@ test("composer answers one selected question, preserves retry identity, and canc
   assert.equal(calls.at(-1)?.path, "/api/deliver");
 });
 
+test("a Report answer forwards the opposite send mode", async () => {
+  const item = { ticketId: "T1", status: "blocked", updatedAt: 1, questions: [{ id: "q1", text: "why?", reportSeq: 9, askedAt: 1 }] };
+  const { store, actions, calls } = harness((call) => listed([item], call));
+  store.state.tickets = [item];
+  assert.equal(await actions.sendAnswer({ kind: "report", ticketId: "T1", seq: 9 }, "because", "other"), true);
+  assert.equal((calls.find((call) => call.path === "/api/answer")?.body as { mode?: string } | undefined)?.mode, "other");
+});
+
 test("a choice staged on an Interview that was republished is confirmed again before it is sent", async () => {
   // The same question id, rebound to a newer Report that offers another label for key `a` (#509).
   const item = { ticketId: "T1", status: "blocked", updatedAt: 1, questions: [{ id: "q1", text: "어느 주기로 할까요?", reportSeq: 9, askedAt: 1 }] };
