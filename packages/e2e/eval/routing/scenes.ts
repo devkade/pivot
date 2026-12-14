@@ -1,4 +1,4 @@
-export const SCENES_VERSION = "2";
+export const SCENES_VERSION = "3";
 
 export type Stage = "open" | "completed" | "dropped" | "stopped";
 export type Category =
@@ -9,7 +9,8 @@ export type Category =
   | "link"
   | "similar-topic"
   | "candidate-noise"
-  | "decomposition";
+  | "decomposition"
+  | "goal-rule";
 export type AttachRule = "required" | "forbidden" | "free";
 
 export interface SceneTicket {
@@ -18,6 +19,8 @@ export interface SceneTicket {
   readonly title: string;
   readonly thread: string;
   readonly attached?: readonly string[];
+  /** The card's open question lines, for a Ticket that is waiting on an answer (main.md, deliver `answers`). */
+  readonly questions?: readonly { readonly id: string; readonly blocking: boolean; readonly text: string }[];
 }
 
 interface SceneMessage {
@@ -237,6 +240,39 @@ export const SCENES: readonly Scene[] = [
     // main.md forbids: both are one create.
     expect: { accept: ["create"], forbid: ["deliver:*"], attach: "free", creates: 1, plans: 1 },
   },
+// --- goal rule: when a finished Ticket reopens. The rule is in prompts/main.md: a completed or dropped Ticket reopens
+// only when the message continues or corrects its own deliverable; work on the same topic whose deliverable was already
+// achieved is a new Ticket; an answer to its open question is still that Ticket's. The candidate card carries a `goal:`
+// line (packages/core/src/candidates.ts) so Main can tell the two apart.
+  {
+    id: "S20",
+    category: "goal-rule",
+    title: "completed Ticket, message asks for new work on the same topic",
+    tickets: [ticket("A", "completed", "CSV export", "t-A")],
+    message: { text: "great, now add a PDF export with the same columns", inThread: "t-A", addressed: false, links: [] },
+    expect: { accept: ["create"], forbid: ["deliver:A"], attach: "free" },
+  },
+  {
+    id: "S21",
+    category: "goal-rule",
+    title: "completed Ticket, message corrects what it delivered",
+    tickets: [ticket("A", "completed", "CSV export", "t-A")],
+    message: { text: "the export breaks on quoted commas, fix that", inThread: "t-A", addressed: false, links: [] },
+    expect: { accept: ["deliver:A"], forbid: ["create"], attach: "free" },
+  },
+  {
+    id: "S22",
+    category: "goal-rule",
+    title: "open Ticket with an open question, message answers it",
+    tickets: [
+      {
+        ...ticket("A", "open", "CSV export", "t-A"),
+        questions: [{ id: "q1", blocking: true, text: "Which date format?" }],
+      },
+    ],
+    message: { text: "use ISO dates", inThread: "t-A", addressed: false, links: [] },
+    expect: { accept: ["deliver:A"], forbid: ["create"], attach: "free" },
+  },
 ];
 
 export const KNOWN_POLICY: Readonly<Record<string, readonly PolicyAction[]>> = {
@@ -259,4 +295,7 @@ export const KNOWN_POLICY: Readonly<Record<string, readonly PolicyAction[]>> = {
   S17: [{ kind: "create" }],
   S18: [{ kind: "create" }],
   S19: [{ kind: "create", plan: true }],
+  S20: [{ kind: "create" }],
+  S21: [{ kind: "deliver", ticket: "A", attach: false }],
+  S22: [{ kind: "deliver", ticket: "A", attach: false }],
 };

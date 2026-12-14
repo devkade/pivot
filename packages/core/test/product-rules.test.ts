@@ -29,6 +29,11 @@ const PRODUCT_RULES: readonly { readonly rule: string; readonly prompt: string; 
     anchor: "call create_ticket with the triggerRef and a self-contained brief",
   },
   {
+    rule: "a finished Ticket reopens only for its own deliverable; new work on the same topic is a new Ticket",
+    prompt: "main.md",
+    anchor: "only when the message continues or corrects that ticket's own deliverable",
+  },
+  {
     rule: "Main never does the work itself and never judges whether it is complete",
     prompt: "main.md",
     anchor: "Never do the work yourself and never judge whether work is complete.",
