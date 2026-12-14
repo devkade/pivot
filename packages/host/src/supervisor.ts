@@ -23,7 +23,7 @@ const SUPERVISOR_RESTART_HINT = "restart the supervisor (launchctl kickstart -k,
 // all and no connection exists to hold (structure 01, answer 4b).
 export interface ProxyControl {
   activate(upstreamPort: number): void;
-  hold(): void;
+  hold(reason?: "crash"): void;
   stall(why: Stall): void;
 }
 
@@ -258,8 +258,8 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     }
     const wait = RESTART_DELAYS_MS[Math.min(failedBoots, RESTART_DELAYS_MS.length - 1)]!;
     deps.logError(`pivot-supervisor: process ${entry.generation} ended (${how}); restarting in ${wait} ms`);
-    // The hold queue rides through the restart delays: a request that arrives meanwhile waits instead of being refused.
-    deps.proxy?.hold();
+    // Cold restart also covers the backoff and loading a new host from scratch.
+    deps.proxy?.hold("crash");
     void queue(async () => {
       await deps.delay(wait);
       if (!stopped && running === undefined && !waitingForChange) launch("live", "restart");
@@ -377,13 +377,14 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       await record("draining", old.generation);
       if (next !== candidate || running !== old || changeBlocked(reason)) throw new Error("candidate changed during preparation");
       await checkTarget();
+      // Stop sending new connections to a generation that is sealing admission.
+      deps.proxy?.hold();
       old.drain = { id, resolve: drained.resolve };
       old.child.send({ type: "drain", id });
       if (!await bounded(drained.promise, DRAIN_WAIT_MS) || next !== candidate || running !== old || changeBlocked(reason)) throw new RetryHandover("drain failed or cancelled");
       await checkTarget();
       await record("releasing", old.generation);
       if (next !== candidate || running !== old || changeBlocked(reason)) throw new Error("handover cancelled");
-      deps.proxy?.hold();
     } catch (error) {
       if (!stopped && running === old && old.drain) {
         old.child.send({ type: "resume", id });

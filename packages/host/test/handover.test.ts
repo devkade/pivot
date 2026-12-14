@@ -128,6 +128,10 @@ for (const mode of [undefined, "handover"] as const) test(`${mode ?? "reload"} w
     await new Promise((resolve) => setTimeout(resolve, 100));
     if (mode) await drain;
     assert.equal(drained, mode === "handover");
+    if (mode) {
+      assert.ok(Array.isArray(await old.running.core.read({ kind: "health" })));
+      await assert.rejects(old.running.core.read({ kind: "tickets" }), { code: "unavailable" });
+    }
     if (!mode) reply.resolve();
     await drain;
   } finally {

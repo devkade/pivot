@@ -47,8 +47,8 @@ export function createApi(
   harness: Harness,
   work: WorkBarrier,
 ) {
-  async function guarded<T>(body: () => Promise<T>, startingSource = false): Promise<T> {
-    if (flags.closing || (work.state === "sealed" && !startingSource)) throw new CoreError("unavailable", "Pivot is closing");
+  async function guarded<T>(body: () => Promise<T>, allowSealed = false): Promise<T> {
+    if (flags.closing || (work.state === "sealed" && !allowSealed)) throw new CoreError("unavailable", "Pivot is closing");
     work.count++;
     work.revision++;
     try {
@@ -77,7 +77,7 @@ export function createApi(
 }
 
 // Every entry point, each run through `guarded`; the bodies live in one module per concept.
-type Guard = <T>(body: () => Promise<T>) => Promise<T>;
+type Guard = <T>(body: () => Promise<T>, allowSealed?: boolean) => Promise<T>;
 function entryPoints(runtime: Runtime, guarded: Guard, admit: Guard): ConsoleCore {
   return {
     receive: (trigger, options) => admit(async () => receive(runtime, trigger, options)),
@@ -88,7 +88,9 @@ function entryPoints(runtime: Runtime, guarded: Guard, admit: Guard): ConsoleCor
     progress: (request) => guarded(() => progress(runtime, request)),
     stop: (request) => guarded(async () => stop(runtime, { ...request, ticketId: await resolveTicketId(runtime.harness, request?.ticketId) })),
     retry: (request) => admit(async () => retry(runtime, { ...request, ticketId: await resolveTicketId(runtime.harness, request?.ticketId) })),
-    read: <Q extends ReadQuery>(query: Q) => guarded(async () => read(runtime, query.kind === "ticket" ? { ...query, ticketId: await resolveTicketId(runtime.harness, query.ticketId) } : query)),
+    // The server finishes accepted health probes before it closes the core.
+    // A probe already in transit may arrive after the last drain count.
+    read: <Q extends ReadQuery>(query: Q) => guarded(async () => read(runtime, query.kind === "ticket" ? { ...query, ticketId: await resolveTicketId(runtime.harness, query.ticketId) } : query), query.kind === "health"),
     entries: (query) => guarded(() => readEntries(runtime, query)),
     lookupReport: (query) => guarded(() => lookupReport(runtime, query)),
     watchEntries: (input, listener, partialListener, blockListener, activityListener) => guarded(() => watchEntries(runtime, input, listener, partialListener, blockListener, activityListener)),
