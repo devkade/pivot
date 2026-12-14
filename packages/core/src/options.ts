@@ -10,6 +10,7 @@ import type { PivotTestHooks } from "./failpoints.ts";
 import type { MainCompactionPolicy } from "./harness-settings.ts";
 import type { IdentityResolution } from "./migrate-identity.ts";
 import type { InputMode } from "./input-mode.ts";
+import type { ObservationProfile } from "./observe.ts";
 
 // A Ticket's repository as create_ticket stored it: the repository's root, the branch the Ticket's worktree takes, and
 // the commit it starts from (null: the remote's default branch, fetched when the worktree is made).
@@ -105,6 +106,9 @@ export interface PivotCoreOptions {
   // Executors follow `thinkingLevel` exactly as before.
   executorThinkingLevel?: ModelThinkingLevel;
   telemetry?: TelemetryContext;
+  // `telemetry.profile` (#695, T-350): `dev` lets an investigation record keep a short content sample; `prod`, the
+  // default, keeps lengths and shapes only.
+  observationProfile?: ObservationProfile;
   now?: () => number;
   // The configured Executors by id. Several may be listed; a Ticket stores the id it runs on.
   executors?: Readonly<Record<string, ExecutorEntryOptions>>;

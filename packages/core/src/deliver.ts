@@ -128,22 +128,35 @@ export async function driveDeliveries(rt: Runtime, ticketId: string, period?: Ta
   for (const entry of pending) {
     const marker = `${open.taskId}:${entry.key}`;
     const executor = rt.executors.of(open.input);
-    await rt.telemetry.startSpan({ name: "pivot.deliver.handoff", attributes: { ticketId, taskId: open.taskId } }, async () => {
-      try {
-        if (!executor) throw new CoreError("unavailable", `deliver: the Executor "${rt.executors.idOf(open.input)}" of this Ticket is not available; the delivery waits until it is back`);
-        const lane = (open.lane ?? undefined) as ConversationId | undefined;
-        const content = entry.images?.length ? await executorInput(rt, open.input, entry.text, entry.images, lane) : entry.text;
-        await executor.extension.deliver(ticketId, content, executorContextFor(rt, open.input, lane), {
-          key: entry.key,
-          ...(entry.whenBusy === undefined ? {} : { whenBusy: entry.whenBusy }),
-        });
-      } catch (error) {
-        rt.reportExtension(error);
-        await noticeHandoffFailure(rt, ticketId, entry);
-        if (error instanceof CoreError) throw error;
-        throw new CoreError("unavailable", "deliver: the Executor extension failed", { cause: error });
-      }
-    });
+    // #695: the hand-over's own record: which delivery reached which Executor with which mode, and the submission the
+    // Executor reported back for it (the placement a steer-as-queue investigation asks for).
+    await rt.telemetry.startSpan(
+      {
+        name: "pivot.deliver.handoff",
+        attributes: { ticketId, taskId: open.taskId, delivery: entry.key, ...(entry.whenBusy === undefined ? {} : { whenBusy: entry.whenBusy }) },
+      },
+      async (span) => {
+        try {
+          if (!executor) throw new CoreError("unavailable", `deliver: the Executor "${rt.executors.idOf(open.input)}" of this Ticket is not available; the delivery waits until it is back`);
+          const lane = (open.lane ?? undefined) as ConversationId | undefined;
+          const content = entry.images?.length ? await executorInput(rt, open.input, entry.text, entry.images, lane) : entry.text;
+          await executor.extension.deliver(ticketId, content, executorContextFor(rt, open.input, lane), {
+            key: entry.key,
+            ...(entry.whenBusy === undefined ? {} : { whenBusy: entry.whenBusy }),
+          });
+          // The Executor extension records the submission it admitted against this delivery (executor-context.ts); read it
+          // back for the record, and leave the record without one when the extension reported none.
+          const after = await rt.harness.snapshot(TicketStateDoc, open.taskId as TaskId, CTX);
+          const submission = after?.deliveries?.find((item) => item.key === entry.key)?.submissionId;
+          if (submission !== undefined) span.setAttributes({ submission });
+        } catch (error) {
+          rt.reportExtension(error);
+          await noticeHandoffFailure(rt, ticketId, entry);
+          if (error instanceof CoreError) throw error;
+          throw new CoreError("unavailable", "deliver: the Executor extension failed", { cause: error });
+        }
+      },
+    );
     rt.driven.add(marker);
   }
 }
@@ -201,9 +214,18 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
   validate(input);
   const { ticketId } = input;
   const triggerKey = triggerKeyOf(input.source, input.triggerId);
-  return rt.telemetry.startSpan({ name: "pivot.deliver", attributes: { ticketId } }, async (span) => {
+  // The mode this delivery carries into a run that is going (`whenBusyOf(modeFor(...))` below), recorded on the
+  // delivery's own span (#695) beside which message it is.
+  const whenBusy = whenBusyOf(modeFor(input.inputMode, rt.options.inputMode));
+  return rt.telemetry.startSpan(
+    {
+      name: "pivot.deliver",
+      attributes: { ticketId, delivery: `trigger:${triggerKey}`, whenBusy },
+    },
+    async (span) => {
     const stored = await rt.harness.snapshot(TriggerDoc, triggerKey, CTX);
     if (!stored?.received) throw new CoreError("unknown_trigger", "deliver: the Trigger was never received");
+    span.setAttributes(rt.observations.content({}, stored.text));
     // A Disposition of kind "ticket" names the Ticket the user typed this Trigger into; a call for that same ticketId is the
     // hand-over itself (`receive.ts` drives it through this function), not Main taking owned work, so it still runs.
     const owner = stored.disposition !== null && stored.disposition.kind === "ticket" ? stored.disposition.ticketId : undefined;
@@ -304,7 +326,7 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
               ...(answered === undefined ? {} : { answers: [...answered] }),
               // The person's own message: this message's choice or `input.mode` as it stands now, read here so a crash's
               // re-drive repeats it.
-              whenBusy: whenBusyOf(modeFor(input.inputMode, rt.options.inputMode)),
+              whenBusy,
               ...record,
             });
             kind = "live";
@@ -387,5 +409,6 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
     const result = await acknowledged.promise;
     span.setAttributes({ result: result.result, attached: result.attached });
     return result;
-  });
+  },
+  );
 }

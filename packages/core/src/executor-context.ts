@@ -8,6 +8,7 @@ import { createFileClaimStore } from "./claim-store.ts";
 import { CTX } from "./ctx.ts";
 import { TicketStateDoc, TriggerDoc, type StoredReport } from "./docs.ts";
 import { CoreError } from "./errors.ts";
+import { triggerRefOf } from "./ids.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { endedOf, findTicketIn, isEnded } from "./ticket-lookup.ts";
 import { reportSeqOf } from "./period.ts";
@@ -133,12 +134,16 @@ export async function submitToExecutor(
   if (recorded === "stopped") return { outcome: Promise.resolve({ status: "aborted", reported: false }) };
   const openAtSubmit = recorded === "open";
   const deliveryKey = key.startsWith("deliver:trigger:") ? key.slice("deliver:".length) : undefined;
-  const trigger = deliveryKey && await rt.harness.snapshot(TriggerDoc, deliveryKey.slice("trigger:".length), CTX);
+  const trigger = deliveryKey === undefined ? undefined : await rt.harness.snapshot(TriggerDoc, deliveryKey.slice("trigger:".length), CTX);
   const entry = trigger ? { kind: "pivot.delivery", data: { triggerRef: `${trigger.source.entry}:${trigger.triggerId}` } } : undefined;
-  const submission = await conversation.submit(
-    { type: "input", content: input, ...(entry ? { entry } : {}), requestId: `exec:${ticketId}:${key}`, whenBusy: options?.whenBusy ?? "followUp" },
-    CTX,
-  );
+  const requestId = `exec:${ticketId}:${key}`;
+  const whenBusy = options?.whenBusy ?? "followUp";
+  // #695: the submission records take their mode and the message they carry from the admission the core made.
+  rt.observations.admitted(requestId, {
+    whenBusy,
+    ...(trigger === undefined ? {} : { trigger: triggerRefOf(trigger.source, trigger.triggerId) }),
+  });
+  const submission = await conversation.submit({ type: "input", content: input, ...(entry ? { entry } : {}), requestId, whenBusy }, CTX);
   if (deliveryKey) {
     await rt.harness.commit(async (tx) => {
       const record = await findTicketIn(tx, ticketId);
