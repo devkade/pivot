@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { CTX } from "../src/ctx.ts";
-import { execForQuestions, periodsSettled, QUESTION, rep, viewOf, waitStatus, withAttention } from "./attention-kit.ts";
-import { observedTelemetry, scripted, say, SOURCE, startPivot, withTimeout } from "./kit.ts";
+import { execForQuestions, mainForAnswers, periodsSettled, QUESTION, rep, viewOf, waitStatus, withAttention } from "./attention-kit.ts";
+import { consoleTrigger, deferred, observedTelemetry, scripted, say, SOURCE, startPivot, withTimeout } from "./kit.ts";
 import { resume } from "./stop-kit.ts";
 import { profileExecutor, shield, TEST_OPTIONS } from "./recovery-kit.ts";
 
@@ -177,6 +177,39 @@ test("IN2: a ready Report is read on opening and handled only by 처리; a reply
 
     const replied = await pivot.core.inbox({ kind: "handle", ticketId, how: "reply" });
     assert.equal(replied.marks[ticketId]?.handled?.how, "reply", "a reply to Main handled it too");
+  });
+});
+
+for (const withdraw of [false, true]) test(`a queued Report reply survives its page closing (withdraw=${withdraw})`, TEST_OPTIONS, async () => {
+  const busy = deferred();
+  const release = deferred();
+  const main = mainForAnswers();
+  const blocked = scripted(async (last) => {
+    if (last.text.includes("hold this turn")) {
+      busy.resolve();
+      await release.promise;
+    }
+    return say("ok");
+  });
+  const exec = execForQuestions(({ first }) => first ? rep({ state: "ready", text: "done" }) : undefined);
+  await withAttention({ exec, main: { ...main, factory: blocked.factory } }, async ({ pivot, ticket, telemetry }) => {
+    const { ticketId } = await ticket();
+    await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "ready Report");
+    const seen = await pivot.core.inbox({ kind: "seen", ticketId });
+    const report = seen.marks[ticketId]!.seen!;
+    await pivot.core.receive(consoleTrigger("hold", "hold this turn"));
+    await withTimeout(busy.promise, "Main busy");
+    const reply = consoleTrigger("followup", "thanks");
+    try {
+      const options = { inputMode: "queue" as const, reply: { ticketId, report } };
+      await pivot.core.receive(reply, options);
+      assert.equal((await pivot.core.read({ kind: "inbox" })).marks[ticketId]?.handled, null);
+      if (withdraw) assert.equal((await pivot.core.withdraw({ conversation: "main", source: reply.source, triggerId: reply.triggerId })).result, "withdrawn");
+    } finally {
+      release.resolve();
+    }
+    await withTimeout(pivot.probe.mainIdle(), "Main to take queued work");
+    assert.equal((await pivot.core.read({ kind: "inbox" })).marks[ticketId]?.handled?.how, withdraw ? undefined : "reply");
   });
 });
 
