@@ -9,9 +9,9 @@ import type { Context } from "./context.ts";
 import { installInbox, installMark, markStamp, message, setError } from "./context.ts";
 import { announce } from "./connection.ts";
 import { closeTab, focusMain, open, replaceReadProgressTabs } from "./frame.ts";
-import { sameReport } from "../inbox.ts";
+import { isResult, sameReport } from "../inbox.ts";
 import { viewKey } from "../store.ts";
-import { isOrdinaryProgress, reportRefOf, ticketOf } from "./selectors.ts";
+import { isOrdinaryProgress, reportEntry, reportRefOf, ticketOf } from "./selectors.ts";
 
 type ReportView = View & { kind: "report" };
 
@@ -104,6 +104,8 @@ export function inboxActions(ctx: Context) {
         state.readProgressTabs.add(viewKey(view));
         replaceReadProgressTabs(ctx, view);
       }
+      const report = reportEntry(state, view)?.report;
+      if (report && !isResult(report.state)) return;
       const ref = reportRefOf(state, view);
       if (ref !== undefined) void writeInbox(ctx, view.ticketId, "seen", { report: ref });
     },

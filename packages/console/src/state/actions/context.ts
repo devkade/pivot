@@ -30,6 +30,7 @@ export interface ActionDeps {
 
 /** A follow's handle: the stream once it is open, and whether it was closed before it could open. */
 export interface Holder {
+  liveOnly: boolean;
   stream: { close(): void } | undefined;
   closed: boolean;
   close(): void;

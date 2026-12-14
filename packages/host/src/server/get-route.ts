@@ -3,7 +3,7 @@
 // `/api/tickets/<id>`). A GET outside `/api/` is the page's own file and is not a row here: the parser answers it first.
 import { requestIdPattern } from "../update/request.ts";
 import type { TicketStatus } from "@pivot/core";
-import { BOUNDS, conversationOfString, pathId, RequestError } from "./request-fields.ts";
+import { BOUNDS, boundedPathId, conversationOfString, pathId, RequestError } from "./request-fields.ts";
 import type { Request } from "./request-kind.ts";
 
 const HISTORY_LIMIT_DEFAULT = 20;
@@ -62,6 +62,15 @@ const GET_ROUTES: readonly GetRoute[] = [
     build: (match, query) => {
       const path = filePathOf(query, `path must be a non-empty string of at most ${BOUNDS.path} characters`);
       return { kind: "file", ticketId: pathId(captured(match, 1), "Ticket"), path };
+    },
+  },
+  {
+    pattern: /^\/api\/tickets\/([^/]+)\/reports\/([^/]+)$/,
+    build: (match) => {
+      const ticketId = boundedPathId(captured(match, 1), "Ticket");
+      const raw = captured(match, 2);
+      if (!ticketId.trim() || !/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new RequestError("invalid_input", "expected a Ticket and a positive Report sequence");
+      return { kind: "report", ticketId, seq: Number(raw) };
     },
   },
   { pattern: /^\/api\/tickets\/([^/]+)$/, build: (match) => ({ kind: "ticket", ticketId: pathId(captured(match, 1), "Ticket") }) },

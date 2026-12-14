@@ -1,4 +1,4 @@
-// Reports read Main's admitted history; their questions share the Ticket chat's answer selection and composer.
+// Report documents share the Ticket chat's answer selection and composer.
 import { useEffect, useRef, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { useStore } from "../lib/hooks.ts";
@@ -23,25 +23,24 @@ const WARN_CHIP = cx(CHIP, "bg-[color-mix(in_oklch,var(--warn)_14%,transparent)]
 const BAD_CHIP = cx(CHIP, "bg-error-bg text-error");
 const QUIET_CHIP = cx(CHIP, "bg-block text-mute");
 const TONE: Readonly<Record<string, string>> = { ready: OK_CHIP, failed: BAD_CHIP, blocked: BAD_CHIP, dropped: BAD_CHIP };
+function reportNotice(status: number | undefined, retry: () => void) {
+  if (status === undefined) return "보고를 불러오는 중…";
+  if (status === 404) return "Main 기록에 이 보고가 없습니다";
+  if (status === 410) return "이 보고는 Main 기록에 추가되지 않았습니다";
+  if (status === 401 || status === 403) return "이 보고를 볼 권한이 없습니다";
+  return <>기록을 불러오지 못했습니다. <button type="button" className="underline" onClick={retry}>다시 시도</button></>;
+}
+
 export function ReportPage({ view }: { readonly view: View & { kind: "report" } }) {
   const key = viewKey(view);
-  const { store, state, actions } = useStore("tickets", "inbox-marks", ["conversation", "main"], ["ticket", view.ticketId]);
+  const { state, actions } = useStore("tickets", "inbox-marks", ["conversation", key], ["conversation", "main"], ["ticket", view.ticketId]);
   const { readFile, openQuestions } = useReportReaders(actions, state);
   const entry = reportEntry(state, view);
   const missing = entry === undefined;
   const [attempt, retry] = useState(0);
-  const [failed, setFailed] = useState<string>();
-  const mainLoaded = state.conversations.get("main")?.loaded === true;
-  useEffect(() => actions.watch(view), [actions, view]);
-  useEffect(() => {
-    if (!missing || !mainLoaded) return;
-    let open = true;
-    const request = `${key}:${attempt}`;
-    actions.readMainBack(() => reportEntry(store.state, view) !== undefined, () => open).catch(() => {
-      if (open) setFailed(request);
-    });
-    return () => { open = false; };
-  }, [actions, store, view, missing, mainLoaded, key, attempt]);
+  const [failure, setFailure] = useState<{ key: string; attempt: number; status: number }>();
+  useEffect(() => actions.watchReport(view, (status) => setFailure({ key, attempt, status })), [actions, key, view, attempt]);
+  const status = failure?.key === key && failure.attempt === attempt ? failure.status : undefined;
   const read = useRef<string>(undefined);
   useEffect(() => {
     if (missing || read.current === key) return;
@@ -55,10 +54,7 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
   const questions = (ticket?.questions ?? []).filter((question) => belongsToReport(question, view, entry));
   const asking = questions.length > 0;
   const hasInterview = report?.interview !== undefined;
-  // Direct links to ordinary interim updates still point back to Main.
-  const row = entry === undefined ? undefined : report !== undefined && !isResult(report.state) && !asking && !hasInterview
-    ? { kind: "report", id: entry.id, key: entry.id, at: entry.at, reportBody: "이 보고는 Main 대화에서 볼 수 있습니다." }
-    : buildRows([entry]).rows[0];
+  const row = entry === undefined ? undefined : buildRows([entry]).rows[0];
   const asks = hasInterview ? askedQuestions(report.interview?.messages) : questions;
   // Legacy blocked entries can use the Report summary itself as the implicit question.
   const repeatedLead = asks.some((ask) => ask.text && ask.text.trim() === report?.text?.trim());
@@ -87,7 +83,7 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
               </dl>
             )}
           </header>
-          {row === undefined ? <p className={cx("report-missing py-7 text-center", META)}>{state.conversations.get("main")?.exhausted ? "Main 기록에 이 보고가 없습니다" : failed === `${key}:${attempt}` ? <>기록을 불러오지 못했습니다. <button type="button" className="underline" onClick={() => retry((n) => n + 1)}>다시 시도</button></> : "Main 기록에서 이 보고를 불러오는 중…"}</p> : (
+          {row === undefined ? <p className={cx("report-missing py-7 text-center", META)}>{reportNotice(status, () => retry((n) => n + 1))}</p> : (
             <div className="report-body mt-3 flex flex-col gap-3 text-base">
               <ReportContent row={row} omitLead={repeatedLead} markdownKey={`${key}:${row.key ?? row.id}`} readFile={readFile} openQuestions={openQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} document />
               {hasInterview ? null : questions.map(({ id, text }) => <QuestionText key={id} text={text ?? ""} />)}

@@ -3,7 +3,7 @@
 // answer given in either shell lands in the one state both read. `client` is the only way out to the server
 // (`client.ts`). The groups are split by what they touch; `createActions` joins them.
 
-import { MAIN } from "../store.ts";
+import { MAIN, viewKey } from "../store.ts";
 import type { MessageMode, View } from "../types.ts";
 import { agentActions } from "./agent.ts";
 import { attachmentActions } from "./attachments.ts";
@@ -13,7 +13,7 @@ import { baselineBuild, hasTransientWork, refreshBuild } from "./build.ts";
 import { compactionActions } from "./compaction.ts";
 import { announce, setConnected } from "./connection.ts";
 import { type ActionDeps, type Context, createContext } from "./context.ts";
-import { conversationActions, memoryActions } from "./conversation.ts";
+import { conversationActions, memoryActions, reportCache } from "./conversation.ts";
 import { followOne, reopenFollows, watch } from "./follow.ts";
 import { frameActions, uiActions } from "./frame.ts";
 import { pendingActions } from "./pending.ts";
@@ -79,7 +79,7 @@ function serverActions(ctx: Context) {
      * Follows Main until the returned release is called, whatever is open. Main's new entries are the page's signal that
      * the Tickets changed (one started, one finished): All and a Ticket view do not show Main, yet still need it.
      */
-    followTicketChanges: () => followOne(ctx, MAIN),
+    followTicketChanges: (liveOnly = false) => followOne(ctx, MAIN, liveOnly),
     /** Retry now: every follow reopens at once instead of after its delay, and the list and the Health board are read. */
     reconnect() {
       reopenFollows(ctx);
@@ -109,7 +109,31 @@ function serverActions(ctx: Context) {
  */
 export function createActions(deps: ActionDeps) {
   const ctx = createContext(deps);
+  const reports = reportCache(ctx);
+  ctx.state.reports = reports;
   return {
+    watchReport(view: View & { kind: "report" }, failed: (status: number) => void) {
+      let active = true;
+      try {
+        const request = reports.acquire(view.ticketId, view.seq);
+        void request.promise.then(() => {
+          if (!active) return;
+          ctx.store.emit("conversation", viewKey(view));
+          ctx.store.emit("composer", viewKey(view));
+        }, (error) => {
+          if (active) failed(error?.status ?? 0);
+        });
+        return () => {
+          active = false;
+          request.release();
+        };
+      } catch (error) {
+        // A revoked cache refuses even a new acquisition.
+        if (!(error instanceof DOMException && error.name === "AbortError")) throw error;
+        failed(403);
+        return undefined;
+      }
+    },
     ...serverActions(ctx),
     ...frameActions(ctx),
     ...inboxActions(ctx),

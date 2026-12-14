@@ -28,6 +28,7 @@ export type Request =
   // The Inbox: its marks, then one write to them. The action names the Ticket in the path and the Report or question in the body.
   | { readonly kind: "inbox" }
   | { readonly kind: "inbox-write"; readonly action: InboxAction; readonly mark?: boolean }
+  | { readonly kind: "report"; readonly ticketId: string; readonly seq: number }
   | { readonly kind: "ticket"; readonly ticketId: string }
   // One file inside a Ticket's working folder, read-only. The path is relative to that folder and confined to it.
   | { readonly kind: "file"; readonly ticketId: string; readonly path: string }
@@ -111,6 +112,7 @@ export const WRITES: { readonly [K in RequestKind]: boolean } = {
   inbox: false,
   "inbox-write": true,
   ticket: false,
+  report: false,
   file: false,
   "main-file": false,
   tasks: false,
@@ -157,6 +159,7 @@ export const AUTH: { readonly [K in RequestKind]: "person" | "push" } = {
   inbox: "person",
   "inbox-write": "person",
   ticket: "person",
+  report: "person",
   file: "person",
   "main-file": "person",
   tasks: "person",

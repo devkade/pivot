@@ -314,6 +314,12 @@ function fakeCore(
       ticket.status = "stopped";
       return { result: "stopped", ticketId: ticket.ticketId };
     },
+    lookupReport: async ({ ticketId, seq }: { ticketId: string; seq: number }) => {
+      const entry = fixture.entries.main?.findLast((item) => item.kind === "report" && item.report?.ticketId === ticketId && item.report.seq === seq);
+      if (entry) return { result: "found", id: entry.id, at: entry.at, report: entry.report };
+      const latest = tickets.find((ticket) => ticket.ticketId === ticketId)?.latestReport;
+      return { result: latest?.seq === seq ? "queued" : "missing" };
+    },
     // Newest last, `limit` from the end, `before` an entry id: the core's own paging, enough for the page's reads.
     entries: async (input: { conversation: unknown; before?: string; limit?: number }) => {
       const all = fixture.entries[keyOf(input.conversation)] ?? [];

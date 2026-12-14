@@ -68,7 +68,10 @@ export function addEntries(ctx: Context, view: View, entries: readonly Entry[], 
   // A message this page sent is no longer waiting once the conversation holds it, whichever path brought it in (a live
   // entry, or the history a reconnect read back).
   takePending(conversation, entries);
-  for (const entry of entries) conversation.entries.set(entry.id, { ...entry, role: roleOfView(view) });
+  for (const entry of entries) {
+    conversation.entries.set(entry.id, { ...entry, role: roleOfView(view) });
+    if (view.kind === "main") ctx.state.reports?.receive(entry);
+  }
   // A live answer replaces the provisional row even if the clear frame is lost with the connection. A history page may
   // sit before the answer being written, so loading older messages must not take it away.
   if (live && entries.some((entry) => entry.kind === "assistant" || entry.kind === "tool_call")) conversation.partial = undefined;
@@ -204,14 +207,18 @@ async function openOnce(ctx: Context, view: View, holder: Holder): Promise<void>
   const beforeOpen = conversationIn(ctx.state, view).working;
   const retry = (): void => void ctx.setTimeout(() => void openOnce(ctx, view, holder), RETRY_MS);
   clearPartial(ctx, view);
-  if (!(await mergeHistory(ctx, view, holder, retry))) return;
+  if (!holder.liveOnly && !(await mergeHistory(ctx, view, holder, retry))) return;
   // Telling the parts about the merged entries can release the last watcher, and its queued close runs before this
   // continuation: a stream opened now would have no owner left to close it.
   if (holder.closed) return;
   const newest = sortedEntries(conversationIn(ctx.state, view)).at(-1)?.id;
   let initialActivity = true;
   holder.stream = ctx.client.follow(conversationParam(view), newest, {
-    onOpen: () => setConnected(ctx, true),
+    onOpen: () => {
+      setConnected(ctx, true);
+      // Without a history cursor, changes between the initial list and subscription need a fresh list.
+      if (holder.liveOnly) void refreshTickets(ctx);
+    },
     onEntries: (entries) => onEntries(ctx, view, entries),
     onPartial: (partial) => onPartial(ctx, view, partial),
     onActivity: (activity) => {
@@ -237,13 +244,15 @@ async function openOnce(ctx: Context, view: View, holder: Holder): Promise<void>
         ctx.store.emit("conversation", viewKey(view));
       }
       setConnected(ctx, false);
+      holder.liveOnly = false;
       retry();
     },
   });
 }
 
-function openFollow(ctx: Context, view: View): Holder {
+function openFollow(ctx: Context, view: View, liveOnly = false): Holder {
   const holder: Holder = {
+    liveOnly,
     stream: undefined,
     closed: false,
     close() {
@@ -256,11 +265,17 @@ function openFollow(ctx: Context, view: View): Holder {
 }
 
 /** Follows one conversation until the returned release is called; a second follower of it shares the stream. */
-export function followOne(ctx: Context, view: View): () => void {
+export function followOne(ctx: Context, view: View, liveOnly = false): () => void {
   const key = viewKey(view);
   const current = ctx.follows.get(key);
-  if (current) current.count += 1;
-  else ctx.follows.set(key, { count: 1, holder: openFollow(ctx, view) });
+  if (current) {
+    current.count += 1;
+    // A direct Report link listens for Ticket changes. Only opening Main needs its transcript.
+    if (current.holder.liveOnly && !liveOnly) {
+      current.holder.close();
+      current.holder = openFollow(ctx, view);
+    }
+  } else ctx.follows.set(key, { count: 1, holder: openFollow(ctx, view, liveOnly) });
   let released = false;
   return () => {
     if (released) return;

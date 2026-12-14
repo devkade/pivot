@@ -58,7 +58,7 @@ export async function boot({ store, actions }: Console, resume?: ReturnType<type
 
   await actions.refreshTickets();
   // Main's entries are how the page hears that the Tickets changed.
-  actions.followTicketChanges();
+  actions.followTicketChanges(parseRoute(location.hash)?.kind === "report");
   void actions.refreshHealth();
   void actions.refreshAccess();
   void actions.refreshUpdate();

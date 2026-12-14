@@ -12,7 +12,9 @@ import type { Caret, Entry, InboxReportRef, MessageChoice, MessageMode, Page, Pe
 import { addEntries, tookWords } from "./follow.ts";
 import { announce } from "./connection.ts";
 import { message, setError, type Context } from "./context.ts";
-import { refreshTickets } from "./lists.ts";
+import { refreshAccess, refreshTickets } from "./lists.ts";
+import { createReportCache } from "../report-cache.ts";
+import { reportEntryOf } from "../inbox.ts";
 import { holdAnsweredReport } from "./frame.ts";
 import { replyHandled } from "./inbox.ts";
 import { clearAttachments, attachmentsOf, encodedSize } from "./attachments.ts";
@@ -249,6 +251,44 @@ async function readMainBack(ctx: Context, found: () => boolean, wanted: () => bo
     await loadOlder(ctx, MAIN);
     if (ctx.state.conversations.get(viewKey(MAIN))?.oldest === oldest) return;
   }
+}
+
+/** Only an older Host needs a history walk. Keep its pages out of the transcript and its cursors. */
+async function legacyReport(ctx: Context, ticketId: string, seq: number, signal: AbortSignal): Promise<Entry> {
+  let before: string | undefined;
+  for (;;) {
+    const cursor = before === undefined ? "" : `&before=${encodeURIComponent(before)}`;
+    const page = await ctx.client.request<Page<Entry>>(`/api/history?conversation=main${cursor}`, { signal });
+    const entry = reportEntryOf(page.items, { ticketId, seq, receivedAt: 0 });
+    if (entry) return entry;
+    if (!page.next || page.next === before) throw Object.assign(new Error("Missing Report"), { status: 404 });
+    before = page.next;
+  }
+}
+
+/** Share direct reads with Main's live entries for the lifetime of this Console. */
+export function reportCache(ctx: Context) {
+  return createReportCache({
+    file: (id, path, signal) => ctx.client.request(`/api/tickets/${encodeURIComponent(id)}/file?path=${encodeURIComponent(path)}`, { signal }),
+    async report(ticketId, seq, signal) {
+      const url = `/api/tickets/${encodeURIComponent(ticketId)}/reports/${seq}`;
+      for (let attempt = 0; ; attempt++) {
+        signal.throwIfAborted();
+        try {
+          const reply = await ctx.client.request<Entry | { result: "queued"; retryAfterMs: number }>(url, { signal });
+          if (!("result" in reply)) return reply;
+          if (reply.result !== "queued" || attempt === 3) throw new Error("Report not placed yet");
+          await new Promise((resolve) => setTimeout(resolve, reply.retryAfterMs));
+        } catch (error) {
+          if (error instanceof Error && "status" in error && error.status === 404 && error.message === "no such route") {
+            if (!ctx.state.access) await refreshAccess(ctx);
+            if (ctx.state.access && !ctx.state.access.reportLookup) return legacyReport(ctx, ticketId, seq, signal);
+          }
+          throw error;
+        }
+      }
+    },
+  });
 }
 
 /** Stops Main's own run; Main answers its waiting messages next. */
