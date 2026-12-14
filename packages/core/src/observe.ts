@@ -191,8 +191,14 @@ export function observeHarness(harness: Harness, telemetry: TelemetryContext, pr
     if (waiting !== undefined) attributes["wait.ms"] = at - waiting.at;
     if (record.status === "placed") {
       attributes.entry = record.entry as number;
-      const by = placedBy.get(record.entry as number);
-      if (by !== undefined) attributes.run = by;
+      // Where it was placed: the run that took it and whether that run was already going. A run's first entry is the
+      // entry its starting boundary placed, so a message that is its own run's first entry started a new run, while one
+      // placed into a run whose first entry is older joined the run that was going.
+      const run = live.get(record.conversationId as ConversationId) as { readonly run?: { readonly taskId?: unknown; readonly first?: unknown } } | undefined;
+      const took = numberOf(run?.run?.taskId) ?? placedBy.get(record.entry as number);
+      if (took !== undefined) attributes.run = took;
+      const first = numberOf(run?.run?.first);
+      if (first !== undefined) attributes.joined = first !== (record.entry as number);
       settle(telemetry, SUBMISSION_RECORD, attributes, [trace]);
       return;
     }
