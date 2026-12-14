@@ -96,6 +96,37 @@ type Subscription = { ticketId: string; kind: "start" | "attached"; at: number }
 export type ImageState = { ref: string; mimeType: string; base64Length: number; width: number; height: number };
 
 /**
+ * One entry of a period's delivery ledger: a message the Executor has to read, kept until it has. `key` names the message
+ * (a Trigger's, an inbox note's, or `job:<id>` for one job's end) and dedupes a repeat of the same hand-over.
+ *
+ * A job's end that arrives while the earlier job's end is still waiting for the Executor's next boundary is delivered in
+ * the later one's message (#704): the earlier entry keeps its own text and key, `absorbedInto` names the entry that
+ * carries it, and that entry's `prev` walks back through the ones it carries. A job's end is recorded `handed: false`
+ * and set `handed: true` before it goes to the Executor, so a later job's end can tell an entry nobody was given yet from
+ * one the Executor may already hold. An entry with no `handed` at all was recorded before this field existed and is
+ * never folded: nothing can say whether its Executor has it.
+ */
+export type DeliveryLedgerEntry = {
+  key: string;
+  threadKey: string;
+  text: string;
+  images?: ImageState[];
+  at: number;
+  answers?: string[];
+  context?: string;
+  pointsAt?: string;
+  whenBusy?: "steer" | "followUp";
+  submissionId?: number;
+  cancelled?: true;
+  /** Whether the entry has gone to the Executor extension: `false` when a job's end was recorded, `true` before its hand-over. */
+  handed?: boolean;
+  /** The earlier entry whose text this entry's delivery also carries. */
+  prev?: string;
+  /** The entry whose delivery carries this one's text instead of it being handed over on its own. */
+  absorbedInto?: string;
+};
+
+/**
  * One image a person sent, kept under the hash of its prepared bytes. This is the only place the bytes live: a Trigger's
  * record, Main's entry data and a Ticket's ledger carry the ref instead, because every routing read (`receive`,
  * `deliver`, `create_ticket`) would otherwise load megabytes. One image sent twice is one document, and a document is
@@ -382,7 +413,7 @@ export type TicketStateValue = {
   // `context`/`pointsAt` are Main's additions, kept beside the rendered `text` so a reader can tell them apart.
   // `whenBusy` is how a person's message reaches a run that is still going (`input.mode`), kept here so Recovery drives
   // a crash's missed delivery the way the person sent it; absent on a job's end, which carries no person's choice.
-  deliveries: { key: string; threadKey: string; text: string; images?: ImageState[]; at: number; answers?: string[]; context?: string; pointsAt?: string; whenBusy?: "steer" | "followUp"; submissionId?: number; cancelled?: true }[];
+  deliveries: DeliveryLedgerEntry[];
   // reportSeq at the first submission of each submissionKey: "did this run report?" is reportSeq > submissions[key].
   submissions: Record<string, number>;
   // Set by the intent commit of a stop (S6) and never cleared: nothing new reaches the Executor or Main for this period.
