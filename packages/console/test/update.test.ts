@@ -52,6 +52,16 @@ test("while a view loads the built-in chip keeps this tab's notes and only its s
   assert.match(html, />업데이트<\/button>/);
 });
 
+test("dev offers one disk sync without a stale failure or release label", () => {
+  const chip = updateChip(info({ devUpdate: 2, restartNeeded: true,
+    request: { requestId: crypto.randomUUID(), safe: "b".repeat(40), target: "c".repeat(40), stage: "failed" },
+  }), NOW);
+  assert.equal(chip.progress, undefined);
+  assert.equal(chip.check, false);
+  assert.deepEqual(chip.actions, { apply: false, cancel: false, restartNow: true, restartAfterWork: false });
+  assert.doesNotMatch(chip.versions.join(" "), /v0\.4\.3/);
+});
+
 test("only the approved dev request can be deferred, and only before handover", () => {
   const request = { requestId: crypto.randomUUID(), safe: "b".repeat(40), target: "a".repeat(40) };
   const chip = (stage: "waiting" | "handover" | "failed") => updateChip(info({ devUpdate: 2, behind: 1,

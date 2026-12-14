@@ -19,6 +19,7 @@ interface FakeChild extends ChildProcess {
 function harness(
   options: {
     gate?: boolean;
+    target?: () => string;
     handover?: SupervisorDeps["handover"];
     installOwed?: () => Promise<boolean>;
     paused?: boolean;
@@ -97,7 +98,7 @@ function harness(
       pageBuilds.push(build);
       gates++;
       await options.gateWait;
-      return state.gate ? { ok: true, output: "", ...(options.handover && { api: [2, 3] as const }), ...(options.publish && { publish: options.publish }) } : { ok: false, output: "src/x.ts(1,1): error TS1005" };
+      return state.gate ? { ok: true, output: "", ...(options.target && { target: options.target() }), ...(options.handover && { api: [2, 3] as const }), ...(options.publish && { publish: options.publish }) } : { ok: false, output: "src/x.ts(1,1): error TS1005" };
     },
     paused: () => state.paused,
     delay(ms) {
@@ -320,6 +321,25 @@ test("no two generations hold the database: the next one is told to go only afte
   assert.deepEqual(h.children[1]!.sent, []);
   assert.equal(h.routed.at(-1), "stall:failed");
   assert.ok(h.lines.some((line) => line.includes("did not release the database")));
+});
+
+test("a moving disk target is checked again without another restart request", async () => {
+  let target = "first";
+  const h = harness({ target: () => target });
+  h.supervisor.start();
+  h.children[0]!.open(5201);
+  h.supervisor.requestSwap("disk changed");
+  await h.flush();
+  target = "latest";
+  h.children[1]!.emit({ type: "prepared", listenPort: 5202, version: target });
+  await h.flush();
+  assert.equal(h.gates(), 2);
+  assert.deepEqual(h.children[0]!.sent, []);
+  h.children[2]!.emit({ type: "prepared", listenPort: 5203, version: target });
+  await h.flush();
+  h.children[2]!.open(5203);
+  await h.supervisor.idle();
+  assert.equal(h.routed.at(-1), "activate:5203");
 });
 
 for (const drain of ["drain-failed", "none"] as const) {
