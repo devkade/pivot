@@ -169,3 +169,32 @@ for (const mode of [undefined, "handover"] as const) test(`${mode ?? "reload"} w
     await next.host.close();
   }
 });
+
+test("every handover stage appends a journal line naming its swap, timing, generations and failure", async (t) => {
+  const parent = await mkdtemp(join(tmpdir(), "handover-journal-"));
+  t.after(() => rm(parent, { recursive: true, force: true }));
+  const repo = join(parent, "repo");
+  for (const dir of ["packages", "extensions", "node_modules/.pnpm"]) await mkdir(join(repo, dir), { recursive: true });
+  for (const file of ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "node_modules/.pnpm/lock.yaml"]) await writeFile(join(repo, file), "{}");
+  const files = await handoverFiles(repo, parent, "base", undefined);
+  const gate = { target: "next", ok: true, output: "" };
+  await files.record("preparing", 1, gate);
+  await files.record("draining", 1, gate);
+  await files.record("cancelled", 1, gate, "drain failed or cancelled");
+  await files.close();
+
+  const lines = (await readFile(join(parent, "handover-journal.jsonl"), "utf8"))
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+  assert.deepEqual(
+    lines.map((line) => line.stage),
+    ["preparing", "draining", "cancelled"],
+  );
+  assert.equal(lines[0]?.swap, lines[2]?.swap, "one staged swap shares its id across its phases");
+  assert.ok((lines[2]?.elapsedMs as number) >= (lines[0]?.elapsedMs as number), "elapsed is measured from the swap's first phase");
+  assert.equal(lines[2]?.failure, "drain failed or cancelled");
+  assert.equal(lines[0]?.candidate, "next");
+  assert.equal(lines[0]?.previous, "base");
+  assert.equal(typeof lines[0]?.at, "number");
+});
