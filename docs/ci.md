@@ -42,6 +42,16 @@ In `review.ts`, create a new scope for each Ticket revision, build and run. Use 
 
 The dev projection accepts synthetic samples only. The prod projection drops sample content and supports count checks without message bodies. Neither projection is a sanitizer for arbitrary input. Do not use real user records, credentials or private material in fixtures or metadata.
 
+### Investigation records on an isolated host
+
+`packages/e2e/test/qa/observe.test.ts` replays the incidents behind #695 in temporary directories, each with a real `telemetry.sqlite` written through `openTelemetry`. It reads the span rows back from that file and answers where the run first diverged. `node --test packages/e2e/test/qa/observe.test.ts packages/host/test/handover-replay.test.ts` runs them; neither calls a model.
+
+- `replaySteerAsQueue` sends a message with `mode=steer` while a Main run is going, once with a tool boundary in that run and once without one. The records say what was chosen (`pivot.receive`: `input.choice`, `input.setting`, `input.mode`, `input.whenBusy`, `destination`, `submission`), what Durable admitted (`pi.durable.submit` `result=queued`, linked to the receive span) and where it went (`pivot.submission` `stage=placed` with `wait.ms`, `entry`, `run`, `joined`). `joined=false` is the steer the next run took because no boundary arrived; with the boundary `joined=true`.
+- `replayEmptyToolResult` has Main call a tool that returns `isError` and an empty output list. `pivot.tool.result` keeps `shape=empty-blocks`, `is_error=true`, `blocks=0`, `tool.name`, `tool.call` and the text length; `dev` adds `text.sample`, `prod` does not.
+- The handover replay records `preparing`, `draining` and `cancelled` for one swap: `handover-journal.jsonl` holds the stages with `elapsedMs`, and `pivot.handover.drain` holds the pending counts at the drain request and `outcome=resumed` when the supervisor's wait cancelled it.
+
+Records call no model, so their token cost is zero. Measured with `recordCost` over the steer replay: 32 span rows, 10 952 bytes of span payload in a 69 632-byte file; the new records were `pivot.receive` 2 rows and 881 bytes (two messages), `pivot.submission` 5 rows and 1 946 bytes (about 390 bytes each), `pivot.run` 10 rows and 3 036 bytes (about 300 each). The tool replay's one `pivot.tool.result` row held 410 bytes. Storage grows with the records a Profile keeps, so the `prod` default (no `text.sample`) is the cheaper one.
+
 ## Compile cache
 
 Measured locally on the e2e suite at `PIVOT_KILL_REPEATS=1`: user CPU 2m58 and 2m52 without the compile cache, 1m40 and 1m34 with (a cold cache each time started from an empty directory).
