@@ -2,7 +2,7 @@ import { connect, createServer, type Server, type Socket } from "node:net";
 
 // The public port, owned by the supervisor (supervisor-cli.ts) and never by a Pivot generation. It copies bytes to
 // whichever generation holds the database, and holds connections while none does, so a swap costs a request its
-// latency instead of its connection. It parses no HTTP: the only bytes it ever writes itself are the three constant
+// latency instead of its connection. It parses no HTTP: the only bytes it ever writes itself are the four constant
 // 503s below. That is what keeps a change to the API out of the one process only a person restarts (check-deps B12).
 
 // Why nothing can be routed right now. Each answer is a constant, so a held page's retry lands on a sentence rather
@@ -12,6 +12,9 @@ export type Stall =
   | { readonly kind: "restarting" }
   // The generation that answered said it binds nothing (`server.enabled: false`), so there is nothing to route to.
   | { readonly kind: "disabled" }
+  // A swap passed its hold budget (#705): no generation serves yet and the exchange is still running, so a client
+  // retries instead of waiting on a handover that keeps it queued.
+  | { readonly kind: "handover" }
   // The supervisor gave up starting a generation; `diagnostics` is the line it logged.
   | { readonly kind: "failed"; readonly diagnostics: string };
 
@@ -48,6 +51,7 @@ export interface PortProxyOptions {
 const BODIES: Readonly<Record<Stall["kind"], string>> = {
   restarting: "Pivot is restarting; retry.",
   disabled: "Pivot's server is off (server.enabled is false); nothing listens behind this port.",
+  handover: "Pivot is exchanging processes; retry.",
   failed: "Pivot could not start; the supervisor is waiting for a change.",
 };
 

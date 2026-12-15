@@ -32,6 +32,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- A swap that stalls no longer keeps the public port waiting for minutes. Past a 20 s hold budget the port answers the retryable 503 `handover` and the handover gives up the waiting it still can: before the database is released the generation that was serving resumes and keeps the port, and after it the candidate is stopped and the previous generation is recovered, so one generation still owns the database either way. Measured holds on the 2026-12-15 snapshot are p50 6.6 s and p90 10.8 s, so an ordinary swap never reaches the budget.
 - A Report that uses its full ordered body with a question's context is accepted: Core's own context blocks no longer count against the 24-block input budget, and the assembled body is bounded by the stored surface limits (64 KiB and 2,000 nodes) instead.
 - A blocked Report that turns an open question blocking relays that question and its choices with the Report, in the thread that asked it, instead of relaying a Report that leaves the person waiting with no word of what for.
 - Turning Emphasis on or off no longer posts a pending Discord message twice: a retry and its confirmation read the same rendering of the first attempt, including after a restart.
