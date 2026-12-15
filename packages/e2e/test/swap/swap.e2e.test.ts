@@ -51,9 +51,17 @@ const unrefSleep = (ms: number): Promise<void> => new Promise((resolve) => void 
 
 // A swap forks generations, so it gets more than the default wait.
 const until = (what: string, check: () => boolean | Promise<boolean>): Promise<void> => waitUntil(check, what, { ms: 60_000, pollMs: 25 });
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 // One generation per fork, with the IPC the supervisor speaks.
-function world(dir: string, publicPort: number) {
+function world(dir: string, publicPort: number, options: { readonly drainMs?: number } = {}) {
   const names: string[] = [];
   const pids: number[] = [];
   const lines: string[] = [];
@@ -61,7 +69,12 @@ function world(dir: string, publicPort: number) {
   const spawn = ({ cause }: { cause: string }): ChildProcess => {
     const name = `generation ${names.length + 1}`;
     names.push(name);
-    const args = ["--dir", dir, "--name", name, ...(cause === "swap" ? ["--standby"] : []), ...(failNext ? ["--fail-prepare"] : [])];
+    const args = [
+      "--dir", dir, "--name", name,
+      ...(cause === "swap" ? ["--standby"] : []),
+      ...(failNext ? ["--fail-prepare"] : []),
+      ...(options.drainMs === undefined ? [] : ["--drain-ms", String(options.drainMs)]),
+    ];
     failNext = false;
     const child = fork(CHILD, args, { stdio: ["ignore", "inherit", "inherit", "ipc"], env: { ...process.env, PIVOT_PUBLIC_PORT: String(publicPort) } });
     pids.push(child.pid!);
@@ -228,6 +241,74 @@ test("a swap under load answers every request, hands the database over once, and
       w.lines.some((line) => line.includes("never prepared") && line.includes("keeps serving")),
       "the supervisor said why the change was not applied",
     );
+  } finally {
+    await supervisor.stop();
+    await proxy.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// #705: the port held connections for as long as a handover took, and nothing bounded it. The budget ends the wait:
+// the client is answered the retryable 503 at the budget, and the generation that was serving takes the port back.
+test("a handover past its hold budget answers the retryable 503 and leaves the old generation serving", OPTIONS, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "pivot-budget-"));
+  const proxy = await createPortProxy({ port: 0, log: () => undefined, logError: () => undefined });
+  // The generation that serves drains slowly: more work in flight than the budget allows a client to wait for.
+  const w = world(dir, proxy.port, { drainMs: 60_000 });
+  const supervisor = createSupervisor({
+    proxy,
+    spawn: w.spawn,
+    gate: async () => ({ ok: true, output: "" }),
+    paused: () => false,
+    delay: unrefSleep,
+    holdBudgetMs: 1_500,
+    log: (line) => void w.lines.push(line),
+    logError: (line) => void w.lines.push(`ERR ${line}`),
+  });
+
+  try {
+    supervisor.start();
+    await until("the first generation to open", async () => (await get(proxy.port, "/api/health")).status === 200);
+
+    // A client keeps asking through the handover, as a page does.
+    let asking = true;
+    const answers: (Answer & { readonly at: number })[] = [];
+    const load = (async () => {
+      while (asking) {
+        const answer = await get(proxy.port, "/api/health");
+        answers.push({ ...answer, at: Date.now() });
+        await sleep(5);
+      }
+    })();
+
+    const changedAt = Date.now();
+    supervisor.changed("packages/core/src/runtime.ts");
+    await supervisor.idle();
+    await sleep(50);
+    asking = false;
+    await load;
+
+    assert.ok(answers.length > 5, `the load ran (${answers.length} requests)`);
+    const answered = answers.filter((answer) => answer.status !== 200);
+    assert.ok(answered.length > 0, "the handover answered at least one request while no generation could take it");
+    for (const answer of answered) {
+      assert.equal(answer.status, 503, `a request failed with ${answer.status}: ${answer.body}`);
+      assert.equal(answer.stall, "handover", "and it says retry: the handover passed its budget rather than the host being down");
+    }
+    assert.ok(w.lines.some((line) => line.includes("hold budget")), "the supervisor logged the budget it passed");
+
+    // The generation that was serving kept the database and took the port back: the swap was cut, not completed.
+    assert.equal((await get(proxy.port, "/api/health")).status, 200, "the old generation serves again");
+    assert.deepEqual(
+      databaseLog(dir).filter((line) => line.startsWith("open")),
+      ["open generation 1"],
+      "the database never changed hands",
+    );
+    assert.equal(w.names.length, 2, "one candidate was started, and stopped");
+    await until("the candidate to be gone", () => w.pids.length === 2 && !alive(w.pids[1]!));
+    let held = 0;
+    for (const answer of answered) held = Math.max(held, answer.at - changedAt);
+    t.diagnostic(`${answers.length} requests, ${answered.length} answered 503 handover, the last ${held} ms after the change, budget 1500 ms`);
   } finally {
     await supervisor.stop();
     await proxy.close();
