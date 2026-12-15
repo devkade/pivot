@@ -13,7 +13,6 @@
 import { createAssistantMessageEventStream, isRetryableAssistantError, type Api, type AssistantMessage, type AssistantMessageEventStream, type Context, type Model, type Models, type SimpleStreamOptions } from "@earendil-works/pi-ai";
 import type { ProviderGateTimings } from "./options.ts";
 import { requestLabelsOf, type RequestLabels } from "./request-labels.ts";
-
 /** What a provider limit failure is: a rate limit (429 and its wording) or an overload (529/503 and its wording). */
 export type ProviderLimitKind = "rate-limited" | "overloaded";
 
@@ -73,12 +72,24 @@ export interface ProviderLease {
 export interface ProviderGate {
   /** Waits until a request for `provider` may be sent. `signal` ends the wait as aborted. */
   begin(provider: string, input?: { readonly signal?: AbortSignal; readonly labels?: RequestLabels }): Promise<GateAdmission>;
+  /**
+   * The same admission, without ever waiting: a provider that is limited, refusing, probing or spaced returns `refuse`
+   * at once with the time of the next allowed try. A cache warm (#545) sends only when the window is open right now.
+   */
+  tryBegin(provider: string, input?: { readonly signal?: AbortSignal; readonly labels?: RequestLabels }): GateAdmission;
   /** Refuses requests for `provider` for `refuseForMs`, at once, until `nextTryAt` at the earliest. Returns that time. */
   refuse(provider: string, nextTryAt: number): number;
   /** The clock the gate reads, for callers building a refusal time. */
   now(): number;
   /** How many gate waits one request may sit through (`maxWaits`). */
   readonly maxWaits: number;
+  /** Who receives the episode's notices. A host that creates the gate hands it to the core, which sets this last. */
+  setNotice(listener: (notice: ProviderLimitNotice) => void): void;
+}
+
+/** Whether a value is a gate, as `options.providerGate` carries one from a host that created it (#545). */
+export function isProviderGate(value: unknown): value is ProviderGate {
+  return typeof value === "object" && value !== null && typeof (value as ProviderGate).begin === "function" && typeof (value as ProviderGate).tryBegin === "function";
 }
 
 /** What one gate reads: its timings, its notice listener, and the clock and sleep it waits with. */
@@ -223,9 +234,10 @@ export function createProviderGate(input: ProviderGateInput = {}): ProviderGate 
     }
     return state;
   };
-  const announce = (notice: ProviderLimitNotice): void => {
+  let notice = input.notice;
+  const announce = (event: ProviderLimitNotice): void => {
     try {
-      input.notice?.(notice);
+      notice?.(event);
     } catch {
       // A notice listener that throws must not change the request's outcome.
     }
@@ -361,6 +373,46 @@ export function createProviderGate(input: ProviderGateInput = {}): ProviderGate 
       state.refuseNextAt = Math.max(nextTryAt, state.refuseUntil);
       state.release = undefined;
       return state.refuseNextAt;
+    },
+    // `begin` without its waits: every branch that would sleep or queue answers `refuse` with the time it would wait
+    // for, so a caller that must not wait (a cache warm) only sends into an open window.
+    tryBegin(provider, admission = {}) {
+      if (admission.signal?.aborted) return { kind: "aborted" };
+      const at = now();
+      const state = stateOf(provider);
+      if (at < state.refuseUntil) return { kind: "refuse", nextTryAt: state.refuseNextAt ?? state.refuseUntil };
+      const episode = state.episode;
+      if (episode === undefined) {
+        const release = state.release;
+        if (release !== undefined) {
+          if (release.remaining <= 0) state.release = undefined;
+          else if (at < release.next) return { kind: "refuse", nextTryAt: release.next };
+          else {
+            release.next = at + timings.releaseSpacingMs;
+            release.remaining -= 1;
+            if (release.remaining <= 0) state.release = undefined;
+          }
+        }
+        return { kind: "send", lease: leaseOf(provider, false, admission.labels) };
+      }
+      if (episode.probe !== undefined) return { kind: "refuse", nextTryAt: episode.until };
+      if (at < episode.until) {
+        // The same refusal `begin` gives a wait too long to sit out: no one waits it, the provider is closed.
+        if (episode.until - at > timings.maxHintWaitMs) {
+          state.refuseUntil = at + timings.refuseForMs;
+          state.refuseNextAt = episode.until;
+        }
+        return { kind: "refuse", nextTryAt: episode.until };
+      }
+      let release!: () => void;
+      const waiting = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      episode.probe = { waiting, release };
+      return { kind: "send", lease: leaseOf(provider, true, admission.labels) };
+    },
+    setNotice(listener) {
+      notice = listener;
     },
   };
   return gate;

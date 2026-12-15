@@ -48,7 +48,7 @@ import { createCoreExtensions } from "./tools.ts";
 import { read } from "./read.ts";
 import { CompactionIndexDoc, JobIndexDoc } from "./docs.ts";
 import { createApi, type WorkBarrier } from "./core-api.ts";
-import { createProviderGate, gatedModels, type ProviderGate } from "./provider-limit.ts";
+import { createProviderGate, gatedModels, isProviderGate, type ProviderGate } from "./provider-limit.ts";
 import { announceProviderLimit } from "./provider-notice.ts";
 
 export type { BuiltinExecutorOptions, ExecutorEntryOptions, LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
@@ -216,18 +216,21 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     // One backoff per provider for every request of this open (#543). The notice it calls reaches the person through
     // the runtime, which is built after the Harness opens, so the callback reads the variable then.
     let gateRuntime: Runtime | undefined;
-    const providerGate: ProviderGate = createProviderGate({
+    // A host keeps the prompt cache warm (#545) and built the gate around its own models already; it hands the instance
+    // over, and the core adds only the notice listener below.
+    const hostGate = isProviderGate(options.providerGateInstance) ? options.providerGateInstance : undefined;
+    const providerGate: ProviderGate = hostGate ?? createProviderGate({
       ...(options.providerGate === undefined ? {} : { timings: options.providerGate }),
-      notice(notice) {
-        const runtime = gateRuntime;
-        if (runtime === undefined) return;
-        void announceProviderLimit(runtime, notice).catch((error: unknown) => runtime.reportExtension(error));
-      },
+    });
+    providerGate.setNotice((notice) => {
+      const runtime = gateRuntime;
+      if (runtime === undefined) return;
+      void announceProviderLimit(runtime, notice).catch((error: unknown) => runtime.reportExtension(error));
     });
     const harness = await Harness.open(
       input.storage,
       {
-        models: gatedModels(options.models, providerGate),
+        models: hostGate === undefined ? gatedModels(options.models, providerGate) : options.models,
         registry: input.registry,
         telemetry,
         now,
