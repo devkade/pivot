@@ -129,8 +129,10 @@ export async function startAssignment(
       const content = await executorInput(runtime, input, brief, refs, lane);
       assignment = { ...assignment, brief: inputText(content), ...(typeof content === "string" ? {} : { images: content.filter((part) => part.type === "image") }) };
     }
-    // Both the context read and materialization may await; a stop during either still prevents handoff.
-    if ((opening.length > 0 || (restoreResume ? images?.length : 0) || refs?.length) && await startBlocked(runtime, input.ticketId)) {
+    // Every await above (the conversation reads, materialization) can let a stop commit, whether or not images were
+    // involved: a text-only restore awaits too. So the recheck is not conditional (#692 review).
+    await runtime.failpoint("ticket.after-brief-restore");
+    if (await startBlocked(runtime, input.ticketId)) {
       await finishReservation(runtime, session.reserved, false);
       return;
     }

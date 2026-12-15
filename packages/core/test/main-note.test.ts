@@ -7,6 +7,7 @@ import { CoreError } from "../src/errors.ts";
 import { mainNoteText, mainResumeText } from "../src/messages.ts";
 import { execForFollowUps, newTicket, periodsSettled, withFollow } from "./follow-kit.ts";
 import { call, deferred, observedTelemetry, parseTrigger, say, scripted, startPivot, withTimeout } from "./kit.ts";
+import { holdAt, hooksOf } from "./stop-kit.ts";
 import { profileExecutor, TEST_OPTIONS } from "./recovery-kit.ts";
 
 const rejectsWith = (promise: Promise<unknown>, code: string) =>
@@ -113,6 +114,48 @@ test("MN5: a Main note that reopened a Ticket is replayed when the retry follows
     const brief = executor.starts.at(-1)!.brief;
     assert.ok(brief.includes(NOTE), `the retry replays the note that never reached the Executor: ${brief}`);
   } finally {
+    await pivot.stop();
+  }
+});
+
+test("MN6: a stop recorded while a retry restores its text keeps the Assignment from starting", TEST_OPTIONS, async () => {
+  const executor = profileExecutor({ submit: true });
+  let starts = 0;
+  const failing = {
+    ...executor.extension,
+    async start(assignment: Parameters<typeof executor.extension.start>[0], context: Parameters<typeof executor.extension.start>[1]) {
+      starts += 1;
+      if (starts === 2) throw new Error("the Executor had no session to start it");
+      return executor.extension.start(assignment, context);
+    },
+  };
+  // Hit 3: the first Ticket's start, the resumed start that never accepted the Assignment, then the retry whose restored
+  // brief awaits the conversation read below. The stop's intent commits while the retry waits there.
+  const hold = holdAt("ticket.after-brief-restore", 3);
+  const intent = holdAt("stop.after-intent-commit");
+  const telemetry = observedTelemetry();
+  const pivot = await startPivot({ main: scripted(() => say("ok")), exec: execForFollowUps(), executor: failing, telemetry, testHooks: hooksOf(hold, intent) });
+  try {
+    const { ticketId } = await newTicket(pivot, () => executor.whenStarted(1));
+    await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the first period to end and seal");
+    assert.equal((await pivot.core.deliver({ ticketId, note: { text: NOTE, key: "call-6" } })).result, "resumed");
+    await telemetry.waitFor(
+      async () => (await pivot.probe.periods(ticketId)).at(-1)?.status === "failed",
+      "the reopened period to end with a failed Report",
+    );
+
+    const retried = pivot.core.retry({ ticketId });
+    await withTimeout(hold.reached, "the retry's restored brief");
+    const stopping = pivot.core.stop({ ticketId });
+    await withTimeout(intent.reached, "the stop's intent commit");
+    hold.release();
+    intent.release();
+    assert.deepEqual(await withTimeout(stopping, "the stop"), { result: "stopped", ticketId });
+    assert.equal((await retried).result, "retried");
+    assert.equal(executor.starts.length, 1, "the stopped retry never reached the Executor");
+  } finally {
+    hold.release();
+    intent.release();
     await pivot.stop();
   }
 });
