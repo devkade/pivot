@@ -4,8 +4,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { threadKey, type SourceContext } from "@pivot/extension-api";
-import { commitScheduleState, createSchedule, type ScheduleItem } from "@pivot/extension-schedule";
-import { createManualClock } from "@pivot/extension-schedule/testing";
+// By path, not by package: a core test reaches the bundled schedule extension the way the host's own tests do, so the
+// core needs no dependency on an extension it must not import in `src/` (check:deps B1).
+import { commitScheduleState, createSchedule, type ScheduleItem } from "../../../extensions/schedule/src/index.ts";
+import { createManualClock } from "../../../extensions/schedule/src/testing.ts";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { call, parseTrigger, say, scripted, startPivot } from "./kit.ts";
 
