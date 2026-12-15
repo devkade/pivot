@@ -267,6 +267,8 @@ const prepared = await preparePivotHost({
   panels: { sources, directory: join(STATE_DIR, "panel-requests") },
   openStorage: () => openSqliteStorage(STORAGE_PATH).then((storage) => observeStorage(storage, telemetry.context)),
   ...models,
+  // `models.cacheKeeper`: prompt cache warming (#545), off unless the settings file turns it on.
+  cacheKeeper: config.models.cacheKeeper === true,
   ...(images && { executorImages: images }),
   get telemetry() { return telemetry.context; },
   extensions: composed.extensions,

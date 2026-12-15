@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { UsageCall, UsageFacts } from "@pivot/core";
-import { coldCauseOf, formatUsage, isColdWrite, percentile, ticketRows, waitedOnPerson } from "../src/usage.ts";
+import { coldCauseOf, formatUsage, isColdWrite, percentile, ticketRows, waitedOnPerson, warmCallsOf } from "../src/usage.ts";
 
 const call = (over: Partial<UsageCall>): UsageCall => ({ role: "executor", conversationId: 2, ticketId: "t1", model: "p/m", at: 0, durationMs: 1000, input: 10, output: 100, cacheRead: 0, cacheWrite: 0, cost: 0.1, stop: "stop", ...over });
 
@@ -77,4 +77,32 @@ test("a summary of many samples does not overflow the argument limit", () => {
   const many = Array.from({ length: 150_000 }, (_, index) => call({ at: index, durationMs: index }));
   const text = formatUsage({ facts: { ...facts, calls: many }, timings: [] }, { timeZone: "UTC", since: 0, asOf: 0 }).join("\n");
   assert.match(text, /150000 calls/);
+});
+
+test("cache warm spans become calls: role, provider/model, cost and stop, and a row that is not JSON is skipped", () => {
+  const warms = warmCallsOf([
+    { started_us: 12_000_000, attributes: JSON.stringify({ "pivot.role": "executor", "pivot.ticket": "t1", provider: "anthropic", model: "claude", "cost.total": 0.040028, stop: "stop" }) },
+    { started_us: 13_000_000, attributes: "not json" },
+    { started_us: 14_000_000, attributes: "{}" },
+  ]);
+  assert.equal(warms.length, 2);
+  assert.deepEqual(warms[0], { at: 12_000, role: "executor", provider: "anthropic", model: "claude", ticketId: "t1", cost: 0.040028, stop: "stop" });
+  assert.deepEqual(warms[1], { at: 14_000, role: "executor", provider: "?", model: "?", cost: 0, stop: "?" });
+});
+
+test("the report lists cache warming apart, inside the spend totals, beside the idle cold rewrites it exists to remove", () => {
+  const warms = [
+    { at: 12_000, role: "executor" as const, provider: "p", model: "m", ticketId: "t1", cost: 0.04, stop: "stop" },
+    { at: 13_000, role: "executor" as const, provider: "p", model: "m", cost: 0.02, stop: "error" },
+  ];
+  const text = formatUsage({ facts, timings: [], warms }, { timeZone: "UTC", since: 0, asOf: 1_000_000 }).join("\n");
+  assert.match(text, /spend by day \(main \/ executors, cache warming included\)/);
+  assert.match(text, /total +\$0\.50 +\$6\.06/, "executor spend includes the $0.06 of cache warming");
+  assert.match(text, /cache warming \(one-token replays, from telemetry spans kept by telemetry\.retentionDays\): 2 calls, \$0\.06/);
+  assert.match(text, / {2}executor p\/m: 2 calls, \$0\.06/);
+  assert.match(text, /against cold-cache rewrites after a gap over 5 min: 1 calls, \$2\.00/);
+  // Without warms the section still prints, so a keeper that never fired reads the same way.
+  const empty = formatUsage({ facts, timings: [] }, { timeZone: "UTC", since: 0, asOf: 1_000_000 }).join("\n");
+  assert.match(empty, /cache warming \(one-token replays, from telemetry spans kept by telemetry\.retentionDays\): 0 calls, \$0\.00/);
+  assert.match(empty, /total +\$0\.50 +\$6\.00/);
 });

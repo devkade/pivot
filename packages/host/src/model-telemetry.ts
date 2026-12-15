@@ -1,6 +1,7 @@
 import { AI_TELEMETRY_SCHEMA, lazyStream, type Api, type AssistantMessage, type AssistantMessageEventStream, type Context, type DeferredHandle, type LazyStreamObserver, type Model, type Models } from "@earendil-works/pi-ai";
 import { VERSION } from "@earendil-works/pi-coding-agent";
 import { requestLabelsOf } from "@pivot/core";
+import { CACHE_WARM_SPAN, isCacheWarm } from "./cache-keeper.ts";
 import { NOOP_TELEMETRY_CONTEXT, NOOP_TELEMETRY_METRICS, type SpanAttributes, type TelemetryMetrics, type TelemetrySpan } from "@earendil-works/pi-telemetry";
 
 // pi-ai's own `Models.streamSimple` wraps each request in `pi.ai.request` (and each deferred poll in `pi.ai.poll`) and
@@ -31,6 +32,8 @@ interface RequestCall {
   readonly telemetry: TelemetrySpan | undefined;
   readonly reasoning: unknown;
   readonly poll: boolean;
+  // A one-token cache warm (#545, cache-keeper.ts): its spend is a request's spend, its record is not a request's.
+  readonly warm: boolean;
 }
 
 type ChatStream = (model: Model<Api>, context: Context, options?: RequestOptions) => AssistantMessageEventStream;
@@ -65,7 +68,9 @@ function observation(call: RequestCall): { readonly observer: LazyStreamObserver
   });
   void telemetry.startSpan(
     {
-      name: call.poll ? POLL_SPAN : REQUEST_SPAN,
+      // A warm is named apart so no reader counts it as a real request; its labels are the request's, so its spend lands
+      // on the same role, conversation and Ticket.
+      name: call.warm ? CACHE_WARM_SPAN : call.poll ? POLL_SPAN : REQUEST_SPAN,
       attributes: { ...identity, ...labels, api: call.model.api, ...(typeof call.reasoning === "string" ? { reasoning: call.reasoning } : {}) },
     },
     async (opened) => {
@@ -88,7 +93,8 @@ function observation(call: RequestCall): { readonly observer: LazyStreamObserver
       if (message.stopReason === "error") {
         span?.setStatus({ status: "error", error: { name: "provider_error", message: (message.errorMessage ?? "").slice(0, 500) } });
       }
-      duration.record(performance.now() - started, { ...identity, stop: message.stopReason }, span);
+      // Duration and time to the first chunk describe a real request; a warm's one-token replay does not belong in them.
+      if (!call.warm) duration.record(performance.now() - started, { ...identity, stop: message.stopReason }, span);
       // A poll that has not produced the answer yet reports no usage, as pi-ai's counters do.
       if (!call.poll || (message.stopReason !== "pending" && message.stopReason !== "deferred")) {
         tokens.add(message.usage.input, { ...identity, kind: "input" });
@@ -100,7 +106,7 @@ function observation(call: RequestCall): { readonly observer: LazyStreamObserver
     } else if (failure !== undefined) {
       const text = failure instanceof Error ? failure.message : String(failure);
       span?.setStatus({ status: "error", error: { name: "provider_error", message: text.slice(0, 500) } });
-      duration.record(performance.now() - started, { ...identity, stop: "error" }, span);
+      if (!call.warm) duration.record(performance.now() - started, { ...identity, stop: "error" }, span);
     }
     finish();
   };
@@ -109,7 +115,7 @@ function observation(call: RequestCall): { readonly observer: LazyStreamObserver
     settle,
     observer: {
       onEvent() {
-        if (!first) return;
+        if (!first || call.warm) return;
         first = false;
         span?.addEvent("pi.ai.first_chunk");
         firstChunk.record(performance.now() - started, identity, span);
@@ -152,6 +158,7 @@ export function withRequestTelemetry(models: Models, version: string = VERSION):
         telemetry: options?.telemetry,
         reasoning: options?.reasoning,
         poll,
+        warm: isCacheWarm(options),
       });
       switch (property) {
         case "stream":

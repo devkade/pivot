@@ -12,9 +12,24 @@ interface RequestTiming {
   readonly durationMs: number;
 }
 
+/** One cache warm (#545, cache-keeper.ts): a one-token replay of a live run's last request. Its spend is real, its call
+ * is not a real request, so telemetry keeps it under its own span name and this report lists it apart, inside the totals. */
+export interface WarmCall {
+  readonly at: number;
+  readonly role: "main" | "executor";
+  readonly provider: string;
+  readonly model: string;
+  readonly ticketId?: string;
+  readonly cost: number;
+  readonly stop: string;
+}
+
+const CACHE_WARM_SPAN = "pi.ai.cache_warm";
+
 interface UsageInput {
   readonly facts: UsageFacts;
   readonly timings: readonly RequestTiming[];
+  readonly warms?: readonly WarmCall[];
 }
 
 // Storage.close takes a context; a snapshot read has nothing to cancel.
@@ -46,7 +61,40 @@ export async function readUsageOf(storagePath: string, telemetryPath: string, si
     const firstChunkMs = first?.time_ms ?? first?.timeMs;
     timings.push({ responseId, durationMs: (Number(row.ended_us) - Number(row.started_us)) / 1000, ...(typeof firstChunkMs === "number" ? { firstChunkMs } : {}) });
   }
-  return { facts, timings };
+  const warmRows =
+    (await querySnapshot<{ attributes: string | null; started_us: number }>(
+      telemetryPath,
+      "SELECT attributes, started_us FROM telemetry_spans WHERE name = ? AND started_us >= ?",
+      CACHE_WARM_SPAN,
+      since * 1000,
+    ).catch(() => undefined)) ?? [];
+  return { facts, timings, warms: warmCallsOf(warmRows) };
+}
+
+/** The cache-warm spans (cache-keeper.ts) as calls: role, model, cost and stop, as the span recorded them. */
+export function warmCallsOf(rows: readonly { readonly attributes: string | null; readonly started_us: number }[]): WarmCall[] {
+  const warms: WarmCall[] = [];
+  for (const row of rows) {
+    let attributes: Record<string, unknown> = {};
+    try {
+      attributes = JSON.parse(row.attributes ?? "{}") as Record<string, unknown>;
+    } catch {
+      // A row chord wrote is JSON; anything else tells nothing about the warm.
+      continue;
+    }
+    const ticketId = attributes["pivot.ticket"];
+    const text = (value: unknown): string => (typeof value === "string" ? value : "?");
+    warms.push({
+      at: Number(row.started_us) / 1000,
+      role: attributes["pivot.role"] === "main" ? "main" : "executor",
+      provider: text(attributes.provider),
+      model: text(attributes.model),
+      ...(typeof ticketId === "string" ? { ticketId } : {}),
+      cost: typeof attributes["cost.total"] === "number" ? attributes["cost.total"] : 0,
+      stop: text(attributes.stop),
+    });
+  }
+  return warms;
 }
 
 // --- the arithmetic ---------------------------------------------------------------------------------------------
@@ -185,17 +233,21 @@ function ticketSection(facts: UsageFacts, show: Show): string[] {
   return lines;
 }
 
-function spendSection(facts: UsageFacts, show: Show): string[] {
+function spendSection(facts: UsageFacts, warms: readonly WarmCall[], show: Show): string[] {
   const byDay = new Map<string, { main: number; executor: number }>();
-  for (const call of facts.calls) {
-    const day = dayIn(call.at, show.timeZone);
+  const add = (at: number, role: "main" | "executor", cost: number) => {
+    const day = dayIn(at, show.timeZone);
     const entry = byDay.get(day) ?? { main: 0, executor: 0 };
-    entry[call.role] += call.cost;
+    entry[role] += cost;
     byDay.set(day, entry);
-  }
-  const lines = ["", "spend by day (main / executors):"];
+  };
+  for (const call of facts.calls) add(call.at, call.role, call.cost);
+  // Cache warming is real spend (#545): counted here with the requests, and listed apart in its own section.
+  for (const warm of warms) add(warm.at, warm.role, warm.cost);
+  const lines = ["", "spend by day (main / executors, cache warming included):"];
   for (const [day, spend] of [...byDay].sort(([a], [b]) => a.localeCompare(b))) lines.push(`  ${day}  ${lpad(dollars(spend.main), 8)} ${lpad(dollars(spend.executor), 8)}`);
-  const total = (role: "main" | "executor") => facts.calls.filter((call) => call.role === role).reduce((sum, call) => sum + call.cost, 0);
+  const total = (role: "main" | "executor") =>
+    facts.calls.filter((call) => call.role === role).reduce((sum, call) => sum + call.cost, 0) + warms.filter((warm) => warm.role === role).reduce((sum, warm) => sum + warm.cost, 0);
   lines.push(`  total     ${lpad(dollars(total("main")), 8)} ${lpad(dollars(total("executor")), 8)}`);
   return lines;
 }
@@ -274,14 +326,36 @@ function toolSection(facts: UsageFacts): string[] {
   return lines;
 }
 
+// Cache warming (#545), listed apart so turning it on and off can be read side by side: the warm calls it sent and
+// what they cost, then the cold rewrites they exist to remove (the ones after a gap past the cache's lifetime). Warm
+// spend is already inside the spend section's totals; this section only names it.
+function warmSection(input: UsageInput): string[] {
+  const warms = input.warms ?? [];
+  const total = warms.reduce((sum, warm) => sum + warm.cost, 0);
+  const lines = ["", `cache warming (one-token replays, from telemetry spans kept by telemetry.retentionDays): ${warms.length} calls, ${dollars(total)}`];
+  const groups = new Map<string, { n: number; cost: number }>();
+  for (const warm of warms) {
+    const key = `${warm.role} ${warm.provider}/${warm.model}`;
+    const entry = groups.get(key) ?? { n: 0, cost: 0 };
+    entry.n += 1;
+    entry.cost += warm.cost;
+    groups.set(key, entry);
+  }
+  for (const [key, entry] of [...groups].sort(([a], [b]) => a.localeCompare(b))) lines.push(`  ${key}: ${entry.n} calls, ${dollars(entry.cost)}`);
+  const idle = input.facts.calls.filter((call) => isColdWrite(call) && coldCauseOf(call) === "idle");
+  lines.push(`  against cold-cache rewrites after a gap over 5 min: ${idle.length} calls, ${dollars(idle.reduce((sum, call) => sum + call.cost, 0))}`);
+  return lines;
+}
+
 export function formatUsage(input: UsageInput, show: Show): string[] {
   const from = show.since === 0 ? "the first record" : new Date(show.since).toISOString();
   return [
     `pivot usage: since ${from}, as of ${new Date(show.asOf).toISOString()}; costs are the model catalogue's estimates`,
     ...ticketSection(input.facts, show),
-    ...spendSection(input.facts, show),
+    ...spendSection(input.facts, input.warms ?? [], show),
     ...modelSection(input),
     ...coldSection(input.facts),
+    ...warmSection(input),
     ...answerSection(input.facts),
     ...toolSection(input.facts),
   ];
