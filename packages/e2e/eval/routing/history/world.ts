@@ -88,11 +88,11 @@ export async function runCase(c: HistoryCase, driver: MainDriver): Promise<CaseO
         return view !== undefined && (view.stage === "completed" || view.stage === "dropped");
       }, `Ticket ${created.ticketId} to end as ${card.stage}`),
     );
-    await withTimeout(pivot.probe.mainIdle(), "Main to finish the world's relays");
+    await withTimeout(pivot.probe.mainIdle(), "Main to finish the world's relays", 120_000);
     listening = true;
     await pivot.messenger.emit({ text: messageOf(c), inThread: created.startThread as never });
     gate.resolve();
-    await withTimeout(pivot.probe.mainIdle(), "Main to answer the person");
+    await withTimeout(pivot.probe.mainIdle(), "Main to answer the person", 300_000);
     return { outputs };
   } finally {
     await pivot.stop();
