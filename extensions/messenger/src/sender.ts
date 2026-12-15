@@ -63,9 +63,14 @@ export function createSender(options: SenderOptions): Sender {
         // Inside the window the nonce dedupes. After it, a failed lookup must never lead to a blind post.
         const landed = earlier !== undefined && now() - earlier > nonceWindowMs ? await findLanded(channelId, chunks, earlier) : undefined;
         const newest = await postMissing(options, channelId, chunks, landed);
-        return rememberSent(replyTarget, sent, channelId, messageId, newest);
+        const result = rememberSent(replyTarget, sent, channelId, messageId, newest);
+        await options.renderPlans().settle(messageId);
+        return result;
       } catch (error) {
-        if (error instanceof DiscordGoneError) return "gone";
+        if (error instanceof DiscordGoneError) {
+          await options.renderPlans().settle(messageId);
+          return "gone";
+        }
         throw error;
       }
     },
@@ -78,7 +83,9 @@ export function createSender(options: SenderOptions): Sender {
       const landed = await findLanded(channelId, chunks, earlierAttemptAt);
       if (landed.size !== chunks.length) return undefined;
       for (const post of landed.values()) botMessageIds.add(post.id);
-      return rememberSent(replyTarget, sent, channelId, messageId, landed.get(chunks.length - 1));
+      const result = rememberSent(replyTarget, sent, channelId, messageId, landed.get(chunks.length - 1));
+      await options.renderPlans().settle(messageId);
+      return result;
     },
   };
 }
