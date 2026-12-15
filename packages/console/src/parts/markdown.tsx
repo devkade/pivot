@@ -172,9 +172,10 @@ function fileNote(error: unknown): string {
 
 /**
  * A local path in prose, as the link it is: a tap reads the file through the host and shows it by its kind in a dialog
- * over the page, so the reading place stays where it was.
+ * over the page, so the reading place stays where it was. Its label is the path as written, or a Markdown link's own
+ * label; either way the dialog names the file the path points at.
  */
-function MarkdownFileLink({ path, file, files }: { readonly path: string; readonly file: ResolvedFile; readonly files: MarkdownFilesValue }) {
+function MarkdownFileLink({ path, file, files, label }: { readonly path: string; readonly file: ResolvedFile; readonly files: MarkdownFilesValue; readonly label?: ReactNode }) {
   const [opened, setOpened] = useState<FileOpen>();
   const button = useRef<HTMLButtonElement>(null);
   const opening = useRef(0);
@@ -203,7 +204,7 @@ function MarkdownFileLink({ path, file, files }: { readonly path: string; readon
         className="file-link cursor-pointer border-0 bg-transparent p-0 font-[inherit] leading-[inherit] text-inherit underline underline-offset-2 [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]"
         onClick={show}
       >
-        {path}
+        {label ?? path}
       </button>
       {opened === undefined ? null : <MarkdownFileDialog opened={opened} files={files} onClose={close} />}
     </>
@@ -217,6 +218,8 @@ const dialogStack: symbol[] = [];
 /** The file a person asked to open, over the page: its own kind's viewer, and a close that gives focus back to its link. */
 function MarkdownFileDialog({ opened, files, onClose }: { readonly opened: FileOpen; readonly files: MarkdownFilesValue; readonly onClose: () => void }) {
   const closeButton = useRef<HTMLButtonElement>(null);
+  const [source, setSource] = useState(false);
+  const markdown = opened.state === "ready" && opened.file.kind === "markdown";
   useEffect(() => {
     closeButton.current?.focus();
     const mine = Symbol("file-dialog");
@@ -248,19 +251,29 @@ function MarkdownFileDialog({ opened, files, onClose }: { readonly opened: FileO
       <div className="flex max-h-full w-full max-w-3xl flex-col overflow-hidden rounded-lg bg-paper text-ink shadow-xl phone:rounded-none">
         <header className="flex items-center gap-2 border-b border-soft px-3 py-2">
           <code className="min-w-0 flex-1 truncate font-mono text-xs leading-auto text-mute">{opened.text}</code>
+          {markdown ? (
+            <button
+              type="button"
+              className="min-h-(--target) shrink-0 rounded-sm border border-solid border-soft px-2 text-xs text-ink"
+              aria-pressed={source}
+              onClick={() => setSource((shown) => !shown)}
+            >
+              {"\uc6d0\ubb38 \ubcf4\uae30"}
+            </button>
+          ) : null}
           <button ref={closeButton} type="button" className="min-h-(--target) shrink-0 rounded-sm border border-solid border-soft px-2 text-xs text-ink" onClick={onClose}>
             {"\ub2eb\uae30"}
           </button>
         </header>
-        <div className="min-h-0 flex-1 overflow-auto">{fileBodyOf(opened, files)}</div>
+        <div className="min-h-0 flex-1 overflow-auto">{fileBodyOf(opened, files, source)}</div>
       </div>
     </div>,
     document.body,
   );
 }
 
-/** The opened file drawn by its kind: HTML in a frame that runs no script, an image, Markdown rendered, anything else as text. */
-function fileBodyOf(opened: FileOpen, files: MarkdownFilesValue): ReactNode {
+/** The opened file drawn by its kind: HTML in a frame that runs no script, an image, Markdown rendered or as its own source, anything else as text. */
+function fileBodyOf(opened: FileOpen, files: MarkdownFilesValue, source: boolean): ReactNode {
   if (opened.state === "loading") return <p className="m-0 p-4 text-sm text-mute" role="status">{"\ud30c\uc77c\uc744 \uc77d\ub294 \uc911\u2026"}</p>;
   if (opened.state === "note") return <p className="m-0 p-4 text-sm text-mute" role="note">{opened.message}</p>;
   const file = opened.file;
@@ -274,7 +287,7 @@ function fileBodyOf(opened: FileOpen, files: MarkdownFilesValue): ReactNode {
       </div>
     );
   }
-  if (file.kind === "markdown") {
+  if (file.kind === "markdown" && !source) {
     const path = opened.resolved.ticket?.path ?? opened.resolved.path;
     const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
     return (
@@ -755,6 +768,12 @@ function proseOf(text: string, views: Views): ReactNode {
   return <>{pieces}</>;
 }
 
+/** The Ticket file a code span or a link target names, when this body links local files at all. */
+function localFile(path: string, views: Views): ResolvedFile | undefined {
+  if (!views.linkify || views.files === undefined || path === "") return undefined;
+  return resolveFile(views.files, path);
+}
+
 function inlineOf(token: Token, views: Views): ReactNode {
   switch (token.type) {
     case "text": {
@@ -767,8 +786,17 @@ function inlineOf(token: Token, views: Views): ReactNode {
       return <strong>{inlinesOf((token as Tokens.Strong).tokens, views)}</strong>;
     case "em":
       return <em>{inlinesOf((token as Tokens.Em).tokens, views)}</em>;
-    case "codespan":
-      return <code>{(token as Tokens.Codespan).text}</code>;
+    case "codespan": {
+      // A code span that is exactly a Ticket file keeps its own text and becomes the link to that file; any other code
+      // stays code, and a fenced block never reaches here.
+      const text = (token as Tokens.Codespan).text;
+      const file = localFile(text.trim(), views);
+      return file === undefined ? <code>{text}</code> : (
+        <code className="file-link-code">
+          <MarkdownFileLink path={text.trim()} file={file} files={views.files as MarkdownFilesValue} />
+        </code>
+      );
+    }
     case "del":
       return <del>{inlinesOf((token as Tokens.Del).tokens, views)}</del>;
     case "br":
@@ -777,7 +805,12 @@ function inlineOf(token: Token, views: Views): ReactNode {
       const link = token as Tokens.Link;
       // A link is already a link: a path in its label is never rewritten into another one inside it.
       const label = inlinesOf(link.tokens, { ...views, linkify: false });
-      return <ProseViews.Provider value={undefined}>{SAFE_LINK.test(link.href) ? (
+      // A Markdown link whose target is a Ticket file opens that file; an external link keeps its own destination, and a
+      // scheme that is not http stays its label alone.
+      const file = SAFE_LINK.test(link.href) ? undefined : localFile(link.href.trim(), views);
+      return <ProseViews.Provider value={undefined}>{file !== undefined ? (
+        <MarkdownFileLink path={link.href.trim()} file={file} files={views.files as MarkdownFilesValue} label={label} />
+      ) : SAFE_LINK.test(link.href) ? (
         <a href={link.href} target="_blank" rel="noopener noreferrer">
           {label}
         </a>

@@ -223,10 +223,24 @@ test("an absolute path under the instance's ticket root is a link in Main and in
   assert.doesNotMatch(renderIn("a climb out ../secret.md stays text", ticketScope), /file-link/);
 });
 
-test("a path in a code span, a fenced block or a link's own label is never rewritten", () => {
+test("a Ticket file written in a code span or as a relative Markdown link opens too, with its own text kept", () => {
+  // #304's two formatted acceptance forms: a code span naming the path, and a relative Markdown link in a Report.
   const code = renderIn("run `demo/index.html` now", ticketScope);
-  assert.match(code, /<code>demo\/index\.html<\/code>/);
-  assert.doesNotMatch(code, /file-link/);
+  assert.match(code, /<code class="file-link-code"><button[^>]*class="file-link[^"]*"[^>]*>demo\/index\.html<\/button><\/code>/);
+  const spanAbsolute = renderIn(`open \`${ROOT}/${TICKET}/demo/index.html\``, mainScope);
+  assert.match(spanAbsolute, /<code class="file-link-code"><button[^>]*class="file-link[^"]*"[^>]*>/);
+  assert.doesNotMatch(renderIn("run `demo/index.html` now", mainScope), /file-link/, "Main has no Ticket to resolve a relative code span in");
+
+  const linked = renderIn("[the demo](demo/index.html)", ticketScope);
+  assert.match(linked, /<button[^>]*class="file-link[^"]*"[^>]*>the demo<\/button>/);
+  assert.doesNotMatch(linked, /<a /);
+  assert.doesNotMatch(renderIn("[the demo](demo/index.html)", mainScope), /file-link/, "a relative link in Main stays its label");
+  assert.match(renderIn("[the demo](demo/index.html)", mainScope), /the demo/);
+  assert.doesNotMatch(renderIn("[x](javascript:alert(1))", ticketScope), /file-link/, "a scheme that is not a file is never opened");
+  assert.doesNotMatch(renderIn("[x](file:///etc/hosts)", ticketScope), /file-link/, "a file: URL is never a local file link");
+});
+
+test("a fenced block and a link's own label are never rewritten", () => {
   const fenced = renderIn("```\ncat demo/index.html\n```", ticketScope);
   assert.doesNotMatch(fenced, /file-link/);
   assert.match(fenced, /cat demo\/index\.html/);
