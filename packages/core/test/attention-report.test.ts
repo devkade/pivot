@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Report } from "@pivot/extension-api";
-import { createFakeExecutor } from "@pivot/extension-api/testing";
+import { threadKey, type Report } from "@pivot/extension-api";
+import { createFakeExecutor, waitUntil } from "@pivot/extension-api/testing";
 import type { FailpointName, TicketView } from "../src/index.ts";
 import { CoreError } from "../src/index.ts";
 import { parseReportLines } from "./follow-format.ts";
-import { observedTelemetry, parseReport, say, scripted, SOURCE, withPivot, whenAssigned, withTimeout, type Started, type StartConfig } from "./kit.ts";
+import { call, observedTelemetry, parseReport, say, scripted, SOURCE, withPivot, whenAssigned, withTimeout, type Started, type StartConfig } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
 const isInvalid = (error: unknown): boolean => error instanceof CoreError && error.code === "invalid_input";
@@ -370,5 +370,37 @@ test("QS13: concurrent Reports keep every item, distinct ids and relay order", O
     const relays = await world.relays(3);
     assert.deepEqual(relays.slice(0, 2).map((relay) => relay.questions[0]!.id), ["q1", "q2"], "relays follow the Report sequence");
     assert.deepEqual(relays[2]!.questions.map((item) => item.id).sort(), ["q1", "q2"]);
+  });
+});
+
+test("QS10: a blocked Report that escalates without repeating the question relays the question in its own thread", OPTIONS, async () => {
+  const main = scripted((last) => {
+    const match = /reportRef=(\S+) threadKey=(\S+)/.exec(last.text);
+    return match && last.role !== "toolResult" ? call("reply", { reportRef: match[1]!, threadKey: match[2]! }) : say("ok");
+  });
+  const telemetry = observedTelemetry();
+  const options = [
+    { key: "a", label: "Ship", result: "merges now", pros: "fast", cons: "risky" },
+    { key: "b", label: "Hold", result: "waits for a fix", pros: "safe", cons: "slow", recommended: true },
+  ];
+  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async (pivot) => {
+    const { core, messenger } = pivot;
+    const trigger = await messenger.emit({ text: "work", addressed: false });
+    const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
+    await whenAssigned(pivot, telemetry, ticketId);
+    const ticket = (await core.read({ kind: "ticket", ticketId }))!;
+    assert.equal((await core.report({ ticketId, state: "progress", text: "asked", interview: { questions: [{ text: "Which export format?", options }] } })).result, "accepted");
+    // A later person message arrives in another thread, so the newest message is not where the question was asked.
+    const elsewhere = await messenger.emit({ text: "also check the numbers", inThread: threadKey("fake:thread:other"), addressed: false });
+    await core.deliver({ ticketId, source: SOURCE, triggerId: elsewhere.triggerId });
+    const body = [{ kind: "markdown" as const, text: "The export is ready except for the format." }];
+    assert.equal((await core.report({ ticketId, state: "blocked", text: "stuck until the format is chosen", body })).result, "accepted");
+    await waitUntil(() => messenger.sent.length >= 1, "the blocked Report relayed");
+    await pivot.probe.mainIdle();
+    const relay = messenger.sent[0]!;
+    assert.equal(relay.threadKey, ticket.startThread, "the escalation is relayed where the question was asked, not to the newest message's thread");
+    assert.match(relay.text, /Which export format\?/, "the relay names the question it escalated");
+    assert.match(relay.text, /1\. Ship · merges now[\s\S]*Pros · fast[\s\S]*Cons · risky/, "and its choices with their trade-offs");
+    assert.match(relay.text, /2\. Hold ★ · waits for a fix/);
   });
 });
