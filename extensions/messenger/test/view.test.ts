@@ -18,6 +18,25 @@ test("delivery preserves source outside known prose, including identical words i
   }
 });
 
+test("an alias reads as its own word in Korean prose and stays source inside code and links", async () => {
+  const korean = { id: "sample.ko", terms: [
+    { key: "Done", role: "prose", level: "ok", aliases: ["완료"] },
+    { key: "Needs_you", role: "prose", level: "attention", aliases: ["확인 필요"] },
+  ] } as const;
+  const transport = createFakeTransport();
+  const channel = createDiscordMessenger({ ...testConfig(), viewCatalogs: () => [korean] }, transport);
+  const text = "{{완료}}이 응답은 {{확인 필요}}합니다.\r\n`{{완료}}` [{{확인 필요}}](https://example.org/{{완료}}) {{없는 말}} {{Done}}";
+  await channel.send(discordThreadKey(CHANNEL_ID), text, "first");
+  assert.equal(transport.messagesIn(CHANNEL_ID)[0]?.content,
+    "[완료]이 응답은 [확인 필요]합니다.\r\n`{{완료}}` [{{확인 필요}}](https://example.org/{{완료}}) {{없는 말}} [Done]");
+  const collided = { id: "sample.clash", terms: [
+    { key: "Done", role: "prose", level: "ok", aliases: ["완료"] },
+    { key: "Keep", role: "prose", level: "ok", aliases: ["완료"] },
+  ] };
+  assert.equal(messageText("{{완료}} {{Done}}", [collided]), "{{완료}} [Done]");
+  assert.equal(messageText("{{완료}}", [{ ...korean, terms: [{ ...korean.terms[0]!, aliases: ["완료  확인"] }] }]), "{{완료}}");
+});
+
 test("an unrelated board renders ordered metrics and falls back whole on a dangling reference", () => {
   const reader = textViews([{ id: "sample.board", terms: [{ key: "board", role: "group" }, { key: "items", role: "list" }, { key: "count", role: "metric", level: "attention" }] }]);
   const tree = { version: "view/1", catalogId: "sample.board", root: "root", fallbackText: "untrusted", nodes: [
