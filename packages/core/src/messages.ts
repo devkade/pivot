@@ -206,6 +206,32 @@ export function answerText(trigger: Trigger, questions: readonly { readonly id: 
   return [`This answers your question${questions.length === 1 ? "" : "s"}: ${answered}`, deliveryText(trigger, extra)].join("\n");
 }
 
+/** What a trigger card tells Main about Main's own questions to the person (#306). */
+export interface MainQuestionNote {
+  /** The questions this message named by id, which it closed. */
+  readonly answered: readonly { readonly id: string; readonly text: string }[];
+  /** Main's questions still waiting, after the close this message made. */
+  readonly open: readonly { readonly id: string; readonly text: string }[];
+  /** The message names no id while more than one question is open: Main must not map it by position. */
+  readonly ambiguous: boolean;
+}
+
+const questionIds = (items: readonly { readonly id: string; readonly text: string }[]): string =>
+  items.map((item) => `${item.id} (${item.text.replace(/\s+/g, " ").trim()})`).join("; ");
+
+/**
+ * The lines a trigger card adds about Main's questions: the ones this message answered by id, the ambiguity it cannot be
+ * read past, and what still waits. Empty when Main has none open and this message answered none, so a card without
+ * questions is byte for byte what it was.
+ */
+export function mainQuestionLines(note: MainQuestionNote): string[] {
+  const lines: string[] = [];
+  if (note.answered.length > 0) lines.push(`${card("question-answered")}${note.answered.length === 1 ? "" : "s"}: ${questionIds(note.answered)}`);
+  if (note.ambiguous) lines.push(card("question-ambiguous"));
+  if (note.open.length > 0) lines.push(`${card("question-open")}: ${questionIds(note.open)}`);
+  return lines;
+}
+
 // Appended to a plain delivery while questions are still open, so the Executor can withdraw what the message made moot.
 export function openQuestionsLine(questions: readonly { readonly id: string; readonly text: string }[]): string {
   return `${card("open-questions")}: ${questions.map((question) => `${question.id} (${question.text.replace(/\s+/g, " ").trim()})`).join("; ")}`;

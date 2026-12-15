@@ -8,6 +8,7 @@ import { conversationOf, validConversationRef } from "./conversations.ts";
 import { CTX } from "./ctx.ts";
 import { CoreError } from "./errors.ts";
 import { reportOf } from "./report-entry.ts";
+import { questionEntryOf } from "./main-questions.ts";
 import type { Runtime } from "./runtime-context.ts";
 
 const ENTRIES_LIMIT_DEFAULT = 50;
@@ -74,6 +75,13 @@ function renderEntry(entry: EntryRecord): ConversationEntry[] {
     return [{ id, at, kind: "report", text: textOf(message), ...fields }];
   }
   if (entry.kind === "pivot.ticket-created" || entry.kind === "pivot.fault") return [{ id, at, kind: "system", text: textOf(message) }];
+  // One of Main's own questions to the person (#306), asked or closed: the Console folds these into the open list it
+  // shows, and the record itself lives in MainQuestionsDoc, so a compaction or `/clear` never takes it away.
+  if (entry.kind === "pivot.question") {
+    const question = questionEntryOf(entry.data);
+    if (question === undefined) return [];
+    return [{ id, at: question.askedAt ?? question.at ?? at, kind: "question", text: question.text ?? "", question }];
+  }
   if (UserEntry.is(entry)) {
     const text = textOf(message);
     return [{ id, at, kind: userKind(text), text }];

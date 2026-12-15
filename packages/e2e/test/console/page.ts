@@ -64,6 +64,19 @@ export interface FakeEntry {
     /** The news form of a progress Report, as the core stores it on the entry. */
     readonly note?: boolean;
   };
+  /** `question` only (#306): one of Main's own questions, as the core serves it on the entry it asked or closed. */
+  readonly question?: {
+    readonly event: "asked" | "closed";
+    readonly id: string;
+    readonly text?: string;
+    readonly kind?: "choice" | "text";
+    readonly options?: readonly { readonly key: string; readonly label: string; readonly result: string; readonly recommended?: boolean }[];
+    readonly input?: "short" | "long" | "number" | "date";
+    readonly blocking?: boolean;
+    readonly askedAt?: number;
+    readonly at?: number;
+    readonly by?: "answer" | "withdrawn";
+  };
 }
 
 export interface FakeTicket {

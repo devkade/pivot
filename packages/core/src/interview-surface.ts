@@ -27,6 +27,9 @@ const questionSchema = obj({
   required: opt(bool()),
 });
 
+/** One question of an Interview (or of a batch Main asks, #306): text with an optional input hint or 2–5 rated options. */
+export const interviewQuestionSchema = questionSchema;
+
 export const interviewInputSchema = obj(
   {
     title: opt(str({ minLength: 1, maxLength: 2_000 })),

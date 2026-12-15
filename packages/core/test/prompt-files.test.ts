@@ -53,7 +53,11 @@ const PINNED = {
   // starts Tickets only when its card says that schedule may start them (never a merge, deploy or publish); and Main
   // hands over its own follow-up with deliver's mainNote, marked as Main's, under the same reopen rule.
   // Main measures 12,088 characters (11,161 before it, +927).
-  main: "5528d6a715ea75ca87693480e16f093bf44d036a9e4118062cdae74db8d3c544",
+  // #306: two appended bullets, every earlier line byte for byte: Main records questions with ask and writes each one
+  // with its id (an unnumbered batch gets answers nobody can map; an answer naming an id closes that question, and the
+  // card marks one that names none while several are open ambiguous); and the person's "what is waiting on me" is
+  // answered from read_waiting, never from memory, which a compaction or /clear can empty.
+  main: "fd42af350376d0f212c8253fea41765086e9e1aee4cad0aa3127e779bd5d17ea",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   // Keep Main-only substantive-note guidance without encouraging routine updates, retaining the original core text and the existing note limits.
@@ -156,6 +160,11 @@ const TOOL_PINS: Record<string, string> = {
   report: "d856c4fca2a0910f4924f072b45e6c5130053d398bcf214513b337a93a464738",
   // #694: the Executor's own branch against the other open work, called just before a merge.
   check_overlap: "3992b4c99435f952b6e377dd0fdaf5c57806add45fe36fef0a2c2374e715fe01",
+  // #306: Main's questions are records with ids; one call asks several, records an answer given in prose, or withdraws
+  // one it no longer needs.
+  ask: "055ccf37d2082e36b7069d2bf4b2043eace4a240acd9356524e823a0d4bd4c55",
+  // #306: the one list of what is waiting on the person, Main's questions and the Tickets' open ones together.
+  read_waiting: "9157efb474339eb00ae877c496f4903342e4f3cbd26cb8a0d23a4bea04c06b4a",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.
@@ -275,6 +284,11 @@ const CARD_PINS: Record<string, string> = {
   // and the rule that the person's words still win.
   mainNote: "ce5b5a00119e476f154ca80a0b988c2dde694f0c9c9509b7b9c9a04a3660e06a",
   mainResume: "8117ed1d8567f3ecdd50d105a9836861829e107a8cb91de77c609288fb840afb",
+  // #306: what a trigger card adds about Main's own questions: the ones this message answered by id, the ambiguity of a
+  // message that names none while several are open, and what still waits.
+  questionAnswered: "e9c19437a784c8a8baffb8afde78cc674bf11c898adc09f2310c91f77ae927e1",
+  questionAmbiguous: "598be20a7ac3434dc9f31802f0f3ca62f2438775ee27210c61330c064ac21cd4",
+  questionOpen: "5055384f4a549fff1d217dd04829db0ec931c1fec453c50fbdab3a8559b2faef",
 };
 
 test("the cards and notices Main and Executors read are exactly the pinned wording, with their values filled in", () => {
@@ -313,6 +327,9 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     resumeContext: messages.resumeText(trigger, "completed", { context: "Both reviews, not a release." }),
     mainNote: messages.mainNoteText("main:5:3", "the branch is fixed; its reports are in the folder"),
     mainResume: messages.mainResumeText("main:5:3", "the branch is fixed; its reports are in the folder", "completed"),
+    questionAnswered: messages.mainQuestionLines({ answered: questions, open: [], ambiguous: false }).join("\n"),
+    questionAmbiguous: messages.mainQuestionLines({ answered: [], open: questions, ambiguous: true }).join("\n"),
+    questionOpen: messages.mainQuestionLines({ answered: [], open: questions, ambiguous: false }).join("\n"),
   };
   for (const [name, text] of Object.entries(rendered)) assert.equal(sha(text), CARD_PINS[name], name);
 });
@@ -323,7 +340,7 @@ test("parseSections keys each section by its heading and trims the text; a repea
   assert.throws(() => parseSections("## a\n\n## b\ntwo\n", "x.md"), /is empty/);
 });
 
-test("cards.md loads with the twenty-five sections the messages use", () => {
-  assert.equal(Object.keys(readSections("cards.md")).length, 25);
+test("cards.md loads with the twenty-eight sections the messages use", () => {
+  assert.equal(Object.keys(readSections("cards.md")).length, 28);
   assert.throws(() => readSections("no-such-file.md"));
 });

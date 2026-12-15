@@ -161,6 +161,22 @@ export interface Entry {
   };
   readonly tag?: string;
   readonly role?: string;
+  /** `question` only: one of Main's own questions to the person, as it was asked or as it closed (#306). */
+  readonly question?: EntryQuestion;
+}
+
+/** One of Main's questions, as `/api/history` and `/api/follow` serve it on its entry (#306). */
+export interface EntryQuestion {
+  readonly event: "asked" | "closed";
+  readonly id: string;
+  readonly text?: string;
+  readonly kind?: "choice" | "text";
+  readonly options?: readonly { readonly key: string; readonly label: string; readonly result: string; readonly recommended?: boolean; readonly pros?: string; readonly cons?: string }[];
+  readonly input?: "short" | "long" | "number" | "date";
+  readonly blocking?: boolean;
+  readonly askedAt?: number;
+  readonly at?: number;
+  readonly by?: "answer" | "withdrawn";
 }
 
 /** A Main Report that can also be addressed by the single-Report lookup. */

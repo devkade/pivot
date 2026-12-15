@@ -1,0 +1,211 @@
+// #306: Main's questions to the person are records with ids. One ask call with three questions opens three records with
+// ids of their own; a person's message that names an id closes exactly that one; a message that names none while more
+// than one is open reaches Main marked ambiguous; Main can withdraw one; the waiting list is Main's questions and the
+// Tickets' open ones together, oldest first; and nothing about a record lives in Main's context, so a `/clear` leaves it
+// standing.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { execForQuestions, withAttention, type MainQ } from "./attention-kit.ts";
+import { call, say, scripted, type Last } from "./kit.ts";
+import { TEST_OPTIONS } from "./recovery-kit.ts";
+
+const THREE = [
+  {
+    text: "Which branch should I merge into?",
+    options: [
+      { key: "dev", label: "dev", result: "Merge into dev" },
+      { key: "main", label: "main", result: "Wait for the release", recommended: true },
+    ],
+  },
+  { text: "Should the release note mention the fix?" },
+  { text: "Who should review the change?", input: "short" },
+] as const;
+
+// A Main that drives the real `ask` and `read_waiting` tools from the trigger card's own words. Every branch is chosen by
+// a phrase the test put in the message, so the card's fixed lines can never pick one by accident.
+function mainForQuestions() {
+  const waitingTexts: string[] = [];
+  const inner = scripted((last) => {
+    if (last.role === "toolResult") {
+      if (last.text.startsWith("waiting on the person")) waitingTexts.push(last.text);
+      return say("recorded");
+    }
+    if (!last.text.startsWith("[trigger ")) return say("ok");
+    const said = last.text.split("\n").at(-1) ?? "";
+    if (said.includes("ask three")) return call("ask", { questions: THREE.map((question) => ({ ...question })) });
+    if (said.includes("ask two")) return call("ask", { questions: [{ text: "first open question?" }, { text: "second open question?" }] });
+    if (said.includes("drop the first question")) return call("ask", { withdraw: ["m1"] });
+    if (said.includes("list waiting")) return call("read_waiting", {});
+    return say("ok");
+  });
+  const main: MainQ = { ...inner, deliverResults: [], relays: () => [], whenRelays: () => Promise.resolve() };
+  return { main, waitingTexts };
+}
+
+const cardOf = (main: { readonly conversations: readonly (readonly Last[])[] }): string =>
+  main.conversations.at(-1)?.at(-1)?.text ?? "";
+
+// A Main that closes a question the person answered in prose, without the message naming the id.
+function scriptingAnswers(): MainQ {
+  const inner = scripted((last) => {
+    if (last.role === "toolResult") return say("recorded");
+    if (!last.text.startsWith("[trigger ")) return say("ok");
+    const said = last.text.split("\n").at(-1) ?? "";
+    if (said.includes("ask two")) return call("ask", { questions: [{ text: "first open question?" }, { text: "second open question?" }] });
+    if (said.includes("answered the first one in prose")) return call("ask", { answered: ["m1"] });
+    return say("ok");
+  });
+  return { ...inner, deliverResults: [], relays: () => [], whenRelays: () => Promise.resolve() };
+}
+
+test("MQ1: one ask call with three questions opens three records with distinct ids, and answering one by id closes only that one", TEST_OPTIONS, async () => {
+  const { main } = mainForQuestions();
+  const exec = execForQuestions(() => say("working"));
+  await withAttention({ main, exec }, async ({ pivot }) => {
+    await pivot.messenger.emit({ text: "ask three" });
+    await pivot.probe.mainIdle();
+    const asked = await pivot.core.read({ kind: "waiting" });
+    assert.deepEqual(asked.map((question) => question.id), ["m1", "m2", "m3"], "three records, each with an id of its own");
+    assert.ok(asked.every((question) => question.source.kind === "main"));
+    assert.equal(asked[0]?.text, THREE[0].text);
+    assert.deepEqual(asked[0]?.options?.map((option) => option.key), ["dev", "main"], "the choices and their recommendation are kept");
+    assert.equal(asked[0]?.options?.find((option) => option.recommended === true)?.key, "main");
+    assert.equal(asked[1]?.kind, "text");
+    assert.equal(asked[2]?.id, "m3");
+    // The tool result names the ids and says how to put them to the person.
+    const result = main.conversations.at(-1)?.findLast((message) => message.role === "toolResult");
+    assert.match(result?.text ?? "", /asked 3 questions: m1, m2, m3/);
+
+    // The person answers the first by its id, in the messenger.
+    await pivot.messenger.emit({ text: "m1: dev please" });
+    await pivot.probe.mainIdle();
+    assert.match(cardOf(main), /This answers your question: m1 \(Which branch should I merge into\?\)/, "Main reads which question the message answered");
+    const left = await pivot.core.read({ kind: "waiting" });
+    assert.deepEqual(left.map((question) => question.id), ["m2", "m3"], "only m1 closed");
+
+    // The close is in Main's conversation as its own entry, so a page that never saw the record can still fold it. The
+    // entries are listed newest first.
+    const entries = (await pivot.core.entries({ conversation: "main", limit: 200 })).items;
+    const questions = entries.filter((entry) => entry.kind === "question").map((entry) => entry.question).reverse();
+    assert.deepEqual(questions.filter((record) => record?.event === "asked").map((record) => record?.id), ["m1", "m2", "m3"]);
+    assert.deepEqual(questions.filter((record) => record?.event === "closed").map((record) => [record?.id, record?.by]), [["m1", "answer"]]);
+  });
+});
+
+test("MQ2: an answer that names no id with two open questions reaches Main marked ambiguous, and closes nothing", TEST_OPTIONS, async () => {
+  const { main } = mainForQuestions();
+  const exec = execForQuestions(() => say("working"));
+  await withAttention({ main, exec }, async ({ pivot }) => {
+    await pivot.messenger.emit({ text: "ask two" });
+    await pivot.probe.mainIdle();
+    await pivot.messenger.emit({ text: "do both, whichever you think is better" });
+    await pivot.probe.mainIdle();
+    const card = cardOf(main);
+    assert.match(card, /names no question id and more than one of your questions is open/, "the card says the answer cannot be mapped");
+    assert.ok(card.includes("m1 (first open question?)") && card.includes("m2 (second open question?)"), "and names the open ids so Main can ask which");
+    assert.deepEqual((await pivot.core.read({ kind: "waiting" })).map((question) => question.id), ["m1", "m2"], "nothing closed on a guess");
+  });
+});
+
+test("MQ3: withdraw closes a record, and a repeated id closes nothing twice", TEST_OPTIONS, async () => {
+  const { main } = mainForQuestions();
+  const exec = execForQuestions(() => say("working"));
+  await withAttention({ main, exec }, async ({ pivot }) => {
+    await pivot.messenger.emit({ text: "ask three" });
+    await pivot.probe.mainIdle();
+    await pivot.messenger.emit({ text: "drop the first question please" });
+    await pivot.probe.mainIdle();
+    const result = main.conversations.at(-1)?.findLast((message) => message.role === "toolResult");
+    assert.match(result?.text ?? "", /withdrew m1/);
+    assert.deepEqual((await pivot.core.read({ kind: "waiting" })).map((question) => question.id), ["m2", "m3"]);
+    const entries = (await pivot.core.entries({ conversation: "main", limit: 200 })).items;
+    const closed = entries.filter((entry) => entry.question?.event === "closed").map((entry) => [entry.question?.id, entry.question?.by]);
+    assert.deepEqual(closed, [["m1", "withdrawn"]]);
+  });
+});
+
+test("MQ7: an answer named by id after the fact closes as answered, and an id that is not open changes nothing", TEST_OPTIONS, async () => {
+  const main = scriptingAnswers();
+  const exec = execForQuestions(() => say("working"));
+  await withAttention({ main, exec }, async ({ pivot }) => {
+    await pivot.messenger.emit({ text: "ask two" });
+    await pivot.probe.mainIdle();
+    await pivot.messenger.emit({ text: "they answered the first one in prose" });
+    await pivot.probe.mainIdle();
+    assert.match(main.conversations.at(-1)?.findLast((message) => message.role === "toolResult")?.text ?? "", /recorded the person's answer to m1/);
+    assert.deepEqual((await pivot.core.read({ kind: "waiting" })).map((question) => question.id), ["m2"]);
+    const entries = (await pivot.core.entries({ conversation: "main", limit: 200 })).items;
+    assert.deepEqual(entries.filter((entry) => entry.question?.event === "closed").map((entry) => [entry.question?.id, entry.question?.by]), [["m1", "answer"]]);
+  });
+});
+
+test("MQ4: the open-questions list returns Main's and Tickets' questions together, oldest first", TEST_OPTIONS, async () => {
+  const { main, waitingTexts } = mainForQuestions();
+  const exec = execForQuestions(() => say("working"));
+  const clock = { t: 1_790_000_000_000 };
+  const now = () => clock.t;
+  await withAttention({ main, exec, now }, async ({ pivot, ticket }) => {
+    const { ticketId } = await ticket("work");
+    await exec.whenCalls(1);
+    // A Ticket's Report asks its own question first...
+    clock.t += 1_000;
+    await pivot.core.report({ ticketId, state: "blocked", text: "which range should I cover?" });
+    // ...Main asks two later...
+    clock.t += 1_000;
+    await pivot.messenger.emit({ text: "ask two" });
+    await pivot.probe.mainIdle();
+    // ...and the list puts them in the order they were asked, whoever asked.
+    const list = await pivot.core.read({ kind: "waiting" });
+    assert.deepEqual(list.map((question) => [question.source.kind, question.text]), [
+      ["ticket", "which range should I cover?"],
+      ["main", "first open question?"],
+      ["main", "second open question?"],
+    ]);
+    const fromTicket = list[0]!;
+    assert.ok(fromTicket.source.kind === "ticket" && fromTicket.source.ticketId === ticketId);
+    assert.equal(fromTicket.blocking, true, "a blocked Report's question blocks");
+    assert.deepEqual([...list].sort((a, b) => a.askedAt - b.askedAt).map((question) => question.askedAt), list.map((question) => question.askedAt));
+
+    // Main's own read tool returns the same list, with each id, source and age.
+    await pivot.messenger.emit({ text: "list waiting please" });
+    await pivot.probe.mainIdle();
+    const text = waitingTexts.at(-1) ?? "";
+    assert.match(text, /^waiting on the person: 3, oldest first;/);
+    assert.match(text, /- q\d+ from T-\d+ \(Executor\) \(blocking,/);
+    assert.match(text, /- m1 from Main \(non-blocking,/);
+  });
+});
+
+test("MQ5: the records outlive a `/clear` of Main's context", TEST_OPTIONS, async () => {
+  const { main } = mainForQuestions();
+  const exec = execForQuestions(() => say("working"));
+  await withAttention({ main, exec }, async ({ pivot }) => {
+    await pivot.messenger.emit({ text: "ask two" });
+    await pivot.probe.mainIdle();
+    assert.deepEqual((await pivot.core.read({ kind: "waiting" })).map((question) => question.id), ["m1", "m2"]);
+    assert.equal((await pivot.core.clearMain({ requestId: "clear-1" })).result, "cleared");
+    assert.deepEqual((await pivot.core.read({ kind: "waiting" })).map((question) => question.id), ["m1", "m2"], "the person's context is not the record");
+    // The entries are still in Main's conversation, so the Console still folds the same two open records.
+    const entries = (await pivot.core.entries({ conversation: "main", limit: 200 })).items;
+    assert.equal(entries.filter((entry) => entry.question?.event === "asked").length, 2);
+    assert.equal(entries.filter((entry) => entry.question?.event === "closed").length, 0);
+    // A message naming an id after the clear still closes it: the matching never reads Main's context.
+    await pivot.messenger.emit({ text: "m2: the second one" });
+    await pivot.probe.mainIdle();
+    assert.deepEqual((await pivot.core.read({ kind: "waiting" })).map((question) => question.id), ["m1"]);
+  });
+});
+
+test("MQ6: a message naming one id closes only that one, and its card carries the remaining open questions", TEST_OPTIONS, async () => {
+  const { main } = mainForQuestions();
+  const exec = execForQuestions(() => say("working"));
+  await withAttention({ main, exec }, async ({ pivot }) => {
+    await pivot.messenger.emit({ text: "ask three" });
+    await pivot.probe.mainIdle();
+    await pivot.messenger.emit({ text: "m2: no, keep it out" });
+    await pivot.probe.mainIdle();
+    const card = cardOf(main);
+    assert.match(card, /This answers your question: m2 \(Should the release note mention the fix\?\)/);
+    assert.match(card, /your questions waiting on the person \(an answer that names an id closes that question; withdraw one you no longer need with ask\): m1 \(Which branch should I merge into\?\); m3 \(Who should review the change\?\)/);
+  });
+});
