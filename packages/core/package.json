@@ -20,7 +20,6 @@
   },
   "devDependencies": {
     "@pivot/coding-tools": "workspace:*",
-    "@pivot/extension-schedule": "workspace:*",
     "@pivot/extension-watchdog": "workspace:*",
     "fast-check": "4.11.0"
   },
