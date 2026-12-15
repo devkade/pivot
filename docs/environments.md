@@ -70,6 +70,38 @@ Main has no tool to compact itself: when to give up the verbatim context is a pe
 
 A boundary with tools ends that run `unanswered` and what waited behind the reset answers in the fresh context, so an answer Main was still writing is left unfinished — what it already committed stays in the transcript, which is what a person asking to start over is asking for.
 
+### Prompt cache warming
+
+`models.cacheKeeper` (default `false`) keeps a live run's prompt cache alive while its tool call runs: 90% of the cache
+lifetime after a response that ended in tool calls (270 s on a 5-minute cache), the host replays that request with a
+one-token output cap (`packages/host/src/cache-keeper.ts`, the mechanics are pi-ai's `cache-warming.ts`). It applies by
+automatic swap; off, the model path is the one it was. What it will not do:
+
+- warm between runs. Only a tool-call response is followed by a request of the same run, so a final answer, a finished
+  Ticket (`ticket-finished`), a compaction summary and the 30-minute cap all end warming for that conversation.
+- warm a one-hour cache request (Main's requests ask for it in the payload), `cacheRetention: "none"`, or a request
+  whose thinking budget a one-token replay would change (pi-ai's `isCacheWarmingReplayable`).
+- send when the payload cannot be repeated byte for byte. The real request's final provider payload (after Durable's
+  `beforeProviderRequest` hooks) is fingerprinted apart from its output-cap field, and the replay must fingerprint the
+  same; an unobserved or changed payload sends nothing and spends nothing.
+- ping a limited provider. The keeper asks the provider limit gate (#543) without waiting (`tryBegin`) and sends only
+  into an open window; a warm that cannot go now does not go, and a real request still waits on the gate as before.
+- hide its spend. A warm is real spend: it is counted in `pi.ai.cost` and in the usage report's totals, recorded as a
+  `pi.ai.cache_warm` span (not a `pi.ai.request`, and not in the request-duration series), and listed apart under
+  `pnpm --filter @pivot/host run usage` beside the cold rewrites after a gap over 5 min it exists to remove.
+
+Measured on this instance's 2026-12-15 snapshot (`pivot.sqlite`, 56,047 calls): every 100k-token-or-larger cache write
+was on Anthropic Opus 5.5. An Executor on that model (5-minute cache, 2026-11-30..12-10) made 78 such writes after a gap
+over 5 minutes ($87.55); 59 followed a tool call that ran until the next request (`bash`, 9.0 min on average). Replaying
+those gaps, a keeper would have sent 104 warms for $4.26 and turned $59.64 of writes into reads: $55.38 net. The other
+19 ($25.94) followed an ended run and must not be warmed — a keeper that could not see the run end would have spent
+$4.66 warming them. Main's 46 idle-gap cold writes ($128.48) all came after an idle conversation between runs, and
+warming them would have cost $19.84 for nothing. On the current setup the setting stays off: the Executor runs
+`gpt-6.3-astra` (OpenAI), whose cache stayed warm across 5-90-minute gaps (0.4-4% uncached input), whose three-day cost
+was $535 with about $8.80 of full misses that all followed ended runs, and no Executor tool call since 2026-12-12 ran
+longer than 2.3 min. Turn it on when an Executor runs on a 5-minute-cache model with blocking tool calls longer than
+that; that is the case the $55 net was measured on.
+
 ## Updating a running instance
 
 Installed copies always follow `main`. The Console uses the external launcher's `pivot check --json` to select the newest

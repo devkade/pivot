@@ -112,6 +112,10 @@ export const modelsSchema = obj({
     model: str({ minLength: 1, description: "Pi registry model for Executors without an override; applies automatically. Default: none (required)." }),
   }),
   thinkingLevel: opt(oneOf(THINKING_LEVELS, { description: "Shared thinking level for Main and Executors without an override; applies automatically. Default: medium." })),
+  // #545: warm a live run's prompt cache with a one-token replay at 90% of its lifetime, only after a tool-call response
+  // and only while the run is active. Off, the model path is unchanged; on, the host builds the provider limit gate
+  // itself so the keeper can ask it without waiting. A model path is built at startup, so a new process applies it.
+  cacheKeeper: opt(bool({ description: "Warm a live Executor run's prompt cache with a one-token replay at 90% of its lifetime; applies by automatic swap. Default: false." })),
 });
 
 export type ModelsConfig = Static<typeof modelsSchema>;

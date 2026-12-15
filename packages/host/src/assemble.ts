@@ -4,7 +4,8 @@ import type { ModelThinkingLevel, Models } from "@earendil-works/pi-ai";
 import type { CompactionSettings, HarnessOptions, ModelRef, Storage } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { NOOP_TELEMETRY_CONTEXT, type TelemetryContext } from "@earendil-works/pi-telemetry";
-import { createPivotCore, type BuiltinExecutorOptions, type DoneChecks, type ExecutorEntryOptions, type Workspaces, type IdentityResolution, type InputMode, type LiveSettings, type ObservationProfile, type PivotCoreOptions, type PivotEvent, type PivotTestHooks, type RunningPivot } from "@pivot/core";
+import { createPivotCore, type BuiltinExecutorOptions, type DoneChecks, type ExecutorEntryOptions, type Workspaces, type IdentityResolution, type InputMode, type LiveSettings, type ObservationProfile, type PivotEvent, type PivotTestHooks, type ProviderGateTimings, type RunningPivot } from "@pivot/core";
+import { armCacheKeeper, type CacheKeeperTimings } from "./cache-keeper.ts";
 import type { Panel } from "@pivot/extension-api/browser";
 import { viewChecks, viewDeclarations, type Composed } from "./compose.ts";
 import { entryId, type PanelSnapshot, type WebhookAPI, type WebhookRequest, type WatchdogFactory } from "@pivot/extension-api";
@@ -66,7 +67,12 @@ export interface HostConfig {
   // Passed to the core: how many restarts it allows before it gives up.
   readonly restartLimit?: number;
   // Passed to the core: the provider limit gate's timings (#543). Absent: its defaults; tests shorten the waits.
-  readonly providerGate?: PivotCoreOptions["providerGate"];
+  readonly providerGate?: ProviderGateTimings;
+  // `models.cacheKeeper` (#545): warm a live Executor run's prompt cache before it expires. Absent or false: the model
+  // path is the one it was, byte for byte. On: the host builds the provider limit gate itself around the keeper.
+  readonly cacheKeeper?: boolean;
+  // The cache keeper's timings for tests (`warmDelayMs`, `maxAgeMs`); absent: 90% of the cache lifetime, 30 minutes.
+  readonly cacheKeeperTimings?: CacheKeeperTimings;
   // Main's compaction policy, from `runtime.compaction`, over the common policy every conversation follows. Absent: the common policy.
   readonly compaction?: CompactionSettings;
   readonly watchdogs?: readonly WatchdogFactory[];
@@ -204,8 +210,18 @@ export async function startPivotHost(config: HostConfig): Promise<PivotHost> {
 }
 
 export async function preparePivotHost(config: HostConfig): Promise<PreparedHost> {
-  const core = createPivotCore({
+  // Prompt cache warming (#545), off by default (cache-keeper.ts's armCacheKeeper): off, the models and the gate timings
+  // go to the core unchanged and the core builds the gate as it did before; on, the host owns the gate so the keeper
+  // can ask it without waiting, and the core keeps that instance and adds its notice listener.
+  const arming = armCacheKeeper({
     models: config.models,
+    ...(config.cacheKeeper === undefined ? {} : { cacheKeeper: config.cacheKeeper }),
+    ...(config.providerGate === undefined ? {} : { providerGate: config.providerGate }),
+    ...(config.cacheKeeperTimings === undefined ? {} : { timings: config.cacheKeeperTimings }),
+  });
+  const keeper = arming.keeper;
+  const core = createPivotCore({
+    models: arming.models,
     ...(config.executorImages && { executorImages: config.executorImages }),
     mainModel: config.mainModel,
     executorModel: config.executorModel,
@@ -243,8 +259,17 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     ...(config.testHooks ? { testHooks: config.testHooks } : {}), replyNudge: config.replyNudge ?? true,
     ...(config.restartLimit !== undefined ? { restartLimit: config.restartLimit } : {}),
     ...(config.providerGate === undefined ? {} : { providerGate: config.providerGate }),
+    ...(arming.gate === undefined ? {} : { providerGateInstance: arming.gate }),
     ...(config.compaction ? { compaction: config.compaction } : {}),
-    ...(config.onEvent ? { onEvent: config.onEvent } : {}),
+    // `ticket-finished` also ends warming for that Ticket's conversations: their runs are done and idle (#545).
+    ...(config.onEvent === undefined && keeper === undefined
+      ? {}
+      : {
+          onEvent: (event: PivotEvent) => {
+            if (event.kind === "ticket-finished") keeper?.ticketEnded(event.ticketId);
+            config.onEvent?.(event);
+          },
+        }),
     ...(config.mainCodemode === true ? { mainCodemode: true } : {}),
     ...(config.mainCodemodeInlineBudget === undefined ? {} : { mainCodemodeInlineBudget: config.mainCodemodeInlineBudget }), ...(config.mainLoopRounds === undefined ? {} : { mainLoopRounds: config.mainLoopRounds }),
     ...(config.timeZone === undefined ? {} : { timeZone: config.timeZone }),
@@ -326,6 +351,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     ...(server === undefined ? {} : { serverPort: server.port }),
     async close() {
       closing = true;
+      keeper?.close();
       await server?.close();
       await loaded.close();
     },
@@ -358,6 +384,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
     try {
       await Promise.race([firstOpen, done]);
     } catch (error) {
+      keeper?.close();
       await server?.close();
       await loaded.close();
       throw error;
@@ -412,6 +439,7 @@ export async function preparePivotHost(config: HostConfig): Promise<PreparedHost
       readPanel,
       close() {
         closing = true;
+        keeper?.close();
         closed ??= reloading.then(() => shutdownHost(server, () => current?.close(), done, () => lateClose, () => loaded.close()));
         return closed;
       },
