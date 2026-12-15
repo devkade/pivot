@@ -51,8 +51,9 @@ for (const { viewport, name } of viewports) {
     const text = [
       "The result is in demo/index.html and the shot in shots/shot.png.",
       "The notes are in docs/notes.md; a missing file is nope/absent.md.",
-      "A path in code stays code: `demo/index.html`.",
-    ].join("\n");
+      "The same page in a code span is `demo/index.html`, and as a link it is [the demo](demo/index.html).",
+      "```\ndemo/index.html\n```",
+    ].join("\n\n");
     const report = { state: "ready", text, ticketId: "T1", seq: 1, receivedAt: AT + 1 };
     const server = await startConsole({
       ticketFileRoot: root,
@@ -71,13 +72,25 @@ for (const { viewport, name } of viewports) {
         const prose = page.locator(`${TICKET} .row.report .prose`);
         await prose.locator(".file-link").first().waitFor();
         const links = await prose.locator(".file-link").allTextContents();
-        assert.deepEqual(links, ["demo/index.html", "shots/shot.png", "docs/notes.md", "nope/absent.md"]);
-        assert.equal(await prose.locator("code .file-link").count(), 0, "a path in a code span is never a link");
-        assert.match((await prose.locator("code").textContent()) ?? "", /demo\/index\.html/);
+        assert.deepEqual(links, ["demo/index.html", "shots/shot.png", "docs/notes.md", "nope/absent.md", "demo/index.html", "the demo"]);
+        assert.equal(await prose.locator("code .file-link").count(), 1, "a code span that is a Ticket file keeps its text and opens it");
+        assert.equal(await prose.locator(".code-block .file-link").count(), 0, "a fenced block is never a link");
         await shot(page, `ticket-links-${name}`);
 
+        // The issue's two formatted forms open the same file: the code-span path, and a relative Markdown link.
+        for (const selector of ["code .file-link", ".file-link:has-text('the demo')"]) {
+          await prose.locator(selector).click();
+          const frameElement = await page.waitForSelector(".file-dialog iframe");
+          const frame = await frameElement.contentFrame();
+          assert.ok(frame !== null, `${selector} opens the Ticket's HTML file in a frame`);
+          await frame.waitForSelector("h1");
+          assert.equal(await frame.evaluate(() => document.querySelector("h1")?.textContent), "Demo page");
+          await page.keyboard.press("Escape");
+          await page.locator(".file-dialog").waitFor({ state: "detached" });
+        }
+
         // HTML: a frame that runs no script, holding the file's own page.
-        const pageLink = prose.locator(".file-link", { hasText: "demo/index.html" });
+        const pageLink = prose.locator(".file-link", { hasText: "demo/index.html" }).first();
         await pageLink.click();
         const dialog = page.locator('.file-dialog');
         await dialog.waitFor();
@@ -106,6 +119,12 @@ for (const { viewport, name } of viewports) {
         await page.waitForSelector('.file-dialog .prose h1');
         assert.equal(await page.locator('.file-dialog .prose h1').textContent(), "Notes");
         await shot(page, `ticket-markdown-dialog-${name}`);
+        // The document's own source is one tap away, and the rendered body comes back.
+        await page.locator(".file-dialog button", { hasText: "원문 보기" }).click();
+        await page.waitForSelector(".file-dialog pre");
+        assert.match((await page.textContent(".file-dialog pre")) ?? "", /# Notes/);
+        await page.locator(".file-dialog button", { hasText: "원문 보기" }).click();
+        await page.waitForSelector('.file-dialog .prose h1');
         await page.locator('.file-dialog .file-link', { hasText: "sample.txt" }).first().click();
         await waitForDialogContent(page, "pre");
         assert.equal(await page.locator('.file-dialog').last().locator("pre").textContent(), "the sample detail");
@@ -138,7 +157,7 @@ for (const { viewport, name } of viewports) {
     await mkdir(join(workingDir, "shots"), { recursive: true });
     await writeFile(join(workingDir, "demo", "index.html"), '<!doctype html><html><body><h1>Demo page</h1></body></html>');
     await writeFile(join(workingDir, "shots", "shot.png"), Buffer.from(PNG, "base64"));
-    const text = ["Open demo/index.html for the page.", "![The shot](shots/shot.png)"].join("\n\n");
+    const text = ["Open demo/index.html for the page.", "[The page as a link](demo/index.html).", "![The shot](shots/shot.png)"].join("\n\n");
     const report = { state: "ready", text, ticketId: "T1", seq: 1, receivedAt: AT + 1 };
     const server = await startConsole({
       ticketFileRoot: root,
@@ -150,11 +169,11 @@ for (const { viewport, name } of viewports) {
       try {
         const prose = page.locator(".report-page .prose");
         await prose.locator(".file-link").first().waitFor();
-        assert.deepEqual(await prose.locator(".file-link").allTextContents(), ["demo/index.html"]);
+        assert.deepEqual(await prose.locator(".file-link").allTextContents(), ["demo/index.html", "The page as a link"]);
         await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>(".report-page img.markdown-image")].some((image) => image.complete && image.naturalWidth > 0));
         await shot(page, `report-links-${name}`);
 
-        await prose.locator(".file-link", { hasText: "demo/index.html" }).click();
+        await prose.locator(".file-link", { hasText: "The page as a link" }).click();
         const frameElement = await page.waitForSelector(".file-dialog iframe");
         assert.equal(await frameElement.getAttribute("sandbox"), "");
         const frame = await frameElement.contentFrame();
