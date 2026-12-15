@@ -127,6 +127,7 @@ export type {
   StoredReportStructureColumns,
   ReportState,
 } from "./report.ts";
+export { cardMarker, parseCardMarker } from "./report.ts";
 export { SURFACE_CATALOGS } from "./surface.ts";
 export type {
   A2uiMessage,
@@ -144,5 +145,5 @@ export type {
 } from "./surface.ts";
 export { threadKey } from "./thread.ts";
 export type { ThreadKey } from "./thread.ts";
-export type { Author, Receive, ReplyTarget, SourceInstance, Trigger } from "./trigger.ts";
+export type { Author, CardReply, Receive, ReplyTarget, SourceInstance, Trigger } from "./trigger.ts";
 export type { ThreadSnapshot, TicketSnapshot, WatchdogFactory, WatchdogReader } from "./watchdog-reader.ts";

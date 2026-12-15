@@ -1,5 +1,5 @@
 import type { JsonObject, TaskId } from "@earendil-works/pi-durable";
-import type { Report, ReportBlock, ReportParts, ReportState } from "@pivot/extension-api";
+import { cardMarker, type Report, type ReportBlock, type ReportParts, type ReportState } from "@pivot/extension-api";
 import type { ReportResult, TicketStage } from "./api.ts";
 import { applyReport, checkReportFields, endingOf, type ReportEffect, sameReport, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
@@ -9,7 +9,7 @@ import { diagramFenceProblem } from "./diagram-source.ts";
 import { automaticWhenBusy } from "./input-mode.ts";
 import { answerHow } from "./messages.ts";
 import { runDoneCheck } from "./done-check.ts";
-import { checkInterviewInput, lowerInterviewSurface } from "./interview-surface.ts";
+import { checkInterviewInput, lowerInterviewSurface, renderInterviewText, renderOpenQuestionsText } from "./interview-surface.ts";
 import { checkCompletion } from "./completion.ts";
 import { present, remember, reportText } from "./report-presentation.ts";
 import { checkQuestionContext } from "./question-context.ts";
@@ -169,22 +169,21 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const answerForm = interview ?? (plain && {
       questions: [plain.options ? { text: plain.text, options: plain.options } : { text: plain.text, input: plain.input ?? "long" as const }],
     });
-    const interviewSurface =
+    const interviewSurfaceValue =
       answerForm === undefined
         ? undefined
-        : surfaceJson(
-            lowerInterviewSurface({
-              ticketId: input.ticketId,
-              seq,
-              interview: answerForm,
-              questions: answerForm.questions.map((question) => {
-                const item = state.attention?.open.find((open) => open.text === question.text);
-                if (item === undefined) throw new CoreError("invalid_input", "report: interview question did not open");
-                item.surfaceSeq = seq;
-                return { id: item.id, blocking: item.blocking };
-              }),
+        : lowerInterviewSurface({
+            ticketId: input.ticketId,
+            seq,
+            interview: answerForm,
+            questions: answerForm.questions.map((question) => {
+              const item = state.attention?.open.find((open) => open.text === question.text);
+              if (item === undefined) throw new CoreError("invalid_input", "report: interview question did not open");
+              item.surfaceSeq = seq;
+              return { id: item.id, blocking: item.blocking };
             }),
-          );
+          });
+    const interviewSurface = interviewSurfaceValue === undefined ? undefined : surfaceJson(interviewSurfaceValue);
     // P7's progress signal, moved by the accepted commit that records the Report, never by a skipped or ignored one.
     if (input.state === "progress") state.lastProgressAt = recordProgress(state, now);
     if (limited) progress.lastProgressReportAt = now;
@@ -263,9 +262,32 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
         : [];
     const displayId = await shownIn(tx, input.ticketId);
     const proof = input.completion ? [supplemental, gateLine].filter(Boolean).join("\n\n") : evidence;
-    const exact = rendered && input.state !== "idle" ? reportText(checked, rendered, proof, ticket.reportLanguage === "ko" || /[가-힣]/.test(input.text), relayQuestions) : undefined;
+    const relayKo = ticket.reportLanguage === "ko" || /[가-힣]/.test(input.text);
+    const openNow = state.attention?.open ?? [];
+    const currentGeneration = openNow.length === 0 ? undefined : Math.max(...openNow.map((item) => item.surfaceSeq ?? item.seq));
+    const cardText =
+      interviewSurfaceValue !== undefined
+        ? renderInterviewText(interviewSurfaceValue, {
+            ticketId: input.ticketId,
+            seq,
+            ...(ticket.reportLanguage === undefined ? {} : { reportLanguage: ticket.reportLanguage }),
+            ko: relayKo,
+            open: openNow.map((item) => item.id),
+          }).text
+        : relayQuestions.length > 0
+          ? renderOpenQuestionsText(relayQuestions, { ko: relayKo }).text
+          : undefined;
+    const textBase = input.state !== "idle" && (rendered !== undefined || cardText !== undefined)
+      ? reportText(checked, rendered ?? [], proof, relayKo, relayQuestions, cardText)
+      : undefined;
+    const exact = textBase;
+    // The machine marker rides only the relay the messenger is asked to post; Main's own copy of the card is clean.
+    // The messenger strips it before posting and remembers its ticketId+generation, so a numbered reply names the card.
+    const relayText = exact !== undefined && cardText !== undefined && currentGeneration !== undefined && hasChannel
+      ? `${exact}\n${cardMarker(input.ticketId, currentGeneration)}`
+      : exact;
     const asked = input.question !== undefined || interview !== undefined || effect.escalated.length > 0;
-    const relay = exact && hasChannel ? { ref: requestId, text: exact, thread: asked ? startThread : latestMessage ?? startThread } : undefined;
+    const relay = relayText && hasChannel ? { ref: requestId, text: relayText, thread: asked ? startThread : latestMessage ?? startThread } : undefined;
     // The submission record takes its mode from this admission (#695), so a reader of `pivot.submission` sees which mode
     // a Report was admitted with.
     rt.observations.admitted(requestId, { whenBusy });

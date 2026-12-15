@@ -81,7 +81,7 @@ function expectedPosts(recovered: AttentionRecovered, variant: AttentionVariant)
   const body = asking ? ASK_BODY : BLOCK_BODY;
   const text = asking ? QUESTION : BLOCKING_QUESTION;
   void recovered;
-  return [`${body}\n${askLine("q1", text)}`, ACK, resultFor("work")];
+  return [`${body}\n\n${askLine("q1", text)}\nReply with a number, no selection or a comment.`, ACK, resultFor("work")];
 }
 
 // A reopenable over a raw pivot/messenger pair for stories (QR10) that never built an `AttentionRecovered`-shaped

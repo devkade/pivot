@@ -194,7 +194,7 @@ test("CU3: an answer to an open question posted while down closes it once and re
   assertMainNoDuplicates(main);
   homeChannelEmpty(recovered.messenger);
   await oneTicket(recovered.storage, ticketId);
-  assert.deepEqual(posts.sort(), [`${ASK_BODY}\n${askLine("q1", QUESTION)}`, ACK, "RESULT:work"].sort(), "the start thread holds exactly the question, the answer's acknowledgement and the result");
+  assert.deepEqual(posts.sort(), [`${ASK_BODY}\n\n${askLine("q1", QUESTION)}\nReply with a number, no selection or a comment.`, ACK, "RESULT:work"].sort(), "the start thread holds exactly the question, the answer's acknowledgement and the result");
   assert.deepEqual(await pivot.probe.periods(ticketId), [{ reason: "start", hasPrev: false, status: "completed" }], "one period, completed: an answered question resumes the same period, not a new one");
   assert.equal(await pivot.probe.sealed(ticketId), true, "the conversation ends sealed");
 

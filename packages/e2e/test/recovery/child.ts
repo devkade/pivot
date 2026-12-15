@@ -30,11 +30,9 @@ import { appendEvent, callsPath, discordPath, readEvents, resultPath, type Child
 import { BOT_ID, CHANNEL_ID, createPersistentDiscord, PERSON_ID, type DiscordCall } from "./discord-persistent.ts";
 import {
   ANSWER_TEXT,
-  ASK_QUESTION,
   attentionExecRouter,
   attentionMainRouter,
   againFor,
-  BLOCKED_TEXT,
   COMPACT_ASKS,
   COMPACT_C,
   COMPACT_CONTEXT_WINDOW,
@@ -56,7 +54,7 @@ import {
   isAnswerMessage,
   isFollowMessage,
   mainRouter,
-  questionFor,
+  askedCardText,
   RELAY_QUESTION,
   resultFor,
   SCENARIOS,
@@ -446,7 +444,7 @@ async function waitingDone(kind: "attention" | "blocked"): Promise<boolean> {
   if (!ask || ticketId === undefined) return false;
   const view = await core().read({ kind: "ticket", ticketId });
   if (view?.status !== kind || view.questions.length === 0) return false;
-  if (!threadBotTexts(ask.id)?.includes(questionFor(kind === "attention" ? ASK_QUESTION : BLOCKED_TEXT))) return false;
+  if (!threadBotTexts(ask.id)?.includes(askedCardText(kind === "attention" ? "ask" : "block"))) return false;
   if ((await startLineStatus(ticketId)) !== "sent") return false;
   if (!readAttentionEvents(dir).some((e) => e.t === "exec.idle") || runsSubmitted !== runsEnded) return false;
   return (await theProbe().pendingReceipts()).length === 0;
@@ -575,7 +573,7 @@ const compactTicketsReady = async (): Promise<boolean> =>
   COMPACT_ASKS.every((ask) => {
     const id = compactAskId(ask.file);
     const texts = id === undefined ? undefined : threadBotTexts(id);
-    return texts?.includes(ask === COMPACT_C ? resultFor(ask.file) : `working on ${ask.file}`) === true;
+    return (ask === COMPACT_C ? texts?.includes(resultFor(ask.file)) === true : texts?.some((text) => text.includes(`working on ${ask.file}`)) === true);
   });
 async function compactionHealth(): Promise<{ status: string; detail: string | null }> {
   const entry = (await core().read({ kind: "health" })).find((e) => e.key === "core/main-compaction");

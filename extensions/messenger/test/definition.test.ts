@@ -18,7 +18,7 @@ describe("messenger extension definition", () => {
     assert.equal(validate.check({ ...settings, extra: "x" }), false);
     assert.equal(validate.check({ ...settings, credential: "n" }), false, "a credential name is no longer a setting");
     assert.equal(validate.check({ guildId: "g", channelId: "c" }), false);
-    assert.deepEqual(Object.keys(messengerSettings.properties as object).sort(), ["botId", "catchUpMaxPerThread", "channelId", "extraChannelIds", "freeResponseChannelIds", "guildId", "ignoreNoMention", "requireMention"]);
+    assert.deepEqual(Object.keys(messengerSettings.properties as object).sort(), ["botId", "catchUpMaxPerThread", "channelId", "extraChannelIds", "freeResponseChannelIds", "guildId", "ignoreNoMention", "ownerId", "requireMention"]);
   });
 
   it("homeThread is the watched channel's Thread key, built by the extension, fused under both trigger and channel", () => {

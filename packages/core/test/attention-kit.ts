@@ -180,6 +180,8 @@ export function mainForAnswers(): MainQ {
     if (fault) return call("reply", { threadKey: fault[2]!, text: `FAULT:${ticketIdFrom(fault[1]!)}` });
     const report = parseReport(last.text);
     if (report) {
+      const relay = /^reportRef=(\S+) threadKey=(\S+)$/m.exec(last.text);
+      if (relay) return call("reply", { reportRef: relay[1]!, threadKey: relay[2]! });
       const lines = parseReportLines(last.text);
       return call("reply", { threadKey: report.thread, text: [report.body, ...lines.questions.map((question) => askLine(question.id, question.text))].join("\n") });
     }
@@ -201,8 +203,8 @@ export function mainForAnswers(): MainQ {
   };
 }
 
-// The line Main's reply carries for a question of a Report: how a test counts "the person was asked once".
-export const askLine = (id: string, text: string): string => `ask ${id}: ${text}`;
+// The numbered line a core-rendered question card carries: how a test counts "the person was asked once".
+export const askLine = (_id: string, text: string): string => `1. ${text}`;
 
 // ---------------------------------------------------------------- reading the world
 

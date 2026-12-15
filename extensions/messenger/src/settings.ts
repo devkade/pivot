@@ -7,6 +7,7 @@ export const messengerSettings = obj({
   }),
   guildId: str({ minLength: 1, description: "The server (guild) the watched channel is in." }),
   channelId: str({ minLength: 1, description: "The home channel, watched; Tickets open threads from it, and Pivot's own notices go here." }),
+  ownerId: opt(str({ minLength: 1, description: "The Discord user id of the person allowed to answer numbered question cards directly. Absent: a channel owner id reported by Discord may still authorize, else numbered replies stay ordinary messages." })),
   extraChannelIds: opt(
     arr(str({ minLength: 1 }), { description: "More channels in the same server, watched like channelId. Default none." }),
   ),
