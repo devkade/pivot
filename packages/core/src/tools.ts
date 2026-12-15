@@ -28,7 +28,9 @@ import { formatEntryWindow, formatHealth, formatPage, formatTicket } from "./vie
 import { readPrompt } from "./prompt-files.ts";
 import { ENTRY_WINDOW_MAX, readEntryWindow } from "./entries.ts";
 import { questionContextSchema } from "./question-context.ts";
-import { checkInterviewInput, interviewInputSchema } from "./interview-surface.ts";
+import { checkInterviewInput, interviewInputSchema, interviewQuestionSchema } from "./interview-surface.ts";
+import { askMainQuestions, closeMainQuestions } from "./main-questions.ts";
+import { formatWaiting } from "./view-text.ts";
 import { DONE_WHEN_MAX_CHARS, doneCheckRefusalText } from "./done-check.ts";
 import { checkReportPicture, refuseOldPicturePreviews, refuseOldPictureShape } from "./report-picture.ts";
 import { isRecord } from "./type-guards.ts";
@@ -478,6 +480,71 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     },
   });
 
+  // #306: Main's questions to the person are records with ids, not prose. One call opens one or more of them (each a
+  // record of its own), records the answer a person gave in prose, or withdraws one Main no longer needs. Main-only: a
+  // Ticket's Executor asks through its Report's interview.
+  const askTool = defineTool({
+    name: "ask",
+    description: readPrompt("tools/ask.md"),
+    parameters: obj({
+      questions: opt(
+        arr(interviewQuestionSchema, {
+          minItems: 1,
+          maxItems: 8,
+          description:
+            "Questions to record for the person, each its own record and id. One question is text with an optional input hint, or a choice of 2–5 options (key, label, predicted result, at most one recommended, optional pros and cons). Asking several at once records several, never one blob",
+        }),
+      ),
+      withdraw: opt(arr(str(), { description: "Ids of your open questions you no longer need answered (m1, m2)" })),
+      answered: opt(arr(str(), { description: "Ids of your open questions the person's message plainly answered without naming an id; an id their message named is already closed" })),
+    }),
+    replay: "safe",
+    async execute(args, api) {
+      const runtime = runtimeOf();
+      try {
+        const actions = [args.questions, args.withdraw, args.answered].filter((value) => value !== undefined).length;
+        if (actions === 0) return text("invalid_input: ask needs questions (to ask), withdraw (ids you no longer need answered) or answered (ids the person answered in prose)", true);
+        if (actions > 1) return text("invalid_input: ask takes one of questions, withdraw or answered per call, never two together", true);
+        if (args.questions !== undefined) {
+          const result = await askMainQuestions(runtime, { questions: args.questions as Parameters<typeof askMainQuestions>[1]["questions"] }, `${api.taskId}:${api.callId}`);
+          if (result.replayed) return text(`already asked: ${result.ids.join(", ")}; nothing new was recorded`);
+          const lines = result.asked.map((item) => {
+            const options = item.options === undefined ? "" : ` (options: ${item.options.map((option) => `${option.key}=${option.label}${option.recommended === true ? " (recommended)" : ""}`).join(", ")})`;
+            return `- ${item.id} (${item.blocking ? "blocking" : "non-blocking"}): ${item.text}${options}`;
+          });
+          return text(
+            `asked ${result.asked.length} question${result.asked.length === 1 ? "" : "s"}: ${result.ids.join(", ")}\n${lines.join("\n")}\nnext: write each question to the person with its id in your reply (one per line, e.g. "m1. ..."), so their answer names the id; an answer naming an id closes that question. A person's answer that names none is handed to you marked ambiguous when more than one is open`,
+          );
+        }
+        const ids = args.withdraw ?? args.answered ?? [];
+        if (ids.length === 0) return text("invalid_input: give at least one question id", true);
+        const { closed, missing } = await closeMainQuestions(runtime, ids, args.withdraw === undefined ? "answer" : "withdrawn");
+        const done = args.withdraw === undefined ? "recorded the person's answer to" : "withdrew";
+        const did = closed.length === 0 ? "nothing closed" : `${done} ${closed.map((item) => item.id).join(", ")}`;
+        return text(`${did}${missing.length === 0 ? "" : `; not open: ${missing.join(", ")}`}`);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  });
+
+  // #306: the one list of what is waiting on the person, Main's questions and the Tickets' open ones together, oldest
+  // first — what Main answers "what is waiting on me" from instead of rebuilding it out of its context.
+  const readWaitingTool = defineTool({
+    name: "read_waiting",
+    description: readPrompt("tools/read_waiting.md"),
+    parameters: obj({}),
+    replay: "safe",
+    async execute() {
+      try {
+        const runtime = runtimeOf();
+        return text(formatWaiting(await runtime.api.read({ kind: "waiting" }), runtime.now(), runtime.timeZone));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  });
+
   const reportTool = defineTool({
     name: "report",
     description: readPrompt("tools/report.md"),
@@ -669,7 +736,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
   return {
     main: defineExtension({
       name: CORE_EXTENSION_NAMES.main,
-      tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketsTool, readHealthTool, readEntryTool, shellJobOpenTool],
+      tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketsTool, readHealthTool, readEntryTool, askTool, readWaitingTool, shellJobOpenTool],
       sections: toolSections("main"),
       tasks: [tasks.Ticket, tasks.Job, tasks.Opening], hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf), toolErrorHook(), relayOverflowHook()],
     }),

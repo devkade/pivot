@@ -1,7 +1,7 @@
 // The plain text the Main Session's read tools return (S8 contract, section 1.3). Pure functions: the same input always gives
 // the same text, lists are bounded (a Ticket's own texts are not), and the line prefixes are machine-consumed by tests (`test/read-format.ts`).
 import { DEFAULT_TIME_ZONE, formatTime } from "@pivot/extension-api";
-import type { ConversationEntry, HealthBoardEntry, TicketActivity, TicketPage, TicketSummary, TicketView } from "./api.ts";
+import type { ConversationEntry, HealthBoardEntry, TicketActivity, TicketPage, TicketSummary, TicketView, WaitingQuestion } from "./api.ts";
 import type { EntryWindow, WindowEntry } from "./entries.ts";
 import { CARD_TEXT_MAX, cutGrapheme } from "./messages.ts";
 
@@ -11,6 +11,8 @@ const HEALTH_LINES_MAX = 40;
 const HEALTH_DETAIL_MAX = 160;
 const ITEM_QUESTIONS_MAX = 3;
 const DETAIL_QUESTIONS_MAX = 8;
+// The most questions `read_waiting` lists whole; the rest are counted.
+const WAITING_MAX = 24;
 // Room kept for the `truncated:` and `next:` lines of a list.
 const TAIL_RESERVE = 200;
 // The longest run-failure detail an `activity:` line repeats (Durable's detail is a short phrase, an error text is not).
@@ -120,6 +122,24 @@ function summaryBlock(item: TicketSummary, timeZone: string, now: number): strin
 }
 
 /**
+ * The list text of `read_waiting` (#306): every question waiting on the person, Main's and the Tickets' together, oldest
+ * first. Each line names whose question it is, its id, when it was asked and what the person must do; a choice lists its
+ * options so Main can restate them. Main's own questions are what it may withdraw or close as answered.
+ */
+export function formatWaiting(questions: readonly WaitingQuestion[], now: number, timeZone: string = DEFAULT_TIME_ZONE): string {
+  const header = `waiting on the person: ${questions.length}${questions.length === 0 ? "" : ", oldest first"}; asof ${isoOf(now, timeZone)}`;
+  if (questions.length === 0) return header;
+  const shown = questions.slice(0, WAITING_MAX);
+  const lines = shown.map((question) => {
+    const from = question.source.kind === "main" ? "Main" : `${question.source.displayId} (Executor)`;
+    const options = question.options === undefined ? "" : `; options: ${question.options.map((option) => `${option.key}=${option.label}${option.recommended === true ? " (recommended)" : ""}`).join(", ")}`;
+    return `- ${question.id} from ${from} (${question.blocking ? "blocking" : "non-blocking"}, asked ${isoOf(question.askedAt, timeZone)}, waited ${ageOf(question.askedAt, now)}): ${flat(question.text)}${options}`;
+  });
+  const left = questions.length - shown.length;
+  return [header, ...lines, ...(left > 0 ? [`+${left} more questions`] : [])].join("\n");
+}
+
+/**
  * The list text of `read_tickets`: header, counts, whole blocks while they fit in TOOL_OUTPUT_MAX characters, then `next:`
  * when anything is left. An open Ticket's block carries an `activity:` line aged against the page's `asOf`.
  */
@@ -186,6 +206,11 @@ function partText(line: ConversationEntry, whole: boolean): string {
   if (line.kind === "thinking") return `thinking: ${withText(line.text)}`;
   if (line.kind === "tool_call") return `tool_call ${line.tool ?? "tool"} ${whole ? (line.args ?? "") : clip(line.args ?? "", CARD_TEXT_MAX)}`;
   if (line.kind === "tool_result") return `tool_result ${line.tool ?? "tool"}${line.isError === true ? " (failed)" : ""}: ${withText(line.text)}`;
+  // One of Main's own questions (#306): the record it opened, or its close.
+  if (line.question !== undefined) {
+    const record = line.question;
+    return record.event === "asked" ? `question ${record.id} (asked): ${withText(record.text ?? "")}` : `question ${record.id} closed by ${record.by ?? "withdrawn"}`;
+  }
   // A Report's own words, not the relay lines Main already read when it arrived.
   if (line.report !== undefined) {
     const evidence = line.report.evidence;

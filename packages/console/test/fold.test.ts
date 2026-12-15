@@ -369,3 +369,21 @@ test("a row that is not a run carries no items, so nothing can be drawn from a f
   assert.equal(row?.items, undefined);
   assert.equal(row?.summary, undefined);
 });
+
+test("Main's question records fold into one waiting row: asked opens one, closed leaves, oldest first", () => {
+  const asked = (id: string, at: number) =>
+    entry({ id: `a-${id}`, at, kind: "question", text: "", question: { event: "asked", id, text: `question ${id}`, kind: "choice", blocking: false, askedAt: at, options: [{ key: "a", label: "A", result: "x", recommended: true }] } });
+  const closed = (id: string, at: number) => entry({ id: `c-${id}`, at, kind: "question", text: "", question: { event: "closed", id, at, by: "answer" } });
+  const rows = buildRows([asked("m2", 2_000), asked("m1", 1_000), asked("m3", 1_500), closed("m1", 3_000)], { role: "main", groups: true }).rows;
+  // A question record is never a row of its own: the newest row is the one waiting list.
+  assert.equal(rows.some((row) => row.kind === "question"), false);
+  const waiting = rows.at(-1);
+  assert.equal(waiting?.kind, "waiting");
+  assert.deepEqual(waiting?.waiting?.map((question) => question.id), ["m3", "m2"], "oldest first, and the answered one is gone");
+  assert.deepEqual(waiting?.waiting?.[0]?.options, [{ key: "a", label: "A", recommended: true }], "the choices and their recommendation are kept");
+  // Nothing asked: no waiting row, so a transcript with no questions of Main's is exactly what it was.
+  assert.equal(buildRows([entry({ id: "1", kind: "assistant", text: "hi" })], { role: "main", groups: true }).rows.some((row) => row.kind === "waiting"), false);
+  // A close whose ask is older than the page's history takes nothing out of another record.
+  const late = buildRows([closed("m9", 4_000)], { role: "main", groups: true }).rows;
+  assert.equal(late.some((row) => row.kind === "waiting"), false);
+});

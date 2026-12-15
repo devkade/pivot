@@ -8,11 +8,12 @@ import { attachableOf, candidateLines, candidatesIn, referencesOf, type Candidat
 import { clearHeader as resetHeaderOf, resetEntry, triggerClearRequestId, triggerClearResult } from "./clear.ts";
 import { CTX } from "./ctx.ts";
 import { deliver, deliverLanded } from "./deliver.ts";
-import { InboxMarksDoc, type DispositionState, type ReplyState, ThreadDoc, threadChannelOf, TicketStateDoc, type TicketStateValue, TriggerDoc, type TriggerState } from "./docs.ts";
+import { InboxMarksDoc, MainQuestionsDoc, type DispositionState, type ReplyState, ThreadDoc, threadChannelOf, TicketStateDoc, type TicketStateValue, TriggerDoc, type TriggerState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { modeFor, whenBusyOf } from "./input-mode.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
-import { answerLine, clearedText, executorsLine, handoverNoticeText, replyLine } from "./messages.ts";
+import { answerLine, clearedText, executorsLine, handoverNoticeText, mainQuestionLines, replyLine } from "./messages.ts";
+import { pickOpenQuestions, closePickedQuestions, namedQuestionIds } from "./main-questions.ts";
 import { reply as sendReply } from "./reply.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { upsertCursor } from "./source-cursors.ts";
@@ -113,7 +114,7 @@ function executorsCard(rt: Runtime): string | undefined {
   return available.length < 2 ? undefined : executorsLine(available, rt.executors.defaultId);
 }
 
-export function relayText(trigger: Trigger, candidates: readonly Candidate[], canAttach: boolean, hasChannel: boolean, executors: string | undefined, images: readonly ImageRef[] = []): string {
+export function relayText(trigger: Trigger, candidates: readonly Candidate[], canAttach: boolean, hasChannel: boolean, executors: string | undefined, images: readonly ImageRef[] = [], questionLines: readonly string[] = []): string {
   const ref = triggerRefOf(trigger.source, trigger.triggerId);
   const [primary, ...others] = trigger.threadKeys;
   const lines = [
@@ -126,6 +127,7 @@ export function relayText(trigger: Trigger, candidates: readonly Candidate[], ca
   if (others.length > 0) lines.push(`also in threads: ${others.join(", ")}`);
   if (executors !== undefined) lines.push(executors);
   lines.push(...candidateLines(candidates, { canAttach }));
+  lines.push(...questionLines);
   lines.push("", trigger.text);
   // The images are part of what Main is told, not only what it is sent: a summary made after compaction keeps this line,
   // and the model reading a picture also has words to quote back.
@@ -316,6 +318,10 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
 
           const primaryHasSubscriptions = (threads[0]?.subscriptions.length ?? 0) > 0;
           const filtered = deliverTo === undefined && !trigger.addressed && !primaryHasSubscriptions;
+          // Main's own questions (#306): a person's message that names an open question id closes it, and one naming no id
+          // while several are open reaches Main marked ambiguous instead of being mapped by position. Read with the other
+          // routing documents, before this commit writes anything.
+          const mainQuestions = deliverTo === undefined && !filtered && resetHeader === undefined && options[FROM_WATCHDOG] !== true ? await tx.doc(MainQuestionsDoc) : undefined;
           // Still the read phase: whether each image's bytes are already stored. A Trigger nobody will read stores no
           // images: a filtered one reaches no conversation, and a `/clear` discards the message it came on.
           const attachments = filtered || resetHeader !== undefined ? [] : await attachmentDrafts(tx, prepared);
@@ -374,14 +380,25 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           const disposition: DispositionState = { kind: "main-session", candidates: candidates.map((candidate) => candidate.ticketId), started: [], delivered: [] };
           doc.disposition = disposition;
           route.setAttributes({ disposition: "main-session", candidates: candidates.length });
+          // The answer closes what it names: a question id a person wrote down is a deliberate answer, so the core closes
+          // exactly that record, in the same commit that admits the message. A message that names none closes nothing.
+          // What closes is picked before the admit (a commit writes nothing before its admit) and closed after it.
+          const named = mainQuestions === undefined ? [] : namedQuestionIds(trigger.text, mainQuestions.open);
+          const picked = mainQuestions === undefined ? [] : pickOpenQuestions(mainQuestions, named).picked;
+          const closedIds = new Set(picked.map((item) => item.id));
+          const questionLines = mainQuestions === undefined ? [] : mainQuestionLines({
+            answered: picked.map((item) => ({ id: item.id, text: item.text })),
+            open: mainQuestions.open.filter((item) => !closedIds.has(item.id)).map((item) => ({ id: item.id, text: item.text })),
+            ambiguous: picked.length === 0 && mainQuestions.open.length > 1,
+          });
           // The id this message was admitted as, kept on the Trigger so a person can take it back while it is still queued.
           const submissionId = Number(await rt.root.admit(tx, {
             type: "input",
             // The image itself goes into the entry, before the text that names it: Main reads the picture, and the bytes
             // are what Durable stores, so the context (and its prompt cache) never changes under a later request.
-            content: prepared === undefined ? relayText(trigger, candidates, canAttach, channel !== undefined, executorsCard(rt)) : [
+            content: prepared === undefined ? relayText(trigger, candidates, canAttach, channel !== undefined, executorsCard(rt), [], questionLines) : [
               ...prepared.images.map((image) => image.content),
-              { type: "text", text: relayText(trigger, candidates, canAttach, channel !== undefined, executorsCard(rt), images) },
+              { type: "text", text: relayText(trigger, candidates, canAttach, channel !== undefined, executorsCard(rt), images, questionLines) },
             ],
             requestId: `relay:${key}`,
             // The person's own message: this message's mode, or the setting's, decides whether it joins a Main run going.
@@ -393,6 +410,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           }));
           doc.mainSubmissionId = submissionId;
           mainSubmission = submissionId;
+          if (mainQuestions !== undefined && picked.length > 0) await closePickedQuestions(tx, rt, mainQuestions, picked, "answer", rt.now());
           if (options.reply) {
             const inbox = await tx.doc(InboxMarksDoc);
             inbox.replies = [...(inbox.replies ?? []), { requestId: `relay:${key}`, ...options.reply }];

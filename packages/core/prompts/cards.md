@@ -28,6 +28,15 @@ executors (pass an id as the executor of create_ticket only when the person name
 ## open-questions
 Open questions still waiting for an answer
 
+## question-answered
+This answers your question
+
+## question-ambiguous
+this message names no question id and more than one of your questions is open: never map its parts by position or by topic. Ask the person which question each part answers, or, when their words plainly answer one, close that one with ask's answered
+
+## question-open
+your questions waiting on the person (an answer that names an id closes that question; withdraw one you no longer need with ask)
+
 ## resume-continue
 Continue it with what the person wrote, check it yourself, and report again.
 

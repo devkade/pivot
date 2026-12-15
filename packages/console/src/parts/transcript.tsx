@@ -4,12 +4,13 @@
 
 import { Fragment, type MouseEventHandler, type ReactNode, useState } from "react";
 import { cx } from "../lib/cx.ts";
+import { useConsole } from "../lib/console.tsx";
 import { CHEVRON_CLASS, REPORT_TEXT_CLASS, SUMMARY_CLASS } from "../lib/classes.ts";
 import { isResult, reportTitle } from "../state/inbox.ts";
 import { defaultLevel, formatUsage, reportKind, reportKindWord, type ReportKind, shortModel, thinkingLabel } from "../state/model.ts";
-import type { Row, RunSummary, ThoughtItem, ToolItem } from "../state/rows.ts";
+import type { MainWaitingQuestion, Row, RunSummary, ThoughtItem, ToolItem } from "../state/rows.ts";
 import type { StreamingAnswer } from "../state/types.ts";
-import { clock, duration } from "../state/time.ts";
+import { ago, clock, duration } from "../state/time.ts";
 import { clipBody, prettyArgs } from "../state/tools.ts";
 import { Markdown, MarkdownTicket } from "./markdown.tsx";
 import { ReportPicture, type ReadFile, UnreadablePicture } from "./picture.tsx";
@@ -628,6 +629,145 @@ function QuietRow({ row, now }: RowProps) {
   );
 }
 
+/** One question in the waiting list: Main's own (answered here) or a Ticket's (opened in its own view). */
+interface WaitingEntry {
+  readonly key: string;
+  readonly id: string;
+  /** Who asked: Main, or the Ticket's alias and title. */
+  readonly source: string;
+  readonly text: string;
+  readonly askedAt: number;
+  readonly blocking: boolean;
+  readonly options?: readonly { readonly key: string; readonly label: string; readonly recommended?: boolean }[];
+  /** Main's own questions can be answered from here; a Ticket's open in its own view. */
+  readonly main: boolean;
+}
+
+/** The answer box of one of Main's questions: a click on an option, or what the person types, sent with the question's
+ * id so the core closes exactly that record. The message goes to Main as any other does. */
+function MainQuestionAnswer({ entry, onSent }: { readonly entry: WaitingEntry; readonly onSent?: () => void }) {
+  const { actions } = useConsole();
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const send = async (answer: string): Promise<void> => {
+    const body = answer.trim();
+    if (body === "" || sending) return;
+    setSending(true);
+    try {
+      // The answer names its question's id: the core closes that record and Main reads which question was answered.
+      const sent = await actions.send({ kind: "main" }, `${entry.id}: ${body}`);
+      if (sent) {
+        setText("");
+        onSent?.();
+      }
+    } finally {
+      setSending(false);
+    }
+  };
+  return (
+    <div className="waiting-answer flex flex-wrap items-center gap-2">
+      {entry.options?.map((option) => (
+        <button
+          key={option.key}
+          type="button"
+          className="waiting-option min-h-8 rounded-sm border border-soft bg-paper px-2 text-sm text-ink [&:hover]:border-line phone:min-h-(--target)"
+          data-waiting-option={option.key}
+          disabled={sending}
+          onClick={() => void send(`선택: ${option.label}`)}
+        >
+          {option.label}
+          {option.recommended === true ? <span className="waiting-recommended ml-1 text-xs text-mute">추천</span> : null}
+        </button>
+      ))}
+      <form
+        className="waiting-form flex min-w-48 flex-1 items-center gap-1"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void send(text);
+        }}
+      >
+        <input
+          className="waiting-input min-h-8 min-w-0 flex-1 rounded-sm border border-soft bg-paper px-2 text-sm text-ink phone:min-h-(--target)"
+          value={text}
+          aria-label={`${entry.id} 답`}
+          placeholder={entry.options === undefined ? "답을 적어 보내기" : "다른 답이면 적어 주세요"}
+          disabled={sending}
+          onChange={(event) => setText(event.currentTarget.value)}
+        />
+        <button type="submit" className="waiting-send min-h-8 flex-none rounded-sm border border-soft px-2 text-sm text-mute [&:hover]:text-ink phone:min-h-(--target)" disabled={sending || text.trim() === ""}>
+          보내기
+        </button>
+      </form>
+    </div>
+  );
+}
+
+/**
+ * The "waiting on you" list (#306): every question still waiting for the person, Main's records and each Ticket's open
+ * questions together, oldest first, each with its id, age and source. A question answered or withdrawn leaves the list
+ * on its own, once its close reaches the page.
+ */
+function WaitingRow({ row, now, ticketNames, ticketQuestions, openQuestions }: RowProps & Pick<RowListProps, "ticketNames" | "ticketQuestions" | "openQuestions">) {
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
+  const main: WaitingEntry[] = (row.waiting ?? []).map((question: MainWaitingQuestion) => ({
+    key: `main:${question.id}`,
+    id: question.id,
+    source: "Main",
+    text: question.text,
+    askedAt: question.askedAt,
+    blocking: question.blocking,
+    ...(question.options === undefined ? {} : { options: question.options }),
+    main: true,
+  }));
+  const tickets: WaitingEntry[] = [];
+  for (const [ticketId, info] of ticketNames ?? []) {
+    const open = openQuestions(ticketId);
+    if (open === undefined || open.length === 0) continue;
+    for (const question of ticketQuestions(ticketId) ?? []) {
+      if (question.id === undefined || !open.includes(question.id)) continue;
+      tickets.push({
+        key: `${ticketId}:${question.id}`,
+        id: question.id,
+        source: info.displayId ?? "Ticket",
+        text: question.text ?? "",
+        askedAt: question.askedAt,
+        blocking: question.blocking === true,
+        main: false,
+      });
+    }
+  }
+  const waiting = [...main, ...tickets]
+    .filter((entry) => !answered.has(entry.key))
+    .sort((a, b) => a.askedAt - b.askedAt || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  if (waiting.length === 0) return null;
+  return (
+    <section className={cx(ROW, "waiting flex flex-col gap-2 rounded-md border border-hair bg-page px-3 py-2")} data-row-key={row.key ?? row.id} data-waiting-count={waiting.length} aria-label="답을 기다리는 질문">
+      <header className={cx("waiting-head flex min-w-0 items-baseline gap-2 text-mute", MONO)}>
+        <span className="waiting-title flex-none font-semibold text-ink">답을 기다리는 질문</span>
+        <span className="waiting-count flex-none text-faint">{`${waiting.length}건`}</span>
+      </header>
+      {waiting.map((entry) => (
+        <article
+          key={entry.key}
+          className="waiting-card flex flex-col gap-1 rounded-sm border border-hair bg-paper px-3 py-2"
+          data-waiting-question={entry.id}
+          data-waiting-source={entry.main ? "main" : "ticket"}
+          data-waiting-blocking={entry.blocking ? "true" : "false"}
+        >
+          <header className={cx("waiting-card-head flex min-w-0 flex-wrap items-baseline gap-2", MONO)}>
+            <span className="waiting-id flex-none font-semibold text-ink">{entry.id}</span>
+            <span className="waiting-from flex-none text-mute">{entry.source}</span>
+            {entry.blocking ? <span className="waiting-blocking flex-none text-warn">답하기 전까지 멈춤</span> : null}
+            <span className="waiting-age ml-auto flex-none text-faint">{ago(entry.askedAt, now ?? entry.askedAt)}</span>
+          </header>
+          <div className="waiting-text text-sm text-ink [overflow-wrap:anywhere]">{entry.text}</div>
+          {entry.main ? <MainQuestionAnswer entry={entry} onSent={() => setAnswered((seen) => new Set(seen).add(entry.key))} /> : null}
+        </article>
+      ))}
+    </section>
+  );
+}
+
 function rowElement(row: Row, key: string, level: string, { cards, runningRowId, onToggle, onCard, now, cacheKey, readFile, openQuestions, ticketQuestions, answerInterview, newAnswerId, onOpenReport, speaker, ticketNames }: RowListProps): ReactNode {
   const markdownKey = `${cacheKey ?? ""}:${key}:${row.at}`;
   switch (row.kind) {
@@ -635,6 +775,7 @@ function rowElement(row: Row, key: string, level: string, { cards, runningRowId,
     case "thought":
     case "thinking": return <ThoughtRow key={key} row={row} level={level} onToggle={onToggle} now={now} />;
     case "report-group": return <ReportGroupRow key={key} row={row} level={level} onToggle={onToggle} now={now} cacheKey={cacheKey} readFile={readFile} openQuestions={openQuestions} ticketQuestions={ticketQuestions} answerInterview={answerInterview} newAnswerId={newAnswerId} onOpenReport={onOpenReport} ticketNames={ticketNames} />;
+    case "waiting": return <WaitingRow key={key} row={row} now={now} ticketNames={ticketNames} ticketQuestions={ticketQuestions} openQuestions={openQuestions} />;
     case "report": return <ReportRow key={key} row={row} now={now} markdownKey={markdownKey} readFile={readFile} openQuestions={openQuestions} answerInterview={answerInterview} newAnswerId={newAnswerId} />;
     case "user": return <UserRow key={key} row={row} now={now} />;
     case "assistant": return <AssistantRow key={key} row={row} now={now} markdownKey={markdownKey} {...(speaker === undefined ? {} : { speaker })} />;
@@ -643,11 +784,17 @@ function rowElement(row: Row, key: string, level: string, { cards, runningRowId,
 }
 
 export function RowList(props: RowListProps) {
-  return props.rows.flatMap((row) => {
+  const rows = props.rows.flatMap((row) => {
     // Each row carries its key on its outermost node so folding and scroll restoration find the same line.
     const key = row.key ?? row.id;
     const drawn = rowElement(row, key, props.overrides.get(key) ?? defaultLevel(row.kind, row.role), props);
     const extra = props.after?.(key);
     return extra === undefined ? [drawn] : [drawn, <Fragment key={`after:${key}`}>{extra}</Fragment>];
   });
+  // Main's view always reads the waiting list last, even when Main itself asked nothing: a Ticket's open question waits on
+  // the person there too (rows.ts adds the row when Main has a question of its own).
+  if (props.speaker?.kind === "main" && !props.rows.some((row) => row.kind === "waiting")) {
+    rows.push(<WaitingRow key="waiting" row={{ kind: "waiting", id: "waiting", key: "waiting", at: 0, waiting: [] }} now={props.now} ticketNames={props.ticketNames} ticketQuestions={props.ticketQuestions} openQuestions={props.openQuestions} />);
+  }
+  return rows;
 }

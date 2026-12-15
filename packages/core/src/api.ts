@@ -411,6 +411,29 @@ export interface QuestionView {
   readonly askedAt: number;
 }
 
+/** Where a waiting question comes from: Main itself, or a Ticket's Executor (#306). */
+export type WaitingSource =
+  | { readonly kind: "main" }
+  | { readonly kind: "ticket"; readonly ticketId: string; readonly displayId: string; readonly title: string };
+
+/**
+ * One question waiting on the person (#306), whoever asked it: one of Main's own questions, or a Ticket's open question.
+ * The list is Main's and the Tickets' together, oldest first (`waitingQuestions`).
+ */
+export interface WaitingQuestion {
+  /** Main's `m1`, `m2`, ... or a Ticket's `q3`; `source` tells whose it is. */
+  readonly id: string;
+  readonly source: WaitingSource;
+  readonly text: string;
+  readonly blocking: boolean;
+  /** Milliseconds since the Unix epoch. */
+  readonly askedAt: number;
+  readonly kind?: "choice" | "text";
+  readonly options?: readonly Omit<InterviewOption, "preview">[];
+  /** A Ticket's Report carrying the question's answer surface, as `TicketView.questions` names it. */
+  readonly reportSeq?: number;
+}
+
 /**
  * What an open Ticket's Executor is doing right now, read from Durable's own run and task records (`pi.live`, the lane's
  * tool and generation tasks, `pi.agent`). A long Ticket reports rarely, so the age of its newest Report cannot tell a
@@ -658,7 +681,9 @@ export type ReadQuery =
   /** One conversation's size, its running compactions and the newest one a person requested; `undefined` as for `agent`. @slice S11 */
   | { readonly kind: "compaction"; readonly conversation: ConversationRef }
   /** Every Inbox mark: what the person has opened, handled and set aside, by Ticket. Reads only. @slice S12 */
-  | { readonly kind: "inbox" };
+  | { readonly kind: "inbox" }
+  /** Every question waiting on the person (#306): Main's own and the Tickets' open ones, oldest first. Reads only. */
+  | { readonly kind: "waiting" };
 
 /** The answer type of each query. A missing record is `undefined`; `read` never creates anything and never throws for absence. */
 export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket" }
@@ -681,7 +706,9 @@ export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket
                   ? CompactionStatus | undefined
                   : Q extends { readonly kind: "inbox" }
                     ? InboxMarks
-                    : never;
+                    : Q extends { readonly kind: "waiting" }
+                      ? readonly WaitingQuestion[]
+                      : never;
 
 /** One background shell job: a command a shell tool started that outlived its call. @slice S11 */
 interface JobSummary {
@@ -720,8 +747,27 @@ export interface AgentChangeInput {
   readonly thinkingLevel?: ModelThinkingLevel | null;
 }
 
-/** What a rendered entry is: the Trigger or input that started a turn, text the model said, a tool call, its result, a Report relay, or a note of the core or the context. @slice S9 */
-export type EntryKind = "trigger" | "assistant" | "thinking" | "tool_call" | "tool_result" | "report" | "system" | "reset";
+/** What a rendered entry is: the Trigger or input that started a turn, text the model said, a tool call, its result, a Report relay, a note of the core or the context, or one of Main's own questions (#306). @slice S9 */
+export type EntryKind = "trigger" | "assistant" | "thinking" | "tool_call" | "tool_result" | "report" | "system" | "reset" | "question";
+
+/**
+ * One of Main's questions to the person (#306), as a `question` entry carries it: the record it opened (`asked`), or the
+ * close of one (`closed`). The Console folds them into the open list it shows under "waiting on you".
+ */
+export type QuestionRecord = {
+  readonly event: "asked" | "closed";
+  readonly id: string;
+  readonly text?: string;
+  readonly kind?: "choice" | "text";
+  readonly options?: readonly Omit<InterviewOption, "preview">[];
+  readonly input?: "short" | "long" | "number" | "date";
+  readonly blocking?: boolean;
+  /** `asked` only: when Main asked it. */
+  readonly askedAt?: number;
+  /** `closed` only: when and by what the record closed. */
+  readonly at?: number;
+  readonly by?: "answer" | "withdrawn";
+};
 
 /** A live run's current step. A watch emits `undefined` when idle, including its initial snapshot. */
 export type ConversationActivity =
@@ -804,6 +850,8 @@ export interface ConversationEntry {
     /** `cost.total`: what the provider billed, or the catalogue's estimate of it. */
     readonly cost: number;
   };
+  /** `question` only: one of Main's own questions to the person, as it was asked or as it closed (#306). */
+  readonly question?: QuestionRecord;
   /**
    * `trigger` only: the images the person sent with the message, by ref, in the order they were sent. The bytes are not
    * here (a transcript page would be megabytes); a reader fetches them by ref. Absent on a message without images and on

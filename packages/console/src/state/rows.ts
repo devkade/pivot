@@ -116,6 +116,21 @@ export interface Row {
   /** A progress Report's own mark, kept with the row the group draws it in. */
   readonly reportHeartbeat?: boolean | undefined;
   readonly reportNote?: boolean | undefined;
+  /**
+   * A "waiting on you" row (#306): every open record Main holds, oldest first. The transcript draws them with each
+   * Ticket's open questions the list holds (`waitingOnYou`), so the person reads one list of what needs them.
+   */
+  readonly waiting?: readonly MainWaitingQuestion[];
+}
+
+/** One of Main's open questions, as a waiting row carries it. */
+export interface MainWaitingQuestion {
+  readonly id: string;
+  readonly text: string;
+  readonly askedAt: number;
+  readonly blocking: boolean;
+  /** A choice question's options: the person answers by picking one. */
+  readonly options?: readonly { readonly key: string; readonly label: string; readonly recommended?: boolean }[];
 }
 
 export interface Rows {
@@ -356,6 +371,9 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
   // Every accepted Report already drawn, by its Ticket and its place in that Ticket's count. A Report read again under a
   // second entry is drawn once wherever the two reads fall, so no card's count names a Report the page drew in another.
   const drawn = new Set<string>();
+  // Main's question records (#306), folded as they come: an `asked` entry opens one and a `closed` entry takes it out,
+  // so the waiting row holds exactly what the core still lists open, however far back the page's history reaches.
+  const asking = new Map<string, MainWaitingQuestion>();
   let previous: Entry | undefined;
   const flush = (): void => {
     const row = run[0] === undefined ? undefined : rowOfRun(run, pairing, roleOf(run[0]));
@@ -372,6 +390,27 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
     reports = [];
   };
   for (const entry of entries) {
+    // One of Main's questions is not a row of its own: it opens, or closes, its record in the waiting row below.
+    if (entry.kind === "question") {
+      flush();
+      flushReports();
+      const record = entry.question;
+      if (record !== undefined && record.event === "asked") {
+        const askedAt = record.askedAt ?? entry.at;
+        if (!asking.has(record.id)) {
+          asking.set(record.id, {
+            id: record.id,
+            text: record.text ?? "",
+            askedAt,
+            blocking: record.blocking === true,
+            ...(record.options === undefined
+              ? {}
+              : { options: record.options.map((option) => ({ key: option.key, label: option.label, ...(option.recommended === true ? { recommended: true } : {}) })) }),
+          });
+        }
+      } else if (record !== undefined) asking.delete(record.id);
+      continue;
+    }
     if (STEP_KINDS.has(entry.kind)) {
       // Main's own tools and thoughts end a Ticket's group: they are not part of that run.
       flushReports();
@@ -410,7 +449,15 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
   }
   flush();
   flushReports();
-  return finish(rows);
+  const finished = finish(rows);
+  // The waiting list comes last, under everything the transcript holds: it is what waits now, not what was said. It is
+  // a row of its own only when Main has a question open; Main's view draws the list itself even without one, because a
+  // Ticket's questions wait too (`transcript.tsx` joins them in).
+  const waiting = [...asking.values()].sort((a, b) => a.askedAt - b.askedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  if (waiting.length > 0) {
+    finished.rows.push({ kind: "waiting", id: "waiting", key: "waiting", at: waiting.at(-1)?.askedAt ?? 0, waiting });
+  }
+  return finished;
 }
 
 /** Gives every row a key that is unique across the conversations the All view mixes (the tag says which conversation

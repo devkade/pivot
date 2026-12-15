@@ -380,9 +380,37 @@ export type QuestionState = {
   surfaceSeq?: number;
 };
 
-type ClosedQuestion = { id: string; text: string; at: number; by: "answer" | "withdrawn" };
+/** A question that closed: when, and whether a person's answer or Main's own withdrawal closed it. */
+export type ClosedQuestion = { id: string; text: string; at: number; by: "answer" | "withdrawn" };
 
 export type AttentionState = { open: QuestionState[]; closed: ClosedQuestion[] };
+
+/**
+ * Main's own questions to the person (#306): one session document, because Main is one conversation. Each record keeps
+ * the Ticket question's shape; its id is `m<seq>`, a namespace no Ticket's
+ * `q<seq>` shares. `seq` counts the questions Main has asked, so an id is never given twice. Its records outlive a Main
+ * compaction or `/clear`, which only touch what the model's context holds.
+ */
+export type MainQuestionsState = {
+  seq: number;
+  open: QuestionState[];
+  closed: ClosedQuestion[];
+  // The tool calls that already asked questions, by their `<taskId>:<callId>`, with the ids each opened: a replayed call
+  // opens nothing twice and appends no second entry. Absent before the first ask.
+  done?: Record<string, string[]>;
+};
+
+/** The document kind of Main's own questions to the person (#306). */
+export const MAIN_QUESTIONS_DOC_KIND = "pivot.main-questions";
+
+/** Main's own questions to the person (#306): one session document, read by the core, an entry and nowhere else. */
+export const MainQuestionsDoc = defineDoc<MainQuestionsState>({
+  kind: MAIN_QUESTIONS_DOC_KIND,
+  version: 1,
+  scope: "session",
+  initial: () => ({ seq: 0, open: [], closed: [] }),
+  checkpointWhen: () => false,
+});
 
 /** The last measured run of the Ticket's done-when check: the output already cut to what a reader gets, and how long it took. */
 export type StoredDoneCheck = {
