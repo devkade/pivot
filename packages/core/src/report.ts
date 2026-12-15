@@ -246,8 +246,12 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
         : [];
     const displayId = await shownIn(tx, input.ticketId);
     const proof = input.completion ? [supplemental, gateLine].filter(Boolean).join("\n\n") : evidence;
-    const exact = rendered && input.state !== "idle" ? reportText(checked, rendered, proof, ticket.reportLanguage === "ko" || /[가-힣]/.test(input.text)) : undefined;
-    const relay = exact && hasChannel ? { ref: requestId, text: exact, thread: input.question || interview ? startThread : latestMessage ?? startThread } : undefined;
+    // The questions the relay must carry: the ones this Report opened and any open item it escalated (a blocked Report
+    // turns them all blocking). A question asked by an earlier Report is on the card, so the thread must hold it too.
+    const escalatedQuestions = (state.attention?.open ?? []).filter((item) => effect.escalated.includes(item.id));
+    const exact = rendered && input.state !== "idle" ? reportText(checked, rendered, proof, ticket.reportLanguage === "ko" || /[가-힣]/.test(input.text), escalatedQuestions) : undefined;
+    const asked = input.question !== undefined || interview !== undefined || escalatedQuestions.length > 0;
+    const relay = exact && hasChannel ? { ref: requestId, text: exact, thread: asked ? startThread : latestMessage ?? startThread } : undefined;
     await rt.root.admit(tx, {
       type: "input",
       content: [
