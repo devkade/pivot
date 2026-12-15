@@ -12,16 +12,6 @@ import type { IdentityResolution } from "./migrate-identity.ts";
 import type { InputMode } from "./input-mode.ts";
 import type { ObservationProfile } from "./observe.ts";
 
-/** The provider limit gate's tunable timings (#543, provider-limit.ts); every field has `DEFAULT_PROVIDER_GATE_TIMINGS`'s value when omitted. */
-export interface ProviderGateTimings {
-  readonly baseDelayMs?: number;
-  readonly maxDelayMs?: number;
-  readonly maxHintWaitMs?: number;
-  readonly maxWaits?: number;
-  readonly refuseForMs?: number;
-  readonly releaseSpacingMs?: number;
-}
-
 // A Ticket's repository as create_ticket stored it: the repository's root, the branch the Ticket's worktree takes, and
 // the commit it starts from (null: the remote's default branch, fetched when the worktree is made).
 export interface TicketWorkspace {
@@ -96,6 +86,16 @@ export interface ExecutorEntryOptions {
   readonly maxSessions?: number;
 }
 
+/** The provider limit gate's tunable timings (#543, provider-limit.ts); every field has `DEFAULT_PROVIDER_GATE_TIMINGS`'s value when omitted. */
+export interface ProviderGateTimings {
+  readonly baseDelayMs?: number;
+  readonly maxDelayMs?: number;
+  readonly maxHintWaitMs?: number;
+  readonly maxWaits?: number;
+  readonly refuseForMs?: number;
+  readonly releaseSpacingMs?: number;
+}
+
 export interface PivotCoreOptions {
   models: Models | (() => Models);
   readonly executorImages?: ImageProcessor;
@@ -164,6 +164,12 @@ export interface PivotCoreOptions {
   // The provider limit gate's timings (#543, provider-limit.ts): the waits of the one backoff per provider that every
   // model request shares. Absent: DEFAULT_PROVIDER_GATE_TIMINGS; the host leaves it unset, tests shorten it.
   providerGate?: ProviderGateTimings;
+  // A gate a host created itself (#545, host cache-keeper.ts) instead of timings: the host that keeps the prompt cache
+  // warm builds the gate around its models, so the keeper can ask it without waiting (`tryBegin`). The core keeps that
+  // instance, wraps no models of its own (the host's already send every request through it) and adds its notice
+  // listener. Checked by its shape (`isProviderGate`); typed `unknown` because naming the gate's interface would tie
+  // options.ts into the gate's import cycle with runtime-context.ts.
+  providerGateInstance?: unknown;
   // Main's compaction policy, over the common policy (harness-settings.ts) every conversation follows by its model's window. Omitted
   // fields and Executor conversations take the common policy. `backgroundPercent` is where background compaction starts as a
   // percent of the window of the model that reads Main, resolved by `mainCompactionOf` so it follows a change of model. @slice S8

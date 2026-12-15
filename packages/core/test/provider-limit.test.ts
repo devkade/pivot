@@ -318,3 +318,54 @@ test("ordinary requests after a recovered burst are not spaced", async () => {
   assert.equal(next.kind, "send");
   if (next.kind === "send") next.lease.answered();
 });
+
+test("tryBegin never waits: it sends into an open window, refuses a closed one with the next allowed try, and one probe at a time", async () => {
+  const clock = testClock();
+  const gate = createProviderGate({ timings: timings(), now: clock.now, sleep: clock.sleep });
+  const open = gate.tryBegin("mock-provider", { labels: { "pivot.role": "executor", "pivot.conversation": 2 } });
+  assert.equal(open.kind, "send");
+  if (open.kind !== "send") throw new Error("unreachable");
+  assert.equal(open.lease.probe, false);
+  open.lease.limited("rate-limited", undefined);
+
+  // Closed: the answer is the same refusal `begin` would give a request that cannot wait, and nothing sleeps.
+  assert.deepEqual(gate.tryBegin("mock-provider"), { kind: "refuse", nextTryAt: 1_001_000 });
+
+  // The window is open: exactly one caller becomes the probe, and the next tryBegin refuses while it is out.
+  await clock.advance(1_001_000);
+  const probe = gate.tryBegin("mock-provider");
+  assert.equal(probe.kind, "send");
+  if (probe.kind !== "send") throw new Error("unreachable");
+  assert.equal(probe.lease.probe, true);
+  assert.deepEqual(gate.tryBegin("mock-provider"), { kind: "refuse", nextTryAt: 1_001_000 });
+
+  // A waiter that sat through the window is released by the probe's answer, spaced as every recovery is.
+  const waiting = gate.begin("mock-provider");
+  probe.lease.answered();
+  const first = await waiting;
+  assert.equal(first.kind, "send");
+  if (first.kind !== "send") throw new Error("unreachable");
+
+  // An aborted tryBegin sends nothing.
+  const abort = new AbortController();
+  abort.abort();
+  assert.deepEqual(gate.tryBegin("mock-provider", { signal: abort.signal }), { kind: "aborted" });
+});
+
+test("setNotice replaces the gate's listener, so a host that built the gate can hand it over before the core knows its runtime", async () => {
+  const clock = testClock();
+  const notices: ProviderLimitNotice[] = [];
+  const gate = createProviderGate({ timings: timings(), now: clock.now, sleep: clock.sleep });
+  gate.setNotice((notice) => notices.push(notice));
+  const first = await gate.begin("mock-provider");
+  if (first.kind !== "send") throw new Error("unreachable");
+  first.lease.limited("overloaded", undefined);
+  first.lease.answered();
+  assert.deepEqual(notices.map((notice) => notice.kind), ["limited"]);
+  gate.setNotice((notice) => notices.push(notice));
+  const second = await gate.begin("magpie");
+  if (second.kind !== "send") throw new Error("unreachable");
+  second.lease.limited("rate-limited", undefined);
+  assert.deepEqual(notices.map((notice) => notice.kind), ["limited", "limited"]);
+  assert.equal(notices[1]?.provider, "magpie");
+});
