@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { recordCost, replayEmptyToolResult, replaySteerAsQueue, telemetryPathOf } from "./observe.ts";
+import { recordCost, replayEmptyToolResult, replaySteerAsQueue, replayTicketPath, telemetryPathOf } from "./observe.ts";
 
 const OPTIONS = { timeout: 120_000 };
 
@@ -56,4 +56,17 @@ test("the records cost bytes in telemetry.sqlite and no model tokens", OPTIONS, 
   assert.ok(cost.byName["pivot.receive"] !== undefined, "the input record is counted by name");
   assert.ok(cost.byName["pivot.submission"] !== undefined, "the submission records are counted by name");
   assert.ok(cost.bytes < cost.fileBytes, "the store file also holds its schema and empty pages");
+});
+
+test("a Ticket's lifetime: idle reasons, its runs and the delivery handoff's submission", OPTIONS, async (t) => {
+  const dir = await home(t);
+  const ticket = await replayTicketPath(join(dir, "ticket"));
+  assert.ok(ticket.idleReasons.includes("job"), `a background job of the Ticket is one idle reason: ${ticket.idleReasons.join(",")}`);
+  assert.ok(ticket.idleReasons.includes("person"), "a blocked question waiting on a person is another");
+  assert.ok(ticket.runTasks.length > 0, "pivot.run records name the Ticket's runs");
+  const runTickets = ticket.runTickets.filter((value) => value !== undefined);
+  assert.ok(runTickets.length > 0 && runTickets.every((value) => value === ticket.ticketId), "every run that names a Ticket names this one; Main's runs name none");
+  assert.equal(typeof ticket.handoffSubmission, "number", "the delivery handoff names the submission it became");
+  assert.match(String(ticket.handoffDelivery), /^(trigger|job):/, "and the delivery key it was handed under");
+  assert.ok(ticket.records.some((line) => line.startsWith("pivot.ticket.idle") && line.includes('"reason":"job"')), "the idle records are on the store");
 });

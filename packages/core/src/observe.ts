@@ -239,6 +239,7 @@ export function observeHarness(harness: Harness, telemetry: TelemetryContext, pr
     const terminal = state.status === "terminal";
     const outcome = terminal ? state.outcome?.status : undefined;
     const tracked = tasks.get(task.id as number);
+    const runTicket = tracked?.ticketId ?? lanes.get(task.conversationId as ConversationId);
     settle(
       telemetry,
       RUN_RECORD,
@@ -248,7 +249,9 @@ export function observeHarness(harness: Harness, telemetry: TelemetryContext, pr
         conversation: task.conversationId as number,
         stage: terminal ? "ended" : state.status,
         ...(outcome === undefined ? {} : { outcome }),
-        ...(tracked?.ticketId === undefined ? {} : { ticket: tracked.ticketId }),
+        // The Ticket whose conversation the run is in, when it is a Ticket's: a generation task has no Ticket of its own,
+        // its conversation's owner does.
+        ...(runTicket === undefined ? {} : { ticket: runTicket }),
         restarts: numberOf((task as unknown as { restarts?: unknown }).restarts) ?? 0,
       },
       [traces.get(task.id as number)],
@@ -284,6 +287,8 @@ export function observeHarness(harness: Harness, telemetry: TelemetryContext, pr
     // Resolved after the whole first pass: change order inside a publication is unspecified, and a conversation or a
     // document can name a task whose own record comes later in the same commit.
     const owned: { readonly conversationId: ConversationId; readonly taskId?: number }[] = [];
+    // Jobs whose record or run state this publication touched: a job starting or ending changes why a Ticket is idle.
+    const touchedJobs = new Set<string>();
     const stateDocs: { readonly taskId?: number; readonly value: JsonObject }[] = [];
     // First pass: what the publication says about tasks, conversations and documents, so the records below name the run
     // an entry belongs to and the Ticket a conversation belongs to.
@@ -294,7 +299,8 @@ export function observeHarness(harness: Harness, telemetry: TelemetryContext, pr
         if (trace !== undefined) traces.set(task.id as number, trace);
         const input = isObject(task.input) ? task.input : undefined;
         const known = tasks.get(task.id as number);
-        const ticketId = task.kind === "pivot.ticket" ? stringOf(input?.ticketId) : known?.ticketId;
+        // A generation or tool task of a Ticket's Executor carries no Ticket of its own: its conversation's owner does.
+        const ticketId = task.kind === "pivot.ticket" ? stringOf(input?.ticketId) : (known?.ticketId ?? lanes.get(task.conversationId as ConversationId));
         const checkpoint = isObject(task.state.checkpoint) ? task.state.checkpoint : undefined;
         const lane = numberOf(checkpoint?.lane);
         const tracked: TrackedTask = {
@@ -325,9 +331,11 @@ export function observeHarness(harness: Harness, telemetry: TelemetryContext, pr
           const owner = change.value.owner;
           if (isObject(owner) && owner.kind === "ticket" && typeof owner.ticketId === "string") jobTicket.set(record.key, owner.ticketId);
           else jobTicket.delete(record.key);
+          touchedJobs.add(record.key);
         } else if (record.kind === "pivot.jobs" && isObject(change.value)) {
           runningJobs.clear();
           for (const id of Array.isArray(change.value.running) ? change.value.running : []) if (typeof id === "string") runningJobs.add(id);
+          for (const id of runningJobs) touchedJobs.add(id);
         }
       }
     }
@@ -342,6 +350,10 @@ export function observeHarness(harness: Harness, telemetry: TelemetryContext, pr
       if (ticketId === undefined) continue;
       ticketStates.set(ticketId, value);
       mentions.add(ticketId);
+    }
+    for (const jobId of touchedJobs) {
+      const ticketId = jobTicket.get(jobId);
+      if (ticketId !== undefined) mentions.add(ticketId);
     }
 
     // Second pass: the records.
