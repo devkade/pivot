@@ -234,6 +234,31 @@ describe("discord messenger restart-safe send", () => {
     await handle.stop();
   });
 
+  it("after restart, a status-marker catalog change does not turn a landed send into a second post (#699)", async (t) => {
+    const transport = createFakeTransport();
+    // The store outlives the extension, as the entry's durable state does across a restart.
+    const context = createFakeSourceContext();
+    const emphasis = { id: "sample.emphasis", terms: [{ key: "Done", role: "prose", level: "ok" }] } as const;
+    const first = createDiscordMessenger(testConfig({ now: () => transport.now(), viewCatalogs: () => [emphasis] }), transport);
+    const handleA = (await first.start(async () => {}, context)) as ExtensionHandle;
+    const at = transport.now();
+    await first.send(thread, "{{Done}}", "reply:marker");
+    const original = transport.messagesIn(CHANNEL_ID)[0]!;
+    assert.equal(original.content, "[Done]", "the first attempt rendered the marker through the catalog of its time");
+    await handleA.stop();
+    // Emphasis is turned off while the receipt is still pending, so the stored text now renders as plain `{{Done}}`.
+    transport.expireNonces();
+    transport.advance(10 * 60_000);
+    await transport.post(CHANNEL_ID, { content: "newer message" });
+    const second = createDiscordMessenger(testConfig({ now: () => transport.now(), viewCatalogs: () => [] }), transport);
+    const handleB = (await second.start(async () => {}, context)) as ExtensionHandle;
+    t.after(() => handleB.stop());
+    const sendsBefore = transport.sends.length;
+    assert.deepEqual(await second.send(thread, "{{Done}}", "reply:marker", { earlierAttemptAt: at }), sentEvidence(original));
+    assert.equal(transport.sends.length, sendsBefore, "the earlier post is recognised from the rendering of the first attempt");
+    assert.deepEqual(botTexts(transport), ["[Done]"]);
+  });
+
   it("a gone thread answers gone on the history path", async () => {
     const transport = createFakeTransport();
     transport.addChannel("888", CHANNEL_ID);
