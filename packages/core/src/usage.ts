@@ -78,6 +78,8 @@ export interface UsageFacts {
   readonly tools: readonly UsageToolCall[];
   readonly tickets: readonly UsageTicket[];
   readonly answers: readonly UsageAnswer[];
+  /** The root conversation: Main's, the one no Ticket owns. Readers of Main's queue tell it from an Executor's by this. */
+  readonly mainConversation?: number;
 }
 
 type Json = Record<string, unknown>;
@@ -382,5 +384,11 @@ export async function readUsage(storage: Storage, options: { readonly since?: nu
     const active = tasks.some((task) => num(task.startedAt) >= since || (task.endedAt !== undefined && num(task.endedAt) >= since));
     return ticket === undefined || !active ? [] : [ticket];
   });
-  return { calls: collected.calls, tools: collected.tools, tickets: tickets.sort((a, b) => a.startedAt - b.startedAt), answers: collected.answers };
+  return {
+    calls: collected.calls,
+    tools: collected.tools,
+    tickets: tickets.sort((a, b) => a.startedAt - b.startedAt),
+    answers: collected.answers,
+    ...(mainId === undefined ? {} : { mainConversation: mainId }),
+  };
 }

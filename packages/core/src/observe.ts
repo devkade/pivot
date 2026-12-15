@@ -54,8 +54,38 @@ export interface Observations {
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+
 const numberOf = (value: unknown): number | undefined => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
 const stringOf = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
+
+/**
+ * What kind of input a `pivot.submission` record was: which queue its request key names, and for a relayed message the
+ * Source that raised it. Every kind is admitted in one place: `relay:` (receive.ts), `report:` (report.ts), `inbox:`
+ * (inbox.ts), `job:` (job-task.ts, a job Main owns), `user-notice:` (receive.ts's hand-over notice), `ticket:`
+ * (create-ticket.ts), and an Executor's `exec:<ticket>:…` Assignment, delivery or self-check submission. A key nothing
+ * names is `other`; a record written before `trigger` was recorded still reads as a relayed message, as `person`.
+ */
+export type SubmissionKind = "person" | "watchdog" | "schedule" | "report" | "inbox" | "job" | "notice" | "ticket" | "delivery" | "assign" | "nudge" | "other";
+
+/** The kind of one `pivot.submission` record, from its request key and the trigger it carried; `other` when nothing names it. */
+export function submissionKindOf(request: unknown, trigger?: unknown): SubmissionKind {
+  const key = stringOf(request) ?? "";
+  if (key.startsWith("report:")) return "report";
+  if (key.startsWith("inbox:")) return "inbox";
+  if (key.startsWith("ticket:")) return "ticket";
+  if (key.startsWith("user-notice:") || key.startsWith("delivery-fault:")) return "notice";
+  if (key.startsWith("relay:")) {
+    const source = stringOf(trigger)?.split(":")[0] ?? "";
+    if (source.startsWith("watchdog")) return "watchdog";
+    if (source.startsWith("schedule")) return "schedule";
+    return "person";
+  }
+  if (key.startsWith("job:") || key.includes(":deliver:job:")) return "job";
+  if (key.includes(":assign:")) return "assign";
+  if (key.includes(":deliver:")) return "delivery";
+  if (key.includes(":nudge:") || key.includes(":continue:") || key.includes(":resume:") || key.startsWith("reply-nudge:") || key.startsWith("loop-")) return "nudge";
+  return "other";
+}
 
 /** What a tool result's content was, as #640's empty error result needed told apart from a missing one. */
 export interface ToolResultShape {
@@ -191,8 +221,11 @@ export function observeHarness(harness: Harness, telemetry: TelemetryContext, pr
       return;
     }
     const waiting = queued.get(record.id as number);
-    if (waiting !== undefined) attributes["wait.ms"] = at - waiting.at;
     if (record.status === "placed") {
+      // `wait.ms` is the queue wait: from admission to the boundary that placed the entry. A submission placed as it
+      // was admitted has nothing to measure. A `done` or `unanswered` record carries none: its time from admission is
+      // the run that answered it, not a wait, and a reader summing `wait.ms` must not count a run's length as queue.
+      if (waiting !== undefined) attributes["wait.ms"] = at - waiting.at;
       attributes.entry = record.entry as number;
       // Where it was placed: the run that took it and whether that run was already going. A run's first entry is the
       // entry its starting boundary placed, so a message that is its own run's first entry started a new run, while one
@@ -208,7 +241,7 @@ export function observeHarness(harness: Harness, telemetry: TelemetryContext, pr
     if (record.type === "write" && record.status === "done") {
       // A passive write places as `done`: its placement is the entry it appended.
       const by = placedBy.get(record.entry as number);
-      settle(telemetry, SUBMISSION_RECORD, { ...attributes, stage: "placed", entry: record.entry as number, ...(by === undefined ? {} : { run: by }) }, [trace]);
+      settle(telemetry, SUBMISSION_RECORD, { ...attributes, stage: "placed", entry: record.entry as number, ...(by === undefined ? {} : { run: by }), ...(waiting === undefined ? {} : { "wait.ms": at - waiting.at }) }, [trace]);
       return;
     }
     if (record.status === "done") {

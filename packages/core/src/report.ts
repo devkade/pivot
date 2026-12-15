@@ -6,6 +6,7 @@ import { CTX } from "./ctx.ts";
 import { TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, type EndingState, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { diagramFenceProblem } from "./diagram-source.ts";
+import { automaticWhenBusy } from "./input-mode.ts";
 import { answerHow } from "./messages.ts";
 import { runDoneCheck } from "./done-check.ts";
 import { checkInterviewInput, lowerInterviewSurface } from "./interview-surface.ts";
@@ -141,6 +142,9 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     // is more use than a wait for a Report that would change nothing.
     if (sameReport(latest, checked)) return { kind: "ignored", stage: "open", identical: true, ...windowOf(progress.lastProgressReportAt, now) };
     if (limited) checkProgressRate(progress.lastProgressReportAt, now);
+    // #701: the mode this Report joins a run that is going with, read here with the commit's other reads (the admission
+    // is its last write): `followUp` while that run is young, `steer` once it has outlasted the wait budget.
+    const whenBusy = await automaticWhenBusy(tx, rt.root.id, now);
     // The Ticket's one counter (TicketRecordDoc) is what keeps a relay key unique across generations; nothing mirrors it.
     const seq = (await reportSeqOf(tx, input.ticketId)) + 1;
     // The Report's surface is built here, where the sequence number and the acceptance time exist. It is data only:
@@ -262,6 +266,9 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const exact = rendered && input.state !== "idle" ? reportText(checked, rendered, proof, ticket.reportLanguage === "ko" || /[가-힣]/.test(input.text), relayQuestions) : undefined;
     const asked = input.question !== undefined || interview !== undefined || effect.escalated.length > 0;
     const relay = exact && hasChannel ? { ref: requestId, text: exact, thread: asked ? startThread : latestMessage ?? startThread } : undefined;
+    // The submission record takes its mode from this admission (#695), so a reader of `pivot.submission` sees which mode
+    // a Report was admitted with.
+    rt.observations.admitted(requestId, { whenBusy });
     await rt.root.admit(tx, {
       type: "input",
       content: [
@@ -279,7 +286,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
         threadsLine,
       ].join("\n"),
       requestId,
-      whenBusy: "followUp", onAbort: "keep",
+      whenBusy, onAbort: "keep",
       entry: {
         kind: "pivot.report",
         data: { ...reportEntryData(input, { ...fields, replyThreads }, effect, state), ...(relay ? { relay } : {}) },

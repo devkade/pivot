@@ -17,6 +17,7 @@ import { deliverJobEnd } from "./deliver.ts";
 import { endingOf } from "./attention.ts";
 import { InboxMarksDoc, TicketStateDoc, type InboxMarkState, type StoredReport, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
+import { automaticWhenBusy } from "./input-mode.ts";
 import type { ReadRuntime, Runtime } from "./runtime-context.ts";
 import { shownIn } from "./ticket-names.ts";
 import { endedOf, findTicketIn, resultOf, type TicketRecord } from "./ticket-lookup.ts";
@@ -192,6 +193,9 @@ export async function inboxAction(rt: Runtime, input: InboxAction, requestId?: s
     const state = record.state.status === "terminal" ? undefined : await tx.doc(TicketStateDoc, record.id);
     const latest = latestOf(record, state);
     const now = rt.now();
+    // #701: the mode the note to Main joins a run that is going with, read here with the commit's other reads (the mark
+    // and the admission are its writes): `followUp` while Main's run is young, `steer` once it has outlasted the budget.
+    const whenBusy = await automaticWhenBusy(tx, rt.root.id, now);
     const stored = marks.marks[action.ticketId];
     // A copy, assigned back only when it changed: a document is written by assigning its properties, not by mutating a
     // nested object a reader already held.
@@ -210,11 +214,13 @@ export async function inboxAction(rt: Runtime, input: InboxAction, requestId?: s
         // Reading and quiet confirmation send no news to Main and never wake an Executor.
         if (applied.handled === undefined || applied.handled === "read") return undefined;
         const note = handledOf(action.ticketId, await shownIn(tx, action.ticketId), latest, applied.handled);
+        // The submission record takes its mode from this admission (#695).
+        rt.observations.admitted(noteKey(note), { whenBusy });
         await rt.root.admit(tx, {
           type: "input",
           content: noteToMain(note),
           requestId: noteKey(note),
-          whenBusy: "followUp",
+          whenBusy,
           onAbort: "keep",
           entry: { kind: "pivot.inbox", data: { ticketId: note.ticketId, ...(note.seq === undefined ? {} : { seq: note.seq }), how: note.how } },
         });
