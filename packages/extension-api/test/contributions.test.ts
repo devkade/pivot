@@ -94,6 +94,20 @@ test("reject reserved and duplicate vocabulary, presentation keys and the entire
   }
 });
 
+test("a prose term carries other-language marker words that read as one written word", () => {
+  const prose: ViewCatalog = { id: "example.words.v1", terms: [{ key: "Done", role: "prose", level: "ok", aliases: ["완료"] }] };
+  const withTerm = (term: unknown) => [{ ...prose, terms: [term] }];
+  assert.ok(check.catalogs([prose]));
+  assert.ok(check.catalogs(withTerm({ ...prose.terms[0]!, aliases: ["Done", "Needs you", "완료", "완성-확인"] })));
+  for (const patch of [{ aliases: "완료" }, { aliases: [" 완료"] }, { aliases: ["완료 "] }, { aliases: ["완료  확인"] },
+    { aliases: ["{완료}"] }, { aliases: [""] }, { aliases: ["가".repeat(201)] }, { aliases: [1] }]) {
+    assert.equal(check.catalogs(withTerm({ ...prose.terms[0]!, ...patch })), false, JSON.stringify(patch));
+  }
+  for (const term of [{ role: "group", aliases: ["완료"] }, { role: "prose", aliases: ["완료"] }, { role: "prose", level: "ok", aliases: undefined, icon: "x" }]) {
+    assert.equal(check.catalogs(withTerm(term)), false, JSON.stringify(term));
+  }
+});
+
 test("count UTF-8 JSON bytes, root-inclusive depth, components, data nodes and request body separately", () => {
   const exact = { ...tree, fallbackText: "한".repeat(100) };
   const bytes = Buffer.byteLength(JSON.stringify(exact));

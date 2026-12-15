@@ -10,6 +10,8 @@ export interface ViewTerm {
   readonly key: string;
   readonly role: (typeof roles)[number];
   readonly level?: (typeof levels)[number];
+  /** Words of other languages with this term's meaning; a prose marker may be written in any of them. */
+  readonly aliases?: readonly string[];
 }
 /** Globally unique vocabulary. The id is opaque and must never be fetched. */
 export interface ViewCatalog {
@@ -141,6 +143,9 @@ function bounded(value: unknown, limits: ContributionLimits, bytes: number): boo
 export function contributionChecks(limits: ContributionLimits) {
   const id = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0 && v.length <= limits.id;
   const key = (v: unknown): v is string => id(v) && /^[a-zA-Z0-9_-]+$/.test(v);
+  // A marker word in another language: letters, marks, digits and single spaces or hyphens. No braces, no outer space.
+  const alias = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= limits.id &&
+    v === v.trim() && !/\s{2}/.test(v) && /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} -]*$/u.test(v);
   const entry = (v: unknown): v is EntryId => id(v) && isEntryId(v);
   const text = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0 && v.length <= limits.text;
   const list = (v: unknown): v is unknown[] => Array.isArray(v) && v.length <= limits.components;
@@ -155,8 +160,10 @@ export function contributionChecks(limits: ContributionLimits) {
       ids.add(catalog.id);
       const terms = new Set<string>();
       for (const term of catalog.terms) {
-        if (++total > limits.components || !shape(term, ["key", "role", "level"]) || !key(term.key) || terms.has(term.key) ||
+        if (++total > limits.components || !shape(term, ["key", "role", "level", "aliases"]) || !key(term.key) || terms.has(term.key) ||
             !roles.some(role => role === term.role) || (term.level !== undefined && !levels.some(level => level === term.level))) return false;
+        if (term.aliases !== undefined && (term.role !== "prose" || term.level === undefined || !list(term.aliases) ||
+            !(term.aliases as unknown[]).every(alias))) return false;
         terms.add(term.key);
       }
     }
