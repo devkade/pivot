@@ -30,6 +30,7 @@ import { ENTRY_WINDOW_MAX, readEntryWindow } from "./entries.ts";
 import { questionContextSchema } from "./question-context.ts";
 import { checkInterviewInput, interviewInputSchema, interviewQuestionSchema } from "./interview-surface.ts";
 import { askMainQuestions, closeMainQuestions } from "./main-questions.ts";
+import { approveDecision, decisionScopeText, decisionSourceText, denyDecision, formatDecisions, readDecisions, requestDecision, revokeApproval, useApproval } from "./decisions.ts";
 import { formatWaiting } from "./view-text.ts";
 import { DONE_WHEN_MAX_CHARS, doneCheckRefusalText } from "./done-check.ts";
 import { checkReportPicture, refuseOldPicturePreviews, refuseOldPictureShape } from "./report-picture.ts";
@@ -545,6 +546,131 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     },
   });
 
+  // #693: durable pending decisions and explicit scoped approvals, linked to Main's questions. A pending request is never
+  // an approval; an approval comes from a person's explicit message and is checked against its scope before use, then
+  // marked used or revoked. One action per call, like ask.
+  const decisionScopeSchema = obj({
+    kind: str({ minLength: 1, maxLength: 80, description: "The action kind, a short stable word such as merge, back-merge, restart, deploy or release; compared case-insensitively at use" }),
+    target: str({ minLength: 1, maxLength: 200, description: "The exact target the action may touch, such as \"PR #742\", \"host\" or \"plan #693\". Use \"*\" only when the person explicitly approved every target for this action; never infer it" }),
+    into: opt(str({ minLength: 1, maxLength: 80, description: "Destination or qualifier when it matters, such as dev; the use must name the same one" })),
+  });
+  const decideTool = defineTool({
+    name: "decide",
+    description: readPrompt("tools/decide.md"),
+    parameters: obj({
+      request: opt(obj({
+        scope: decisionScopeSchema,
+        resultingAction: str({ minLength: 1, maxLength: 1000, description: "The resulting action Main will take if the person approves; recorded with the request" }),
+        questionId: opt(str({ description: "The open Main question id (m1, m2) asking this decision; links the pending request to the question record" })),
+        triggerRef: opt(str({ description: `A received message's triggerRef, ${TRIGGER_REF_SHAPE}; use instead of questionId when the request came from a Ticket Report or message` })),
+        ticketId: opt(str({ description: "A Ticket id the decision concerns, as T-11 or its bare id; use instead of questionId or triggerRef when it came from a Report" })),
+        reportSeq: opt(int({ minimum: 1, description: "With ticketId: the Report's seq that raised it" })),
+      })),
+      approve: opt(obj({
+        scope: decisionScopeSchema,
+        resultingAction: str({ minLength: 1, maxLength: 1000, description: "The resulting action the person approved" }),
+        triggerRef: str({ description: `The triggerRef of the person's message that explicitly granted this approval, ${TRIGGER_REF_SHAPE}` }),
+        quote: str({ minLength: 1, maxLength: 500, description: "The exact words from that message that grant the approval, copied verbatim; an unrelated or ambiguous message is refused" }),
+        questionId: opt(str({ description: "The Main question id (m1, m2) the message answered when this approves its pending decision" })),
+        decisionId: opt(str({ description: "The pending decision id (d1, d2) this approval resolves; its scope must match exactly" })),
+        standing: opt(bool({ description: "True only for a standing scope the person approved, such as continuous merges under one plan; otherwise one use consumes the approval" })),
+      })),
+      deny: opt(obj({
+        decisionId: str({ description: "The pending decision id (d1, d2) the person denied" }),
+        triggerRef: str({ description: `The triggerRef of the person's message that denied it, ${TRIGGER_REF_SHAPE}` }),
+        quote: str({ minLength: 1, maxLength: 500, description: "The exact words from that message that deny it, copied verbatim" }),
+      })),
+      use: opt(obj({
+        id: str({ description: "The active approval id (a1, a2) to check and consume" }),
+        scope: decisionScopeSchema,
+        resultingAction: str({ minLength: 1, maxLength: 1000, description: "The action being performed now; refused unless the approval's scope covers it exactly" }),
+      })),
+      revoke: opt(obj({
+        id: str({ description: "The active approval id (a1, a2) to revoke" }),
+        reason: str({ minLength: 1, maxLength: 500, description: "Why the scope ended or the person rescinded it" }),
+      })),
+    }),
+    replay: "safe",
+    async execute(args, api) {
+      const runtime = runtimeOf();
+      try {
+        const actions = [args.request, args.approve, args.deny, args.use, args.revoke].filter((value) => value !== undefined).length;
+        if (actions !== 1) return text("invalid_input: decide takes exactly one of request, approve, deny, use or revoke", true);
+        const key = `${api.taskId}:${api.callId}`;
+        if (args.request !== undefined) {
+          const result = await requestDecision(runtime, {
+            scope: args.request.scope,
+            resultingAction: args.request.resultingAction,
+            ...(args.request.questionId === undefined ? {} : { questionId: args.request.questionId }),
+            ...(args.request.triggerRef === undefined ? {} : { triggerRef: args.request.triggerRef }),
+            ...(args.request.ticketId === undefined ? {} : { ticketId: args.request.ticketId }),
+            ...(args.request.reportSeq === undefined ? {} : { reportSeq: args.request.reportSeq }),
+          }, key);
+          const item = result.decision;
+          const label = `${item.id} ${item.state}`;
+          const source = decisionSourceText(item.source);
+          if (result.replayed) return text(`already recorded: pending decision ${label}; nothing new was recorded`);
+          return text(
+            `recorded pending decision ${label}: scope ${decisionScopeText(item.scope)}; resulting action ${item.resultingAction}; source ${source}${item.questionId === undefined ? "" : `; question ${item.questionId}`}\nnext: a pending request is not an approval. When the person explicitly grants it, call decide approve with that message's triggerRef and quote; when they deny it, call decide deny.`,
+          );
+        }
+        if (args.approve !== undefined) {
+          const result = await approveDecision(runtime, {
+            scope: args.approve.scope,
+            resultingAction: args.approve.resultingAction,
+            triggerRef: args.approve.triggerRef,
+            quote: args.approve.quote,
+            ...(args.approve.questionId === undefined ? {} : { questionId: args.approve.questionId }),
+            ...(args.approve.decisionId === undefined ? {} : { decisionId: args.approve.decisionId }),
+            ...(args.approve.standing === undefined ? {} : { standing: args.approve.standing }),
+          }, key);
+          const item = result.approval;
+          if (result.replayed) return text(`already recorded: approval ${item.id} (${item.state}); nothing new was recorded`);
+          return text(
+            `recorded approval ${item.id} ${item.state}${item.standing === true ? " standing" : ""}: scope ${decisionScopeText(item.scope)}; resulting action ${item.resultingAction}; source ${decisionSourceText(item.source)}; quote ${JSON.stringify(item.quote)}${result.decision === undefined ? "" : `; decision ${result.decision.id} is approved`}\nnext: call decide use with this approval id, the same scope and the action you are performing before acting; unrelated work is refused.`,
+          );
+        }
+        if (args.deny !== undefined) {
+          const result = await denyDecision(runtime, { decisionId: args.deny.decisionId, triggerRef: args.deny.triggerRef, quote: args.deny.quote });
+          if (result.already) return text(`decision ${result.decision.id} is already denied; nothing changed`);
+          return text(`recorded denial of decision ${result.decision.id}; no approval was created and it covers no action`);
+        }
+        if (args.use !== undefined) {
+          const result = await useApproval(runtime, { id: args.use.id, scope: args.use.scope, resultingAction: args.use.resultingAction });
+          return result.used ? text(result.message) : text(result.message, true);
+        }
+        if (args.revoke !== undefined) {
+          const result = await revokeApproval(runtime, { id: args.revoke.id, reason: args.revoke.reason });
+          if (result.already) return text(`approval ${result.approval.id} is already revoked; nothing changed`);
+          return text(
+            `revoked approval ${result.approval.id}: ${result.approval.revokeReason}; it covers no action now${result.decision === undefined ? "" : `; decision ${result.decision.id} is revoked`}`,
+          );
+        }
+        return text("invalid_input: decide takes exactly one of request, approve, deny, use or revoke", true);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  });
+
+  // #693: the durable decision ledger as Main reads it: pending requests and active approvals by default, or all history.
+  const readDecisionsTool = defineTool({
+    name: "read_decisions",
+    description: readPrompt("tools/read_decisions.md"),
+    parameters: obj({
+      all: opt(bool({ description: "Include the full ledger history too: used and revoked approvals, and approved, denied, withdrawn or revoked decisions" })),
+    }),
+    replay: "safe",
+    async execute(args) {
+      try {
+        const runtime = runtimeOf();
+        return text(formatDecisions(await readDecisions(runtime), runtime.now(), runtime.timeZone, args.all === true));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  });
+
   const reportTool = defineTool({
     name: "report",
     description: readPrompt("tools/report.md"),
@@ -736,7 +862,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
   return {
     main: defineExtension({
       name: CORE_EXTENSION_NAMES.main,
-      tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketsTool, readHealthTool, readEntryTool, askTool, readWaitingTool, shellJobOpenTool],
+      tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketsTool, readHealthTool, readEntryTool, askTool, readWaitingTool, decideTool, readDecisionsTool, shellJobOpenTool],
       sections: toolSections("main"),
       tasks: [tasks.Ticket, tasks.Job, tasks.Opening], hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf), toolErrorHook(), relayOverflowHook()],
     }),

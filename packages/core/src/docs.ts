@@ -63,6 +63,12 @@ export type TriggerState = {
   // The person withdrew the message before Main placed it. A retry (a reconnect catching up, a duplicate call) must not
   // admit it again, so the admission reads this first.
   withdrawn?: true;
+  // #693: an automatic notice (a Watchdog's) is never a person's explicit approval, whatever its text says.
+  automatic?: true;
+  // #306/#693: Main's open questions at the moment this message was admitted: the ids it named (and so closed), the ids
+  // that were open, and whether it was ambiguous (named none while more than one was open). Approval validation reads
+  // this record, never the model's context, so an ambiguous reply cannot become an approval.
+  mainQuestions?: { answered: string[]; open: string[]; ambiguous: boolean };
 };
 
 export const TriggerDoc = defineDocFamily<TriggerState, null>({
@@ -381,7 +387,15 @@ export type QuestionState = {
 };
 
 /** A question that closed: when, and whether a person's answer or Main's own withdrawal closed it. */
-export type ClosedQuestion = { id: string; text: string; at: number; by: "answer" | "withdrawn" };
+export type ClosedQuestion = {
+  id: string;
+  text: string;
+  at: number;
+  by: "answer" | "withdrawn";
+  // The message that answered it by id (`receive`), when one did: approval validation proves the source answered this
+  // question instead of trusting Main's memory. Absent on a withdrawal and on an answer recorded through `ask answered`.
+  byTriggerRef?: string;
+};
 
 export type AttentionState = { open: QuestionState[]; closed: ClosedQuestion[] };
 
@@ -409,6 +423,83 @@ export const MainQuestionsDoc = defineDoc<MainQuestionsState>({
   version: 1,
   scope: "session",
   initial: () => ({ seq: 0, open: [], closed: [] }),
+  checkpointWhen: () => false,
+});
+
+/** Where a pending decision or approval came from: a Main question, a person's message, a Ticket Report, or Main itself. */
+export type DecisionSourceState =
+  | { kind: "question"; questionId: string }
+  | { kind: "message"; triggerRef: string; threadKey?: string }
+  | { kind: "ticket"; ticketId: string; reportSeq?: number }
+  | { kind: "main" };
+
+/**
+ * What a decision or approval covers, as compared at use: the action kind and exact target (or `*` when the person
+ * approved every target of this action), with an optional destination/qualifier that must also match.
+ */
+export type DecisionScopeState = { kind: string; target: string; into?: string };
+
+/**
+ * One pending request in the decision ledger (#693). It is a request, never an approval: `pending` waits on a person,
+ * `answered` means its linked question closed (Main still has to record the explicit approval or denial), `approved`,
+ * `denied`, `withdrawn` and `revoked` are terminal. The source, scope, resulting action and every transition stay durable.
+ */
+export type PendingDecisionRecord = {
+  id: string;
+  source: DecisionSourceState;
+  scope: DecisionScopeState;
+  resultingAction: string;
+  state: "pending" | "answered" | "approved" | "denied" | "withdrawn" | "revoked";
+  questionId?: string;
+  askedAt: number;
+  updatedAt: number;
+  answeredAt?: number;
+  answeredBy?: string;
+  closedAt?: number;
+  approvalId?: string;
+  reason?: string;
+};
+
+/** One explicit, scoped approval (#693): `active` covers its scope until used or revoked. */
+export type ApprovalRecord = {
+  id: string;
+  source: DecisionSourceState;
+  scope: DecisionScopeState;
+  resultingAction: string;
+  state: "active" | "used" | "revoked";
+  quote: string;
+  grantedAt: number;
+  updatedAt: number;
+  questionId?: string;
+  decisionId?: string;
+  standing?: true;
+  usedAt?: number;
+  usedFor?: string;
+  uses?: { at: number; scope: DecisionScopeState; resultingAction: string }[];
+  revokedAt?: number;
+  revokeReason?: string;
+};
+
+/** Main's durable decision ledger (#693): pending requests and explicit approvals in one session document. */
+export type DecisionsState = {
+  seq: number;
+  approvalSeq: number;
+  decisions: PendingDecisionRecord[];
+  approvals: ApprovalRecord[];
+  // Tool calls that already recorded a request or approval, by `<taskId>:<callId>`, with the id each made: a replay
+  // changes nothing and appends no second entry.
+  done?: Record<string, string>;
+};
+
+/** The document kind of Main's durable decision ledger (#693). */
+export const DECISIONS_DOC_KIND = "pivot.decisions";
+
+/** Main's decision ledger (#693), session scope so a compaction, `/clear` or restart never removes it. */
+export const DecisionsDoc = defineDoc<DecisionsState>({
+  kind: DECISIONS_DOC_KIND,
+  version: 1,
+  scope: "session",
+  initial: () => ({ seq: 0, approvalSeq: 0, decisions: [], approvals: [] }),
   checkpointWhen: () => false,
 });
 
