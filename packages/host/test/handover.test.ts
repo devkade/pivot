@@ -56,11 +56,7 @@ test("a diagnostic journal append failure leaves the stage record standing and i
   for (const dir of ["packages", "packages/console/dist", "extensions", "extensions/sync/src", "node_modules/.pnpm"]) await mkdir(join(repo, dir), { recursive: true });
   for (const file of ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "node_modules/.pnpm/lock.yaml", "packages/console/dist/app.js", "extensions/sync/src/index.ts"]) await writeFile(join(repo, file), "{}");
   const reported: string[] = [];
-  // The journal's own error surface is what the fix adds; the signature below is that call shape.
-  const withJournalReport = handoverFiles as unknown as (
-    repo: string, parent: string, version: string, port: number | undefined, checkout: string, onJournalError: (line: string) => void,
-  ) => ReturnType<typeof handoverFiles>;
-  const files = await withJournalReport(repo, parent, "base", undefined, repo, (line) => reported.push(line));
+  const files = await handoverFiles(repo, parent, "base", undefined, repo, (line) => reported.push(line));
   // Something unusable stands where the journal file goes, so every append fails while the stage record still writes.
   await mkdir(join(parent, "handover-journal.jsonl"));
   const gate = { target: "next", ok: true, output: "" };

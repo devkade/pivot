@@ -521,7 +521,7 @@ else {
       // Every activation still runs both checks against the selected tree.
       if (liveRoot === REPO) warming = checkTypes(REPO);
       warmHost();
-      files = await handoverFiles(liveRoot, await stageRoot(UPDATE_HOLD_PATH), (await gitIn(liveRoot)("rev-parse", "HEAD")).trim(), proxy?.port, REPO);
+      files = await handoverFiles(liveRoot, await stageRoot(UPDATE_HOLD_PATH), (await gitIn(liveRoot)("rev-parse", "HEAD")).trim(), proxy?.port, REPO, (line) => console.error(stamp(line)));
     } catch (error) {
       console.error(stamp(`pivot-supervisor: handover disabled, cannot preserve the running tree: ${String(error)}`));
     }
