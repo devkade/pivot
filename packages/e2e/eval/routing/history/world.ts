@@ -31,6 +31,14 @@ export interface Output {
 
 export interface CaseObservation {
   readonly outputs: readonly Output[];
+  /** The Ticket the message was about, in this world's ids. */
+  readonly ticketId: string;
+  /** What the core did with the message: the Tickets it started and the ones it delivered to, refusals excluded. */
+  readonly delivery: readonly string[];
+  readonly started: readonly string[];
+  /** The Ticket's state after the turn, so a resume can be told from a refusal. */
+  readonly stage: string | undefined;
+  readonly assignments: number;
 }
 
 export type MainDriver = FauxResponseFactory;
@@ -90,10 +98,21 @@ export async function runCase(c: HistoryCase, driver: MainDriver): Promise<CaseO
     );
     await withTimeout(pivot.probe.mainIdle(), "Main to finish the world's relays", 120_000);
     listening = true;
-    await pivot.messenger.emit({ text: messageOf(c), inThread: created.startThread as never });
+    const person = await pivot.messenger.emit({ text: messageOf(c), inThread: created.startThread as never });
     gate.resolve();
     await withTimeout(pivot.probe.mainIdle(), "Main to answer the person", 300_000);
-    return { outputs };
+    // The disposition is the core's own record of what the turn did: a delivery it refused is not in it, which is why
+    // the evaluation scores this rather than the tool call the model attempted.
+    const disposition = await pivot.core.read({ kind: "disposition", source: SOURCE, triggerId: person.triggerId });
+    const view = await pivot.core.read({ kind: "ticket", ticketId: created.ticketId });
+    return {
+      outputs,
+      ticketId: created.ticketId,
+      delivery: disposition?.kind === "main-session" ? [...disposition.delivered] : [],
+      started: disposition?.kind === "main-session" ? [...disposition.started] : [],
+      stage: view?.stage,
+      assignments: view?.assignments ?? 0,
+    };
   } finally {
     await pivot.stop();
   }

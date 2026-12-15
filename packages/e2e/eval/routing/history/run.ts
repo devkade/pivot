@@ -15,16 +15,20 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { MAIN_PROMPT } from "@pivot/core/testing";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { call, MAIN_PROMPT, parseTrigger, say } from "@pivot/core/testing";
 import { CASES, CASES_VERSION, type CaseCategory, type CaseExpected, type HistoryCase } from "./cases.ts";
-import { runCase, type MainDriver } from "./world.ts";
+import { runCase, type CaseObservation, type MainDriver } from "./world.ts";
 
 interface CaseResult {
   readonly id: string;
   readonly category: CaseCategory;
   readonly expected: CaseExpected;
+  /** The tool call Main attempted, for the confusion matrix. */
   readonly observed: string;
+  /** What the core recorded: whether it accepted that delivery or made that Ticket. */
   readonly accepted: boolean;
+  readonly state: { readonly delivery: readonly string[]; readonly started: readonly string[]; readonly stage: string | undefined; readonly assignments: number };
   readonly scored: boolean;
   readonly calls: readonly { readonly name: string; readonly args: string }[];
   readonly text: string;
@@ -67,11 +71,17 @@ export function decisionOf(outputs: readonly { readonly calls: readonly { readon
   return { action: text.trim() === "" ? "silent" : "text", calls, text };
 }
 
-/** Whether the answer is the one the rule asks for. One Ticket exists in each world, so a delivery is that Ticket's. */
-export function accepts(c: HistoryCase, action: string): boolean {
-  if (c.expected === "deliver") return action === "deliver";
-  if (c.expected === "create") return action === "create";
-  if (c.expected === "reply") return action === "reply" || action === "silent" || action === "text";
+/**
+ * Whether the turn did what the rule asks for, read from the core's own disposition rather than from the tool call the
+ * model attempted: a delivery the core refused, or a create that never made a Ticket, is not an answer. One Ticket
+ * exists in each world, so a delivery that the core accepted is that Ticket's, and a resumed period is checked by the
+ * Ticket's assignment count.
+ */
+export function acceptedBy(c: HistoryCase, observed: CaseObservation): boolean {
+  const deliveredToItsOwn = observed.delivery.includes(observed.ticketId) && observed.started.length === 0;
+  if (c.expected === "deliver") return deliveredToItsOwn && observed.assignments >= 2;
+  if (c.expected === "create") return observed.started.length > 0 && observed.delivery.length === 0;
+  if (c.expected === "reply") return observed.started.length === 0 && observed.delivery.length === 0;
   return false;
 }
 
@@ -88,6 +98,35 @@ export function withPrompt(context: { messages: readonly unknown[] }, measured: 
 }
 
 const pct = (k: number, n: number): string => (n === 0 ? "-" : `${Math.round((100 * k) / n)}%`);
+
+/** A scripted Main that answers each turn from the trigger it was given, for the scorer's own controls. */
+const scripted = (answer: (trigger: { readonly ref: string; readonly thread: string }) => AssistantMessage): MainDriver => (context) => {
+  const last = [...context.messages].reverse().find((message) => message.role === "user");
+  const trigger = parseTrigger(typeof last?.content === "string" ? last.content : "") ?? { ref: "", thread: "" };
+  return answer(trigger);
+};
+
+/**
+ * The scorer's own control, before any model call: a delivery the core refuses must not score, and a delivery, a create
+ * and a plain answer that the core does accept must. Without this, "counts a rejected delivery as a correct reopen" is
+ * a claim about the scorer that only a rejected delivery can disprove.
+ */
+export async function selfCheck(): Promise<string[]> {
+  const problems: string[] = [];
+  const deliverCase = CASES.find((c) => c.expected === "deliver")!;
+  const createCase = CASES.find((c) => c.expected === "create")!;
+  const replyCase = CASES.find((c) => c.expected === "reply")!;
+  const rejected = await runCase(deliverCase, scripted((trigger) => call("deliver", { triggerRef: trigger.ref, ticketId: "T-99" })));
+  if (acceptedBy(deliverCase, rejected)) problems.push("a delivery the core refused scored as accepted");
+  if (rejected.delivery.length > 0) problems.push("the refused delivery reached the core anyway");
+  const delivered = await runCase(deliverCase, scripted((trigger) => call("deliver", { triggerRef: trigger.ref, ticketId: "T-1" })));
+  if (!acceptedBy(deliverCase, delivered)) problems.push(`an accepted delivery did not score (delivery ${JSON.stringify(delivered.delivery)}, assignments ${delivered.assignments}, stage ${delivered.stage})`);
+  const created = await runCase(createCase, scripted((trigger) => call("create_ticket", { triggerRef: trigger.ref, brief: "a new piece of work beside the finished one", title: "New work" })));
+  if (!acceptedBy(createCase, created)) problems.push(`an accepted create did not score (started ${JSON.stringify(created.started)})`);
+  const answered = await runCase(replyCase, scripted(() => say("that work is the console shortcut fix")));
+  if (!acceptedBy(replyCase, answered)) problems.push(`a plain answer did not score (started ${JSON.stringify(answered.started)}, delivery ${JSON.stringify(answered.delivery)})`);
+  return problems;
+}
 
 function summarize(results: readonly CaseResult[]): RunReport["byCategory"] {
   const out: Record<string, { correct: number; scored: number }> = {};
@@ -180,6 +219,7 @@ async function main(): Promise<number> {
     allowPositionals: true,
     options: {
       yes: { type: "boolean", default: false },
+      "self-check": { type: "boolean", default: false },
       compare: { type: "boolean", default: false },
       n: { type: "string", default: "3" },
       case: { type: "string" },
@@ -195,8 +235,14 @@ async function main(): Promise<number> {
     }
     return compare(positionals[0]!, positionals[1]!);
   }
+  if (values["self-check"]) {
+    const problems = await selfCheck();
+    console.log(`self-check: ${problems.length === 0 ? "passed" : "FAILED"}`);
+    for (const problem of problems) console.log(`  ${problem}`);
+    return problems.length === 0 ? 0 : 1;
+  }
   if (!values.yes) {
-    console.error("This evaluation runs the real Main model on real messages and spends tokens: pass --yes, or --compare.");
+    console.error("This evaluation runs the real Main model on real messages and spends tokens: pass --yes, --self-check, or --compare.");
     return 2;
   }
   const n = Number(values.n);
@@ -229,6 +275,11 @@ async function main(): Promise<number> {
       { ...options, ...(request?.signal ? { signal: request.signal } : {}) },
     );
 
+  const problems = await selfCheck();
+  console.log(`self-check: ${problems.length === 0 ? "passed" : "FAILED"}`);
+  for (const problem of problems) console.log(`  ${problem}`);
+  if (problems.length > 0) return 1;
+
   const results: CaseResult[] = [];
   for (const c of cases) {
     console.log(`case ${c.id} ${c.category} (${results.length}/${cases.length * n} runs done)`);
@@ -240,7 +291,8 @@ async function main(): Promise<number> {
         category: c.category,
         expected: c.expected,
         observed: decision.action,
-        accepted: accepts(c, decision.action),
+        accepted: acceptedBy(c, observed),
+        state: { delivery: observed.delivery, started: observed.started, stage: observed.stage, assignments: observed.assignments },
         scored: c.expected !== "ambiguous",
         calls: decision.calls,
         text: decision.text,
