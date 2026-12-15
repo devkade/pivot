@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -178,4 +178,100 @@ test("with several remotes and none named origin, prepare asks for a base instea
   git(local, "remote", "remove", "origin");
   const made = await gitWorkspaces({ agentDir }).prepare({ root: local, branch: "pivot/x-10", base: null, workDir: join(workDir, "t") }, SIGNAL);
   assert.equal(made.base, "HEAD", "a repository with no remote has nothing newer than its own HEAD");
+});
+
+// #694: a `git` earlier on PATH that logs the commands it runs, so a test can see what was not run again.
+function countingGit() {
+  const bin = join(dir, `bin${counter++}`);
+  const log = join(bin, "git.log");
+  mkdirSync(bin, { recursive: true });
+  const real = execFileSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  writeFileSync(join(bin, "git"), `#!/bin/sh\nprintf '%s\\n' "$*" >> ${JSON.stringify(log)}\nexec ${JSON.stringify(real)} "$@"\n`, { mode: 0o755 });
+  const before = process.env.PATH;
+  process.env.PATH = `${bin}:${before}`;
+  return {
+    commands: () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter((line) => line !== "") : []),
+    done: () => {
+      process.env.PATH = before;
+    },
+  };
+}
+
+// #694: what one branch changes against its base, and its worktree's uncommitted work, cached per head commit.
+test("changedFiles reads a branch's committed paths against its base and its worktree's uncommitted ones, diffing once per head", async () => {
+  const { shared, agentDir, workDir } = world();
+  const workspaces = gitWorkspaces({ agentDir });
+  const made = await workspaces.prepare({ root: shared, branch: "pivot/f-1", base: "origin/dev", workDir }, SIGNAL);
+  const counting = countingGit();
+  // The committed diff against the merge base; the worktree's own `diff HEAD` is the uncommitted read, which runs every time.
+  const diffs = () => counting.commands().filter((command) => command.includes("diff --name-only") && !command.endsWith("HEAD")).length;
+  try {
+    const empty = await workspaces.changedFiles!({ root: shared, branch: "pivot/f-1", base: "origin/dev", worktree: made.cwd });
+    assert.deepEqual(empty, { head: git(made.cwd, "rev-parse", "HEAD"), committed: [], uncommitted: [] }, "a fresh branch changes nothing");
+    assert.equal(diffs(), 0, "nothing to diff: the merge base is the head");
+
+    writeFileSync(join(made.cwd, "committed.txt"), "the branch's work\n");
+    git(made.cwd, "add", "-A");
+    git(made.cwd, "commit", "-qm", "the branch's change");
+    const head = git(made.cwd, "rev-parse", "HEAD");
+    const first = await workspaces.changedFiles!({ root: shared, branch: "pivot/f-1", base: "origin/dev", worktree: made.cwd });
+    assert.deepEqual(first, { head, committed: ["committed.txt"], uncommitted: [] });
+    assert.equal(diffs(), 1);
+    const again = await workspaces.changedFiles!({ root: shared, branch: "pivot/f-1", base: "origin/dev", worktree: made.cwd });
+    assert.deepEqual(again, first, "an unchanged branch reads the same");
+    assert.equal(diffs(), 1, "the head has not moved, so the branch is not diffed again");
+
+    writeFileSync(join(made.cwd, "working.txt"), "not committed yet\n");
+    const working = await workspaces.changedFiles!({ root: shared, branch: "pivot/f-1", base: "origin/dev", worktree: made.cwd });
+    assert.deepEqual(working?.uncommitted, ["working.txt"], "the worktree's own change is read every time");
+    assert.deepEqual(working?.committed, ["committed.txt"]);
+
+    git(made.cwd, "add", "-A");
+    git(made.cwd, "commit", "-qm", "committed too");
+    const moved = await workspaces.changedFiles!({ root: shared, branch: "pivot/f-1", base: "origin/dev", worktree: made.cwd });
+    assert.deepEqual(moved?.committed, ["committed.txt", "working.txt"], "a new head commit is diffed again");
+    assert.notEqual(moved?.head, head);
+    assert.equal(diffs(), 2);
+
+    assert.deepEqual((await workspaces.changedFiles!({ root: shared, branch: "pivot/f-1", base: "origin/dev" }))?.uncommitted, [], "no worktree, no uncommitted paths");
+    assert.equal(await workspaces.changedFiles!({ root: shared, branch: "pivot/no-such-branch", base: null }), null, "a branch with no commit yet has no files");
+    const elsewhere = join(workDir, "elsewhere");
+    mkdirSync(elsewhere, { recursive: true });
+    assert.deepEqual((await workspaces.changedFiles!({ root: shared, branch: "pivot/f-1", base: "origin/dev", worktree: elsewhere }))?.uncommitted, [], "a directory that is not this repository's worktree adds nothing");
+  } finally {
+    counting.done();
+  }
+});
+
+// The base of a branch that named none is the remote's default branch, as the clone records it.
+test("changedFiles measures a branch from the remote's default branch when it named no base", async () => {
+  const { shared, agentDir, workDir } = world();
+  git(shared, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/dev");
+  const made = await gitWorkspaces({ agentDir }).prepare({ root: shared, branch: "pivot/f-2", base: null, workDir }, SIGNAL);
+  writeFileSync(join(made.cwd, "only-mine.txt"), "mine\n");
+  const workspaces = gitWorkspaces({ agentDir });
+  const read = await workspaces.changedFiles!({ root: shared, branch: "pivot/f-2", base: null, worktree: made.cwd });
+  assert.deepEqual(read?.committed, [], "the branch starts at origin/dev, so its base's own commits are nobody's change");
+  assert.deepEqual(read?.uncommitted, ["only-mine.txt"]);
+});
+
+// #694: the open pull requests of the repository, read once a minute because `gh` is a network call.
+test("openPulls reads the repository's open pull requests from gh, caches them, and answers none when gh fails", async () => {
+  const { shared, agentDir } = world();
+  const calls: string[][] = [];
+  const answer = { ok: true, output: JSON.stringify([{ number: 728, headRefName: "pivot/emphasis", files: [{ path: "extensions/emphasis/src/index.ts" }, { path: "CHANGELOG.md" }] }, { number: 730, headRefName: "pivot/other", files: ["docs/environments.md"] }]) };
+  const workspaces = gitWorkspaces({ agentDir, gh: async (args) => { calls.push([...args]); return answer; } });
+  const first = await workspaces.openPulls!({ root: shared });
+  assert.deepEqual(first, [
+    { number: 728, branch: "pivot/emphasis", files: ["extensions/emphasis/src/index.ts", "CHANGELOG.md"] },
+    { number: 730, branch: "pivot/other", files: ["docs/environments.md"] },
+  ]);
+  assert.deepEqual(calls[0], ["pr", "list", "--state", "open", "--limit", "100", "--json", "number,headRefName,files"]);
+  assert.deepEqual(await workspaces.openPulls!({ root: shared }), first);
+  assert.equal(calls.length, 1, "the list is cached: gh is not asked again within the minute");
+  // A repository gh cannot read, or an answer that is not the list: no pull requests, never an error.
+  const failing = gitWorkspaces({ agentDir, gh: async () => ({ ok: false, output: "gh: not logged in" }) });
+  assert.deepEqual(await failing.openPulls!({ root: shared }), []);
+  const garbled = gitWorkspaces({ agentDir, gh: async () => ({ ok: true, output: "not json" }) });
+  assert.deepEqual(await garbled.openPulls!({ root: shared }), []);
 });

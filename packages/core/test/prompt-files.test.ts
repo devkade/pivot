@@ -73,7 +73,10 @@ const PINNED = {
   // command output. It is the one place the instruction is written: the per-Ticket line is only the language's name
   // (messages.ts `reportLanguageLine`). executor.md grows from 1,375 to 1,524 characters (+24 words) and the composed
   // prompt reaches 2,873 characters; the lines around it are left byte for byte.
-  executor: "bdcc34fb739e64fbe8671e1d514468b459994ae292ee8feadf6b58ff8dd01a70",
+  // #694: one appended line: before a merge, call `check_overlap` and name any file another open Ticket or pull
+  // request changes too; a shared file is a warning, not a conflict. Every earlier line is byte for byte; executor.md
+  // grows from 1,524 to 1,792 characters (+268) and the composed prompt reaches 3,139 characters.
+  executor: "3fc7e3623b092fcbaaed863bdafcb73ac70b941e04f068349012c91e4a3b25f6",
   selfCheck: "08cb41e2ab9a956543be23fe3eb01d60341ae51f66d880ff6f195a0229dd1e25",
   nudge: "73992fbfbbcf43aced7bfb627329d2f11f5af727f96500ac637bee4b83f3f9fc",
   // The continue a run the Host cut off (turn_limit, model_error) gets; written with the turn-cap fix (ticket 4d1a98966bb7e16e).
@@ -101,7 +104,9 @@ const TOOL_PINS: Record<string, string> = {
   // `compaction-long-run.test.ts` LR2's first compaction one filler earlier, which is why its kept window is smaller now.
   // #692: one appended paragraph: a schedule's fire starts Tickets only when its brief names work and its card says that
   // schedule may start them, and no fire approves a merge, deploy or publish.
-  create_ticket: "6a6fa690166862dfc17601f72e68e20d1b5a3c39b4041a4b5a06cc7c6378e6ae",
+  // #694: one appended paragraph: a `warning:` line on the result when the brief names a file another open Ticket or
+  // pull request is already changing, listing those files and the work that changes them; a warning, never a block.
+  create_ticket: "b01d4774754a83893d166330732b0c67b7c93415ca78511dd065c08f22661ed5",
   // The optional context and pointsAt: when a message points back at something, Main adds its reading beside it.
   // The reopen sentence is kept as it was and the narrowing rule follows it: a rejoin continues or corrects that
   // Ticket's deliverable, and new work on its topic is a new Ticket. The description measures 1,071 characters.
@@ -149,6 +154,8 @@ const TOOL_PINS: Record<string, string> = {
   // 28 (#703): name the body block keys and the required state and text in the prompt itself, and say an ignored
   // identical Report was already accepted, so the model does not spend a call relearning the shape.
   report: "d856c4fca2a0910f4924f072b45e6c5130053d398bcf214513b337a93a464738",
+  // #694: the Executor's own branch against the other open work, called just before a merge.
+  check_overlap: "3992b4c99435f952b6e377dd0fdaf5c57806add45fe36fef0a2c2374e715fe01",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.

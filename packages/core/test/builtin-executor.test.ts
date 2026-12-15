@@ -21,6 +21,9 @@ const PROMPT =
   "Read, create and change files with the read, write and edit tools, wherever the file is, inside or outside the Ticket directory. Use bash for commands (git, builds, tests, searches), not to print or rewrite a file with cat, sed, printf or a heredoc.\n" +
   "When a brief asks for a plan instead of the work, report the plan as one table and write no code: step, branch, scope (files or areas), depends on, done when.\n" +
   "Questions, blockers and the final checked result still use report.\n" +
+  // #694: one appended line: before a merge, call `check_overlap` and name any file another open Ticket or pull request
+  // changes too.
+  "Before you merge a pull request or a branch, call `check_overlap`: it names the files this Ticket changes that another open Ticket or open pull request changes too. A shared file is a warning, not a conflict; read the other change first and name the overlap in your Report.\n" +
   "\n" +
   "You are working on one Ticket. When you believe the work is done, run your own checks first: run the commands,\n" +
   "read the files, or run the tests that show the result is right.\n" +

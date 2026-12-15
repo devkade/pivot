@@ -13,3 +13,5 @@ When the work is in a git repository, pass `workspace.path`: the repository's ab
 `doneWhen` is one shell command that must pass before the ticket's ready report counts. Set it only when the person's own words name such a check, and never invent one.
 
 A schedule's fire is the person's standing instruction: when the brief it carries names work that starts Tickets and the card says that schedule may start them, call create_ticket with the fire's triggerRef. A fire that may not start Tickets starts none, and no fire approves a merge, a deploy or a publish.
+
+When the brief names files that another open Ticket or pull request is already changing, the result carries a `warning:` line naming those files and the work that changes them. A shared file is a warning, not a conflict, and it never blocks the Ticket.

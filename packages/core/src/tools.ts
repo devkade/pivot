@@ -37,7 +37,8 @@ import { REPORT_BODY_SHAPES, REPORT_PARTS_SHAPES, reportBodySchema, reportPartsS
 import { bodyShapeHint, checkReportBody, checkReportParts, schemaPath } from "./report-surface.ts";
 import { toolSections } from "./tool-sections.ts";
 import { checkObservation, COMPLETION_SHAPE, completionSchema, workSchema } from "./completion.ts";
-import { findTicketIn, inputOf } from "./ticket-lookup.ts";
+import { findTicketIn, findTicketRead, inputOf } from "./ticket-lookup.ts";
+import { briefOverlap, overlapCheck } from "./file-overlap.ts";
 import { cardThreadsOf, type ReportRelay, wrongThread } from "./reply-threads.ts";
 
 async function requiresReport(runtime: Runtime, ticketId: string): Promise<boolean> {
@@ -198,6 +199,21 @@ async function ticketOpeningResult(runtime: Runtime, result: CreateTicketResult,
   return createdText(view?.displayId ?? result.ticketId, result.created, result.startThread, view?.title ?? title, hasChannel, result.opening);
 }
 
+// #694: the warning line on a create_ticket result whose brief names a file another open Ticket or pull request is
+// already changing. It is a warning beside the created Ticket, never a refusal, and a repository the host cannot read
+// (or a Ticket with no workspace) warns about nothing: the Ticket is created either way.
+async function briefWarning(runtime: Runtime, ticketId: string, brief: string): Promise<string> {
+  try {
+    const record = await findTicketRead(runtime.harness, ticketId);
+    const workspace = record === undefined ? undefined : inputOf(record).workspace;
+    if (workspace === undefined) return "";
+    const line = await briefOverlap(runtime, { ticketId, branch: workspace.branch, root: workspace.root, brief });
+    return line === "" ? "" : `\n${line}`;
+  } catch {
+    return "";
+  }
+}
+
 export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType<typeof createTicketTasks> & { readonly Job: JobTask }) {
   const createTicketTool = defineTool({
     name: "create_ticket",
@@ -248,7 +264,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           ...(args.doneWhen === undefined ? {} : { doneWhen: args.doneWhen }),
           ...(args.workspace === undefined ? {} : { workspace: args.workspace }),
         });
-        return text(await ticketOpeningResult(runtime, result, shortTitle(args.title, args.brief)));
+        return text(`${await ticketOpeningResult(runtime, result, shortTitle(args.title, args.brief))}${await briefWarning(runtime, result.ticketId, args.brief)}`);
       } catch (error) {
         return triggerFailure(error, args.triggerRef);
       }
@@ -596,6 +612,25 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     },
   });
 
+  // #694: the fresh overlap check an Executor asks for just before it merges its branch: the files this Ticket changes
+  // that another open Ticket or open pull request changes too. It warns and reports, and it never refuses a merge.
+  const checkOverlapTool = defineTool({
+    name: "check_overlap",
+    description: readPrompt("tools/check_overlap.md"),
+    parameters: obj({}),
+    replay: "safe",
+    async execute(_args, api) {
+      const runtime = runtimeOf();
+      const ticketId = await runtime.ticketOfConversation(api.conversationId);
+      if (ticketId === undefined) return text("invalid_input: this conversation is not the Executor Session of a ticket", true);
+      try {
+        return text(await overlapCheck(runtime, ticketId));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  });
+
   const shellJobOpenTool = defineTool({
     name: SHELL_JOB_OPEN,
     description: "Records a shell command that is already running as a background job owned by Main, or by the Ticket of the calling Executor.",
@@ -639,7 +674,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       tasks: [tasks.Ticket, tasks.Job, tasks.Opening], hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf), toolErrorHook(), relayOverflowHook()],
     }),
     // Progress and outcome/question Reports share the Report relay.
-    executor: defineExtension({ name: CORE_EXTENSION_NAMES.executor, tools: [reportTool, progressTool, shellJobOpenTool], tasks: [EndExecutorRound],
+    executor: defineExtension({ name: CORE_EXTENSION_NAMES.executor, tools: [reportTool, progressTool, checkOverlapTool, shellJobOpenTool], tasks: [EndExecutorRound],
       hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf), toolErrorHook(), relayOverflowHook(), endExecutorRound(runtimeOf)] }),
   };
 }

@@ -15,7 +15,7 @@ import { execFile } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { loadProjectContextFiles } from "@earendil-works/pi-coding-agent";
-import type { TicketWorkspace, Workspaces } from "@pivot/core";
+import type { ChangedFiles, PullFiles, TicketWorkspace, Workspaces } from "@pivot/core";
 import { PROMPT_FILE_CAP, projectLayer, renderLayers } from "./prompts.ts";
 
 class GitError extends Error {}
@@ -159,7 +159,124 @@ async function prepareWorktree(input: TicketWorkspace & { readonly workDir: stri
   return { cwd, base, context: contextOf(cwd, agentDir) };
 }
 
-export function gitWorkspaces(options: { readonly agentDir: string }): Workspaces {
+// #694 (file-overlap.ts): what a branch changes, and what the repository's open pull requests change. The host runs
+// these at the boundary the same way it runs git for a workspace; a branch with no commit yet, or a repository `gh`
+// cannot read, answers an empty answer rather than an error, because the overlap is a warning and never a gate.
+
+/** One command's answer, as the pull request read takes it; a test passes its own instead of reaching `gh`. */
+export type GhCommand = (args: readonly string[], cwd: string) => Promise<{ readonly ok: boolean; readonly output: string }>;
+
+const gh: GhCommand = (args, cwd) =>
+  new Promise((resolve) => {
+    execFile("gh", args, { cwd, env: { ...gitEnv(), GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1" }, maxBuffer: 4 * 1024 * 1024 }, (error, stdout) => {
+      resolve({ ok: error === null, output: stdout });
+    });
+  });
+
+const PULLS_ARGS = ["pr", "list", "--state", "open", "--limit", "100", "--json", "number,headRefName,files"] as const;
+const PULLS_EVERY_MS = 60_000;
+const DIFF_CACHE_MAX = 200;
+
+// `-z` output: NUL ends each path, so a path with a newline is one path.
+function pathsOf(output: string): string[] {
+  return output.split("\0").filter((path) => path !== "");
+}
+
+// The pull requests `gh pr list --json` printed. A field the answer does not carry, or an answer that is not JSON, reads
+// as no pull requests: a warning that cannot be computed never fails the call that asked for it.
+function pullsOf(output: string): PullFiles[] {
+  let value: unknown;
+  try {
+    value = JSON.parse(output);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(value)) return [];
+  const pulls: PullFiles[] = [];
+  for (const item of value) {
+    if (item === null || typeof item !== "object") continue;
+    const { number, headRefName, files } = item as Record<string, unknown>;
+    if (typeof number !== "number" || typeof headRefName !== "string" || !Array.isArray(files)) continue;
+    const paths = files.flatMap((file) => {
+      if (typeof file === "string") return [file];
+      const path = file !== null && typeof file === "object" ? (file as { path?: unknown }).path : undefined;
+      return typeof path === "string" ? [path] : [];
+    });
+    pulls.push({ number, branch: headRefName, files: paths });
+  }
+  return pulls;
+}
+
+// The ref a branch with no named base is measured from: the remote's default branch as the clone records it
+// (`refs/remotes/<remote>/HEAD`, origin first), read once per repository. Only a ref the remote itself answered is not
+// known here: a fetch asks the network, and the overlap warning is not worth a network round trip on every check.
+async function defaultRef(root: string, cache: Map<string, string | undefined>, signal?: AbortSignal): Promise<string | undefined> {
+  if (cache.has(root)) return cache.get(root);
+  const remotes = (await git(root, ["remote"], signal).catch(() => "")).split("\n").filter((name) => name !== "");
+  const ordered = remotes.includes("origin") ? ["origin", ...remotes.filter((name) => name !== "origin")] : remotes;
+  let found: string | undefined;
+  for (const remote of ordered) {
+    const ref = await git(root, ["symbolic-ref", "-q", `refs/remotes/${remote}/HEAD`], signal).catch(() => "");
+    if (ref !== "") {
+      found = ref.replace(/^refs\/remotes\//, "");
+      break;
+    }
+  }
+  cache.set(root, found);
+  return found;
+}
+
+const real = (path: string): string => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return "";
+  }
+};
+
+// The paths a Ticket's worktree changes without committing them. Empty when the directory is not a worktree of this
+// repository (a Ticket whose worktree could not be made works in its own directory) or git cannot read it.
+async function uncommittedIn(root: string, worktree: string, signal?: AbortSignal): Promise<readonly string[]> {
+  if (!existsSync(worktree)) return [];
+  const cwd = real(worktree);
+  const [common, rootCommon] = await Promise.all([
+    git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"], signal).catch(() => ""),
+    git(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"], signal).catch(() => ""),
+  ]);
+  if (common === "" || real(common) !== real(rootCommon)) return [];
+  const [changed, untracked] = await Promise.all([
+    git(cwd, ["diff", "--name-only", "-z", "--no-renames", "HEAD"], signal).catch(() => ""),
+    git(cwd, ["ls-files", "--others", "--exclude-standard", "-z"], signal).catch(() => ""),
+  ]);
+  return [...new Set([...pathsOf(changed), ...pathsOf(untracked)])].sort();
+}
+
+// What one branch changes against its base: its head commit, the paths its commits change since the merge base (both
+// sides of a rename, `--no-renames`, so a path that moved away still counts), and its worktree's uncommitted ones. The
+// committed paths are cached per (repository, merge base, head commit): an unchanged branch is diffed once, however many
+// checks run while other Tickets work.
+async function changedFilesIn(
+  input: TicketWorkspace & { readonly worktree?: string },
+  cache: { readonly diffs: Map<string, readonly string[]>; readonly defaults: Map<string, string | undefined> },
+  signal?: AbortSignal,
+): Promise<ChangedFiles | null> {
+  const head = await git(input.root, ["rev-parse", "--verify", "--quiet", `${input.branch}^{commit}`], signal).catch(() => "");
+  if (head === "") return null;
+  const base = input.base ?? (await defaultRef(input.root, cache.defaults, signal)) ?? "HEAD";
+  const mergeBase = await git(input.root, ["merge-base", base, head], signal).catch(() => "");
+  const key = `${input.root}\0${mergeBase}\0${head}`;
+  let committed = cache.diffs.get(key);
+  if (committed === undefined) {
+    // A branch that has not committed past its own merge base changes nothing: no diff to run at all.
+    committed = mergeBase === "" || mergeBase === head ? [] : pathsOf(await git(input.root, ["diff", "--name-only", "-z", "--no-renames", mergeBase, head], signal).catch(() => ""));
+    if (cache.diffs.size >= DIFF_CACHE_MAX) cache.diffs.clear();
+    cache.diffs.set(key, committed);
+  }
+  const uncommitted = input.worktree === undefined ? [] : await uncommittedIn(input.root, input.worktree, signal);
+  return { head, committed, uncommitted };
+}
+
+export function gitWorkspaces(options: { readonly agentDir: string; readonly gh?: GhCommand }): Workspaces {
   // One git operation per repository at a time: two Tickets starting together would otherwise race for the same ref and
   // index locks in the shared `.git`.
   const queues = new Map<string, Promise<unknown>>();
@@ -171,6 +288,30 @@ export function gitWorkspaces(options: { readonly agentDir: string }): Workspace
       if (queues.get(root) === tail) queues.delete(root);
     });
     return run;
+  };
+  // #694: the file-overlap reads, cached so a check costs no scan it has already done: a branch's committed paths are
+  // held per (repository, merge base, head commit), the remote's default branch once per repository, and the pull
+  // request list for a minute, since `gh` is a network call.
+  const diffs = new Map<string, readonly string[]>();
+  const defaults = new Map<string, string | undefined>();
+  const runGh = options.gh ?? gh;
+  let pulls: { readonly root: string; readonly at: number; readonly list: readonly PullFiles[] } | undefined;
+  let asking: { readonly root: string; readonly answer: Promise<readonly PullFiles[]> } | undefined;
+  const openPulls = async (root: string): Promise<readonly PullFiles[]> => {
+    const now = Date.now();
+    if (pulls !== undefined && pulls.root === root && now - pulls.at < PULLS_EVERY_MS) return pulls.list;
+    if (asking !== undefined && asking.root === root) return asking.answer;
+    const answer = runGh([...PULLS_ARGS], root)
+      .catch(() => ({ ok: false, output: "" }))
+      .then((reply) => pullsOf(reply.ok ? reply.output : ""));
+    asking = { root, answer };
+    try {
+      const list = await answer;
+      pulls = { root, at: Date.now(), list };
+      return list;
+    } finally {
+      if (asking?.answer === answer) asking = undefined;
+    }
   };
   return {
     async resolve(input): Promise<TicketWorkspace> {
@@ -185,5 +326,7 @@ export function gitWorkspaces(options: { readonly agentDir: string }): Workspace
       return { root: realpathSync(root), branch, base: input.base ?? null };
     },
     prepare: (input, signal) => serial(input.root, () => prepareWorktree(input, options.agentDir, signal)),
+    changedFiles: (input, signal) => changedFilesIn(input, { diffs, defaults }, signal),
+    openPulls: (input) => openPulls(input.root),
   };
 }
