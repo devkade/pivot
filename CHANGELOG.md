@@ -25,6 +25,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- The console's desktop frame follows #402: the left sidebar runs the window's full height, so no status bar closes the window and nothing but each column's own 36 px first row sits above it. The connection, the Health board summary, the tailnet address, the theme and settings live in the sidebar's foot now, as the phone's left drawer already had them (`desktop.e2e.test.ts`, `status.e2e.test.ts`).
 - The tuning guide gives a measured background-compaction start for Main, `runtime.compaction.backgroundPercent: 30`. Main's compaction writes its durable Ticket snapshot with no model call, so an earlier start halves Main's model cost and its cold cache writes on the same data, and every summary carries the same live Tickets and `read_tickets` fallback.
 - The built-in Executor's runs have no turn limit by default, so a Ticket that needs more than 120 tool rounds finishes in one run instead of being cut off and restarted (2,137 of 6,848 rounds ended at the old limit). `executors.builtin.maxTurns` still sets a limit, continued up to three times before a failed Report. A run that sends the same tool calls for 8 rounds in a row is steered, then ended at 16, the way Main's loop stop already works.
 - The Watchdog counts a stall from the Ticket's newest Executor entry and Report, not from the last Report alone, and notices one silence once: a Ticket that was working or was handed work within 30 minutes no longer raises a stalled notice.

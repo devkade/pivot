@@ -49,7 +49,7 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
 test("the live region says the answers the stream brings, all of one batch at once, and not the answers already on the page", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
   try {
-    await page.waitForSelector(".statusbar .conn[data-state=live]");
+    await page.waitForSelector(".side-foot .conn[data-state=live]");
     assert.equal(await page.textContent(".status-line"), "", "an answer read with the history is not news");
     assert.equal(await page.getAttribute(".status-line", "role"), "status", "a polite live region");
     assert.equal(await page.locator(".lnav-count").count(), 0, "nothing waits on Main's row");
@@ -71,7 +71,7 @@ test("the live region says the answers the stream brings, all of one batch at on
 test("a local confirmation still fades as a toast: it is the page's own news, not Main's", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
   try {
-    await page.waitForSelector(".statusbar .conn[data-state=live]");
+    await page.waitForSelector(".side-foot .conn[data-state=live]");
     // A copy of the last answer is the page's own confirmation, with nowhere else to say it.
     await page.waitForSelector('.composer[data-view="main"] .composer-input');
     await page.fill('.composer[data-view="main"] .composer-input', "/copy");

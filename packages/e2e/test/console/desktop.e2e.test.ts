@@ -4,7 +4,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
-import { launchBrowser, moveTabToArea, openConsole, startConsole, type ConsoleServer, type FakeEntry, type Viewport } from "./page.ts";
+import { launchBrowser, moveTabToArea, openConsole, PHONE, startConsole, type ConsoleServer, type FakeEntry, type Viewport } from "./page.ts";
 
 function turns(prefix: string, count: number): FakeEntry[] {
   return Array.from({ length: count }, (_, i) => ({
@@ -77,20 +77,24 @@ const mainReadingRow = (page: Page) =>
     return [...document.querySelectorAll(`${conv} .conv-rows > [data-row-key]`)].find((node) => node.getBoundingClientRect().bottom > top + 1)?.getAttribute("data-row-key");
   }, MAIN_CONV);
 
-test("the sidebar foot keeps the brand, the instance, the theme and settings on one line", async () => {
+test("the sidebar foot keeps the brand, the instance and usage on one line, and the frame's status under it", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, LAPTOP);
   try {
     await page.waitForSelector(".lfoot .brand");
-    const centers = await page.evaluate(() => {
-      const center = (selector: string) => {
-        const rect = document.querySelector(selector)!.getBoundingClientRect();
-        return Math.round(rect.top + rect.height / 2);
-      };
-      return [".lfoot .brand", ".lfoot .identity", ".lfoot .toggle-theme", ".lfoot .toggle-settings"].map(center);
+    const lines = await page.evaluate(() => {
+      const centers = (selectors: string[]) =>
+        selectors.map((selector) => {
+          const rect = document.querySelector(selector)!.getBoundingClientRect();
+          return Math.round(rect.top + rect.height / 2);
+        });
+      return [centers([".lfoot .brand", ".lfoot .identity", '.lfoot .toggle-usage']), centers([".lfoot .conn-text", ".lfoot .toggle-theme", ".lfoot .toggle-settings"])];
     });
-    assert.ok(Math.max(...centers) - Math.min(...centers) <= 1, `one line, not stacked: ${centers.join(", ")}`);
-    assert.equal(await page.locator(".lfoot .wsrow").count(), 0, "the desktop's foot is a single row");
+    for (const centers of lines) assert.ok(Math.max(...centers) - Math.min(...centers) <= 1, `one line, not stacked: ${centers.join(", ")}`);
+    assert.equal(await page.locator(".lfoot .wsrow").count(), 1, "the status row is the foot's second line");
     assert.equal(await page.locator(".lfoot .toggle-jobs").count(), 0, "and carries no job icon");
+    // The frame's one connection, Health board and address sit in that row, and there is no bar under the frame.
+    assert.equal(await page.locator(".lfoot .conn, .lfoot .health, .lfoot .tailnet").count(), 3);
+    assert.equal(await page.locator(".statusbar").count(), 0, "no status bar runs the window's bottom");
   } finally {
     await context.close();
   }
@@ -371,7 +375,7 @@ test("the tab strip answers the arrow keys and Delete, and each close button is 
 });
 
 for (const width of [1440, 1280, 1100]) {
-  test(`${width} wide: three columns fill the height above the status bar, and each has its own first row`, async () => {
+  test(`${width} wide: three columns run the window's full height, and each has its own first row`, async () => {
     const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, { width, height: 900 });
     try {
       await page.waitForSelector('.conv[data-view="ticket:T1"] >> text=ticket entry 6');
@@ -379,35 +383,40 @@ for (const width of [1440, 1280, 1100]) {
       await page.waitForSelector('aside.mainbar .conv[data-view="main"]');
       const boxes = await page.evaluate(() => {
         const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().toJSON() as DOMRect;
+        // Every bar the frame draws: each column's own first row, and nothing at the window's top or bottom.
+        const bars = [...document.querySelectorAll<HTMLElement>(".frame.desk header, .frame.desk footer")]
+          .filter((node) => node.getClientRects().length > 0)
+          .map((node) => ({ width: node.getBoundingClientRect().width, top: node.getBoundingClientRect().top, bottom: node.getBoundingClientRect().bottom }));
         return {
           left: box("aside.sidebar"),
           body: box("main.body"),
           right: box("aside.mainbar"),
-          status: box("footer.statusbar"),
           rows: [box(".sidebar .rail-top"), box(".body-bar"), box(".right-bar")],
+          bars,
+          statusbar: document.querySelector("footer.statusbar") !== null,
           height: innerHeight,
           width: innerWidth,
         };
       });
-      // The owner's footer: a 28 px status bar runs the window's bottom under all three columns.
-      assert.equal(boxes.status.top, boxes.height - 28);
-      assert.equal(boxes.status.bottom, boxes.height);
-      assert.equal(boxes.status.left, 0);
-      assert.equal(boxes.status.width, boxes.width);
-      for (const column of [boxes.left, boxes.body, boxes.right]) {
+      // #402's frame: the sidebar starts at the top edge and ends at the bottom edge, with no bar across the window
+      // above or below it. Each column carries its own 36 px first row, and the centre's is the tab bar above the body.
+      assert.equal(boxes.statusbar, false, "no status bar runs the window's bottom");
+      assert.equal(boxes.left.top, 0);
+      assert.equal(boxes.left.bottom, boxes.height, "the sidebar takes the window's bottom edge");
+      for (const column of [boxes.body, boxes.right]) {
         assert.equal(column.top, 0);
-        assert.equal(column.bottom, boxes.status.top, "a column ends where the status bar begins");
+        assert.equal(column.bottom, boxes.height, "a column runs the window's whole height");
       }
       assert.equal(boxes.body.left, boxes.left.right);
       assert.equal(boxes.body.right, boxes.right.left);
       assert.equal(boxes.right.right, boxes.width);
+      assert.deepEqual(boxes.bars.filter((bar) => bar.width >= boxes.width), [], `a bar spans the window: ${JSON.stringify(boxes.bars)}`);
       for (const row of boxes.rows) {
         assert.equal(row.top, 0);
         assert.equal(row.height, 36);
       }
-      // One connection, one Health board and one address: in the bar, and nowhere twice.
-      assert.equal(await page.locator("footer.statusbar .conn, footer.statusbar .health, footer.statusbar .tailnet").count(), 3);
-      assert.equal(await page.locator(".side-foot .conn, .side-foot .health, .side-foot .tailnet").count(), 0, "the sidebar's foot keeps only the frame's buttons and the instance");
+      // One connection, one Health board and one address: in the sidebar's foot, and nowhere twice.
+      assert.equal(await page.locator(".side-foot .conn, .side-foot .health, .side-foot .tailnet").count(), 3);
     } finally {
       await context.close();
     }
@@ -946,18 +955,23 @@ test("the list shortcut leaves the background unchanged while a modal owns focus
   }
 });
 
-test("the sidebar footer's screenshots at 1440 light and dark and 1280 light", async () => {
+test("the frame's screenshots at 1440 light and dark, 1280 and 1100 light, and 390 with its drawer", async () => {
   const dir = process.env.PIVOT_REPORT_SCREENSHOT_DIR;
   if (dir === undefined) return;
   await mkdir(dir, { recursive: true });
-  for (const [name, viewport, media] of [
-    ["footer-light-1440", WIDE, { colorScheme: "light" as const }],
-    ["footer-dark-1440", WIDE, { colorScheme: "dark" as const }],
-    ["footer-light-1280", LAPTOP, { colorScheme: "light" as const }],
+  for (const [name, viewport, media, drawer] of [
+    ["frame-light-1440", WIDE, { colorScheme: "light" as const }, false],
+    ["frame-dark-1440", WIDE, { colorScheme: "dark" as const }, false],
+    ["frame-light-1280", LAPTOP, { colorScheme: "light" as const }, false],
+    ["frame-light-1100", { width: 1100, height: 900 }, { colorScheme: "light" as const }, false],
+    ["frame-390", PHONE, { colorScheme: "light" as const }, false],
+    ["frame-390-drawer", PHONE, { colorScheme: "light" as const }, true],
   ] as const) {
     const { context, page } = await openConsole(browser, `${server.url}#/main`, viewport, media);
     try {
-      await page.waitForSelector("aside[aria-label='Workspace'] .wsrow");
+      await page.waitForSelector(".frame .tabbar");
+      // The phone's left drawer is the only place its foot is drawn, so the shot of it opens the drawer.
+      if (drawer) await page.click(".drawer-left-toggle");
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       await page.evaluate(() => {
         const drawn = Promise.withResolvers<undefined>();
