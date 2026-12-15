@@ -90,3 +90,28 @@ test("unknown context versions leave the original question answerable", () => {
   assert.ok(legacy.report?.interview);
   assert.deepEqual(reportOf({ ...data, context: { ...context, version: "question/9" } }), legacy);
 });
+
+test("a decision Report keeps the authored blocks within its 24-block budget when Core adds context blocks", { timeout: 30_000 }, async () => {
+  const telemetry = observedTelemetry();
+  const main = scripted(() => say("ok"));
+  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async (pivot) => {
+    const { core, messenger } = pivot;
+    const trigger = await messenger.emit({ text: "export", addressed: false });
+    const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "export orders" });
+    await whenAssigned(pivot, telemetry, ticketId);
+    const body = Array.from({ length: 24 }, (_, index) => ({ kind: "markdown" as const, text: `Block ${index + 1}.` }));
+    const result = await core.report({ state: "progress", ticketId, text: "어떤 형식으로 내보낼까요?", body, question: text, context });
+    assert.equal(result.result, "accepted", "24 authored blocks plus Core's own context blocks fit");
+    const entry = (await core.entries({ conversation: "main" })).items.find(item => item.report?.ticketId === ticketId && item.report?.seq === 1);
+    const update = entry?.report?.surface?.messages.find(message => "updateComponents" in message);
+    assert.ok(update !== undefined && "updateComponents" in update, "the Report keeps its stored surface");
+    const children = (update.updateComponents.components[0]?.children ?? []) as readonly unknown[];
+    // Three context blocks come before the 24 authored ones, after the lead.
+    assert.equal(children.length, 1 + 3 + 24, "the surface draws the context blocks and every authored block");
+    const data = entry?.report?.surface?.messages.find(message => "updateDataModel" in message);
+    assert.ok(data !== undefined && "updateDataModel" in data);
+    const content = data.updateDataModel.value as { content?: { blocks?: { text?: string }[] } };
+    assert.deepEqual(content.content?.blocks?.slice(-24).map(block => block.text), body.map(block => block.text));
+    await withTimeout(main.whenCalls(1), "the decision relay");
+  });
+});
