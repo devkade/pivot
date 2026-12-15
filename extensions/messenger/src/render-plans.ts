@@ -2,15 +2,17 @@
 // rendering follows the loaded view catalogs, so rendering the stored text again on a retry can look for words the
 // landed post never carried: the earlier post is not recognised and the same message is posted twice (#699). The plan
 // lives in the entry's durable store, so it holds across a configuration reload and a restart.
-import type { ExtensionStore, ExtensionStateValue } from "@pivot/extension-api";
+import { STORE_MAX_BYTES, storeBytes, type ExtensionStore, type ExtensionStateValue } from "@pivot/extension-api";
 
 /** The key this extension's render plans live under, in its own entry's store. */
 export const RENDER_PLANS_KEY = "render-plans";
 
 // A Receipt stays answerable for its own replays until it is answered for good, so the newest plans are kept and the
 // oldest cut off, rather than dropping a plan when its send looks settled: a send that landed before a crash still
-// needs it in the next process.
+// needs it in the next process. The cut is by bytes, not by count: the entry's store holds one megabyte for all its keys
+// together, and a full store refuses every commit, which would leave the newest plan only in memory (#699).
 const KEPT_PLANS = 64;
+const bytesOf = (plans: Readonly<Record<string, string>>): number => storeBytes({ [RENDER_PLANS_KEY]: { plans } });
 
 /** What each message was rendered to on its first attempt, by the channel's own message id. */
 export type RenderPlans = {
@@ -51,11 +53,15 @@ export function renderPlans(store: ExtensionStore | undefined): RenderPlans {
     if (store === undefined) return;
     try {
       await store.commit(RENDER_PLANS_KEY, (current) => {
-        const plans = plansOf(current);
-        delete plans[messageId];
-        plans[messageId] = rendered;
-        const names = Object.keys(plans);
-        for (const old of names.slice(0, Math.max(0, names.length - KEPT_PLANS))) delete plans[old];
+        const known = plansOf(current);
+        delete known[messageId];
+        // The plan just rendered is kept first; older plans follow, newest first, while the entry's bytes hold them.
+        const plans: Record<string, string> = { [messageId]: rendered };
+        for (const [id, text] of Object.entries(known)) {
+          if (Object.keys(plans).length >= KEPT_PLANS) break;
+          const next = { ...plans, [id]: text };
+          if (bytesOf(next) <= STORE_MAX_BYTES) Object.assign(plans, { [id]: text });
+        }
         return { plans };
       });
     } catch {
