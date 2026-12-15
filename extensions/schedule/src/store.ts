@@ -92,10 +92,12 @@ export type ScheduleItem = {
   readonly firesToday?: { readonly day: string; readonly count: number };
   // The newest fires this schedule keeps for "why did it not come last Tuesday": oldest dropped first.
   readonly fires?: readonly FireRecord[];
-  // Slots that passed outside the catch-up window, and slots skipped because the target was busy: counts, not fires.
-  // Absent on an item made before this row kept them, read as zero.
+  // Slots that passed outside the catch-up window, slots skipped because the target could not take them, and slots
+  // skipped because the day's cap was reached: counts, not fires. Absent on an item made before this row kept them,
+  // read as zero.
   readonly skippedStale?: number;
   readonly skippedBusy?: number;
+  readonly skippedCapped?: number;
   readonly createdAt: number;
   readonly updatedAt: number;
 };
@@ -243,6 +245,7 @@ function itemOf(value: unknown): ScheduleItem | undefined {
     ...(firesOf(value.fires) === undefined ? {} : { fires: firesOf(value.fires) }),
     ...(typeof value.skippedStale === "number" ? { skippedStale: value.skippedStale } : {}),
     ...(typeof value.skippedBusy === "number" ? { skippedBusy: value.skippedBusy } : {}),
+    ...(typeof value.skippedCapped === "number" ? { skippedCapped: value.skippedCapped } : {}),
     createdAt: typeof value.createdAt === "number" ? value.createdAt : 0,
     updatedAt: typeof value.updatedAt === "number" ? value.updatedAt : 0,
   };

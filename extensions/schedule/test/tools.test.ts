@@ -89,6 +89,7 @@ describe("schedule_set", () => {
     assert.equal(answer.state, "active");
     assert.equal(answer.existing, false);
     assert.equal((answer.next as string[]).length, 3, "a person gets the next three slots");
+    for (const slot of answer.next as string[]) assert.match(slot, /^\d{4}-\d{2}-\d{2} 08:00$/, `a next slot reads as the person's wall clock: ${slot}`);
     const stored = await readScheduleState(world.runtime.store!);
     assert.equal(stored.items.length, 1);
     assert.equal(stored.items[0]!.request, "평일 8시", "the person's own words are kept");
@@ -214,6 +215,20 @@ describe("schedule_list", () => {
     assert.ok(String(schedules[0]!.next).length > 0);
     assert.equal(schedules[0]!.consecutiveFailures, 0);
     assert.equal(typeof listed.now, "string");
+  });
+
+  it("counts skipped rounds by reason, and says why the last one did not fire", async () => {
+    const world = await startEntry();
+    await call(world, "schedule_set", { when: "every 10m", brief: "look", ticketId: "ticket-1" });
+    world.recorder.answer({ kind: "refused", why: "attention" });
+    world.clock.advance(10 * 60_000);
+    await world.schedule.sweep();
+    const schedules = (await call(world, "schedule_list", {})).schedules as Record<string, unknown>[];
+    assert.deepEqual(schedules[0]!.skipped, { stale: 0, busy: 1, capped: 0 });
+    const last = schedules[0]!.last as Record<string, unknown>;
+    assert.equal(last.result, "refused");
+    assert.equal(last.why, "attention");
+    assert.match(String(last.at), /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/, "the last fire reads as the person's wall clock");
   });
 
   it("hides paused and ended schedules unless asked for all of them", async () => {

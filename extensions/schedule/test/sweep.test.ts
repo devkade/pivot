@@ -5,6 +5,7 @@ import { commitScheduleState, readScheduleState, scheduleOf, type ScheduleItem }
 import { createManualClock, NOTIFY_THREAD, sourceRecorder } from "../src/testing.ts";
 import { createSchedule } from "../src/schedule.ts";
 import { fireIdOf } from "../src/fire.ts";
+import { wallClock } from "../src/zone.ts";
 
 // The behaviours this row holds, from the Schedule spec's §2.2: one fire per due, a repeated due repeated as the same key,
 // missed slots coalesced into one fire, a clock that went backwards firing nothing, a paused schedule not firing, a
@@ -135,6 +136,27 @@ describe("B2: a fire whose commit failed is repeated, with the same key", () => 
   });
 });
 
+describe("B1: a restart across a due slot fires it once", () => {
+  it("fires the slot reached while the host was down once, and the second look does not repeat it", async () => {
+    const running = await start();
+    await running.put({ id: "s1", rule: interval(10 * MINUTE), nextDueMs: START_MS + 10 * MINUTE });
+    // Pivot goes down before the slot and comes back after it: the old Source is stopped and a fresh one reads the store.
+    await running.handle?.stop();
+    running.clock.advance(10 * MINUTE);
+    const replacement = createSchedule({ entry: "schedule", clock: running.clock, config: { tickMs: 60 * MINUTE }, notifyThread: NOTIFY_THREAD });
+    const handle = await replacement.start(running.recorder.receive, running.recorder.context);
+    await replacement.sweep();
+    assert.deepEqual(running.recorder.received.map((trigger) => trigger.triggerId), [fireIdOf("s1", START_MS + 10 * MINUTE)]);
+    // A restart on the other side of the commit has nothing left to fire.
+    await handle?.stop();
+    const again = createSchedule({ entry: "schedule", clock: running.clock, config: { tickMs: 60 * MINUTE }, notifyThread: NOTIFY_THREAD });
+    const second = await again.start(running.recorder.receive, running.recorder.context);
+    await again.sweep();
+    await second?.stop();
+    assert.equal(running.recorder.received.length, 1, "a restart after the commit fired the slot again");
+  });
+});
+
 describe("B4: slots missed while the host was down coalesce into one fire", () => {
   it("fires once for three missed slots and says how many it stood in for", async () => {
     const running = await start();
@@ -199,16 +221,93 @@ describe("B11: a paused schedule does not fire, and resuming starts after now", 
 });
 
 describe("B12: a Ticket that is waiting on a person is skipped, not piled on", () => {
-  it("records the refusal and keeps the schedule running", async () => {
+  it("records the refusal, tells the person why in one line, and keeps the schedule running", async () => {
     const running = await start();
     await running.put({ id: "s1", rule: interval(10 * MINUTE), nextDueMs: START_MS + 10 * MINUTE, target: { kind: "ticket", ticketId: "ticket-1" } });
     running.recorder.answer({ kind: "refused", why: "attention" });
     running.clock.advance(10 * MINUTE);
-    await running.schedule.sweep();
+    const summary = await running.schedule.sweep();
     const item = await running.itemOf("s1");
     assert.equal(item?.state, "active", "a busy Ticket ended the schedule");
     assert.equal(item?.lastResult?.why, "attention");
     assert.equal(item?.nextDueMs, START_MS + 20 * MINUTE, "the next slot is the normal rhythm");
+    assert.equal(item?.skippedBusy, 1, "the skipped round is counted on the schedule");
+    assert.equal(summary.skippedBusy, 1);
+    // The reason reaches the chat: one line to Main, naming the next run in the person's wall clock.
+    assert.equal(running.recorder.received.length, 1);
+    const notice = running.recorder.received[0]!;
+    assert.equal(notice.raw.notice, "skipped");
+    assert.equal(notice.raw.why, "attention");
+    assert.match(notice.text, /schedule skipped: /);
+    assert.match(notice.text, /waiting for a person's answer/);
+    assert.ok(notice.text.includes(`next: ${wallClock(START_MS + 20 * MINUTE, "UTC")} (UTC)`), notice.text);
+    assert.equal(notice.mayStart, undefined, "a notice starts no work of its own");
+    // A repeated look at the same round does not send the line twice.
+    await running.schedule.sweep();
+    assert.equal(running.recorder.received.length, 1, "the same skipped round was announced twice");
+  });
+
+  it("a full period names that reason and leaves the next round at its normal rhythm", async () => {
+    const running = await start();
+    await running.put({ id: "s1", rule: interval(10 * MINUTE), nextDueMs: START_MS + 10 * MINUTE, target: { kind: "ticket", ticketId: "ticket-1" } });
+    running.recorder.answer({ kind: "refused", why: "too_many" });
+    running.clock.advance(10 * MINUTE);
+    await running.schedule.sweep();
+    assert.equal(running.recorder.received.length, 1);
+    assert.match(running.recorder.received[0]!.text, /limit of messages/);
+    assert.equal((await running.itemOf("s1"))?.nextDueMs, START_MS + 20 * MINUTE);
+  });
+
+  it("health counts skipped rounds by reason, and says when the schedule last worked", async () => {
+    const running = await start();
+    await running.put({ id: "s1", rule: { kind: "once", atMs: START_MS + 10 * MINUTE }, nextDueMs: START_MS + 10 * MINUTE });
+    running.clock.advance(10 * MINUTE);
+    await running.schedule.sweep();
+    await running.put({ id: "s2", rule: interval(10 * MINUTE), nextDueMs: START_MS + 20 * MINUTE, target: { kind: "ticket", ticketId: "ticket-1" } });
+    running.recorder.answer({ kind: "refused", why: "attention" });
+    running.clock.advance(10 * MINUTE);
+    await running.schedule.sweep();
+    const health = running.schedule.health?.() ?? [];
+    const sweep = health.find((entry) => entry.key === "sweep");
+    assert.match(sweep?.detail ?? "", /skipped busy 1/);
+    const fire = health.find((entry) => entry.key === "fire");
+    assert.equal(fire?.status, "degraded");
+    assert.match(fire?.detail ?? "", /refused: attention/);
+    assert.match(fire?.detail ?? "", /last success .* UTC/);
+  });
+
+  it("a one-shot whose one round is refused ends as undelivered and tells Main once", async () => {
+    const running = await start();
+    await running.put({ id: "s1", rule: { kind: "once", atMs: START_MS + MINUTE }, nextDueMs: START_MS + MINUTE, target: { kind: "ticket", ticketId: "ticket-1" } });
+    running.recorder.answer({ kind: "refused", why: "attention" });
+    running.clock.advance(MINUTE);
+    await running.schedule.sweep();
+    const item = await running.itemOf("s1");
+    assert.equal(item?.state, "ended");
+    assert.equal(item?.endReason, "undelivered");
+    assert.equal(item?.skippedBusy, undefined, "an ended one-shot is not a running schedule with a skipped round");
+    assert.equal(running.recorder.received.length, 1);
+    assert.equal(running.recorder.received[0]!.raw.notice, "ended");
+    assert.match(running.recorder.received[0]!.text, /could not be delivered/);
+  });
+
+  it("keeps a rule edited while the fire was in flight, and does not fire the old round again", async () => {
+    const running = await start({ onFire: async () => {
+      // The person moves the schedule while the delivery is in flight: the look's own record would undo it.
+      await commitScheduleState(running.recorder.store, (state) => ({
+        ...state,
+        items: state.items.map((item) => ({ ...item, nextDueMs: START_MS + 45 * MINUTE, brief: "look at the new thing" })),
+      }));
+    } });
+    await running.put({ id: "s1", rule: interval(10 * MINUTE), nextDueMs: START_MS + 10 * MINUTE });
+    running.clock.advance(10 * MINUTE);
+    await running.schedule.sweep();
+    const item = await running.itemOf("s1");
+    assert.equal(item?.brief, "look at the new thing", "the look reverted the person's edit");
+    assert.equal(item?.nextDueMs, START_MS + 45 * MINUTE, "the look moved the schedule it did not own");
+    running.clock.advance(10 * MINUTE);
+    await running.schedule.sweep();
+    assert.equal(running.recorder.received.length, 1, "a moved schedule fired its old round");
   });
 });
 
@@ -319,8 +418,8 @@ describe("the fire's sentence", () => {
     const fired = running.recorder.received[0] as Trigger;
     const text = fired.text;
     assert.match(text, /^\[event schedule s7\] schedule fired: schedule s7/);
-    assert.ok(text.includes(`when: ${new Date(START_MS + 30 * MINUTE).toISOString()}`), text);
-    assert.ok(text.includes(`next: ${new Date(START_MS + 60 * MINUTE).toISOString()}`), text);
+    assert.ok(text.includes(`when: ${wallClock(START_MS + 30 * MINUTE, "UTC")} (UTC)`), text);
+    assert.ok(text.includes(`next: ${wallClock(START_MS + 60 * MINUTE, "UTC")} (UTC)`), text);
     assert.match(text, /may start tickets: no/, "the fire says whether the person's brief gave it that permission");
     assert.match(text, /look at the dev deployment/);
     assert.match(text, /Start Tickets only when the brief names work that starts them/);

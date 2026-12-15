@@ -8,11 +8,12 @@
 import { readFileSync } from "node:fs";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { bool, int, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
-import { formatTime, type AgentAPI, type Clock, type ExtensionStore, type ThreadKey } from "@pivot/extension-api";
+import type { AgentAPI, Clock, ExtensionStore, ThreadKey } from "@pivot/extension-api";
 import { DEFAULT_SCHEDULE_CONFIG, type ScheduleConfig } from "./config.ts";
 import { nextDueAfter } from "./next-due.ts";
 import { describe, parseWhen, SCHEDULE_SHAPES } from "./parse.ts";
 import { commitScheduleState, readScheduleState, scheduleOf, ScheduleVersionError, withItem, type ScheduleItem, type ScheduleState, type ScheduleTarget } from "./store.ts";
+import { wallClock } from "./zone.ts";
 
 /** The parts of the entry both surfaces share: its identity, its clock, its settings and the store the Source was given. */
 export interface ScheduleRuntime {
@@ -42,18 +43,25 @@ const CANCEL_ACTION = actionOf("schedule_cancel");
 
 const json = (data: unknown): { output: { type: "text"; text: string }[] } => ({ output: [{ type: "text", text: JSON.stringify(data) }] });
 
-const nowText = (runtime: ScheduleRuntime): string => formatTime(runtime.clock.now(), runtime.timeZone);
+const nowText = (runtime: ScheduleRuntime): string => wallClock(runtime.clock.now(), runtime.timeZone);
 
-// The next `count` slots of a schedule, in its own zone's wall clock: what a person checks before saying yes.
+// The next `count` slots of a schedule, in its own zone's wall clock (`YYYY-MM-DD HH:MM`): what a person checks before
+// saying yes, and the same reading the fire's own `next:` line carries.
 function upcomingOf(item: ScheduleItem, count: number): string[] {
   if (item.state !== "active") return [];
   const rendered: string[] = [];
   let slot: number | undefined = item.nextDueMs;
   for (let step = 0; step < count && slot !== undefined; step += 1) {
-    rendered.push(formatTime(slot, item.zone === "" ? "UTC" : item.zone));
+    rendered.push(wallClock(slot, item.zone === "" ? "UTC" : item.zone));
     slot = nextDueAfter(item.rule, item.zone, slot);
   }
   return rendered;
+}
+
+// Rounds that did not fire, by reason: why a Ticket did not hear from a schedule is answerable from the list alone.
+function skippedOf(item: ScheduleItem): { skipped: { stale: number; busy: number; capped: number } } | Record<string, never> {
+  const skipped = { stale: item.skippedStale ?? 0, busy: item.skippedBusy ?? 0, capped: item.skippedCapped ?? 0 };
+  return skipped.stale + skipped.busy + skipped.capped === 0 ? {} : { skipped };
 }
 
 // The name a person reads: theirs, else the brief's first line cut to the limit.
@@ -274,11 +282,12 @@ ${LIST_ACTION}`,
           ...(item.pauseReason === undefined ? {} : { pauseReason: item.pauseReason }),
           ...(item.endReason === undefined ? {} : { endReason: item.endReason }),
           ...(item.state === "active" ? { next: upcomingOf(item, 1)[0] } : {}),
+          ...skippedOf(item),
           ...(item.lastResult === undefined
             ? {}
             : {
                 last: {
-                  at: formatTime(item.lastResult.atMs, item.zone),
+                  at: wallClock(item.lastResult.atMs, item.zone),
                   result: item.lastResult.kind,
                   ...(item.lastResult.why === undefined ? {} : { why: item.lastResult.why }),
                   missed: item.lastResult.missed,
@@ -310,7 +319,7 @@ ${CANCEL_ACTION}`,
           id: ended.id,
           state: ended.state,
           endReason: ended.endReason,
-          ...(ended.lastResult === undefined ? {} : { last: { at: formatTime(ended.lastResult.atMs, ended.zone), result: ended.lastResult.kind } }),
+          ...(ended.lastResult === undefined ? {} : { last: { at: wallClock(ended.lastResult.atMs, ended.zone), result: ended.lastResult.kind } }),
         });
         return withItem(current, ended);
       });

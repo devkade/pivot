@@ -6,7 +6,7 @@ export { pivotExtension, scheduleFromSettings, scheduleSettings, type ScheduleSe
 export { fireIdOf, fireText, fireTrigger, lateMinutes, type FireSentence, type FireTriggerOptions } from "./fire.ts";
 export { scheduleEventLogger, type LogSink } from "./log.ts";
 export { firstDueAtOrAfter, nextDueAfter, slotsDue, type DueSlots } from "./next-due.ts";
-export { endNoticeTrigger, endReasonText } from "./notice.ts";
+export { endNoticeTrigger, endReasonText, skipNoticeTrigger, skipReasonText, type SkipSentence } from "./notice.ts";
 export { createSchedule, type Schedule, type ScheduleOptions } from "./schedule.ts";
 export {
   emptyScheduleState,
@@ -27,3 +27,4 @@ export {
   type ScheduleTarget,
 } from "./store.ts";
 export { healthOf, sweepDue, type ScheduleEvent, type SweepDeps, type SweepSummary } from "./sweep.ts";
+export { wallClock } from "./zone.ts";

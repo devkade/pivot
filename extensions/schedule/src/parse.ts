@@ -230,7 +230,8 @@ const windowOf = (from: number, to: number, days: readonly number[]): ScheduleWi
 function intervalRule(every: number, window: ScheduleWindow | undefined, options: ParseOptions): ParseResult {
   const minIntervalMs = options.minIntervalMs ?? SCHEDULE_LIMITS.minIntervalMs;
   if (every < minIntervalMs) {
-    return refused(`the shortest repeat is every ${Math.round(minIntervalMs / MINUTE)}m; ask for a longer interval`);
+    const shortest = Math.round(minIntervalMs / MINUTE);
+    return refused(`the shortest repeat is every ${shortest}m; ask the person for a longer interval, such as "every ${shortest}m"`);
   }
   if (window !== undefined) {
     if (window.toMin - window.fromMin < SCHEDULE_LIMITS.minWindowMs / MINUTE) {

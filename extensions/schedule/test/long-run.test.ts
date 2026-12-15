@@ -81,6 +81,7 @@ describe("B16: a slot older than the catch-up window", () => {
     const item = await running.itemOf("s1");
     assert.equal(item?.skippedStale, 1);
     assert.equal(item?.state, "active");
+    assert.match(running.schedule.health?.().find((entry) => entry.key === "sweep")?.detail ?? "", /skipped stale 1/);
     assert.ok((item?.nextDueMs ?? 0) > START_MS + 8 * DAY, "the next slot is in the future, not in the past");
   });
 
@@ -110,7 +111,9 @@ describe("B18: a schedule's own day has a cap", () => {
     const capped = await running.schedule.sweep();
     assert.equal(running.recorder.received.length, 2, "the third slot fired past the cap");
     assert.equal(capped.skippedCapped, 1);
-    assert.equal((await running.itemOf("s1"))?.firesToday?.count, 2);
+    const item = await running.itemOf("s1");
+    assert.equal(item?.firesToday?.count, 2);
+    assert.equal(item?.skippedCapped, 1, "a capped slot is recorded on the schedule, so health can name its reason");
     // The next local day resets the count, so the schedule fires again.
     running.clock.advance(DAY);
     await running.schedule.sweep();
@@ -133,6 +136,11 @@ describe("B17: repeated failures pause the schedule", () => {
     assert.equal(item?.state, "paused");
     assert.equal(item?.pauseReason, "auto");
     assert.equal(item?.failures, 2);
+    // The round that paused it says so in its skip notice, with no next run to promise.
+    const lastNotice = running.recorder.received.at(-1)!;
+    assert.equal(lastNotice.raw.paused, true);
+    assert.match(lastNotice.text, /paused itself after repeated refusals/);
+    assert.match(lastNotice.text, /next: -/);
     // A paused schedule stops firing, and its slots are not counted as missed.
     const before = running.recorder.delivered.length;
     running.clock.advance(30 * MINUTE);
