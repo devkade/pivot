@@ -228,10 +228,23 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       ...(attached.length > 0 ? [`attached ${attached.join(", ")}`] : []),
       ...(latestMessage === undefined ? [] : [`latest message from ${latestMessage}`]),
     ].join("; ");
+    // The questions the relay must carry, as the Ticket now holds them: the ones it opened, the open ones it named (a
+    // revised or repeated question keeps the choices the Ticket offers) and every open item it escalated (a blocked
+    // Report turns them all blocking), each once by id. Main's own question list below stays the news: opened or newly
+    // blocking.
+    const named = new Set([
+      ...(input.question === undefined ? [] : [input.question.trim()]),
+      ...(interview?.questions ?? []).map((question) => question.text.trim()),
+    ]);
+    const escalatedIds = new Set(effect.escalated);
+    const relayQuestions = [...new Map([
+      ...effect.openedQuestions,
+      ...(state.attention?.open ?? []).filter((item) => named.has(item.text.trim()) || escalatedIds.has(item.id)),
+    ].map((item) => [item.id, item])).values()];
     const questionLines =
       ending === undefined
         ? [
-            ...[...effect.openedQuestions, ...(state.attention?.open ?? []).filter((item) => effect.escalated.includes(item.id))].map(
+            ...[...effect.openedQuestions, ...(state.attention?.open ?? []).filter((item) => escalatedIds.has(item.id))].map(
               (item) => [
                 `question ${item.id} (${item.blocking ? "blocking" : "non-blocking"}): ${oneLine(item.text)}`,
                 ...(item.options === undefined ? [] : [
@@ -246,13 +259,8 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
         : [];
     const displayId = await shownIn(tx, input.ticketId);
     const proof = input.completion ? [supplemental, gateLine].filter(Boolean).join("\n\n") : evidence;
-    // The questions the relay must carry: the ones this Report opened and any open item it escalated (a blocked Report
-    // turns them all blocking), each once by id and as the Ticket holds it. A question asked by an earlier Report is on
-    // the card, so the thread must hold it too, with the choices the Ticket still offers for it.
-    const escalatedQuestions = (state.attention?.open ?? []).filter((item) => effect.escalated.includes(item.id));
-    const relayQuestions = [...new Map([...effect.openedQuestions, ...escalatedQuestions].map((item) => [item.id, item])).values()];
     const exact = rendered && input.state !== "idle" ? reportText(checked, rendered, proof, ticket.reportLanguage === "ko" || /[가-힣]/.test(input.text), relayQuestions) : undefined;
-    const asked = input.question !== undefined || interview !== undefined || escalatedQuestions.length > 0;
+    const asked = input.question !== undefined || interview !== undefined || effect.escalated.length > 0;
     const relay = exact && hasChannel ? { ref: requestId, text: exact, thread: asked ? startThread : latestMessage ?? startThread } : undefined;
     await rt.root.admit(tx, {
       type: "input",
