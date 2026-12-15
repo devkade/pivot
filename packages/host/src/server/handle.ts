@@ -28,6 +28,7 @@ export interface ServerIdentity {
   readonly defaultHome: boolean;
 }
 
+
 export interface HandleDeps {
   readonly contributions?: ReturnType<typeof createContributions>;
   readonly images?: ImageProcessor;
@@ -323,7 +324,14 @@ export async function handle(request: Request, deps: HandleDeps, person?: string
     }
 
     case "access":
-      return json({ ...(deps.access() as object), reportLookup: true, identity: deps.identity });
+      return json({
+        ...(deps.access() as object),
+        reportLookup: true,
+        identity: deps.identity,
+        // Only an admitted person reads this, and the page needs it to tell a Ticket's file path in prose from any other
+        // absolute path; the host still confines every read to the tree.
+        ...(deps.ticketFileRoot === undefined ? {} : { workRoot: deps.ticketFileRoot }),
+      });
 
     // Off is an answer, not a failure: a page that asks a host with the check switched off gets no chip and no error.
     case "update":

@@ -193,3 +193,73 @@ test("a closing fence that arrives in pieces is trimmed; an open fence is not hi
   assert.match(closed, /sh__token--keyword[^>]*>const</);
   assert.match(closed, /sh__token--identifier[^>]*>a</);
 });
+
+// A Ticket's file written in answer or Report prose is a link. Main's conversation knows only absolute paths under the
+// instance's ticket root; a Ticket's own body also knows relative paths, resolved inside its folder.
+const ROOT = "/srv/pivot/tickets";
+const TICKET = "abcdef0123456789";
+const ticketScope = markdown.ticketFiles(async () => ({ path: "demo/index.html", kind: "html", mime: "text/html", text: "<p>x</p>" }), { ticketId: TICKET, workRoot: ROOT });
+const mainScope = markdown.mainFiles(async () => ({ path: "demo/index.html", kind: "html", mime: "text/html", text: "<p>x</p>" }), ROOT);
+
+const renderIn = (text: string, files: typeof ticketScope): string =>
+  renderToStaticMarkup(createElement(markdown.MarkdownFiles.Provider, { value: files }, createElement(markdown.Markdown, { text })));
+
+test("a Ticket-relative path in a Ticket's prose is a link; Main leaves the same words as text", () => {
+  for (const written of ["demo/index.html", "./demo/index.html", "shots/shot.png", "README.md"]) {
+    assert.match(renderIn(`see ${written} for the result`, ticketScope), new RegExp(`<button[^>]*class="file-link[^"]*"[^>]*>${written.replace(/[.]/g, "\\.")}</button>`), written);
+  }
+  const main = renderIn("see demo/index.html for the result", mainScope);
+  assert.doesNotMatch(main, /file-link/, "Main's conversation has no Ticket to resolve a relative path in");
+  assert.match(main, /see demo\/index\.html for the result/);
+});
+
+test("an absolute path under the instance's ticket root is a link in Main and in a Ticket, and nothing else is", () => {
+  const path = `${ROOT}/${TICKET}/demo/index.html`;
+  assert.match(renderIn(`the page is ${path} .`, mainScope), /<button[^>]*class="file-link[^"]*"[^>]*>[^<]*demo\/index\.html<\/button>/);
+  assert.match(renderIn(`the page is ${path} .`, ticketScope), /class="file-link/);
+  assert.doesNotMatch(renderIn(`the secret is /etc/hosts and /tmp/notes.md`, ticketScope), /file-link/, "an absolute path outside the root stays text");
+  assert.doesNotMatch(renderIn(`the other ticket is ${ROOT}/0123456789abcdef/demo/index.html`, ticketScope), /file-link/, "a Ticket reads only its own folder");
+  assert.doesNotMatch(renderIn("Node.js is not a file and 1.2/3.4 is no path", ticketScope), /file-link/);
+  assert.doesNotMatch(renderIn("a climb out ../secret.md stays text", ticketScope), /file-link/);
+});
+
+test("a path in a code span, a fenced block or a link's own label is never rewritten", () => {
+  const code = renderIn("run `demo/index.html` now", ticketScope);
+  assert.match(code, /<code>demo\/index\.html<\/code>/);
+  assert.doesNotMatch(code, /file-link/);
+  const fenced = renderIn("```\ncat demo/index.html\n```", ticketScope);
+  assert.doesNotMatch(fenced, /file-link/);
+  assert.match(fenced, /cat demo\/index\.html/);
+  const linked = renderIn("[demo/index.html](https://example.org/x)", ticketScope);
+  assert.match(linked, /<a href="https:\/\/example\.org\/x"[^>]*>demo\/index\.html<\/a>/);
+  assert.doesNotMatch(linked, /file-link/);
+  const url = renderIn("https://example.org/demo/index.html", ticketScope);
+  assert.match(url, /<a href="https:\/\/example\.org\/demo\/index\.html"[^>]*>/);
+  assert.doesNotMatch(url, /file-link/);
+});
+
+test("a relative path resolves against the opened document's folder, and an absolute one names its Ticket and path", () => {
+  const absolute = `${ROOT}/${TICKET}/demo/index.html`;
+  assert.deepEqual(markdown.resolveFile(mainScope, absolute), { path: absolute, ticket: { ticketId: TICKET, path: "demo/index.html" } });
+  assert.deepEqual(markdown.resolveFile(ticketScope, "demo/index.html"), { path: "demo/index.html", ticket: { ticketId: TICKET, path: "demo/index.html" } });
+  const inside = markdown.ticketFiles(async () => ({ path: "", kind: "text", mime: "text/plain" }), { ticketId: TICKET, workRoot: ROOT, base: "docs" });
+  assert.deepEqual(markdown.resolveFile(inside, "notes.md"), { path: "docs/notes.md", ticket: { ticketId: TICKET, path: "docs/notes.md" } });
+  assert.equal(markdown.resolveFile(mainScope, "demo/index.html"), undefined, "Main has no Ticket to resolve against");
+  assert.equal(markdown.resolveFile(ticketScope, `${ROOT}/0123456789abcdef/demo/index.html`), undefined);
+  const found = markdown.findMarkdownFiles("see (demo/index.html), then shots/shot.png.", ticketScope);
+  assert.deepEqual(found.map((match) => match.text), ["demo/index.html", "shots/shot.png"], "sentence punctuation is not part of the path");
+});
+
+test("prose with no file links renders as it did before", () => {
+  const text = "A **plain** answer with `code`, https://example.org/x and [a link](https://example.org/y).";
+  assert.equal(renderIn(text, ticketScope), render(text));
+});
+
+test("an autolink URL and a bare URL are links in either scope, and a scheme that is not http stays text", () => {
+  for (const files of [mainScope, ticketScope]) {
+    assert.match(renderIn("<https://example.org/x>", files), /<a href="https:\/\/example\.org\/x"[^>]*>/);
+    assert.match(renderIn("<https://example.org/x>", files), /target="_blank"/);
+  }
+  assert.doesNotMatch(renderIn("[x](javascript:alert(1))", ticketScope), /<a /);
+  assert.doesNotMatch(renderIn("[x](javascript:alert(1))", ticketScope), /file-link/);
+});

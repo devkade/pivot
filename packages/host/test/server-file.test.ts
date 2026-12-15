@@ -188,3 +188,16 @@ test("a path that climbs out, is absolute, or follows a symlink outside the fold
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("the access read names this instance's ticket file root, so the page can tell a Ticket's path in prose apart", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pivot-work-root-"));
+  try {
+    await withServer(root, async (server) => {
+      const answer = await send(server.port, "/api/access", { headers: loopback(server) });
+      assert.equal(answer.status, 200);
+      assert.equal((answer.json() as { readonly workRoot?: string }).workRoot, root);
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

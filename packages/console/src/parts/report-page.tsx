@@ -1,5 +1,5 @@
 // Report documents share the Ticket chat's answer selection and composer.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { useStore } from "../lib/hooks.ts";
 import { reportEntry, ticketOf } from "../state/actions/index.ts";
@@ -14,6 +14,7 @@ import { Composer } from "./composer.tsx";
 import { useReportReaders } from "./conversation.tsx";
 import { askedQuestions, QuestionText } from "./interview.tsx";
 import { ReportContent } from "./transcript.tsx";
+import { MarkdownFiles, ticketFiles } from "./markdown.tsx";
 import { reportEvidence } from "./report-surface.tsx";
 
 const META = "font-mono text-xs text-faint";
@@ -33,8 +34,11 @@ function reportNotice(status: number | undefined, retry: () => void) {
 
 export function ReportPage({ view }: { readonly view: View & { kind: "report" } }) {
   const key = viewKey(view);
-  const { state, actions } = useStore("tickets", "inbox-marks", ["conversation", key], ["conversation", "main"], ["ticket", view.ticketId]);
+  const { state, actions } = useStore("access", "tickets", "inbox-marks", ["conversation", key], ["conversation", "main"], ["ticket", view.ticketId]);
   const { readFile, openQuestions } = useReportReaders(actions, state);
+  // A Report's own body names its Ticket: a relative path in it opens inside that Ticket's folder.
+  const workRoot = state.access?.workRoot;
+  const markdownFiles = useMemo(() => ticketFiles((path) => readFile(view.ticketId, path), { ticketId: view.ticketId, workRoot }), [readFile, view.ticketId, workRoot]);
   const entry = reportEntry(state, view);
   const missing = entry === undefined;
   const [attempt, retry] = useState(0);
@@ -85,7 +89,9 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
           </header>
           {row === undefined ? <p className={cx("report-missing py-7 text-center", META)}>{reportNotice(status, () => retry((n) => n + 1))}</p> : (
             <div className="report-body mt-3 flex flex-col gap-3 text-base">
-              <ReportContent row={row} omitLead={repeatedLead} markdownKey={`${key}:${row.key ?? row.id}`} readFile={readFile} openQuestions={openQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} document />
+              <MarkdownFiles.Provider value={markdownFiles}>
+                <ReportContent row={row} omitLead={repeatedLead} markdownKey={`${key}:${row.key ?? row.id}`} readFile={readFile} openQuestions={openQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} document />
+              </MarkdownFiles.Provider>
               {hasInterview ? null : questions.map(({ id, text }) => <QuestionText key={id} text={text ?? ""} />)}
             </div>
           )}

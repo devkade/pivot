@@ -2,25 +2,300 @@
 // sanitizer: raw HTML is a token whose text React escapes, and every link and image is checked before it becomes one.
 // While an answer streams, only the open last block is lexed again; the blocks before it keep their raw text and their
 // element tree (the shape pi's web transcript uses).
-import { createContext, useContext, Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Marked, type Token, type Tokens } from "marked";
 import cjkFriendly from "marked-cjk-friendly";
 import { highlight as sugarHighlight, type LanguageName } from "sugar-high";
 import { ProseText, ProseViews } from "./surface.tsx";
 import { PeleDiagram } from "./pele.tsx";
+import { withPolicy } from "./file-policy.ts";
 import type { TicketFile } from "../state/types.ts";
 
-/** Local paths are resolved by the host, never by the browser or a file: URL. */
-export const MarkdownFiles = createContext<((path: string) => Promise<TicketFile>) | undefined>(undefined);
+/** A local path in prose, resolved to the file it names. */
+export interface ResolvedFile {
+  /** The path handed to this context's reader. */
+  readonly path: string;
+  /** The Ticket and the path inside its folder, when the reference names one; an opened Markdown resolves its own links from it. */
+  readonly ticket?: { readonly ticketId: string; readonly path: string };
+}
+
+/**
+ * What a Markdown body needs to open the local files its prose names. Main's conversation knows only absolute paths under
+ * the instance's Ticket work root, read by the absolute path; a Ticket's body also knows relative paths, read inside that
+ * Ticket's folder. `absolute` says which kind of path `read` takes, so a Report row drawn inside Main's conversation can
+ * resolve its relative paths into absolute ones for the same reader.
+ */
+export interface MarkdownFilesValue {
+  readonly read: (path: string) => Promise<TicketFile>;
+  readonly absolute: boolean;
+  readonly workRoot?: string;
+  readonly ticketId?: string;
+  readonly base?: string;
+}
+
+/** Local paths are read by the host, never by the browser or a file: URL. */
+export const MarkdownFiles = createContext<MarkdownFilesValue | undefined>(undefined);
+
+const trimSlash = (path: string): string => path.replace(/\/+$/, "");
+const trimDot = (path: string): string => path.replace(/^\.\//, "").replace(/\/+$/, "");
+
+/** Main's conversation: only an absolute path under the instance's Ticket work root names a file. */
+export function mainFiles(read: (path: string) => Promise<TicketFile>, workRoot: string | undefined): MarkdownFilesValue {
+  return { read, absolute: true, ...(workRoot === undefined || workRoot === "" ? {} : { workRoot: trimSlash(workRoot) }) };
+}
+
+/** A Ticket's own body: a relative path resolves in its folder, or in `base`, a folder within it. */
+export function ticketFiles(
+  read: (path: string) => Promise<TicketFile>,
+  options: { readonly ticketId: string; readonly workRoot?: string; readonly base?: string },
+): MarkdownFilesValue {
+  const base = options.base === undefined ? "" : trimDot(options.base);
+  return {
+    read,
+    absolute: false,
+    ticketId: options.ticketId,
+    ...(options.workRoot === undefined || options.workRoot === "" ? {} : { workRoot: trimSlash(options.workRoot) }),
+    ...(base === "" ? {} : { base }),
+  };
+}
+
+/** The same body seen from inside a Markdown document opened from `folder` of its Ticket: its links resolve there. */
+export function insideFolder(files: MarkdownFilesValue, ticketId: string | undefined, folder: string): MarkdownFilesValue {
+  if (ticketId === undefined) return files;
+  const base = trimDot(folder);
+  return { ...files, ticketId, ...(base === "" ? { base: undefined } : { base }) };
+}
+
+/**
+ * A Report's own body belongs to the Ticket it names, so its relative paths resolve in that Ticket's folder even when it
+ * is drawn inside Main's conversation. The reader is never swapped: only the Ticket a path resolves against.
+ */
+export function MarkdownTicket({ ticketId, children }: { readonly ticketId?: string; readonly children: ReactNode }) {
+  const files = useContext(MarkdownFiles);
+  const scoped = useMemo(
+    () => (files === undefined || ticketId === undefined || files.ticketId === ticketId || !files.absolute ? undefined : { ...files, ticketId }),
+    [files, ticketId],
+  );
+  return scoped === undefined ? children : <MarkdownFiles.Provider value={scoped}>{children}</MarkdownFiles.Provider>;
+}
+
+// A path's own characters. Anything outside one stops a candidate: the Korean prose a path sits in, a sentence's brackets,
+// a quote and a Markdown marker are never part of it.
+const PATH_RUN = /[A-Za-z0-9._~\-/+%@]+/g;
+const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
+const TICKET_ID = /^[A-Za-z0-9_-]+$/;
+// A file name ends in an extension that starts with a letter, so `1.2` and `v3.x` are never files.
+const FILE_NAME = /^[A-Za-z0-9_~-][A-Za-z0-9._~-]*\.[A-Za-z][A-Za-z0-9]{1,7}$/;
+// A bare file name in prose is linked only for a kind of file a Ticket makes, so `Node.js` stays a word.
+const KNOWN_FILES = new Set(["html", "htm", "md", "markdown", "txt", "log", "json", "csv", "png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "pdf", "mp4", "webm"]);
+
+/** The Ticket folder an absolute path is under: `<root>/<ticketId>/<path>`. */
+function namedUnder(root: string | undefined, path: string): { readonly ticketId: string; readonly path: string } | undefined {
+  if (root === undefined || !path.startsWith(`${trimSlash(root)}/`)) return undefined;
+  const rest = path.slice(trimSlash(root).length + 1);
+  const slash = rest.indexOf("/");
+  if (slash <= 0) return undefined;
+  const ticketId = rest.slice(0, slash);
+  const inside = rest.slice(slash + 1);
+  return TICKET_ID.test(ticketId) && inside !== "" ? { ticketId, path: inside } : undefined;
+}
+
+/** A path inside a Ticket's folder that names a file: no climb out, no empty segment, and a file name at its end. */
+function filePathLike(path: string): boolean {
+  if (path === "" || path.startsWith("/") || path.startsWith("~") || path.includes("//") || path.includes("://")) return false;
+  const segments = path.split("/");
+  if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) return false;
+  const name = segments.at(-1) ?? "";
+  if (!FILE_NAME.test(name)) return false;
+  if (segments.length > 1) return true;
+  return KNOWN_FILES.has(name.slice(name.lastIndexOf(".") + 1).toLowerCase());
+}
+
+/** The file a local path written in this body names, or undefined when it names none this body can open. */
+export function resolveFile(files: MarkdownFilesValue, path: string): ResolvedFile | undefined {
+  const named = namedUnder(files.workRoot, path);
+  if (named !== undefined) {
+    // Inside a Ticket only its own folder opens; Main's reader is confined to the whole tree by the host.
+    if (!filePathLike(named.path) || (files.ticketId !== undefined && named.ticketId !== files.ticketId)) return undefined;
+    return { path: files.absolute ? path : named.path, ticket: named };
+  }
+  if (files.ticketId === undefined) return undefined;
+  if (files.absolute && files.workRoot === undefined) return undefined;
+  const relative = path.replace(/^\.\//, "");
+  if (!filePathLike(relative)) return undefined;
+  const inside = files.base === undefined || files.base === "" ? relative : `${files.base}/${relative}`;
+  const ticket = { ticketId: files.ticketId, path: inside };
+  // A Main reader takes an absolute path; a Ticket's reader takes the path inside its folder.
+  return { path: files.absolute ? `${trimSlash(files.workRoot ?? "")}/${files.ticketId}/${inside}` : inside, ticket };
+}
+
+/** One local path in prose, and where in the text it sits. */
+export interface MarkdownFileMatch {
+  readonly start: number;
+  readonly end: number;
+  readonly text: string;
+  readonly file: ResolvedFile;
+}
+
+/**
+ * The local paths plain prose names, in order. Code spans, fences and links are other tokens and never reach this, so a
+ * path written in code stays code and a link's own label is never rewritten.
+ */
+export function findMarkdownFiles(text: string, files: MarkdownFilesValue): readonly MarkdownFileMatch[] {
+  if (files.absolute && files.workRoot === undefined) return [];
+  const matches: MarkdownFileMatch[] = [];
+  for (const found of text.matchAll(PATH_RUN)) {
+    const written = found[0].replace(TRAILING_PUNCTUATION, "");
+    if (written === "" || written.includes("://")) continue;
+    const file = resolveFile(files, written);
+    if (file === undefined) continue;
+    const start = found.index ?? 0;
+    matches.push({ start, end: start + written.length, text: written, file });
+  }
+  return matches;
+}
+
+/** What a click on a local file link shows: the file, the note it could not be read, or that it is on its way. */
+type FileOpen =
+  | { readonly state: "loading"; readonly text: string; readonly resolved: ResolvedFile }
+  | { readonly state: "ready"; readonly text: string; readonly resolved: ResolvedFile; readonly file: TicketFile }
+  | { readonly state: "note"; readonly text: string; readonly message: string };
+
+/** The note a failed read leaves: a missing or refused file is said plainly, never thrown. */
+function fileNote(error: unknown): string {
+  const status = typeof error === "object" && error !== null && "status" in error ? (error as { readonly status?: unknown }).status : undefined;
+  if (status === 404) return "파일을 찾을 수 없습니다. Ticket이 끝났거나 작업 폴더가 사라졌을 수 있습니다.";
+  if (status === 403) return "Ticket 폴더 밖의 파일이라 열 수 없습니다.";
+  return `파일을 열지 못했습니다: ${error instanceof Error ? error.message : String(error)}`;
+}
+
+/**
+ * A local path in prose, as the link it is: a tap reads the file through the host and shows it by its kind in a dialog
+ * over the page, so the reading place stays where it was.
+ */
+function MarkdownFileLink({ path, file, files }: { readonly path: string; readonly file: ResolvedFile; readonly files: MarkdownFilesValue }) {
+  const [opened, setOpened] = useState<FileOpen>();
+  const button = useRef<HTMLButtonElement>(null);
+  const opening = useRef(0);
+  const close = useCallback((): void => {
+    opening.current += 1;
+    setOpened(undefined);
+    button.current?.focus();
+  }, []);
+  const show = (): void => {
+    const token = ++opening.current;
+    setOpened({ state: "loading", text: path, resolved: file });
+    files.read(file.path).then(
+      (read) => {
+        if (token === opening.current) setOpened({ state: "ready", text: path, resolved: file, file: read });
+      },
+      (error: unknown) => {
+        if (token === opening.current) setOpened({ state: "note", text: path, message: fileNote(error) });
+      },
+    );
+  };
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className="file-link cursor-pointer border-0 bg-transparent p-0 font-[inherit] leading-[inherit] text-inherit underline underline-offset-2 [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]"
+        onClick={show}
+      >
+        {path}
+      </button>
+      {opened === undefined ? null : <MarkdownFileDialog opened={opened} files={files} onClose={close} />}
+    </>
+  );
+}
+
+// The dialogs open on the page, innermost last: one Escape closes the innermost alone, and a link opened from inside an
+// opened Markdown stacks over the document it came from.
+const dialogStack: symbol[] = [];
+
+/** The file a person asked to open, over the page: its own kind's viewer, and a close that gives focus back to its link. */
+function MarkdownFileDialog({ opened, files, onClose }: { readonly opened: FileOpen; readonly files: MarkdownFilesValue; readonly onClose: () => void }) {
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    closeButton.current?.focus();
+    const mine = Symbol("file-dialog");
+    dialogStack.push(mine);
+    const key = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape" || dialogStack[dialogStack.length - 1] !== mine) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", key, true);
+    return () => {
+      window.removeEventListener("keydown", key, true);
+      const at = dialogStack.indexOf(mine);
+      if (at !== -1) dialogStack.splice(at, 1);
+    };
+  }, [onClose]);
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <div
+      className="file-dialog fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 phone:p-0"
+      role="dialog"
+      aria-modal="true"
+      aria-label={opened.text}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="flex max-h-full w-full max-w-3xl flex-col overflow-hidden rounded-lg bg-paper text-ink shadow-xl phone:rounded-none">
+        <header className="flex items-center gap-2 border-b border-soft px-3 py-2">
+          <code className="min-w-0 flex-1 truncate font-mono text-xs leading-auto text-mute">{opened.text}</code>
+          <button ref={closeButton} type="button" className="min-h-(--target) shrink-0 rounded-sm border border-solid border-soft px-2 text-xs text-ink" onClick={onClose}>
+            {"\ub2eb\uae30"}
+          </button>
+        </header>
+        <div className="min-h-0 flex-1 overflow-auto">{fileBodyOf(opened, files)}</div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** The opened file drawn by its kind: HTML in a frame that runs no script, an image, Markdown rendered, anything else as text. */
+function fileBodyOf(opened: FileOpen, files: MarkdownFilesValue): ReactNode {
+  if (opened.state === "loading") return <p className="m-0 p-4 text-sm text-mute" role="status">{"\ud30c\uc77c\uc744 \uc77d\ub294 \uc911\u2026"}</p>;
+  if (opened.state === "note") return <p className="m-0 p-4 text-sm text-mute" role="note">{opened.message}</p>;
+  const file = opened.file;
+  if (file.kind === "html") return <iframe className="h-[70vh] w-full border-0 bg-white" title={opened.text} sandbox="" srcDoc={withPolicy(file.text ?? "")} />;
+  if (file.kind === "image") return <div className="p-3"><img className="mx-auto block h-auto max-w-full" src={`data:${file.mime};base64,${file.data ?? ""}`} alt={opened.text} /></div>;
+  if (file.kind === "video") {
+    return (
+      <div className="p-3">
+        {/* biome-ignore lint/a11y/useMediaCaption: a Ticket's video file supplies no caption asset. */}
+        <video className="mx-auto block h-auto max-w-full" controls preload="metadata" playsInline src={`data:${file.mime};base64,${file.data ?? ""}`} />
+      </div>
+    );
+  }
+  if (file.kind === "markdown") {
+    const path = opened.resolved.ticket?.path ?? opened.resolved.path;
+    const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+    return (
+      <div className="prose p-4">
+        <MarkdownFiles.Provider value={insideFolder(files, opened.resolved.ticket?.ticketId ?? files.ticketId, folder)}>
+          <Markdown text={file.text ?? ""} cacheKey={`file:${opened.resolved.ticket?.ticketId ?? ""}:${path}`} />
+        </MarkdownFiles.Provider>
+      </div>
+    );
+  }
+  return <pre className="m-0 overflow-auto px-4 py-3 font-mono text-xs leading-[1.6] whitespace-pre-wrap">{file.text ?? ""}</pre>;
+}
 
 function MarkdownImage({ href, alt, title }: { readonly href: string; readonly alt: string; readonly title?: string | null }) {
-  const read = useContext(MarkdownFiles);
+  const files = useContext(MarkdownFiles);
   const [loaded, setLoaded] = useState<{ href: string; src?: string; error?: string }>();
-  const local = href.startsWith("/") && !href.startsWith("//");
+  const local = useMemo(() => (files === undefined ? undefined : resolveFile(files, href)), [files, href]);
   useEffect(() => {
-    if (!local || read === undefined) return;
+    if (local === undefined || files === undefined) return;
     let active = true;
-    read(href).then((file) => {
+    files.read(local.path).then((file) => {
       if (!active) return;
       setLoaded(file.kind === "image" && file.data !== undefined && /^image\//.test(file.mime)
         ? { href, src: `data:${file.mime};base64,${file.data}` }
@@ -29,10 +304,10 @@ function MarkdownImage({ href, alt, title }: { readonly href: string; readonly a
       if (active) setLoaded({ href, error: error instanceof Error ? error.message : String(error) });
     });
     return () => { active = false; };
-  }, [href, local, read]);
-  const source = local ? (loaded?.href === href ? loaded.src : undefined)
+  }, [href, local, files]);
+  const source = local !== undefined ? (loaded?.href === href ? loaded.src : undefined)
     : /^(https?:\/\/|data:image\/(?:png|jpeg|gif|webp|avif|svg\+xml|bmp|x-icon)(?:;|,))/i.test(href) ? href : undefined;
-  if (source === undefined) return <span className="image-note" title={loaded?.href === href ? loaded.error : undefined}>{alt || href}{local ? " (image unavailable or loading)" : ""}</span>;
+  if (source === undefined) return <span className="image-note" title={loaded?.href === href ? loaded.error : undefined}>{alt || href}{local !== undefined ? " (image unavailable or loading)" : ""}</span>;
   return <a className="image-link" href={source} target="_blank" rel="noopener noreferrer"><img className="markdown-image" src={source} alt={alt} title={title ?? undefined} loading="lazy" referrerPolicy="no-referrer" style={{ maxWidth: "100%", height: "auto" }} /></a>;
 }
 
@@ -202,37 +477,45 @@ function storeFor(key: string): StreamingBlocks {
   return store;
 }
 
+/** What an inline tree is drawn with: whether images draw, whether prose links local files, and the files it reads. */
+interface Views {
+  readonly images: boolean;
+  readonly files: MarkdownFilesValue | undefined;
+  readonly linkify: boolean;
+}
+
 /**
  * The Markdown in `text`, as elements. The caller gives it a `.prose` box; this adds no wrapper of its own. `cacheKey`
  * names the row whose text grows (`<view>:<entry id>:<entry time>`); two documents must not share one.
  */
 export function Markdown({ text, cacheKey = "", streaming = false }: { readonly text: string; readonly cacheKey?: string; readonly streaming?: boolean }) {
+  const files = useContext(MarkdownFiles);
   const blocks = storeFor(cacheKey).update(text, streaming);
   return blocks.map((block, index) => (
     // biome-ignore lint/suspicious/noArrayIndexKey: top-level blocks are positional, and only the last one grows.
-    <BlockView key={index} block={block} />
+    <BlockView key={index} block={block} files={files} linkify={!streaming} />
   ));
 }
 
 const BlockView = memo(
-  function BlockView({ block }: { readonly block: Block }) {
-    return blockOf(block.token);
+  function BlockView({ block, files, linkify }: { readonly block: Block; readonly files: MarkdownFilesValue | undefined; readonly linkify: boolean }) {
+    return blockOf(block.token, { images: true, files, linkify });
   },
-  (before, after) => before.block.raw === after.block.raw,
+  (before, after) => before.block.raw === after.block.raw && before.files === after.files && before.linkify === after.linkify,
 );
 
-function blockOf(token: Token): ReactNode {
+function blockOf(token: Token, views: Views): ReactNode {
   switch (token.type) {
     case "heading": {
       const heading = token as Tokens.Heading;
       const Tag = `h${Math.min(Math.max(heading.depth, 1), 6)}` as "h2";
-      return <Tag>{inlinesOf(heading.tokens)}</Tag>;
+      return <Tag>{inlinesOf(heading.tokens, views)}</Tag>;
     }
     case "paragraph":
-      return <p>{inlinesOf((token as Tokens.Paragraph).tokens)}</p>;
+      return <p>{inlinesOf((token as Tokens.Paragraph).tokens, views)}</p>;
     case "text": {
       const text = token as Tokens.Text;
-      return text.tokens === undefined ? (text.text.includes("{{") ? <ProseText text={text.text} /> : text.text) : inlinesOf(text.tokens);
+      return text.tokens === undefined ? proseOf(text.text, views) : inlinesOf(text.tokens, views);
     }
     case "list": {
       const list = token as Tokens.List;
@@ -242,7 +525,7 @@ function blockOf(token: Token): ReactNode {
           {item.task ? <input type="checkbox" checked={Boolean(item.checked)} disabled readOnly /> : null}
           {item.tokens.map((child, at) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: a list item's blocks are positional in the source.
-            <Fragment key={at}>{blockOf(child)}</Fragment>
+            <Fragment key={at}>{blockOf(child, views)}</Fragment>
           ))}
         </li>
       ));
@@ -253,14 +536,14 @@ function blockOf(token: Token): ReactNode {
         <blockquote>
           {(token as Tokens.Blockquote).tokens.map((child, index) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: a quote's blocks are positional in the source.
-            <Fragment key={index}>{blockOf(child)}</Fragment>
+            <Fragment key={index}>{blockOf(child, views)}</Fragment>
           ))}
         </blockquote>
       );
     case "code":
       return <CodeBlock token={token as Tokens.Code} />;
     case "table":
-      return tableOf(token as Tokens.Table);
+      return tableOf(token as Tokens.Table, views);
     case "hr":
       return <hr />;
     case "html":
@@ -398,7 +681,7 @@ export function TableWrap({ children }: { readonly children: ReactNode }) {
   );
 }
 
-function tableOf(table: Tokens.Table) {
+function tableOf(table: Tokens.Table, views: Views) {
   return (
     <TableWrap>
       <table className="markdown-table">
@@ -407,7 +690,7 @@ function tableOf(table: Tokens.Table) {
             {table.header.map((cell, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: a column is its index, and the columns never reorder.
               <th key={index} style={{ textAlign: table.align[index] ?? undefined }}>
-                {inlinesOf(cell.tokens)}
+                {inlinesOf(cell.tokens, views)}
               </th>
             ))}
           </tr>
@@ -419,7 +702,7 @@ function tableOf(table: Tokens.Table) {
               {row.map((cell, index) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: a column is its index, and the columns never reorder.
                 <td key={index} style={{ textAlign: table.align[index] ?? undefined }}>
-                  {inlinesOf(cell.tokens)}
+                  {inlinesOf(cell.tokens, views)}
                 </td>
               ))}
             </tr>
@@ -434,47 +717,77 @@ const SAFE_LINK = /^(https?:|mailto:)/i;
 
 /** Cell-sized text shares the safe link renderer without admitting images, block Markdown or embedded diagrams. */
 export function InlineMarkdown({ text }: { readonly text: string }) {
-  return inlinesOf(parser.Lexer.lexInline(text, parser.defaults), false);
+  const files = useContext(MarkdownFiles);
+  return inlinesOf(parser.Lexer.lexInline(text, parser.defaults), { images: false, files, linkify: true });
 }
 
-function inlinesOf(tokens: readonly Token[] | undefined, images = true): ReactNode {
+function inlinesOf(tokens: readonly Token[] | undefined, views: Views): ReactNode {
   return tokens?.map((token, index) => (
     // biome-ignore lint/suspicious/noArrayIndexKey: inline tokens are positional in the source.
-    <Fragment key={index}>{inlineOf(token, images)}</Fragment>
+    <Fragment key={index}>{inlineOf(token, views)}</Fragment>
   ));
 }
 
-function inlineOf(token: Token, images: boolean): ReactNode {
+/**
+ * The inline span a prose marker is read into: `{{...}}` stays the emphasis extension's text, and plain prose is itself.
+ * Only when the text names no local file is the whole span handed over at once.
+ */
+function proseText(text: string): ReactNode {
+  return text.includes("{{") ? <ProseText text={text} /> : text;
+}
+
+/**
+ * Plain prose with every local file path in it drawn as a link. A path inside a code span, a fence or a link is never
+ * here to begin with, because those are other tokens.
+ */
+function proseOf(text: string, views: Views): ReactNode {
+  const files = views.files;
+  const matches = views.linkify && files !== undefined ? findMarkdownFiles(text, files) : [];
+  if (matches.length === 0 || files === undefined) return proseText(text);
+  const pieces: ReactNode[] = [];
+  let at = 0;
+  for (const match of matches) {
+    if (match.start > at) pieces.push(proseText(text.slice(at, match.start)));
+    pieces.push(<MarkdownFileLink key={match.start} path={match.text} file={match.file} files={files} />);
+    at = match.end;
+  }
+  if (at < text.length) pieces.push(proseText(text.slice(at)));
+  return <>{pieces}</>;
+}
+
+function inlineOf(token: Token, views: Views): ReactNode {
   switch (token.type) {
     case "text": {
       const text = token as Tokens.Text;
-      return text.tokens === undefined ? (text.text.includes("{{") ? <ProseText text={text.text} /> : text.text) : inlinesOf(text.tokens, images);
+      return text.tokens === undefined ? proseOf(text.text, views) : inlinesOf(text.tokens, views);
     }
     case "escape":
       return (token as Tokens.Escape).text;
     case "strong":
-      return <strong>{inlinesOf((token as Tokens.Strong).tokens, images)}</strong>;
+      return <strong>{inlinesOf((token as Tokens.Strong).tokens, views)}</strong>;
     case "em":
-      return <em>{inlinesOf((token as Tokens.Em).tokens, images)}</em>;
+      return <em>{inlinesOf((token as Tokens.Em).tokens, views)}</em>;
     case "codespan":
       return <code>{(token as Tokens.Codespan).text}</code>;
     case "del":
-      return <del>{inlinesOf((token as Tokens.Del).tokens, images)}</del>;
+      return <del>{inlinesOf((token as Tokens.Del).tokens, views)}</del>;
     case "br":
       return <br />;
     case "link": {
       const link = token as Tokens.Link;
+      // A link is already a link: a path in its label is never rewritten into another one inside it.
+      const label = inlinesOf(link.tokens, { ...views, linkify: false });
       return <ProseViews.Provider value={undefined}>{SAFE_LINK.test(link.href) ? (
         <a href={link.href} target="_blank" rel="noopener noreferrer">
-          {inlinesOf(link.tokens, images)}
+          {label}
         </a>
       ) : (
-        inlinesOf(link.tokens, images)
+        label
       )}</ProseViews.Provider>;
     }
     case "image": {
       const image = token as Tokens.Image;
-      return images ? <MarkdownImage href={image.href} alt={image.text} title={image.title} /> : image.text;
+      return views.images ? <MarkdownImage href={image.href} alt={image.text} title={image.title} /> : image.text;
     }
     case "html":
       return (token as Tokens.HTML).raw;
