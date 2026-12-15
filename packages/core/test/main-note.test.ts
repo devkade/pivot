@@ -82,6 +82,41 @@ test("MN2: Main's own note reopens a completed Ticket as the same Ticket, once f
   });
 });
 
+test("MN5: a Main note that reopened a Ticket is replayed when the retry follows a start that never ran", TEST_OPTIONS, async () => {
+  const executor = profileExecutor({ submit: true });
+  let starts = 0;
+  // The Executor cannot take the resumed Assignment (no session free, or a start that throws): the period ends with a
+  // failed Report of why no Assignment started, and the note never reached the conversation.
+  const failing = {
+    ...executor.extension,
+    async start(assignment: Parameters<typeof executor.extension.start>[0], context: Parameters<typeof executor.extension.start>[1]) {
+      starts += 1;
+      if (starts === 2) throw new Error("the Executor had no session to start it");
+      return executor.extension.start(assignment, context);
+    },
+  };
+  const telemetry = observedTelemetry();
+  const pivot = await startPivot({ main: scripted(() => say("ok")), exec: execForFollowUps(), executor: failing, telemetry });
+  try {
+    const { ticketId } = await newTicket(pivot, () => executor.whenStarted(1));
+    await telemetry.waitFor(periodsSettled(pivot, ticketId, 1), "the first period to end and seal");
+
+    assert.equal((await pivot.core.deliver({ ticketId, note: { text: NOTE, key: "call-5" } })).result, "resumed");
+    await telemetry.waitFor(
+      async () => (await pivot.probe.periods(ticketId)).at(-1)?.status === "failed",
+      "the reopened period to end with a failed Report",
+    );
+    assert.equal(executor.starts.length, 1, "the resumed Assignment never started");
+
+    assert.equal((await pivot.core.retry({ ticketId })).result, "retried");
+    await withTimeout(executor.whenStarted(2), "the retry's Assignment");
+    const brief = executor.starts.at(-1)!.brief;
+    assert.ok(brief.includes(NOTE), `the retry replays the note that never reached the Executor: ${brief}`);
+  } finally {
+    await pivot.stop();
+  }
+});
+
 test("MN3: a note is the whole message, and only a live or ended Ticket takes one", TEST_OPTIONS, async () => {
   const hold = deferred();
   await withFollow({ gates: { 0: hold.promise } }, async ({ pivot, executor }) => {

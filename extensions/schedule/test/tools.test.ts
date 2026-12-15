@@ -175,6 +175,21 @@ describe("schedule_set", () => {
     assert.equal((await call(world, "schedule_set", { when: "in 45m", brief: "run the bug batch and start a Ticket", mayStart: false })).mayStart, false);
   });
 
+  it("keeps a different brief at the same time as a schedule of its own, permission and all (#692)", async () => {
+    const world = await startEntry();
+    const first = await call(world, "schedule_set", { when: "in 30m", brief: "check the deployment" });
+    const second = await call(world, "schedule_set", { when: "in 30m", brief: "run the bug batch and start a Ticket", mayStart: true });
+    assert.notEqual(second.id, first.id, "a different brief is not the same schedule");
+    assert.equal(second.existing, false);
+    const stored = await readScheduleState(world.runtime.store!);
+    const old = stored.items.find((item) => item.id === first.id)!;
+    const fresh = stored.items.find((item) => item.id === second.id)!;
+    assert.equal(old.brief, "check the deployment", "the old brief is unchanged");
+    assert.equal(old.mayStart, undefined, "and it did not receive the new brief's permission");
+    assert.equal(fresh.brief, "run the bug batch and start a Ticket");
+    assert.equal(fresh.mayStart, true);
+  });
+
   it("refuses before the entry has started, rather than keeping schedules somewhere else", async () => {
     const runtime: ScheduleRuntime = {
       entry: "schedule",
