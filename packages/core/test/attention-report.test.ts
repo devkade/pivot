@@ -424,3 +424,31 @@ test("QS11: a blocked Report that repeats the question it escalates relays it on
     assert.equal(messenger.sent[0]!.text.match(/Ship it\?/g)?.length, 1, "the relayed card names the escalated question once");
   });
 });
+
+test("QS12: a blocked Report that repeats an open choice question as plain text relays its choices", OPTIONS, async () => {
+  const main = scripted((last) => {
+    const match = /reportRef=(\S+) threadKey=(\S+)/.exec(last.text);
+    return match && last.role !== "toolResult" ? call("reply", { reportRef: match[1]!, threadKey: match[2]! }) : say("ok");
+  });
+  const telemetry = observedTelemetry();
+  const options = [
+    { key: "a", label: "Ship", result: "merges now", pros: "fast", cons: "risky" },
+    { key: "b", label: "Hold", result: "waits for a fix", pros: "safe", cons: "slow", recommended: true },
+  ];
+  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async (pivot) => {
+    const { core, messenger } = pivot;
+    const trigger = await messenger.emit({ text: "work", addressed: false });
+    const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
+    await whenAssigned(pivot, telemetry, ticketId);
+    assert.equal((await core.report({ ticketId, state: "progress", text: "asked", interview: { questions: [{ text: "Which export format?", options }] } })).result, "accepted");
+    // The blocked Report repeats the open question by its text, not as a new interview: the Ticket still offers its choices.
+    const body = [{ kind: "markdown" as const, text: "Waiting on the format." }];
+    assert.equal((await core.report({ ticketId, state: "blocked", text: "blocked now", question: "Which export format?", body })).result, "accepted");
+    await waitUntil(() => messenger.sent.length >= 1, "the blocked Report relayed");
+    await pivot.probe.mainIdle();
+    const relay = messenger.sent[0]!;
+    assert.match(relay.text, /1\. Ship · merges now/, "the relay keeps the choices the Ticket still offers");
+    assert.match(relay.text, /2\. Hold ★ · waits for a fix/);
+    assert.match(relay.text, /Reply with a number/, "and says how to answer them");
+  });
+});
