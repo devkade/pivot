@@ -49,6 +49,32 @@ test("refreshing only the UI keeps the server sources of the recovery generation
   await files.close();
 });
 
+test("a diagnostic journal append failure leaves the stage record standing and is reported", async (t) => {
+  const parent = await mkdtemp(join(tmpdir(), "journal-"));
+  t.after(() => rm(parent, { recursive: true, force: true }));
+  const repo = join(parent, "repo");
+  for (const dir of ["packages", "packages/console/dist", "extensions", "extensions/sync/src", "node_modules/.pnpm"]) await mkdir(join(repo, dir), { recursive: true });
+  for (const file of ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "node_modules/.pnpm/lock.yaml", "packages/console/dist/app.js", "extensions/sync/src/index.ts"]) await writeFile(join(repo, file), "{}");
+  const reported: string[] = [];
+  // The journal's own error surface is what the fix adds; the signature below is that call shape.
+  const withJournalReport = handoverFiles as unknown as (
+    repo: string, parent: string, version: string, port: number | undefined, checkout: string, onJournalError: (line: string) => void,
+  ) => ReturnType<typeof handoverFiles>;
+  const files = await withJournalReport(repo, parent, "base", undefined, repo, (line) => reported.push(line));
+  // Something unusable stands where the journal file goes, so every append fails while the stage record still writes.
+  await mkdir(join(parent, "handover-journal.jsonl"));
+  const gate = { target: "next", ok: true, output: "" };
+  const discard = files.stage(gate.target);
+  await files.record("preparing", 1, gate);
+  assert.equal(JSON.parse(await readFile(join(parent, "handover.json"), "utf8")).stage, "preparing", "the authoritative stage record was written");
+  assert.match(reported.join("\n"), /handover journal.*preparing/, "the failed append is reported with its stage");
+  await files.record("active", 2, gate);
+  assert.equal(JSON.parse(await readFile(join(parent, "handover.json"), "utf8")).stage, "active");
+  assert.equal(reported.length, 2, "each failed append is reported once");
+  await discard();
+  await files.close();
+});
+
 test("the private install survives cancellation and follows the activated recovery tree", async (t) => {
   const parent = await mkdtemp(join(tmpdir(), "rollback-"));
   t.after(() => rm(parent, { recursive: true, force: true }));
