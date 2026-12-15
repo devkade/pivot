@@ -3,10 +3,11 @@
 //
 // Main is the only caller: `scope: "main"` keeps them out of every Executor's bundle, so an Executor cannot set itself a
 // schedule and ask for a follow-up in thirty minutes. A fire is not an approval either: nothing here merges, deploys or
-// creates a Ticket.
+// publishes. It starts a Ticket only when the person's own brief asked it to (`mayStart`, #692), and every other fire
+// only wakes Main or the one Ticket it targets.
 import { readFileSync } from "node:fs";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import { int, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
+import { bool, int, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { formatTime, type AgentAPI, type Clock, type ExtensionStore, type ThreadKey } from "@pivot/extension-api";
 import { DEFAULT_SCHEDULE_CONFIG, type ScheduleConfig } from "./config.ts";
 import { nextDueAfter } from "./next-due.ts";
@@ -71,6 +72,13 @@ function targetOf(ticketId: string | undefined): ScheduleTarget {
   return ticketId === undefined || ticketId.trim() === "" ? { kind: "main" } : { kind: "ticket", ticketId: ticketId.trim() };
 }
 
+// The standing permission to start Tickets, as the store keeps it: `mayStart: true` or no such field at all (a store
+// value may not carry an `undefined` key).
+function withMayStart(item: ScheduleItem, mayStart: boolean): ScheduleItem {
+  const { mayStart: _mayStart, ...rest } = item;
+  return mayStart ? { ...rest, mayStart: true } : rest;
+}
+
 function refusal(reason: string, extra: Record<string, unknown> = {}) {
   return json({ ok: false, reason, ...extra });
 }
@@ -108,6 +116,7 @@ ${SET_ACTION}`,
       ticketId: opt(str({ description: "The Ticket to wake. Omit to wake Main instead." })),
       name: opt(str({ minLength: 1, description: `What the person calls it, up to ${config.nameMaxChars} characters. Default: the brief's first line.` })),
       zone: opt(str({ minLength: 1, description: `The IANA zone the words are read in. Default: the deployment's zone (${runtime.timeZone}).` })),
+      mayStart: opt(bool({ description: "Set true only when the person's own instruction says this time should start Tickets (their standing brief asks for work to be done). A fire of such a schedule may call create_ticket; without it one only wakes Main or an existing Ticket. Never for merging, deploying or publishing." })),
       id: opt(str({ minLength: 1, description: "An existing schedule to replace, pause or resume. An unknown id is refused." })),
       state: opt(union([lit("active"), lit("paused")], { description: "With id: pause the schedule, or resume it from the next slot after now." })),
     }),
@@ -123,7 +132,7 @@ ${SET_ACTION}`,
             answer = refusal(`no schedule ${String(args.id)} exists`, { shapes: [] });
             return current;
           }
-          if (args.state === undefined && args.when === undefined && args.brief === undefined) {
+          if (args.state === undefined && args.when === undefined && args.brief === undefined && args.mayStart === undefined) {
             answer = refusal("with id, set state (active or paused), or give when/brief to replace the rule", { shapes: SCHEDULE_SHAPES });
             return current;
           }
@@ -151,16 +160,18 @@ ${SET_ACTION}`,
             nextDueMs,
             updatedAt: now,
           };
+          const permitted = args.mayStart === undefined ? clean : withMayStart(clean, args.mayStart);
           answer = json({
-            id: clean.id,
-            name: clean.name,
-            rule: { kind: clean.rule.kind, text: describe(clean.rule), zone: clean.zone },
-            target: clean.target,
-            next: upcomingOf(clean, 3),
-            state: clean.state,
+            id: permitted.id,
+            name: permitted.name,
+            rule: { kind: permitted.rule.kind, text: describe(permitted.rule), zone: permitted.zone },
+            target: permitted.target,
+            mayStart: permitted.mayStart === true,
+            next: upcomingOf(permitted, 3),
+            state: permitted.state,
             existing: false,
           });
-          return withItem(current, clean);
+          return withItem(current, permitted);
         });
         return answer as { output: { type: "text"; text: string }[] };
       }
@@ -184,16 +195,19 @@ ${SET_ACTION}`,
         }
         const twin = current.items.find((item) => sameSchedule(item, parsed.rule, target));
         if (twin !== undefined) {
+          // The same rule and target again: the same schedule, with the permission this call states when it states one.
+          const permitted = args.mayStart === undefined ? twin : withMayStart(twin, args.mayStart);
           answer = json({
-            id: twin.id,
-            name: twin.name,
-            rule: { kind: twin.rule.kind, text: describe(twin.rule), zone: twin.zone },
-            target: twin.target,
-            next: upcomingOf(twin, 3),
-            state: twin.state,
+            id: permitted.id,
+            name: permitted.name,
+            rule: { kind: permitted.rule.kind, text: describe(permitted.rule), zone: permitted.zone },
+            target: permitted.target,
+            mayStart: permitted.mayStart === true,
+            next: upcomingOf(permitted, 3),
+            state: permitted.state,
             existing: true,
           });
-          return current;
+          return permitted === twin ? current : withItem(current, { ...permitted, updatedAt: now });
         }
         const id = `s${current.seq + 1}`;
         const item: ScheduleItem = {
@@ -204,6 +218,7 @@ ${SET_ACTION}`,
           zone,
           brief: args.brief as string,
           target,
+          ...(args.mayStart === true ? { mayStart: true as const } : {}),
           state: "active",
           nextDueMs: parsed.nextDueMs,
           failures: 0,
@@ -215,6 +230,7 @@ ${SET_ACTION}`,
           name: item.name,
           rule: { kind: item.rule.kind, text: describe(item.rule), zone: item.zone },
           target: item.target,
+          mayStart: item.mayStart === true,
           next: upcomingOf(item, 3),
           state: item.state,
           existing: false,
@@ -246,6 +262,7 @@ ${LIST_ACTION}`,
           name: item.name,
           ruleText: `${describe(item.rule)} ${item.zone}`,
           target: item.target,
+          mayStart: item.mayStart === true,
           state: item.state,
           ...(item.pauseReason === undefined ? {} : { pauseReason: item.pauseReason }),
           ...(item.endReason === undefined ? {} : { endReason: item.endReason }),

@@ -40,6 +40,16 @@ const PRODUCT_RULES: readonly { readonly rule: string; readonly prompt: string; 
     anchor: "Delivering to a completed or dropped ticket reopens it as the same ticket. Do that when the person wants more work on it.",
   },
   {
+    rule: "a schedule's fire starts Tickets only when its card says that schedule may start them",
+    prompt: "main.md",
+    anchor: "the card says that schedule may start them",
+  },
+  {
+    rule: "Main's own follow-up reaches a ticket marked as Main's, never as the person's words",
+    prompt: "tools/deliver.md",
+    anchor: "It reaches the Executor marked as Main's, never as the person's words",
+  },
+  {
     rule: "Main never does the work itself and never judges whether it is complete",
     prompt: "main.md",
     anchor: "Never do the work yourself and never judge whether work is complete.",

@@ -9,5 +9,8 @@ Pass the person's words as `when`. Do not translate them into a shape you think 
 the shapes it reads, and asking the person again is better than a guess. A one-shot is for "check this again", a repeat is
 for a standing job, and a window is for "during the day only".
 
-A schedule never creates a Ticket and never approves anything: it wakes a Ticket that already exists, or Main. If the
-person is asking you to start something new, that is `create_ticket`, not a schedule.
+A schedule never approves anything: it wakes a Ticket that already exists, or Main, and coming due is not an approval for
+merging, deploying or publishing. It starts a Ticket only when the person's own brief asks for work to be done at that
+time: pass `mayStart: true` then, and say so when you read the schedule back. For anything else leave it out, and a fire
+only wakes Main or the Ticket it targets. If the person is asking for work right now rather than at a time, that is
+`create_ticket`, not a schedule.

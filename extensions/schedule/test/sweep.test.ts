@@ -316,13 +316,26 @@ describe("the fire's sentence", () => {
     await running.put({ id: "s7", rule: interval(30 * MINUTE), nextDueMs: START_MS + 30 * MINUTE, brief: "look at the dev deployment" });
     running.clock.advance(30 * MINUTE);
     await running.schedule.sweep();
-    const text = (running.recorder.received[0] as Trigger).text;
+    const fired = running.recorder.received[0] as Trigger;
+    const text = fired.text;
     assert.match(text, /^\[event schedule s7\] schedule fired: schedule s7/);
     assert.ok(text.includes(`when: ${new Date(START_MS + 30 * MINUTE).toISOString()}`), text);
     assert.ok(text.includes(`next: ${new Date(START_MS + 60 * MINUTE).toISOString()}`), text);
+    assert.match(text, /may start tickets: no/, "the fire says whether the person's brief gave it that permission");
     assert.match(text, /look at the dev deployment/);
-    assert.match(text, /Do not take on new work/);
-    assert.match(text, /do not merge, deploy or publish/);
+    assert.match(text, /Start Tickets only when the brief names work that starts them/);
+    assert.match(text, /coming due is not an approval/i);
+    assert.equal(fired.mayStart, false, "a schedule set with no permission starts no Ticket");
+  });
+
+  it("carries the standing permission to start Tickets when the person's brief was given it (#692)", async () => {
+    const running = await start();
+    await running.put({ id: "s8", rule: interval(30 * MINUTE), nextDueMs: START_MS + 30 * MINUTE, brief: "run the bug batch", mayStart: true });
+    running.clock.advance(30 * MINUTE);
+    await running.schedule.sweep();
+    const fired = running.recorder.received[0] as Trigger;
+    assert.equal(fired.mayStart, true);
+    assert.match(fired.text, /may start tickets: yes/);
   });
 
   it("carries the notify messenger's home thread, so a person can answer it", async () => {

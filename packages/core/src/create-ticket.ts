@@ -214,6 +214,11 @@ export async function createTicket(rt: Runtime, input: CreateTicketInput): Promi
     if (stored.disposition !== null && stored.disposition.kind === "ticket") {
       throw new CoreError("trigger_owned", `createTicket: ticket ${stored.disposition.ticketId} already holds this Trigger; only stop_ticket can act on it`);
     }
+    // A Trigger whose own Source says it may not start a Ticket (a schedule that came due, given no standing permission for
+    // its brief to start work) opens nothing: the brief is still Main's to do or to answer, never a new Ticket's mandate.
+    if (stored.mayStart === false) {
+      throw new CoreError("no_start_permission", "createTicket: this Trigger's source did not permit starting a Ticket from it; do the brief's own work instead");
+    }
     const trigger = triggerFromState(stored);
     // The short title names the work in the person's language; the English slug names only its branch.
     // Both are stored on the input and carried across periods by deliver and retry.

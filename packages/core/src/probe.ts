@@ -6,7 +6,7 @@ import type { PivotProbe } from "./failpoints.ts";
 import { CTX } from "./ctx.ts";
 import { OutboxDoc, TicketStateDoc, TriggerDoc } from "./docs.ts";
 import { submitToExecutor } from "./executor-context.ts";
-import { parseTriggerRef, triggerKeyOf } from "./ids.ts";
+import { parseTriggerRefs, triggerKeyOf } from "./ids.ts";
 import { sweepOutbox } from "./recovery.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { endedOf, findTicketRead, inputOf, periodsIn } from "./ticket-lookup.ts";
@@ -120,10 +120,13 @@ export function createProbe(rt: Runtime): PivotProbe {
       return { ref: stored.ref, mimeType: stored.mimeType, data: stored.data, base64Length: stored.base64Length, width: stored.width, height: stored.height };
     },
     async trigger(ref) {
-      const parsed = parseTriggerRef(ref);
-      if (parsed === undefined) return undefined;
-      const state = await rt.harness.snapshot(TriggerDoc, triggerKeyOf(parsed.source, parsed.triggerId), CTX);
-      return state === undefined ? undefined : triggerFromState(state);
+      // Both readings of a ref (`ids.ts` `parseTriggerRefs`): a schedule's `schedule:schedule:<id>:<ms>` names the
+      // Trigger that was received only at its first colon (#692).
+      for (const reading of parseTriggerRefs(ref)) {
+        const state = await rt.harness.snapshot(TriggerDoc, triggerKeyOf(reading.source, reading.triggerId), CTX);
+        if (state !== undefined) return triggerFromState(state);
+      }
+      return undefined;
     },
     async mainCompactions() {
       let count = 0;

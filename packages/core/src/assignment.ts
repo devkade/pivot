@@ -12,7 +12,7 @@ import { compactNow } from "./manual-compaction.ts";
 import { report } from "./report.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn, isEnded } from "./ticket-lookup.ts";
-import type { TicketInput } from "./ticket-types.ts";
+import { isMainResume, type TicketInput } from "./ticket-types.ts";
 
 export function assignmentOf(input: TicketInput): Assignment {
   const resume = input.resume;
@@ -114,10 +114,12 @@ export async function startAssignment(
     const opening = input.images ?? [];
     const firstBrief = assignment.firstBrief;
     const restoreOpening = opening.length > 0 && firstBrief !== undefined && (lane === undefined || (context.conversation !== undefined && !(await context.conversation.reads(firstBrief))));
-    const resume = input.retry?.resume;
+    const kept = input.retry?.resume;
+    // Only a Trigger's resume carries images: Main's own note is text.
+    const resume = kept !== undefined && !isMainResume(kept) ? kept : undefined;
     const restoreResume = resume?.images?.length && (lane === undefined || (context.conversation !== undefined && !(await context.conversation.reads(resume.text))));
     if (restoreResume) assignment = { ...assignment, brief: `${assignment.brief}\n\n${resume.text}` };
-    const current = assignment.reason === "start" ? input.images : assignment.reason === "resume" ? input.resume?.images : restoreResume ? resume.images : undefined;
+    const current = assignment.reason === "start" ? input.images : assignment.reason === "resume" ? (input.resume !== null && !isMainResume(input.resume) ? input.resume.images : undefined) : restoreResume ? resume.images : undefined;
     const refs = restoreOpening ? [...opening, ...(current ?? [])] : current;
     if (refs?.length) {
       const brief = assignment.reason === "start" ? withImageTrace(assignment.brief, refs) : assignment.brief;

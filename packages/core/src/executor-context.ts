@@ -138,10 +138,14 @@ export async function submitToExecutor(
   const deliveryKey = key.startsWith("deliver:") ? key.slice("deliver:".length) : undefined;
   const trigger = deliveryKey?.startsWith("trigger:") ? await rt.harness.snapshot(TriggerDoc, deliveryKey.slice("trigger:".length), CTX) : undefined;
   const jobId = deliveryKey?.startsWith("job:") ? deliveryKey.slice("job:".length) : undefined;
+  // Main's own note (#692) named no Trigger: its ledger key is `main:<note key>`, and the delivery entry it leaves in
+  // the Ticket's history says who sent it.
+  const noteKey = deliveryKey?.startsWith("main:") ? deliveryKey.slice("main:".length) : undefined;
   // A job's end carries its kind, as Main's does: a shell call still running in the Executor's conversation lets a short
   // command finish in the call before the job's end takes the turn (`shell-runner.ts`, #696, #711).
   let entry: { readonly kind: string; readonly data: { readonly [key: string]: string } } | undefined;
   if (trigger !== undefined) entry = { kind: "pivot.delivery", data: { triggerRef: `${trigger.source.entry}:${trigger.triggerId}` } };
+  else if (noteKey !== undefined) entry = { kind: "pivot.delivery", data: { mainNote: noteKey } };
   else if (jobId !== undefined) entry = { kind: "pivot.job", data: { jobId } };
   const requestId = `exec:${ticketId}:${key}`;
   const whenBusy = options?.whenBusy ?? "followUp";

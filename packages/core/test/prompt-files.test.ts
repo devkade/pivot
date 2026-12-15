@@ -49,7 +49,11 @@ const PINNED = {
   // REVIEW.md R-01 holds: the bullet's original two sentences stay byte for byte and the rule is written after them.
   // Main measures 11,161 characters (10,680 before it, +481). The routing eval's goal-rule scenes and the history eval's
   // cases cover the three answers.
-  main: "1ff59b2c2aa8777c276efd0f958818fbb5e3a015c488bb8efd8170be96f9c3f2",
+  // #692: two appended bullets, earlier lines byte for byte: a schedule's fire is the person's standing instruction and
+  // starts Tickets only when its card says that schedule may start them (never a merge, deploy or publish); and Main
+  // hands over its own follow-up with deliver's mainNote, marked as Main's, under the same reopen rule.
+  // Main measures 12,088 characters (11,161 before it, +927).
+  main: "5528d6a715ea75ca87693480e16f093bf44d036a9e4118062cdae74db8d3c544",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   // Keep Main-only substantive-note guidance without encouraging routine updates, retaining the original core text and the existing note limits.
@@ -95,11 +99,15 @@ const TOOL_PINS: Record<string, string> = {
   // description, so Main's prompt grows by one line. Every earlier line is byte for byte; the description measures
   // 2,455 → 2,625 bytes and 430 → 458 words. A first draft of this paragraph was 577 bytes longer and moved
   // `compaction-long-run.test.ts` LR2's first compaction one filler earlier, which is why its kept window is smaller now.
-  create_ticket: "52dc49c2e5252b89788e0f00e2952f5fb05446038355f8d59a8ebac1eb9b6b19",
+  // #692: one appended paragraph: a schedule's fire starts Tickets only when its brief names work and its card says that
+  // schedule may start them, and no fire approves a merge, deploy or publish.
+  create_ticket: "6a6fa690166862dfc17601f72e68e20d1b5a3c39b4041a4b5a06cc7c6378e6ae",
   // The optional context and pointsAt: when a message points back at something, Main adds its reading beside it.
   // The reopen sentence is kept as it was and the narrowing rule follows it: a rejoin continues or corrects that
   // Ticket's deliverable, and new work on its topic is a new Ticket. The description measures 1,071 characters.
-  deliver: "5214cae7f15322ceb8f5d1ad00387d3fd3cee6fcf6875e21306d6ff4a7525aa2",
+  // #692: one appended paragraph on `mainNote`: Main's own message to a ticket, marked as Main's, under the reopen
+  // rule the paragraph above states, and `ticketId` alone with it.
+  deliver: "e07b144ce9dbf53461dd6cb743357659a474ea615567067ec409d701a94fb5f8",
   reply: "e06e303b620b4a13858d096939c94de1672b8f28f2d9e8a4c82933d26471fa5e",
   stop_ticket: "32512efcbad7fb4a1c6afe26193254aee7f03af95605082e4e67e17ede33f010",
   // find_tickets' wording with read_ticket's folded in (a ticketId reads one ticket) and the activity it now shows.
@@ -256,6 +264,10 @@ const CARD_PINS: Record<string, string> = {
   // reading marked as Main's, then the rule that the person's words win.
   deliveryContext: "a57f69957d64520dec6aaf59bdeaf7cc2fbbd67825e2e1b67810197e08298df0",
   resumeContext: "8ee46b133c915b112c601a23d07221af12105b46df8a2640b87d8de2063da574",
+  // #692: Main's own message to a Ticket, live and reopening: the Executor reads that Main wrote it, not the person,
+  // and the rule that the person's words still win.
+  mainNote: "ce5b5a00119e476f154ca80a0b988c2dde694f0c9c9509b7b9c9a04a3660e06a",
+  mainResume: "8117ed1d8567f3ecdd50d105a9836861829e107a8cb91de77c609288fb840afb",
 };
 
 test("the cards and notices Main and Executors read are exactly the pinned wording, with their values filled in", () => {
@@ -292,6 +304,8 @@ test("the cards and notices Main and Executors read are exactly the pinned wordi
     deliveryReply: messages.deliveryText(reply),
     deliveryContext: messages.deliveryText(trigger, { context: "They want the header row too.", pointsAt: earlier }),
     resumeContext: messages.resumeText(trigger, "completed", { context: "Both reviews, not a release." }),
+    mainNote: messages.mainNoteText("main:5:3", "the branch is fixed; its reports are in the folder"),
+    mainResume: messages.mainResumeText("main:5:3", "the branch is fixed; its reports are in the folder", "completed"),
   };
   for (const [name, text] of Object.entries(rendered)) assert.equal(sha(text), CARD_PINS[name], name);
 });
@@ -302,7 +316,7 @@ test("parseSections keys each section by its heading and trims the text; a repea
   assert.throws(() => parseSections("## a\n\n## b\ntwo\n", "x.md"), /is empty/);
 });
 
-test("cards.md loads with the twenty-two sections the messages use", () => {
-  assert.equal(Object.keys(readSections("cards.md")).length, 22);
+test("cards.md loads with the twenty-five sections the messages use", () => {
+  assert.equal(Object.keys(readSections("cards.md")).length, 25);
   assert.throws(() => readSections("no-such-file.md"));
 });

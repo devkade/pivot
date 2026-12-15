@@ -18,6 +18,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 - The Console composer and shortcut list show whether Enter and Option/Alt+Enter send as `steer` or `queue`, and update when the default changes.
 
+- Main can hand its own context or follow-up to a Ticket's Executor without waiting for a person's message: `deliver` with `mainNote` names the Ticket and reaches the Executor marked as Main's, never as the person's words, and the Ticket's history keeps it as Main's. A completed or dropped Ticket still reopens only for its own deliverable.
+
 ### Changed
 
 - The tuning guide gives a measured background-compaction start for Main, `runtime.compaction.backgroundPercent: 30`. Main's compaction writes its durable Ticket snapshot with no model call, so an earlier start halves Main's model cost and its cold cache writes on the same data, and every summary carries the same live Tickets and `read_tickets` fallback.
@@ -33,6 +35,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 - A blocked Report that turns an open question blocking relays that question and its choices with the Report, in the thread that asked it, instead of relaying a Report that leaves the person waiting with no word of what for.
 - Turning Emphasis on or off no longer posts a pending Discord message twice: a retry and its confirmation read the same rendering of the first attempt, including after a restart.
 - The idle-time records include the waiting time of a Ticket's period after a retry, instead of reading the retried period as busy from its first commit.
+- A schedule whose standing brief starts work can start Tickets again. The triggerRef Main copies from a schedule's fire now resolves to the fire that was received (it named a message nobody received, so `create_ticket` answered `unknown_trigger`), and a schedule set with a brief that starts work carries that permission: a fire says whether it may start Tickets, and the core refuses one that may not. Other schedules still only wake Main or their Ticket, and coming due never approves a merge, deploy or publish.
 - Job ends that arrive while a Ticket's Executor is still working reach it as one message at the next request instead of waking a turn of their own for each job: one turn reads every job's result, each result text is there once, and a finished job is noticed within a fifth of a second of its exit. A job's end now also lets a short command still running in the Executor's own Bash call finish in that call, as it already did in Main.
 - A provider rate limit or overload now backs off once for every conversation that shares it: Main and parallel Tickets wait out one window (a retry-after when the provider names one, else 15 seconds doubling to a 10-minute cap) and continue when it opens, instead of each retrying four times and failing. The person gets one message when the provider stops and one when it answers again; queued Main messages and Tickets finish afterwards.
 - A short foreground Bash command in Main now ends in the same call when a Report or another job's end arrives, instead of moving to a background job at once. A person's message still moves it to the background immediately.

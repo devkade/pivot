@@ -33,6 +33,9 @@ export type TriggerState = {
   text: string;
   receivedAt: number;
   addressed: boolean;
+  // Whether the Trigger may start a Ticket (`create_ticket`): what its Source said (`Trigger.mayStart`). Absent on a
+  // person's own message, which always may, and on every record written before the field existed.
+  mayStart?: boolean;
   raw: JsonObject;
   disposition: DispositionState | null;
   // Threads the text pointed at when it was received (the trigger's references), own Threads removed.
@@ -115,6 +118,9 @@ export type DeliveryLedgerEntry = {
   answers?: string[];
   context?: string;
   pointsAt?: string;
+  // Set when Main wrote the entry itself (`deliver`'s `note`, #692): the text is Main's message to the Executor, not a
+  // person's that a Trigger carried. Absent on every delivery a Trigger made.
+  main?: true;
   whenBusy?: "steer" | "followUp";
   submissionId?: number;
   cancelled?: true;
@@ -501,6 +507,9 @@ type TicketRecordValue = {
   reportSeq: number;
   // Last accepted non-question progress Report; shared across periods and both Executor tools.
   lastProgressReportAt?: number;
+  // Main's own notes this Ticket took (#692), by the note's key, with what the delivery did: a repeat of the same note
+  // (a replayed tool call) never reaches the Ticket twice, across periods as well. Absent until the first Main note.
+  notes?: Record<string, "delivered" | "resumed">;
 };
 
 export const TICKET_RECORD_KIND = "pivot.ticket-record";

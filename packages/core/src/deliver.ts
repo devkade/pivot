@@ -5,13 +5,13 @@ import { MAX_IDS, applyAnswers, applyDelivery, openQuestions } from "./attention
 import { attachableOf } from "./candidates.ts";
 import { triggerFromState } from "./trigger-state.ts";
 import { CTX } from "./ctx.ts";
-import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc, type DeliveryLedgerEntry, type TriggerState, threadChannelOf } from "./docs.ts";
+import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc, type DeliveryLedgerEntry, type TriggerState, threadChannelOf } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { executorContextFor } from "./executor-context.ts";
 import { replyMessageId, threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { executorInput } from "./executor-images.ts";
 import { modeFor, whenBusyOf } from "./input-mode.ts";
-import { type DeliveryContext, type ResumedAfter, answerText, deliveryText, openQuestionsLine, resumeText } from "./messages.ts";
+import { type DeliveryContext, type ResumedAfter, answerText, deliveryText, mainNoteText, mainResumeText, openQuestionsLine, resumeText } from "./messages.ts";
 import { deliverReceipt } from "./outbox.ts";
 import { createNextPeriod } from "./period.ts";
 import { placeDelivered } from "./place.ts";
@@ -27,14 +27,23 @@ type Step =
   | { readonly kind: "recorded" | "live" | "resumed"; readonly result: DeliverResult };
 
 function validate(input: DeliverInput): void {
-  const ok =
-    typeof input === "object" &&
-    input !== null &&
-    nonEmpty(input.ticketId) &&
-    nonEmpty(input.source?.entry) &&
-    nonEmpty(input.triggerId) &&
-    (input.attachThread === undefined || typeof input.attachThread === "boolean");
-  if (!ok) throw new CoreError("invalid_input", "deliver: ticketId, source, triggerId and a boolean attachThread are required");
+  const note = input?.note;
+  const noteOk = typeof note === "object" && note !== null && typeof note.text === "string" && note.text.trim() !== "" && nonEmpty(note.key);
+  const triggerOk = nonEmpty(input?.source?.entry) && nonEmpty(input?.triggerId);
+  if (typeof input !== "object" || input === null || !nonEmpty(input.ticketId) || noteOk === triggerOk || (note !== undefined && !noteOk)) {
+    throw new CoreError("invalid_input", "deliver: ticketId and either a received Trigger (source and triggerId) or Main's own note (note.text and note.key) are required");
+  }
+  if (noteOk) {
+    // Main's own note is the message: what rides on a person's Trigger (its thread, its answers, a quote, Main's reading
+    // of it) belongs to a message that came from somewhere else.
+    if (input.attachThread !== undefined || input.answers !== undefined || input.pointsAt !== undefined || input.context !== undefined) {
+      throw new CoreError("invalid_input", "deliver: Main's own note is the message itself; attachThread, answers, pointsAt and context go with a Trigger");
+    }
+    return;
+  }
+  if (input.attachThread !== undefined && typeof input.attachThread !== "boolean") {
+    throw new CoreError("invalid_input", "deliver: attachThread must be a boolean");
+  }
   if (input.context !== undefined && typeof input.context !== "string") throw new CoreError("invalid_input", "deliver: context must be text");
   const pointsAt: unknown = input.pointsAt;
   if (pointsAt !== undefined) {
@@ -311,42 +320,49 @@ export async function settled(rt: Runtime, taskId: number, verb: "deliver" | "re
 export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult> {
   validate(input);
   const { ticketId } = input;
-  const triggerKey = triggerKeyOf(input.source, input.triggerId);
+  const note = input.note;
+  // Main's own note (#692) has no Trigger behind it: its name is the delivery's key, and the Trigger record is read only
+  // when a Trigger is what is being delivered.
+  const triggerKey = note === undefined ? triggerKeyOf(input.source!, input.triggerId!) : undefined;
+  const ledgerKey = note === undefined ? `trigger:${triggerKey}` : `main:${note.key}`;
   // The mode this delivery carries into a run that is going (`whenBusyOf(modeFor(...))` below), recorded on the
   // delivery's own span (#695) beside which message it is.
   const whenBusy = whenBusyOf(modeFor(input.inputMode, rt.options.inputMode));
   return rt.telemetry.startSpan(
     {
       name: "pivot.deliver",
-      attributes: { ticketId, delivery: `trigger:${triggerKey}`, whenBusy },
+      attributes: { ticketId, delivery: ledgerKey, whenBusy },
     },
     async (span) => {
-    const stored = await rt.harness.snapshot(TriggerDoc, triggerKey, CTX);
-    if (!stored?.received) throw new CoreError("unknown_trigger", "deliver: the Trigger was never received");
-    span.setAttributes(rt.observations.content({}, stored.text));
-    // A Disposition of kind "ticket" names the Ticket the user typed this Trigger into; a call for that same ticketId is the
-    // hand-over itself (`receive.ts` drives it through this function), not Main taking owned work, so it still runs.
-    const owner = stored.disposition !== null && stored.disposition.kind === "ticket" ? stored.disposition.ticketId : undefined;
-    if (owner !== undefined && owner !== ticketId) {
-      throw new CoreError("trigger_owned", `deliver: ticket ${owner} already holds this Trigger; only stop_ticket can act on it`);
-    }
-    const primary = stored.threadKeys[0]!;
-
+    let primary: string | undefined;
     // Read before the commit (subscriptions only ever grow), used only when an attach is asked for.
     let pointsAtTicket = false;
     let attachable = false;
-    if (input.attachThread === true) {
-      for (const referenceKey of stored.references ?? []) {
-        const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(referenceKey), CTX);
-        if (thread?.subscriptions.some((subscription) => subscription.ticketId === ticketId)) {
-          pointsAtTicket = true;
-          break;
-        }
+    if (note !== undefined) span.setAttributes(rt.observations.content({}, note.text));
+    if (note === undefined) {
+      const stored = await rt.harness.snapshot(TriggerDoc, triggerKey!, CTX);
+      if (!stored?.received) throw new CoreError("unknown_trigger", "deliver: the Trigger was never received");
+      span.setAttributes(rt.observations.content({}, stored.text));
+      // A Disposition of kind "ticket" names the Ticket the user typed this Trigger into; a call for that same ticketId is the
+      // hand-over itself (`receive.ts` drives it through this function), not Main taking owned work, so it still runs.
+      const owner = stored.disposition !== null && stored.disposition.kind === "ticket" ? stored.disposition.ticketId : undefined;
+      if (owner !== undefined && owner !== ticketId) {
+        throw new CoreError("trigger_owned", `deliver: ticket ${owner} already holds this Trigger; only stop_ticket can act on it`);
       }
-      // The primary Thread's own channel, not the Trigger source's: a Thread answered elsewhere is a conversation or a
-      // stream by that answerer's rules, not the source's.
-      const primaryThread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(primary), CTX);
-      attachable = attachableOf(rt.channel(primaryThread ? threadChannelOf(primaryThread) : stored.source.entry), primary);
+      primary = stored.threadKeys[0]!;
+      if (input.attachThread === true) {
+        for (const referenceKey of stored.references ?? []) {
+          const thread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(referenceKey), CTX);
+          if (thread?.subscriptions.some((subscription) => subscription.ticketId === ticketId)) {
+            pointsAtTicket = true;
+            break;
+          }
+        }
+        // The primary Thread's own channel, not the Trigger source's: a Thread answered elsewhere is a conversation or a
+        // stream by that answerer's rules, not the source's.
+        const primaryThread = await rt.harness.snapshot(ThreadDoc, threadDocKeyOf(primary), CTX);
+        attachable = attachableOf(rt.channel(primaryThread ? threadChannelOf(primaryThread) : stored.source.entry), primary);
+      }
     }
 
     const acknowledged = Promise.withResolvers<DeliverResult>();
@@ -363,16 +379,23 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
           const ended = endedOf(latest);
           const lane = ended !== undefined && ended !== "stopped" ? await laneIn(tx, latest) : null;
 
-          const trigger = await tx.doc(TriggerDoc, triggerKey, null);
-          if (!trigger.received) throw new CoreError("unknown_trigger", "deliver: the Trigger was never received");
+          const trigger = note === undefined ? await tx.doc(TriggerDoc, triggerKey!, null) : undefined;
+          // The Ticket's own record, for a Main note: which notes it already took, across periods.
+          const noteRecord = note === undefined ? undefined : await tx.doc(TicketRecordDoc, ticketId, null);
           const pointed = await pointedIn(tx, input);
-          trigger.delivered ??= [];
-          const recorded = trigger.delivered.find((entry) => entry.ticketId === ticketId);
-          if (recorded) {
-            return {
-              kind: "recorded",
-              result: { result: recorded.result, ticketId, attached: recorded.attached, ...(recorded.answers === undefined ? {} : { answered: [...recorded.answers] }) },
-            };
+          if (trigger !== undefined) {
+            if (!trigger.received) throw new CoreError("unknown_trigger", "deliver: the Trigger was never received");
+            trigger.delivered ??= [];
+            const already = trigger.delivered.find((entry) => entry.ticketId === ticketId);
+            if (already) {
+              return {
+                kind: "recorded",
+                result: { result: already.result, ticketId, attached: already.attached, ...(already.answers === undefined ? {} : { answered: [...already.answers] }) },
+              };
+            }
+          } else if (note !== undefined) {
+            const already = noteRecord!.notes?.[note.key];
+            if (already !== undefined) return { kind: "recorded", result: { result: already, ticketId, attached: false } };
           }
           if (ended === "stopped") throw new CoreError("ticket_stopped", `deliver: Ticket ${ticketId} was stopped and never resumes`);
 
@@ -390,7 +413,11 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
           }
           if (state && state.result !== null) return { kind: "wait", taskId: latest.id };
 
-          const thread = input.attachThread === true ? await tx.doc(ThreadDoc, threadDocKeyOf(primary), null) : undefined;
+          const startThread = inputOf(latest).startThread;
+          // Where the delivery is recorded: the Trigger's own Thread, or the Ticket's own for Main's note, which came
+          // through no Thread at all.
+          const threadKey = primary ?? startThread;
+          const thread = input.attachThread === true && primary !== undefined ? await tx.doc(ThreadDoc, threadDocKeyOf(primary), null) : undefined;
           let attach = false;
           if (thread && !thread.subscriptions.some((subscription) => subscription.ticketId === ticketId)) {
             if (!pointsAtTicket) throw new CoreError("invalid_input", "deliver: the message does not point at this ticket, so its thread cannot be attached");
@@ -399,32 +426,38 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
           }
 
           const now = rt.now();
-          const text = triggerFromState(trigger);
+          const quoted = trigger === undefined ? undefined : triggerFromState(trigger);
           const { extra, record } = contextOf(input, pointed);
           let kind: "live" | "resumed";
           let answered: string[] | undefined;
           if (state) {
             let entryText: string;
-            if (input.answers !== undefined) {
+            if (note !== undefined) {
+              applyDelivery(state);
+              const waiting = openQuestions(state);
+              entryText = waiting.length === 0 ? mainNoteText(note.key, note.text) : `${mainNoteText(note.key, note.text)}\n${openQuestionsLine(waiting)}`;
+            } else if (input.answers !== undefined) {
               const closed = applyAnswers(state, input.answers, now);
               answered = closed.map((item) => item.id);
-              entryText = answerText(text, closed, extra);
+              entryText = answerText(quoted!, closed, extra);
             } else {
               applyDelivery(state);
               const waiting = openQuestions(state);
-              entryText = waiting.length === 0 ? deliveryText(text, extra) : `${deliveryText(text, extra)}\n${openQuestionsLine(waiting)}`;
+              entryText = waiting.length === 0 ? deliveryText(quoted!, extra) : `${deliveryText(quoted!, extra)}\n${openQuestionsLine(waiting)}`;
             }
             state.deliveries ??= [];
             state.deliveries.push({
-              key: `trigger:${triggerKey}`,
-              threadKey: primary,
+              key: ledgerKey,
+              threadKey,
               text: entryText,
-              ...(trigger.images?.length ? { images: trigger.images.map((image) => ({ ...image })) } : {}),
+              ...(trigger?.images?.length ? { images: trigger.images.map((image) => ({ ...image })) } : {}),
               at: now,
               ...(answered === undefined ? {} : { answers: [...answered] }),
               // The person's own message: this message's choice or `input.mode` as it stands now, read here so a crash's
               // re-drive repeats it.
               whenBusy,
+              // Main's own note (`main:…`), so a reader of the ledger can tell the two apart.
+              ...(note === undefined ? {} : { main: true as const }),
               ...record,
             });
             kind = "live";
@@ -435,35 +468,43 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
               latestTaskId: latest.id,
               previous,
               lane,
-              resume: {
-                source: { entry: trigger.source.entry },
-                triggerId: trigger.triggerId,
-                threadKey: primary,
-                text: resumeText(text, after, extra),
-                ...(trigger.images?.length ? { images: trigger.images.map((image) => ({ ...image })) } : {}),
-                after,
-                ...record,
-              },
+              // Main's note reopened a Ticket no Trigger asked for: the resume carries the note and its own time.
+              resume: note !== undefined
+                ? { main: { key: note.key, at: now }, threadKey: startThread, text: mainResumeText(note.key, note.text, after), after }
+                : {
+                    source: { entry: trigger!.source.entry },
+                    triggerId: trigger!.triggerId,
+                    threadKey: primary!,
+                    text: resumeText(quoted!, after, extra),
+                    ...(trigger!.images?.length ? { images: trigger!.images.map((image) => ({ ...image })) } : {}),
+                    after,
+                    ...record,
+                  },
             });
             kind = "resumed";
           }
 
-          trigger.delivered.push({
-            ticketId,
-            result: kind === "live" ? "delivered" : "resumed",
-            attached: attach, at: now,
-            ...(answered === undefined ? {} : { answers: [...answered] }),
-            ...record,
-          });
-          const disposition = trigger.disposition;
-          if (disposition !== null && disposition.kind === "main-session") {
-            disposition.delivered ??= [];
-            if (!disposition.delivered.includes(ticketId)) disposition.delivered.push(ticketId);
+          if (trigger !== undefined) {
+            trigger.delivered.push({
+              ticketId,
+              result: kind === "live" ? "delivered" : "resumed",
+              attached: attach, at: now,
+              ...(answered === undefined ? {} : { answers: [...answered] }),
+              ...record,
+            });
+            const disposition = trigger.disposition;
+            if (disposition !== null && disposition.kind === "main-session") {
+              disposition.delivered ??= [];
+              if (!disposition.delivered.includes(ticketId)) disposition.delivered.push(ticketId);
+            }
+          } else if (note !== undefined) {
+            noteRecord!.ticketId = ticketId;
+            noteRecord!.notes = { ...(noteRecord!.notes ?? {}), [note.key]: kind === "live" ? "delivered" : "resumed" };
           }
-          if (attach && thread) {
+          if (attach && thread && primary !== undefined) {
             thread.subscriptions.push({ ticketId, kind: "attached", at: now });
             const threads = (await tx.doc(TicketThreadsDoc, ticketId, null)).threads;
-            if (threads.length === 0) threads.push({ threadKey: inputOf(latest).startThread, kind: "start", at: now });
+            if (threads.length === 0) threads.push({ threadKey: startThread, kind: "start", at: now });
             threads.push({ threadKey: primary, kind: "attached", at: now });
           }
           return {
@@ -486,13 +527,16 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
       recorded = true;
       acknowledged.resolve(step.result);
       if (step.kind !== "recorded") {
-        rt.emit({
-          kind: "disposition",
-          source: { entry: input.source.entry },
-          triggerId: input.triggerId,
-          outcome: step.kind === "resumed" ? "resumed" : "delivered",
-          ticketIds: [ticketId],
-        });
+        // A Trigger has a Disposition to record; Main's own note has no Trigger for one to hang on.
+        if (note === undefined) {
+          rt.emit({
+            kind: "disposition",
+            source: { entry: input.source!.entry },
+            triggerId: input.triggerId!,
+            outcome: step.kind === "resumed" ? "resumed" : "delivered",
+            ticketIds: [ticketId],
+          });
+        }
         await rt.failpoint("deliver.after-commit");
       }
       if (step.result.result === "delivered") {
