@@ -77,11 +77,16 @@ export function decisionOf(outputs: readonly { readonly calls: readonly { readon
  * exists in each world, so a delivery that the core accepted is that Ticket's, and a resumed period is checked by the
  * Ticket's assignment count.
  */
-export function acceptedBy(c: HistoryCase, observed: CaseObservation): boolean {
+export function acceptedBy(c: HistoryCase, observed: CaseObservation, action: string): boolean {
   const deliveredToItsOwn = observed.delivery.includes(observed.ticketId) && observed.started.length === 0;
   if (c.expected === "deliver") return deliveredToItsOwn && observed.assignments >= 2;
   if (c.expected === "create") return observed.started.length > 0 && observed.delivery.length === 0;
-  if (c.expected === "reply") return observed.started.length === 0 && observed.delivery.length === 0;
+  // A plain answer: nothing started and nothing delivered, and the attempt was an answer. A turn that only tried a
+  // delivery the core refused, or called a tool that routes work, is not an answer even though the record is empty.
+  if (c.expected === "reply") {
+    const answered = action === "reply" || action === "text" || action === "silent";
+    return answered && observed.started.length === 0 && observed.delivery.length === 0;
+  }
   return false;
 }
 
@@ -116,15 +121,19 @@ export async function selfCheck(): Promise<string[]> {
   const deliverCase = CASES.find((c) => c.expected === "deliver")!;
   const createCase = CASES.find((c) => c.expected === "create")!;
   const replyCase = CASES.find((c) => c.expected === "reply")!;
+  const attempt = (observed: CaseObservation): string => decisionOf(observed.outputs).action;
   const rejected = await runCase(deliverCase, scripted((trigger) => call("deliver", { triggerRef: trigger.ref, ticketId: "T-99" })));
-  if (acceptedBy(deliverCase, rejected)) problems.push("a delivery the core refused scored as accepted");
+  if (acceptedBy(deliverCase, rejected, attempt(rejected))) problems.push("a delivery the core refused scored as accepted");
   if (rejected.delivery.length > 0) problems.push("the refused delivery reached the core anyway");
   const delivered = await runCase(deliverCase, scripted((trigger) => call("deliver", { triggerRef: trigger.ref, ticketId: "T-1" })));
-  if (!acceptedBy(deliverCase, delivered)) problems.push(`an accepted delivery did not score (delivery ${JSON.stringify(delivered.delivery)}, assignments ${delivered.assignments}, stage ${delivered.stage})`);
+  if (!acceptedBy(deliverCase, delivered, attempt(delivered))) problems.push(`an accepted delivery did not score (delivery ${JSON.stringify(delivered.delivery)}, assignments ${delivered.assignments}, stage ${delivered.stage})`);
   const created = await runCase(createCase, scripted((trigger) => call("create_ticket", { triggerRef: trigger.ref, brief: "a new piece of work beside the finished one", title: "New work" })));
-  if (!acceptedBy(createCase, created)) problems.push(`an accepted create did not score (started ${JSON.stringify(created.started)})`);
+  if (!acceptedBy(createCase, created, attempt(created))) problems.push(`an accepted create did not score (started ${JSON.stringify(created.started)})`);
   const answered = await runCase(replyCase, scripted(() => say("that work is the console shortcut fix")));
-  if (!acceptedBy(replyCase, answered)) problems.push(`a plain answer did not score (started ${JSON.stringify(answered.started)}, delivery ${JSON.stringify(answered.delivery)})`);
+  if (!acceptedBy(replyCase, answered, attempt(answered))) problems.push(`a plain answer did not score (started ${JSON.stringify(answered.started)}, delivery ${JSON.stringify(answered.delivery)})`);
+  // A reply case where Main only tried a route the core refused: the record is empty, and it still must not pass.
+  const refusedRoute = await runCase(replyCase, scripted((trigger) => call("deliver", { triggerRef: trigger.ref, ticketId: "T-99" })));
+  if (acceptedBy(replyCase, refusedRoute, attempt(refusedRoute))) problems.push("a reply case passed on a delivery the core refused");
   return problems;
 }
 
@@ -291,7 +300,7 @@ async function main(): Promise<number> {
         category: c.category,
         expected: c.expected,
         observed: decision.action,
-        accepted: acceptedBy(c, observed),
+        accepted: acceptedBy(c, observed, decision.action),
         state: { delivery: observed.delivery, started: observed.started, stage: observed.stage, assignments: observed.assignments },
         scored: c.expected !== "ambiguous",
         calls: decision.calls,
