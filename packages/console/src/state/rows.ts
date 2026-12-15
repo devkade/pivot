@@ -121,6 +121,11 @@ export interface Row {
    * Ticket's open questions the list holds (`waitingOnYou`), so the person reads one list of what needs them.
    */
   readonly waiting?: readonly MainWaitingQuestion[];
+  /**
+   * Main's decision ledger (#693), folded from the display-only snapshots it appends: pending requests and explicit
+   * approvals, each at its latest state, with its source, scope and resulting action. Drawn as a quiet row by default.
+   */
+  readonly decisions?: readonly MainDecision[];
 }
 
 /** One of Main's open questions, as a waiting row carries it. */
@@ -132,6 +137,43 @@ export interface MainWaitingQuestion {
   /** A choice question's options: the person answers by picking one. */
   readonly options?: readonly { readonly key: string; readonly label: string; readonly recommended?: boolean }[];
 }
+
+/** One pending decision or explicit approval in Main's ledger, as the transcript's decisions row carries it (#693). */
+export interface MainDecision {
+  readonly record: "pending" | "approval";
+  readonly id: string;
+  readonly state: string;
+  readonly source: string;
+  readonly scope: string;
+  readonly resultingAction: string;
+  readonly questionId?: string;
+  readonly quote?: string;
+  readonly standing?: boolean;
+  readonly at: number;
+}
+
+const decisionScopeText = (scope: { readonly kind: string; readonly target: string; readonly into?: string }): string =>
+  `${scope.kind} ${scope.target}${scope.into === undefined ? "" : ` into ${scope.into}`}`;
+
+const decisionSourceText = (source: NonNullable<Entry["decision"]>["source"]): string => {
+  if (source.kind === "question") return `question ${source.questionId}`;
+  if (source.kind === "message") return `message ${source.triggerRef}${source.threadKey === undefined ? "" : ` (${source.threadKey})`}`;
+  if (source.kind === "ticket") return `ticket ${source.ticketId}${source.reportSeq === undefined ? "" : ` report ${source.reportSeq}`}`;
+  return "Main";
+};
+
+const pendingStateLabel = (state: string): string =>
+  ({ pending: "대기", answered: "답변됨, 승인 아님", approved: "승인됨", denied: "거부됨", withdrawn: "철회됨", revoked: "취소됨" })[state] ?? state;
+
+const approvalStateLabel = (state: string): string => ({ active: "유효", used: "사용됨", revoked: "취소됨" })[state] ?? state;
+
+const decisionLine = (item: MainDecision): string => {
+  const state = item.record === "pending" ? pendingStateLabel(item.state) : approvalStateLabel(item.state);
+  const standing = item.standing === true ? " · 상시" : "";
+  const link = item.questionId === undefined ? "" : ` · 질문 ${item.questionId}`;
+  const quote = item.quote === undefined ? "" : ` · 인용 "${item.quote}"`;
+  return `${item.record === "pending" ? "결정" : "승인"} ${item.id} · ${state}${standing} · 범위 ${item.scope} · 결과 ${item.resultingAction} · 출처 ${item.source}${link}${quote}`;
+};
 
 export interface Rows {
   readonly rows: Row[];
@@ -374,6 +416,8 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
   // Main's question records (#306), folded as they come: an `asked` entry opens one and a `closed` entry takes it out,
   // so the waiting row holds exactly what the core still lists open, however far back the page's history reaches.
   const asking = new Map<string, MainWaitingQuestion>();
+  // Main's decision ledger snapshots (#693), latest per record: each update replaces the same record's state.
+  const ledger = new Map<string, MainDecision>();
   let previous: Entry | undefined;
   const flush = (): void => {
     const row = run[0] === undefined ? undefined : rowOfRun(run, pairing, roleOf(run[0]));
@@ -391,6 +435,26 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
   };
   for (const entry of entries) {
     // One of Main's questions is not a row of its own: it opens, or closes, its record in the waiting row below.
+    if (entry.kind === "decision") {
+      flush();
+      flushReports();
+      const record = entry.decision;
+      if (record !== undefined) {
+        ledger.set(`${record.record}:${record.id}`, {
+          record: record.record,
+          id: record.id,
+          state: record.state,
+          source: decisionSourceText(record.source),
+          scope: decisionScopeText(record.scope),
+          resultingAction: record.resultingAction,
+          ...(record.questionId === undefined ? {} : { questionId: record.questionId }),
+          ...(record.quote === undefined ? {} : { quote: record.quote }),
+          ...(record.standing === true ? { standing: true } : {}),
+          at: record.at,
+        });
+      }
+      continue;
+    }
     if (entry.kind === "question") {
       flush();
       flushReports();
@@ -456,6 +520,17 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
   const waiting = [...asking.values()].sort((a, b) => a.askedAt - b.askedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   if (waiting.length > 0) {
     finished.rows.push({ kind: "waiting", id: "waiting", key: "waiting", at: waiting.at(-1)?.askedAt ?? 0, waiting });
+  }
+  const decisions = [...ledger.values()].sort((a, b) => (a.record === b.record ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : a.record === "pending" ? -1 : 1));
+  if (decisions.length > 0) {
+    finished.rows.push({
+      kind: "decisions",
+      id: "decisions",
+      key: "decisions",
+      at: decisions.reduce((latest, item) => Math.max(latest, item.at), 0),
+      text: decisions.map(decisionLine).join("\n"),
+      decisions,
+    });
   }
   return finished;
 }

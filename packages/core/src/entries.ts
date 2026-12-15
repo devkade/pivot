@@ -9,6 +9,7 @@ import { CTX } from "./ctx.ts";
 import { CoreError } from "./errors.ts";
 import { reportOf } from "./report-entry.ts";
 import { questionEntryOf } from "./main-questions.ts";
+import { decisionEntryOf } from "./decisions.ts";
 import type { Runtime } from "./runtime-context.ts";
 
 const ENTRIES_LIMIT_DEFAULT = 50;
@@ -81,6 +82,13 @@ function renderEntry(entry: EntryRecord): ConversationEntry[] {
     const question = questionEntryOf(entry.data);
     if (question === undefined) return [];
     return [{ id, at: question.askedAt ?? question.at ?? at, kind: "question", text: question.text ?? "", question }];
+  }
+  // One snapshot of a pending decision or approval (#693): the Console folds the latest one per record into its ledger
+  // row, and the record itself lives in DecisionsDoc, outside Main's context.
+  if (entry.kind === "pivot.decision") {
+    const decision = decisionEntryOf(entry.data);
+    if (decision === undefined) return [];
+    return [{ id, at: decision.at, kind: "decision", text: "", decision }];
   }
   if (UserEntry.is(entry)) {
     const text = textOf(message);

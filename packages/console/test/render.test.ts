@@ -765,3 +765,48 @@ test("one Report's kind is one word: the chip says it, and a surface that names 
   assert.equal(reportKindLabel("question"), "질문", "a question is not a Report that ended: it is the question");
   assert.equal(reportKindLabel(reportKind({ note: true })), "진행 보고", "and a stored note Report is the progress Report it always was, in the same words");
 });
+
+test("Main's decision ledger row draws each pending request and approval with its state, scope, source and action", () => {
+  const { root } = draw([
+    entry({
+      id: "d1",
+      at: 2_000,
+      kind: "decision",
+      text: "",
+      decision: {
+        record: "pending",
+        id: "d1",
+        source: { kind: "question", questionId: "m1" },
+        scope: { kind: "merge", target: "PR #742", into: "dev" },
+        resultingAction: "merge PR #742 into dev",
+        state: "pending",
+        questionId: "m1",
+        askedAt: 1_000,
+        updatedAt: 2_000,
+        at: 2_000,
+      },
+    }),
+    entry({
+      id: "a1",
+      at: 3_000,
+      kind: "decision",
+      text: "",
+      decision: {
+        record: "approval",
+        id: "a1",
+        source: { kind: "message", triggerRef: "chat:1" },
+        scope: { kind: "merge", target: "PR #742", into: "dev" },
+        resultingAction: "merge PR #742 into dev",
+        state: "active",
+        quote: "yes, merge it",
+        grantedAt: 3_000,
+        updatedAt: 3_000,
+        at: 3_000,
+      },
+    }),
+  ]);
+  const row = only(root, "decisions");
+  assert.match(row.className, /\bquiet\b/, "drawn with the transcript's quiet row");
+  assert.match(row.textContent, /결정 d1 · 대기 · 범위 merge PR #742 into dev · 결과 merge PR #742 into dev · 출처 question m1 · 질문 m1/);
+  assert.match(row.textContent, /승인 a1 · 유효 · 범위 merge PR #742 into dev · 결과 merge PR #742 into dev · 출처 message chat:1 · 인용 "yes, merge it"/);
+});

@@ -434,6 +434,84 @@ export interface WaitingQuestion {
   readonly reportSeq?: number;
 }
 
+/** Where a decision or approval came from (#693): a Main question, a person's message, a Ticket Report, or Main itself. */
+export type DecisionSource =
+  | { readonly kind: "question"; readonly questionId: string }
+  | { readonly kind: "message"; readonly triggerRef: string; readonly threadKey?: string }
+  | { readonly kind: "ticket"; readonly ticketId: string; readonly reportSeq?: number }
+  | { readonly kind: "main" };
+
+/** What a decision or approval covers (#693): action kind, exact target (or `*`), and optional destination/qualifier. */
+export interface DecisionScope {
+  readonly kind: string;
+  readonly target: string;
+  readonly into?: string;
+}
+
+/** One pending request in Main's decision ledger (#693). It is a request, never an approval. */
+export interface PendingDecisionView {
+  readonly id: string;
+  readonly source: DecisionSource;
+  readonly scope: DecisionScope;
+  readonly resultingAction: string;
+  readonly state: "pending" | "answered" | "approved" | "denied" | "withdrawn" | "revoked";
+  readonly questionId?: string;
+  readonly askedAt: number;
+  readonly updatedAt: number;
+  readonly answeredAt?: number;
+  readonly answeredBy?: string;
+  readonly closedAt?: number;
+  readonly approvalId?: string;
+  readonly reason?: string;
+}
+
+/** One explicit, scoped approval (#693). */
+export interface ApprovalView {
+  readonly id: string;
+  readonly source: DecisionSource;
+  readonly scope: DecisionScope;
+  readonly resultingAction: string;
+  readonly state: "active" | "used" | "revoked";
+  readonly quote: string;
+  readonly grantedAt: number;
+  readonly updatedAt: number;
+  readonly questionId?: string;
+  readonly decisionId?: string;
+  readonly standing?: true;
+  readonly usedAt?: number;
+  readonly usedFor?: string;
+  readonly uses?: readonly { readonly at: number; readonly scope: DecisionScope; readonly resultingAction: string }[];
+  readonly revokedAt?: number;
+  readonly revokeReason?: string;
+}
+
+/** Main's durable decision ledger (#693): pending requests and explicit approvals, in full. */
+export interface DecisionLedger {
+  readonly decisions: readonly PendingDecisionView[];
+  readonly approvals: readonly ApprovalView[];
+}
+
+/**
+ * One decision or approval as a `decision` entry carries it (#693): the current snapshot Main's conversation shows the
+ * Console. Entries are display-only and outlive a compaction or `/clear`, like question entries.
+ */
+export type DecisionRecord = {
+  readonly record: "pending" | "approval";
+  readonly id: string;
+  readonly source: DecisionSource;
+  readonly scope: DecisionScope;
+  readonly resultingAction: string;
+  readonly state: string;
+  readonly questionId?: string;
+  readonly decisionId?: string;
+  readonly quote?: string;
+  readonly standing?: true;
+  readonly askedAt?: number;
+  readonly grantedAt?: number;
+  readonly updatedAt: number;
+  readonly at: number;
+};
+
 /**
  * What an open Ticket's Executor is doing right now, read from Durable's own run and task records (`pi.live`, the lane's
  * tool and generation tasks, `pi.agent`). A long Ticket reports rarely, so the age of its newest Report cannot tell a
@@ -683,7 +761,9 @@ export type ReadQuery =
   /** Every Inbox mark: what the person has opened, handled and set aside, by Ticket. Reads only. @slice S12 */
   | { readonly kind: "inbox" }
   /** Every question waiting on the person (#306): Main's own and the Tickets' open ones, oldest first. Reads only. */
-  | { readonly kind: "waiting" };
+  | { readonly kind: "waiting" }
+  /** Main's durable decision ledger (#693): pending requests and explicit approvals with source, scope and state. Reads only. */
+  | { readonly kind: "decisions" };
 
 /** The answer type of each query. A missing record is `undefined`; `read` never creates anything and never throws for absence. */
 export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket" }
@@ -708,7 +788,9 @@ export type ReadResult<Q extends ReadQuery> = Q extends { readonly kind: "ticket
                     ? InboxMarks
                     : Q extends { readonly kind: "waiting" }
                       ? readonly WaitingQuestion[]
-                      : never;
+                      : Q extends { readonly kind: "decisions" }
+                        ? DecisionLedger
+                        : never;
 
 /** One background shell job: a command a shell tool started that outlived its call. @slice S11 */
 interface JobSummary {
@@ -747,8 +829,8 @@ export interface AgentChangeInput {
   readonly thinkingLevel?: ModelThinkingLevel | null;
 }
 
-/** What a rendered entry is: the Trigger or input that started a turn, text the model said, a tool call, its result, a Report relay, a note of the core or the context, or one of Main's own questions (#306). @slice S9 */
-export type EntryKind = "trigger" | "assistant" | "thinking" | "tool_call" | "tool_result" | "report" | "system" | "reset" | "question";
+/** What a rendered entry is: the Trigger or input that started a turn, text the model said, a tool call, its result, a Report relay, a note of the core or the context, one of Main's own questions (#306), or one of its decisions (#693). @slice S9 */
+export type EntryKind = "trigger" | "assistant" | "thinking" | "tool_call" | "tool_result" | "report" | "system" | "reset" | "question" | "decision";
 
 /**
  * One of Main's questions to the person (#306), as a `question` entry carries it: the record it opened (`asked`), or the
@@ -852,6 +934,8 @@ export interface ConversationEntry {
   };
   /** `question` only: one of Main's own questions to the person, as it was asked or as it closed (#306). */
   readonly question?: QuestionRecord;
+  /** `decision` only: one pending decision or approval snapshot from Main's durable ledger (#693). */
+  readonly decision?: DecisionRecord;
   /**
    * `trigger` only: the images the person sent with the message, by ref, in the order they were sent. The bytes are not
    * here (a transcript page would be megabytes); a reader fetches them by ref. Absent on a message without images and on

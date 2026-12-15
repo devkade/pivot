@@ -8,7 +8,7 @@ import { attachableOf, candidateLines, candidatesIn, referencesOf, type Candidat
 import { clearHeader as resetHeaderOf, resetEntry, triggerClearRequestId, triggerClearResult } from "./clear.ts";
 import { CTX } from "./ctx.ts";
 import { deliver, deliverLanded } from "./deliver.ts";
-import { InboxMarksDoc, MainQuestionsDoc, type DispositionState, type ReplyState, ThreadDoc, threadChannelOf, TicketStateDoc, type TicketStateValue, TriggerDoc, type TriggerState } from "./docs.ts";
+import { DecisionsDoc, InboxMarksDoc, MainQuestionsDoc, type DispositionState, type ReplyState, ThreadDoc, threadChannelOf, TicketStateDoc, type TicketStateValue, TriggerDoc, type TriggerState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { automaticWhenBusy, modeFor, whenBusyOf } from "./input-mode.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
@@ -333,6 +333,9 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           // while several are open reaches Main marked ambiguous instead of being mapped by position. Read with the other
           // routing documents, before this commit writes anything.
           const mainQuestions = deliverTo === undefined && !filtered && resetHeader === undefined && options[FROM_WATCHDOG] !== true ? await tx.doc(MainQuestionsDoc) : undefined;
+          // Read with the other routing documents, before this commit writes anything: closing a question also moves its
+          // linked pending decision to answered/withdrawn (#693).
+          const decisions = mainQuestions !== undefined && mainQuestions.open.length > 0 ? await tx.doc(DecisionsDoc) : undefined;
           // Still the read phase: whether each image's bytes are already stored. A Trigger nobody will read stores no
           // images: a filtered one reaches no conversation, and a `/clear` discards the message it came on.
           const attachments = filtered || resetHeader !== undefined ? [] : await attachmentDrafts(tx, prepared);
@@ -362,6 +365,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           }
 
           recordTrigger(doc, trigger, references, span.propagation?.inject(span), images);
+          if (options[FROM_WATCHDOG] === true) doc.automatic = true;
           storeAttachments(attachments, rt.now());
 
           if (filtered) {
@@ -397,11 +401,15 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           const named = mainQuestions === undefined ? [] : namedQuestionIds(trigger.text, mainQuestions.open);
           const picked = mainQuestions === undefined ? [] : pickOpenQuestions(mainQuestions, named).picked;
           const closedIds = new Set(picked.map((item) => item.id));
+          const ambiguous = mainQuestions !== undefined && picked.length === 0 && mainQuestions.open.length > 1;
           const questionLines = mainQuestions === undefined ? [] : mainQuestionLines({
             answered: picked.map((item) => ({ id: item.id, text: item.text })),
             open: mainQuestions.open.filter((item) => !closedIds.has(item.id)).map((item) => ({ id: item.id, text: item.text })),
-            ambiguous: picked.length === 0 && mainQuestions.open.length > 1,
+            ambiguous,
           });
+          if (mainQuestions !== undefined) {
+            doc.mainQuestions = { answered: picked.map((item) => item.id), open: mainQuestions.open.map((item) => item.id), ambiguous };
+          }
           // The id this message was admitted as, kept on the Trigger so a person can take it back while it is still queued.
           const submissionId = Number(await rt.root.admit(tx, {
             type: "input",
@@ -422,7 +430,12 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           }));
           doc.mainSubmissionId = submissionId;
           mainSubmission = submissionId;
-          if (mainQuestions !== undefined && picked.length > 0) await closePickedQuestions(tx, rt, mainQuestions, picked, "answer", rt.now());
+          if (mainQuestions !== undefined && picked.length > 0) {
+            await closePickedQuestions(tx, rt, mainQuestions, picked, "answer", rt.now(), {
+              ...(decisions === undefined ? {} : { decisions }),
+              triggerRef: triggerRefOf(trigger.source, trigger.triggerId),
+            });
+          }
           if (options.reply) {
             const inbox = await tx.doc(InboxMarksDoc);
             inbox.replies = [...(inbox.replies ?? []), { requestId: `relay:${key}`, ...options.reply }];

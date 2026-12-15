@@ -57,7 +57,10 @@ const PINNED = {
   // with its id (an unnumbered batch gets answers nobody can map; an answer naming an id closes that question, and the
   // card marks one that names none while several are open ambiguous); and the person's "what is waiting on me" is
   // answered from read_waiting, never from memory, which a compaction or /clear can empty.
-  main: "fd42af350376d0f212c8253fea41765086e9e1aee4cad0aa3127e779bd5d17ea",
+  // #693: two appended bullets, every earlier line byte for byte: a pending decision is recorded with decide request
+  // linked to its question (never an approval), an explicit scoped approval is recorded from the person's message with
+  // a verbatim quote and checked before use, and the ledger is read with read_decisions, never rebuilt from memory.
+  main: "e45f01d1d17f34eb9ff9111d46d7f2528fd499867ec67cd8859134e90ff2d27c",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   // Keep Main-only substantive-note guidance without encouraging routine updates, retaining the original core text and the existing note limits.
@@ -165,6 +168,10 @@ const TOOL_PINS: Record<string, string> = {
   ask: "055ccf37d2082e36b7069d2bf4b2043eace4a240acd9356524e823a0d4bd4c55",
   // #306: the one list of what is waiting on the person, Main's questions and the Tickets' open ones together.
   read_waiting: "9157efb474339eb00ae877c496f4903342e4f3cbd26cb8a0d23a4bea04c06b4a",
+  // #693: durable pending decisions and explicit scoped approvals, linked to Main's questions.
+  decide: "ce18ff90ba9ac2234997b080e78084e3bc0fd9092bd6693bd892bcbe158c47df",
+  // #693: Main's durable decision ledger, pending requests and active approvals by default with all:true for history.
+  read_decisions: "9704efd6d12503fff669b9c29c4c8e34451027fd85aa2e59d666a3841cec21ee",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.

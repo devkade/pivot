@@ -387,3 +387,79 @@ test("Main's question records fold into one waiting row: asked opens one, closed
   const late = buildRows([closed("m9", 4_000)], { role: "main", groups: true }).rows;
   assert.equal(late.some((row) => row.kind === "waiting"), false);
 });
+
+test("Main's decision ledger snapshots fold into one row with the latest state, scope, source and action per record", () => {
+  const pending = (state: string, at: number, over: Record<string, unknown> = {}) =>
+    entry({
+      id: `d1-${state}`,
+      at,
+      kind: "decision",
+      text: "",
+      decision: {
+        record: "pending",
+        id: "d1",
+        source: { kind: "question", questionId: "m1" },
+        scope: { kind: "merge", target: "PR #742", into: "dev" },
+        resultingAction: "merge PR #742 into dev",
+        state,
+        questionId: "m1",
+        askedAt: 1_000,
+        updatedAt: at,
+        at,
+        ...over,
+      },
+    });
+  const approval = entry({
+    id: "a1",
+    at: 4_000,
+    kind: "decision",
+    text: "",
+    decision: {
+      record: "approval",
+      id: "a1",
+      source: { kind: "message", triggerRef: "chat:1" },
+      scope: { kind: "merge", target: "PR #742", into: "dev" },
+      resultingAction: "merge PR #742 into dev",
+      state: "active",
+      questionId: "m1",
+      decisionId: "d1",
+      quote: "yes, merge it",
+      grantedAt: 4_000,
+      updatedAt: 4_000,
+      at: 4_000,
+    },
+  });
+  const used = entry({
+    id: "a1-used",
+    at: 5_000,
+    kind: "decision",
+    text: "",
+    decision: {
+      record: "approval",
+      id: "a1",
+      source: { kind: "message", triggerRef: "chat:1" },
+      scope: { kind: "merge", target: "PR #742", into: "dev" },
+      resultingAction: "merge PR #742 into dev",
+      state: "used",
+      questionId: "m1",
+      decisionId: "d1",
+      quote: "yes, merge it",
+      grantedAt: 4_000,
+      updatedAt: 5_000,
+      at: 5_000,
+    },
+  });
+  const rows = buildRows([pending("pending", 1_000), pending("answered", 2_000), pending("approved", 3_000), approval, used], { role: "main", groups: true }).rows;
+  assert.equal(rows.some((row) => row.kind === "decision"), false, "a ledger snapshot is never a row of its own");
+  const ledger = rows.at(-1);
+  assert.equal(ledger?.kind, "decisions");
+  assert.deepEqual(ledger?.decisions?.map((item) => [item.record, item.id, item.state]), [["pending", "d1", "approved"], ["approval", "a1", "used"]]);
+  assert.equal(ledger?.decisions?.[0]?.source, "question m1");
+  assert.equal(ledger?.decisions?.[0]?.scope, "merge PR #742 into dev");
+  assert.equal(ledger?.decisions?.[0]?.resultingAction, "merge PR #742 into dev");
+  assert.equal(ledger?.decisions?.[1]?.source, "message chat:1");
+  assert.equal(ledger?.decisions?.[1]?.quote, "yes, merge it");
+  assert.match(ledger?.text ?? "", /결정 d1 · 승인됨 · 범위 merge PR #742 into dev · 결과 merge PR #742 into dev · 출처 question m1 · 질문 m1/);
+  assert.match(ledger?.text ?? "", /승인 a1 · 사용됨 · 범위 merge PR #742 into dev · 결과 merge PR #742 into dev · 출처 message chat:1 · 질문 m1 · 인용 "yes, merge it"/);
+  assert.equal(buildRows([entry({ id: "1", kind: "assistant", text: "hi" })], { role: "main", groups: true }).rows.some((row) => row.kind === "decisions"), false);
+});

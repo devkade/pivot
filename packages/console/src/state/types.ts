@@ -163,6 +163,8 @@ export interface Entry {
   readonly role?: string;
   /** `question` only: one of Main's own questions to the person, as it was asked or as it closed (#306). */
   readonly question?: EntryQuestion;
+  /** `decision` only: one pending decision or approval snapshot from Main's ledger (#693). */
+  readonly decision?: EntryDecision;
 }
 
 /** One of Main's questions, as `/api/history` and `/api/follow` serve it on its entry (#306). */
@@ -177,6 +179,28 @@ export interface EntryQuestion {
   readonly askedAt?: number;
   readonly at?: number;
   readonly by?: "answer" | "withdrawn";
+}
+
+/** One snapshot of Main's pending decision or explicit approval, as `/api/history` serves it (#693). */
+export interface EntryDecision {
+  readonly record: "pending" | "approval";
+  readonly id: string;
+  readonly source:
+    | { readonly kind: "question"; readonly questionId: string }
+    | { readonly kind: "message"; readonly triggerRef: string; readonly threadKey?: string }
+    | { readonly kind: "ticket"; readonly ticketId: string; readonly reportSeq?: number }
+    | { readonly kind: "main" };
+  readonly scope: { readonly kind: string; readonly target: string; readonly into?: string };
+  readonly resultingAction: string;
+  readonly state: string;
+  readonly questionId?: string;
+  readonly decisionId?: string;
+  readonly quote?: string;
+  readonly standing?: true;
+  readonly askedAt?: number;
+  readonly grantedAt?: number;
+  readonly updatedAt: number;
+  readonly at: number;
 }
 
 /** A Main Report that can also be addressed by the single-Report lookup. */

@@ -15,7 +15,8 @@ import type { JsonObject, Tx } from "@earendil-works/pi-durable";
 import { MAX_IDS, MAX_OPEN_QUESTIONS } from "./attention.ts";
 import type { QuestionView, WaitingQuestion } from "./api.ts";
 import { CTX } from "./ctx.ts";
-import { MainQuestionsDoc, type ClosedQuestion, type MainQuestionsState, type QuestionState } from "./docs.ts";
+import { DecisionsDoc, MainQuestionsDoc, type ClosedQuestion, type DecisionsState, type MainQuestionsState, type QuestionState } from "./docs.ts";
+import { updateDecisionsForClosedQuestions } from "./decisions.ts";
 import { CoreError } from "./errors.ts";
 import { checkInterviewInput } from "./interview-surface.ts";
 import type { ReadRuntime, Runtime } from "./runtime-context.ts";
@@ -153,15 +154,26 @@ export function pickOpenQuestions(doc: MainQuestionsState, ids: readonly string[
  * Closes the picked records in `doc` and appends one entry per close. Writes only: a caller that also admits a
  * submission (`receive`) admits it first, and picks what it closes before that.
  */
-export async function closePickedQuestions(tx: Tx, rt: Runtime, doc: MainQuestionsState, picked: readonly QuestionState[], by: "answer" | "withdrawn", at: number): Promise<void> {
+export async function closePickedQuestions(
+  tx: Tx,
+  rt: Runtime,
+  doc: MainQuestionsState,
+  picked: readonly QuestionState[],
+  by: "answer" | "withdrawn",
+  at: number,
+  options: { readonly decisions?: DecisionsState; readonly triggerRef?: string } = {},
+): Promise<void> {
   for (const item of picked) {
     const index = doc.open.findIndex((open) => open.id === item.id);
     if (index < 0) continue;
     doc.open.splice(index, 1);
-    const record: ClosedQuestion = { id: item.id, text: item.text, at, by };
+    const record: ClosedQuestion = { id: item.id, text: item.text, at, by, ...(options.triggerRef === undefined ? {} : { byTriggerRef: options.triggerRef }) };
     doc.closed.push(record);
     await appendEntry(tx, rt, closedEntryOf(record));
   }
+  // The questions are closed before their unchanged pending decisions move to answered/withdrawn: an answer is never an
+  // approval, and the ledger keeps the state transition its own record.
+  await updateDecisionsForClosedQuestions(tx, rt, options.decisions, picked.map((item) => item.id), by, at, options.triggerRef);
 }
 
 /**
@@ -175,8 +187,9 @@ export async function closeMainQuestions(rt: Runtime, ids: readonly string[], by
   const now = rt.now();
   return rt.harness.commit(async (tx) => {
     const doc = await tx.doc(MainQuestionsDoc);
+    const decisions = await tx.doc(DecisionsDoc);
     const { picked, missing } = pickOpenQuestions(doc, ids);
-    await closePickedQuestions(tx, rt, doc, picked, by, now);
+    await closePickedQuestions(tx, rt, doc, picked, by, now, { decisions });
     return { closed: picked, missing };
   }, CTX);
 }
