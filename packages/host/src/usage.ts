@@ -1,4 +1,4 @@
-import { readUsage, type UsageCall, type UsageFacts, type UsageTicket } from "@pivot/core";
+import { readUsage, submissionKindOf, SUBMISSION_RECORD, type SubmissionKind, type UsageCall, type UsageFacts, type UsageTicket } from "@pivot/core";
 import { openSqliteStorage, querySnapshot, withSnapshot } from "./storage.ts";
 
 // `pnpm --filter @pivot/host run usage`: how fast, how many turns, how much, read from what Pivot keeps. Durable state gives
@@ -26,10 +26,22 @@ export interface WarmCall {
 
 const CACHE_WARM_SPAN = "pi.ai.cache_warm";
 
+/**
+ * One submission's queue wait (#701), as the `pivot.submission` record measured it: from admission to the entry it was
+ * placed as. `waitMs` is absent for a submission placed as it was admitted (the conversation was not busy), which the
+ * record keeps no wait for; the count of those is the denominator of `queued`.
+ */
+export interface QueueWait {
+  readonly role: "main" | "executor";
+  readonly kind: SubmissionKind;
+  readonly waitMs?: number;
+}
+
 interface UsageInput {
   readonly facts: UsageFacts;
   readonly timings: readonly RequestTiming[];
   readonly warms?: readonly WarmCall[];
+  readonly waits?: readonly QueueWait[];
 }
 
 // Storage.close takes a context; a snapshot read has nothing to cancel.
@@ -68,7 +80,38 @@ export async function readUsageOf(storagePath: string, telemetryPath: string, si
       CACHE_WARM_SPAN,
       since * 1000,
     ).catch(() => undefined)) ?? [];
-  return { facts, timings, warms: warmCallsOf(warmRows) };
+  const submissionRows =
+    (await querySnapshot<{ attributes: string | null }>(telemetryPath, "SELECT attributes FROM telemetry_spans WHERE name = ? AND started_us >= ?", SUBMISSION_RECORD, since * 1000).catch(
+      () => undefined,
+    )) ?? [];
+  return { facts, timings, warms: warmCallsOf(warmRows), waits: queueWaitsOf(submissionRows, facts.mainConversation) };
+}
+
+/** The queue waits the `pivot.submission` records measured, one per placed submission (#701). */
+export function queueWaitsOf(
+  rows: readonly { readonly attributes: string | null }[],
+  mainConversation: number | undefined,
+): QueueWait[] {
+  const waits: QueueWait[] = [];
+  for (const row of rows) {
+    let attributes: Record<string, unknown> = {};
+    try {
+      attributes = JSON.parse(row.attributes ?? "{}") as Record<string, unknown>;
+    } catch {
+      // A row chord wrote is JSON; anything else tells nothing about a wait.
+      continue;
+    }
+    // One record per stage: only a placement measures the queue; the `done` and `unanswered` records of the same
+    // submission carry no wait.
+    if (attributes.stage !== "placed") continue;
+    const waitMs = attributes["wait.ms"];
+    waits.push({
+      role: mainConversation !== undefined && attributes.conversation === mainConversation ? "main" : "executor",
+      kind: submissionKindOf(attributes.request, attributes.trigger),
+      ...(typeof waitMs === "number" && Number.isFinite(waitMs) ? { waitMs } : {}),
+    });
+  }
+  return waits;
 }
 
 /** The cache-warm spans (cache-keeper.ts) as calls: role, model, cost and stop, as the span recorded them. */
@@ -347,6 +390,33 @@ function warmSection(input: UsageInput): string[] {
   return lines;
 }
 
+// The queue wait (#701): a submission admitted while its conversation ran waits for the boundary that places it. Per kind,
+// how many placements there were, how many of them waited, and the tail of those waits: the measurement a budget policy
+// for Main's queue is read from.
+function queueSection(waits: readonly QueueWait[]): string[] {
+  if (waits.length === 0) return [];
+  const groups = new Map<string, { readonly role: string; readonly kind: string; placed: number; queued: number[] }>();
+  for (const wait of waits) {
+    const key = `${wait.role} ${wait.kind}`;
+    const group = groups.get(key) ?? { role: wait.role, kind: wait.kind, placed: 0, queued: [] };
+    group.placed += 1;
+    if (wait.waitMs !== undefined) group.queued.push(wait.waitMs);
+    groups.set(key, group);
+  }
+  const lines = ["", "queue wait (admission to placement by kind, from pivot.submission placed records):"];
+  const rows = [...groups.values()].sort((a, b) => b.queued.length - a.queued.length || a.role.localeCompare(b.role) || a.kind.localeCompare(b.kind));
+  for (const row of rows) {
+    const queued = row.queued;
+    const over5 = queued.filter((wait) => wait > 5000).length;
+    const summary =
+      queued.length === 0
+        ? "none waited"
+        : `p50 ${seconds(percentile(queued, 0.5))} p90 ${seconds(percentile(queued, 0.9))} p99 ${seconds(percentile(queued, 0.99))} max ${seconds(Math.max(...queued))}; over 5s ${over5}`;
+    lines.push(`  ${pad(`${row.role} ${row.kind}`, 20)} placed ${lpad(String(row.placed), 6)} queued ${lpad(String(queued.length), 5)}  ${summary}`);
+  }
+  return lines;
+}
+
 export function formatUsage(input: UsageInput, show: Show): string[] {
   const from = show.since === 0 ? "the first record" : new Date(show.since).toISOString();
   return [
@@ -358,5 +428,6 @@ export function formatUsage(input: UsageInput, show: Show): string[] {
     ...warmSection(input),
     ...answerSection(input.facts),
     ...toolSection(input.facts),
+    ...queueSection(input.waits ?? []),
   ];
 }

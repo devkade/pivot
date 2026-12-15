@@ -101,8 +101,10 @@ export type { InputChoice, InputMode } from "./input-mode.ts";
 export type { WithdrawInput, WithdrawResult } from "./api.ts";
 /** The three values a message's `mode` may name, in the order a surface offers them. */
 export { INPUT_CHOICES } from "./input-mode.ts";
+/** The wait budget of an automatic input queued behind a run that is going: its queue policy (#701). */
+export { WAIT_BUDGET_MS } from "./input-mode.ts";
 export type { TicketWorkspace, Workspaces, ChangedFiles, PullFiles, DoneChecks, DoneCheckResult } from "./options.ts";
 /** The investigation records (#695): the profile that decides which records may keep content, and the record shapes. */
-export type { ObservationProfile, Observations, ToolResultShape } from "./observe.ts";
+export type { ObservationProfile, Observations, SubmissionKind, ToolResultShape } from "./observe.ts";
 /** The record names a reader queries telemetry by, the commit observer that writes them, and the tool result shape reader. */
-export { observeHarness, PROVIDER_RETRIES_METRIC, PROVIDER_RETRY_RECORD, RUN_RECORD, SUBMISSION_RECORD, TICKET_IDLE_RECORD, TOOL_RESULT_RECORD, toolResultShape } from "./observe.ts";
+export { observeHarness, PROVIDER_RETRIES_METRIC, PROVIDER_RETRY_RECORD, RUN_RECORD, SUBMISSION_RECORD, submissionKindOf, TICKET_IDLE_RECORD, TOOL_RESULT_RECORD, toolResultShape } from "./observe.ts";

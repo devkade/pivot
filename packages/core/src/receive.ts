@@ -10,7 +10,7 @@ import { CTX } from "./ctx.ts";
 import { deliver, deliverLanded } from "./deliver.ts";
 import { InboxMarksDoc, MainQuestionsDoc, type DispositionState, type ReplyState, ThreadDoc, threadChannelOf, TicketStateDoc, type TicketStateValue, TriggerDoc, type TriggerState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
-import { modeFor, whenBusyOf } from "./input-mode.ts";
+import { automaticWhenBusy, modeFor, whenBusyOf } from "./input-mode.ts";
 import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { answerLine, clearedText, executorsLine, handoverNoticeText, mainQuestionLines, replyLine } from "./messages.ts";
 import { pickOpenQuestions, closePickedQuestions, namedQuestionIds } from "./main-questions.ts";
@@ -244,8 +244,9 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
   const deliverTo = options.deliverTo;
   // One mode for this message, resolved once: `other` is the opposite of the setting as it stands now, and the same mode
   // rides with a hand-over to a Ticket, so a person's one press means one thing on both surfaces. A Watchdog's notice is
-  // no person's message, so it keeps the queue it always had whatever `input.mode` says: a setting about the person's own
-  // typing never changes what an automatic notice does to a run that is going.
+  // no person's message, so `input.mode` says nothing about it: a setting about the person's own typing never changes
+  // what an automatic notice does to a run that is going. Like every other automatic input it waits for that run's end
+  // until the run has outlasted the wait budget, and then joins it at the next boundary (#701, `automaticWhenBusy`).
   const inputMode = options[FROM_WATCHDOG] === true ? "queue" : modeFor(options.inputMode, rt.options.inputMode);
   // #695: what chose this message's mode and what it resolved to, recorded on the message's own span, so a message that
   // arrived as the wrong mode shows which step picked it before any record of placement is read.
@@ -277,8 +278,11 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
     async (span) => {
       const key = triggerKeyOf(trigger.source, trigger.triggerId);
       // The main relay's admission carries this requestId (relay:<triggerKey>): the record of its submission takes the
-      // mode and the message from here, since Durable's own submission record keeps neither.
-      rt.observations.admitted(`relay:${key}`, { whenBusy: input.whenBusy, trigger: triggerRefOf(trigger.source, trigger.triggerId) });
+      // mode and the message from here, since Durable's own submission record keeps neither. A Watchdog's notice records
+      // the mode the commit decided (`automaticWhenBusy`, #701), so its record is written inside the commit.
+      const recordAdmission = (whenBusy: "steer" | "followUp"): void =>
+        rt.observations.admitted(`relay:${key}`, { whenBusy, trigger: triggerRefOf(trigger.source, trigger.triggerId) });
+      if (options[FROM_WATCHDOG] !== true) recordAdmission(input.whenBusy);
       // The submission Main's relay was admitted as, when this message went to Main (#695): where it was placed.
       let mainSubmission: number | undefined;
       await rt.failpoint("receive.before-commit");
@@ -297,6 +301,13 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
       // The commit carries this message's span, so the admission Durable records inside it (`pi.durable.submit`) links
       // back to the receive record: trigger → submission (#695).
       const result = await rt.harness.commit(async (tx): Promise<ReceiveResult> => {
+        // #701: a Watchdog's notice is an automatic input: it joins a run that is going at its next boundary once that
+        // run has outlasted the wait budget, and waits for its end before that. Decided with the commit's other reads.
+        const whenBusy = options[FROM_WATCHDOG] === true ? await automaticWhenBusy(tx, rt.root.id, rt.now()) : input.whenBusy;
+        if (options[FROM_WATCHDOG] === true) {
+          recordAdmission(whenBusy);
+          span.setAttributes({ "input.whenBusy": whenBusy });
+        }
         const doc = await tx.doc(TriggerDoc, key, null);
         if (doc.received) {
           const stored = doc.disposition ?? { kind: "filtered" as const };
@@ -401,8 +412,9 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
               { type: "text", text: relayText(trigger, candidates, canAttach, channel !== undefined, executorsCard(rt), images, questionLines) },
             ],
             requestId: `relay:${key}`,
-            // The person's own message: this message's mode, or the setting's, decides whether it joins a Main run going.
-            whenBusy: whenBusyOf(inputMode), onAbort: "keep",
+            // The person's own message: this message's mode, or the setting's, decides whether it joins a Main run going;
+            // a Watchdog's notice takes the mode `automaticWhenBusy` decided (#701).
+            whenBusy, onAbort: "keep",
             entry: {
               kind: "pivot.trigger",
               data: relayData(trigger, channel !== undefined, options[FROM_WATCHDOG] === true, images),
