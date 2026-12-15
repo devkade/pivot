@@ -32,6 +32,7 @@ function harness(
     exitOnSignal?: boolean;
     release?: "released" | "none";
     drain?: "drain-failed" | "none";
+    holdBudget?: number;
     restartOnlySettingsChanged?: () => readonly string[];
   } = {},
 ) {
@@ -56,6 +57,7 @@ function harness(
   };
   const deps: SupervisorDeps = {
     proxy,
+    ...(options.holdBudget === undefined ? {} : { holdBudgetMs: options.holdBudget }),
     ...(options.fileVersion && { fileVersion: options.fileVersion }),
     ...(options.handover && { handover: options.handover }),
     ...(options.restartOnlySettingsChanged === undefined ? {} : { restartOnlySettingsChanged: options.restartOnlySettingsChanged }),
@@ -393,6 +395,7 @@ test("a core change prepares the next generation before the old one releases the
   h.children[1]!.open(5102);
   await h.supervisor.idle();
   assert.deepEqual(h.routed, ["hold", "activate:5101", "hold", "activate:5102"]);
+  assert.ok(!h.routed.some((route) => route.startsWith("stall")), "an ordinary swap never stalls the port (its hold budget is not reached)");
 });
 
 test("no two generations hold the database: the next one is told to go only after the old one released it", async () => {
@@ -487,6 +490,68 @@ for (const drain of ["drain-failed", "none"] as const) {
     assert.deepEqual(h.routed.slice(2), ["hold", "activate:5201"], "resume routes the queued requests to the original owner");
   });
 }
+
+// #705: nothing bounded the port hold, so a handover that stalled kept clients queued for minutes. The budget cuts what
+// can still be cut and answers the port itself while it cannot.
+test("a hold that passes its budget before the database is released ends the swap, and the old generation keeps serving", async () => {
+  const stages: string[] = [];
+  const h = harness({
+    drain: "none",
+    holdBudget: 1_500,
+    handover: { backup: "saved", async record(stage, _generation, _gate, failure) { stages.push(failure ? `${stage}: ${failure}` : stage); }, async probe() {} },
+  });
+  h.supervisor.start();
+  const owner = h.children[0]!;
+  owner.open(5201);
+  h.supervisor.requestSwap("test");
+  await h.flush();
+  h.children[1]!.emit({ type: "prepared", generation: h.children[1]!.id, listenPort: 5202, version: "base" });
+  await h.flush();
+  assert.deepEqual(h.routed.slice(2), ["hold"], "the port stops admitting to a generation that is sealing");
+
+  // The drain never answers: the budget is what ends the wait.
+  h.fire(1_500);
+  await h.supervisor.idle();
+  assert.deepEqual(h.routed.slice(2), ["hold", "stall:handover", "activate:5201"], "the port answers the retryable 503, then the owner takes it back");
+  assert.deepEqual(owner.sent, [{ type: "drain", id: 2 }, { type: "resume", id: 2 }], "admission reopens and the database is never released");
+  assert.deepEqual(h.children[1]!.sent, [], "the candidate never reached the database");
+  assert.ok(h.lines.some((line) => line.includes("hold budget")), "the log names the budget that ended it");
+  assert.match(stages.at(-1) ?? "", /^cancelled: the database was not released within the 1500 ms hold budget$/);
+  assert.equal(h.gates(), 1, "a budget overrun is not retried at once: it would stall the port again");
+
+  // The generation that was serving still serves.
+  owner.open(5201);
+  await h.flush();
+  assert.equal(h.routed.at(-1), "activate:5201");
+});
+
+test("a hold that passes its budget after the database is released answers the port and recovers the previous generation", async () => {
+  const h = harness({ holdBudget: 1_500 });
+  h.supervisor.start();
+  h.children[0]!.open(5201);
+  h.supervisor.requestSwap("test");
+  await h.flush();
+  h.children[1]!.prepare(5202);
+  await h.flush();
+  assert.deepEqual(h.children[1]!.sent, [{ type: "go" }], "the candidate was told to open after the release");
+  assert.equal(h.routed.at(-1), "hold", "nothing serves while the candidate opens");
+
+  // The candidate never opens. Past the budget the port answers rather than queueing, and the swap hands over to the
+  // previous generation instead of waiting out the 60 s open bound.
+  h.fire(1_500);
+  await h.flush();
+  assert.ok(h.routed.includes("stall:handover"), "held and new connections are answered the retryable 503");
+  assert.equal(h.starts[2]?.reason, "recover previous generation");
+  const recovery = h.children[2]!;
+  recovery.prepare(5203);
+  await h.flush();
+  recovery.open(5203);
+  await h.supervisor.idle();
+  assert.equal(h.routed.at(-1), "activate:5203", "a generation serves again");
+  assert.deepEqual(h.children[0]!.sent, [{ type: "drain", id: 2 }, { type: "release" }], "the old owner released once and was not asked again");
+  assert.equal(h.children[1]!.signals.at(-1), "SIGTERM", "the candidate that never opened is stopped, not waited for");
+  assert.deepEqual(recovery.sent, [{ type: "go" }, { type: "activate" }], "only the recovered generation opens the database");
+});
 
 test("an owner crash while draining restores the saved executable in standby, bypassing ordinary restart", async () => {
   const h = harness({ drain: "none" });

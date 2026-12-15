@@ -2,7 +2,7 @@
 // a real HTTP server, and the real IPC protocol. main.ts's own wiring, with its settings file replaced by flags so
 // the test can make a generation fail to prepare.
 //
-//   node child.ts --dir <dir> --name <label> [--fail-prepare]
+//   node child.ts --dir <dir> --name <label> [--fail-prepare] [--standby] [--drain-ms <ms>]
 //   env PIVOT_PUBLIC_PORT=<port the proxy owns>
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,9 +11,11 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { isSupervisorMessage, preparePivotHost, type ChildMessage, type PivotHost } from "@pivot/host";
 import { fauxModels, say, scripted } from "../kit.ts";
 
-const { values } = parseArgs({ options: { dir: { type: "string" }, name: { type: "string" }, "fail-prepare": { type: "boolean" }, standby: { type: "boolean" } } });
+const { values } = parseArgs({ options: { dir: { type: "string" }, name: { type: "string" }, "fail-prepare": { type: "boolean" }, standby: { type: "boolean" }, "drain-ms": { type: "string" } } });
 const dir = values.dir!;
 const name = values.name ?? "generation";
+// Work that is still in flight when the drain is asked for: what a handover can wait out, and must not wait out forever.
+const drainMs = Number(values["drain-ms"] ?? 0);
 const send = (message: ChildMessage): void => void (process.send && process.connected && process.send(message));
 // Who held the database and when: the test reads this back to prove two generations never overlap on it.
 const record = (event: string): void => appendFileSync(join(dir, "database.log"), `${event} ${name}\n`);
@@ -52,7 +54,10 @@ process.on("message", (message: unknown) => {
   if (message.type === "drain") {
     const { id } = message;
     void host!.current()!.drain(AbortSignal.timeout(30000)).then(
-      () => send({ type: "drained", id }),
+      async () => {
+        if (drainMs) await new Promise((resolve) => setTimeout(resolve, drainMs));
+        send({ type: "drained", id });
+      },
       () => send({ type: "drain-failed", id }),
     );
     return;

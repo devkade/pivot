@@ -160,6 +160,11 @@ test("each reason why nothing is live has its own constant 503", async () => {
   assert.equal(failed.stall, "failed");
   assert.match(failed.body, /3 starts in a row never opened/);
 
+  proxy.stall({ kind: "handover" });
+  const handover = await get(proxy.port);
+  assert.equal(handover.stall, "handover", "a handover past its budget is its own retryable answer (#705)");
+  assert.match(handover.body, /retry/);
+
   proxy.stall({ kind: "restarting" });
   assert.equal((await get(proxy.port)).stall, "restarting");
 });
