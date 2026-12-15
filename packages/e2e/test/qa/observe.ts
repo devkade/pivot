@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import type { ObservationProfile } from "@pivot/core";
-import { call, consoleTrigger, deferred, say, scripted, withPivot, withTimeout, type Scripted } from "@pivot/core/testing";
-import { createFakeExecutor } from "@pivot/extension-api/testing";
+import { call, CONSOLE_SOURCE, consoleTrigger, deferred, parseTrigger, say, scripted, ticketIdOf, withPivot, withTimeout, workDirEnv, type Scripted } from "@pivot/core/testing";
+import { createFakeExecutor, waitUntil } from "@pivot/extension-api/testing";
 import { openTelemetry } from "@pivot/host";
 
 /** One stored telemetry span, read straight from `telemetry.sqlite` so the reader sees what the store holds. */
@@ -217,3 +217,107 @@ export async function replayEmptyToolResult(home: string, options: { readonly pr
 
 /** The telemetry path one replay keeps its store in. */
 export const telemetryPathOf = (home: string): string => join(home, "telemetry.sqlite");
+
+
+/** What the records say over one Ticket's lifetime: its idle intervals, its runs, and the delivery that carried a submission. */
+export interface TicketAnswer extends ReplayAnswer {
+  readonly ticketId: string;
+  readonly idleReasons: readonly string[];
+  readonly idleMs: readonly unknown[];
+  readonly runTasks: readonly unknown[];
+  readonly runTickets: readonly unknown[];
+  readonly handoffSubmission: unknown;
+  readonly handoffDelivery: unknown;
+}
+
+// How long the Ticket's background command runs: past the threshold that detaches it as a job, short enough to wait for.
+const JOB_SLEEP_SECONDS = 3;
+const FIRST_MESSAGE = "run a slow command and wait";
+const ANSWER_MESSAGE = "the range is 1..10";
+
+/**
+ * Replay a whole Ticket in an isolated host: the built-in Executor starts a background job, ends its run, reports blocked with
+ * a question a person must answer, then reports ready. The records show the Ticket idle reasons (job, then person), its
+ * runs with the Ticket they belong to, and the delivery handoff naming the submission it became.
+ */
+export async function replayTicketPath(home: string, options: { readonly profile?: ObservationProfile } = {}): Promise<TicketAnswer> {
+  const profile = options.profile ?? "dev";
+  const path = join(home, "telemetry.sqlite");
+  const telemetry = await openTelemetry(path, 2);
+  const ticketId = ticketIdOf(CONSOLE_SOURCE, "m1", 0);
+  const builtin = { workRoot: join(home, "work"), agentHome: join(home, "home") };
+  try {
+    // Main opens the Ticket from the first message; the person's answer is one Main relays without creating another.
+    const main: Scripted = scripted((last) => {
+      if (last.role === "toolResult") return say("ok");
+      const trigger = parseTrigger(last.text);
+      if (trigger !== undefined && last.text.includes(FIRST_MESSAGE)) return call("create_ticket", { triggerRef: trigger.ref, brief: "run a slow command and wait for it" });
+      if (last.text.startsWith("[report ticket ")) return say("noted");
+      return say("ok");
+    });
+    // The Executor's calls in order: the shell command that becomes a job, a plain answer that ends the run (idle on the
+    // job), the blocked Report with its question (idle on a person), then the ready Report after the person answered.
+    const exec: Scripted = scripted((_last, index) => {
+      if (index === 0) return call("bash", { command: `echo job-output-here; sleep ${JOB_SLEEP_SECONDS}` });
+      if (index === 2) return call("report", { state: "blocked", text: "which range should the loop cover?", question: "which range?" });
+      if (index === 4) return call("report", { state: "ready", text: "the range is covered", evidence: "range 1..10" });
+      return say("waiting");
+    });
+    await withPivot(
+      {
+        main,
+        exec,
+        builtin,
+        bashBackgroundSeconds: 1,
+        env: workDirEnv,
+        telemetry: telemetry.context,
+        observationProfile: profile,
+        messengerless: true,
+      },
+      async ({ core }) => {
+        await core.receive(consoleTrigger("m1", FIRST_MESSAGE));
+        await waitUntil(async () => (await core.jobs()).some((job) => job.state.kind === "running"), "the Ticket's background job");
+        // The job's end reaches the Ticket as a delivery, its run reports blocked, and the Ticket waits on a person. The
+        // wait is the time after the run ended with the question open, so the run has to end first: the summary has no
+        // `activity` once no run is going, and it has to stay that way across polls rather than between two model calls.
+        await waitUntil(async () => (await core.read({ kind: "ticket", ticketId }))?.status === "blocked", "the Ticket to report blocked");
+        await withTimeout(exec.whenCalls(4), "the Executor's closing request after the blocked Report");
+        let quiet = 0;
+        await waitUntil(async () => {
+          quiet = (await core.read({ kind: "ticket", ticketId }))?.activity === undefined ? quiet + 1 : 0;
+          return quiet >= 5;
+        }, "the Executor's run to end while the question is open");
+        await core.receive(consoleTrigger("m2", ANSWER_MESSAGE));
+        const handed = await core.deliver({ ticketId, source: CONSOLE_SOURCE, triggerId: "m2", answers: ["q1"] });
+        if (handed.result !== "delivered" && handed.result !== "resumed") throw new Error(`the answer was not handed over: ${handed.result}`);
+        await waitUntil(async () => (await core.read({ kind: "ticket", ticketId }))?.outcome !== undefined, "the Ticket's result");
+      },
+    );
+  } finally {
+    await telemetry.close();
+  }
+  const records = readTelemetryRecords(path);
+  const idle = records.filter((record) => record.name === "pivot.ticket.idle" && record.attributes.ticket === ticketId);
+  const runs = records.filter((record) => record.name === "pivot.run");
+  const handoff = records.filter((record) => record.name === "pivot.deliver.handoff");
+  const withSubmission = handoff.find((record) => typeof record.attributes.submission === "number");
+  const kept = [...idle, ...handoff].map(formatRecord);
+  const idleReasons = idle.map((record) => String(record.attributes.reason));
+  const answer = [
+    `idle reasons ${idleReasons.join(" → ")} with idle.ms ${idle.map((record) => String(record.attributes["idle.ms"])).join(", ")}`,
+    `pivot.run on the Ticket: ${runs.filter((record) => record.attributes.ticket === ticketId).map((record) => `${String(record.attributes.kind)}:${String(record.attributes.task)}=${String(record.attributes.stage)}`).join(", ")}`,
+    `pivot.deliver.handoff ${handoff.map((record) => `${String(record.attributes.delivery)} submission=${String(record.attributes.submission)}`).join(", ")}`,
+  ].join("; ");
+  return {
+    incident: "Ticket path: idle reasons, runs and the delivery submission",
+    answer,
+    records: kept,
+    ticketId,
+    idleReasons,
+    idleMs: idle.map((record) => record.attributes["idle.ms"]),
+    runTasks: runs.filter((record) => record.attributes.ticket === ticketId).map((record) => record.attributes.task),
+    runTickets: runs.map((record) => record.attributes.ticket),
+    handoffSubmission: withSubmission?.attributes.submission,
+    handoffDelivery: withSubmission?.attributes.delivery,
+  };
+}
