@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
 import { CompactionEntry } from "@earendil-works/pi-durable";
 import type { Storage } from "@earendil-works/pi-durable";
@@ -17,8 +20,17 @@ import { mainForReads, sharedParts, type Clock, type Kind, type MainReads, type 
 import { assertMainNoDuplicates, crashAt, fell, shield, stopAndReopen } from "./recovery-kit.ts";
 import type { ExecQ } from "./attention-kit.ts";
 
+// Main's system prompt is main.md and every tool prompt, about four characters a token. A compaction fixture window the
+// prompt alone fills compacts the same overflow again once its summary is in: the scenario these tests set up is one
+// compaction per overflow (#729). The window is therefore the prompt's own size plus the kept recent context (400), the
+// reserve (1,000) and room for a summary, rather than a constant a prompt edit can outgrow.
+const PROMPTS = resolve(dirname(fileURLToPath(import.meta.url)), "../prompts");
+const PROMPT_TOKENS = Math.ceil(
+  [join(PROMPTS, "main.md"), ...readdirSync(join(PROMPTS, "tools")).sort().map((name) => join(PROMPTS, "tools", name))]
+    .reduce((chars, path) => chars + readFileSync(path, "utf8").length, 0) / 4,
+);
 export const COMPACTING = {
-  mainContextWindow: 8000,
+  mainContextWindow: PROMPT_TOKENS + 6000,
   compaction: { enabled: true, reserveTokens: 1000, keepRecentTokens: 400, backgroundTokens: 0 },
 } as const satisfies Pick<StartConfig, "mainContextWindow" | "compaction">;
 
