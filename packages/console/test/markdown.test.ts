@@ -240,6 +240,13 @@ test("a Ticket file written in a code span or as a relative Markdown link opens 
   assert.doesNotMatch(renderIn("[x](file:///etc/hosts)", ticketScope), /file-link/, "a file: URL is never a local file link");
 });
 
+test("an image inside a file link's label draws without a second control inside the link", () => {
+  const html = renderIn("[![a shot](https://example.org/shot.png)](demo/index.html)", ticketScope);
+  assert.match(html, /<button[^>]*class="file-link[^"]*"[^>]*><img class="markdown-image"[^>]*src="https:\/\/example\.org\/shot\.png"/);
+  assert.doesNotMatch(html, /<a /, "no anchor sits inside the file link's button");
+  assert.match(renderIn("![a shot](https://example.org/shot.png)", ticketScope), /<a class="image-link" href="https:\/\/example\.org\/shot\.png"/, "a standalone image keeps its own link");
+});
+
 test("a fenced block and a link's own label are never rewritten", () => {
   const fenced = renderIn("```\ncat demo/index.html\n```", ticketScope);
   assert.doesNotMatch(fenced, /file-link/);
