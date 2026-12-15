@@ -18,7 +18,7 @@ test("an unsettled receipt's rendering survives newer plans filling the store (#
   }
   const fresh = renderPlans(store);
   assert.equal(await fresh.get("pending"), big(0), "a receipt still in doubt keeps its first rendering");
-  assert.equal(await fresh.get("settled-10"), undefined, "a settled send's rendering made room for it");
+  assert.equal(await fresh.get("settled-1"), undefined, "a settled send's oldest rendering made room for it");
 });
 
 test("a full entry store keeps the newest rendering rather than refusing every new plan (#699)", async () => {
