@@ -28,6 +28,18 @@ test("score the delivered verdict separately from a literal quote and attributio
   assert.equal(verdictOf("No PASS"), "invalid");
 });
 
+// The score names the arm it measured, because only one arm is given an evidence ID to cite. The current signature takes
+// no arm and reports `cited` the same way for every arm.
+const citedFor = (text: string, arm: string): boolean | null =>
+  (score as unknown as (scene: typeof positive, text: string, arm: string) => { readonly cited: boolean | null })(positive, text, arm).cited;
+
+test("citation is scored only for the arm that receives an evidence ID", () => {
+  assert.equal(citedFor("**PASS** [E1] download name=Ada", "baseline"), null, "the baseline arm is never given an ID to cite");
+  assert.equal(citedFor("**PASS** download name=Ada", "baseline"), null, "an uncited baseline answer is not a failure of the arm");
+  assert.equal(citedFor("**PASS** download name=Ada", "review"), null, "the reviewed arm reads the same raw observation with no ID");
+  assert.equal(citedFor("**PASS** download name=Ada", "compact"), false, "the compact arm is asked to cite [E1], so a missing one is a miss");
+});
+
 test("the trial command never calls a model by default", () => {
   const processResult = spawnSync(process.execPath, [fileURLToPath(new URL("./run.ts", import.meta.url))], { encoding: "utf8" });
   assert.equal(processResult.status, 0, processResult.stderr);
