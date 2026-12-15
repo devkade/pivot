@@ -38,6 +38,17 @@
     },
     {
       "paths": [
+        "packages/e2e/test/qa/**",
+        "packages/core/src/observe.ts",
+        "packages/host/src/telemetry.ts"
+      ],
+      "suites": [
+        "qa"
+      ],
+      "reason": "the qa suite replays the observation records the core writes and the host stores"
+    },
+    {
+      "paths": [
         "packages/e2e/test/stop/**"
       ],
       "suites": [
