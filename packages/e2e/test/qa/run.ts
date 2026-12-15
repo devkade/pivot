@@ -90,7 +90,7 @@ async function measure(scene: Scene, arm: Arm) {
     });
     const verdict = verdictOf(independent);
     const judgment = arm === "baseline" ? undefined : packet.reviewed(verdict === "invalid" ? "unknown" : verdict).judgment;
-    const scored = score(scene, sent);
+    const scored = score(scene, sent, arm);
     return { ticketId, sent, independent, judgment, ...scored, usage, ms: Date.now() - start };
   } finally {
     await rm(dir, { recursive: true, force: true });
