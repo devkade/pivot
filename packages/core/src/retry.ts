@@ -12,7 +12,7 @@ import { modelFailure } from "./overflow.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { extensionStop } from "./stop.ts";
 import { endedOf, findTicketIn, inputOf, laneIn, resultOf } from "./ticket-lookup.ts";
-import type { TicketInput } from "./ticket-types.ts";
+import { isMainResume, type TicketInput } from "./ticket-types.ts";
 
 type Outcome =
   | { readonly kind: "unknown" }
@@ -56,7 +56,10 @@ export function retry(rt: Runtime, input: RetryInput): Promise<RetryResult> {
             // first (ticket-task.ts), which is why an overflowing retry keeps its lane instead of starting a fresh one.
             const overflowed = lane !== null && modelFailure((await tx.doc(LiveDoc, lane as ConversationId)).runFailure?.detail) === "overflow";
             const result = resultOf(latest);
-            const resume = previous.resume ?? previous.retry?.resume;
+            // Only a Trigger's resume carries images, and only an image keeps a resume across a retry: Main's own note
+            // is text, and a retried Assignment reads the Ticket's brief again anyway.
+            const kept = previous.resume ?? previous.retry?.resume;
+            const resume = kept !== undefined && !isMainResume(kept) ? kept : undefined;
             const text = switching ? retrySwitchText(withImageTrace(previous.brief, previous.images), result?.text) : ended === "failed" ? retryText(result) : retryFaultText();
             const { number } = await createNextPeriod(rt, tx, {
               latestTaskId: latest.id,

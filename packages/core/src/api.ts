@@ -49,6 +49,11 @@ export type CoreErrorCode =
   | "ticket_stopped"
   /** `createTicket` or `deliver` named a Trigger the user typed straight into another Ticket (`ReceiveOptions.deliverTo`); only `stop` may act on it. Not retryable. */
   | "trigger_owned"
+  /**
+   * `createTicket` named a Trigger whose own Source did not allow starting a Ticket from it (`Trigger.mayStart`: a
+   * schedule that came due, set with a brief that does not start work). Not retryable.
+   */
+  | "no_start_permission"
   /** The Ticket waits on a person's answer, so an automatic follow-up was refused instead of piled up behind the question. Not retryable. */
   | "attention"
   /** A Source already handed this Ticket's period its limit of Triggers (`SourceContext.deliver`). Not retryable. */
@@ -184,26 +189,45 @@ export interface CreateTicketResult {
   readonly opening?: "pending" | "failed";
 }
 
+/**
+ * Main's own message to a Ticket's Executor, with no person's Trigger behind it (#692): context or a follow-up Main
+ * already holds, such as a repaired worktree or a Report it extracted. The Executor reads it marked as Main's, never as
+ * the person's words, and the Ticket's history keeps it as Main's.
+ */
+export interface MainNote {
+  /** What Main tells the Executor. Non-empty. */
+  readonly text: string;
+  /**
+   * Names this note for a repeat: the same key reaches the Ticket once, so a replayed tool call never hands the same
+   * note over twice. The deliver tool passes its own call's id.
+   */
+  readonly key: string;
+}
+
 /** @slice S4 */
 export interface DeliverInput {
   readonly ticketId: TicketId;
-  /** The Trigger being delivered; the core must have received it. */
-  readonly source: SourceInstance;
-  readonly triggerId: string;
+  /** The Trigger being delivered; the core must have received it. Give this, or `note`, never both. */
+  readonly source?: SourceInstance;
+  readonly triggerId?: string;
+  /** Main's own message to this Ticket, when no person's message asks for it. Give this, or the Trigger fields, never both. */
+  readonly note?: MainNote;
   /**
    * Also subscribe the Trigger's Thread to the Ticket (an Attached Thread), in the same commit. Allowed only when the
-   * message points at the Ticket and the messenger says the Thread is a conversation; default false.
+   * message points at the Ticket and the messenger says the Thread is a conversation; default false. Only with a Trigger.
    */
   readonly attachThread?: boolean;
   /**
    * Ids of this Ticket's open questions the message answers (S5). The core closes them in the commit that records the
    * delivery. Never inferred: a delivery without `answers` closes nothing. An id that is not open is `invalid_input`.
+   * Only with a Trigger: an answer is the person's.
    */
   readonly answers?: readonly string[];
   /**
    * Main's own reading of the message: what it points back at and what the person wants, in a few sentences. Rendered to
    * the Executor as Main's interpretation, after the person's words and never instead of them, and stored on the delivery
-   * record. Optional: a delivery without it is handed over exactly as before.
+   * record. Optional: a delivery without it is handed over exactly as before. Only with a Trigger: a `note` is Main's
+   * own message already.
    */
   readonly context?: string;
   /**

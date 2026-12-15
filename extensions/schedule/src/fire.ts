@@ -43,6 +43,9 @@ export function fireText(sentence: FireSentence, timeZone: string = DEFAULT_TIME
     `[event schedule ${sentence.item.id}] schedule fired: ${sentence.item.name}`,
     `when: ${when}`,
     `next: ${sentence.nextDueMs === undefined ? "-" : formatTime(sentence.nextDueMs, zone)}`,
+    // Whether the person's standing brief gave this schedule the permission to start Tickets (#692): the same fact the
+    // core enforces, said where Main reads it, so the wrapper below can point at it instead of guessing.
+    `may start tickets: ${sentence.item.mayStart === true ? "yes" : "no"}`,
     sentence.item.brief,
     FIRE_ACTION,
   ];
@@ -67,6 +70,9 @@ export function fireTrigger(sentence: FireSentence, options: FireTriggerOptions)
     threadKeys: [threadKey(options.threadKey)],
     author: { id: "schedule", name: "Schedule" },
     addressed: true,
+    // Explicitly, never absent: a fire nobody gave the permission to start work may not start a Ticket, and a schedule
+    // that was given it says so (`mayStart` in the store, `schedule_set`'s `mayStart`).
+    mayStart: sentence.item.mayStart === true,
     receivedAt: options.receivedAt,
     text: fireText(sentence, options.timeZone),
     raw: {

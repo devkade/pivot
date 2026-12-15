@@ -8,13 +8,13 @@ import { arr, bool, compile, int, obj, oneOf, opt, str, type Static } from "@ear
 import { CORE_EXTENSION_NAMES, threadKey } from "@pivot/extension-api";
 import type { CreateTicketResult } from "./api.ts";
 import { CTX } from "./ctx.ts";
-import { ReceiptDoc, ThreadDoc, threadChannelOf } from "./docs.ts";
+import { ReceiptDoc, ThreadDoc, TriggerDoc, threadChannelOf } from "./docs.ts";
 import { THINKING_LEVELS } from "./agent-settings.ts";
 import { CoreError } from "./errors.ts";
 import type { JobTask } from "./job-task.ts";
 import type { JobOrigin } from "./docs.ts";
 import { isJobGroupLeader, openJobIn } from "./jobs.ts";
-import { parseTriggerRef, replyMessageId, threadDocKeyOf } from "./ids.ts";
+import { parseTriggerRefs, replyMessageId, threadDocKeyOf, triggerKeyOf, type TriggerRefParse } from "./ids.ts";
 import { resolveLegacyExtension } from "./migrate-identity.ts";
 import { createdText } from "./messages.ts";
 import { shortTitle } from "./ticket-names.ts";
@@ -140,12 +140,30 @@ function triggerFailure(error: unknown, ref: string) {
   if (error instanceof CoreError && error.code === "unknown_trigger") {
     return text(`unknown_trigger: no message ${JSON.stringify(ref)} was received; use the triggerRef shown on the trigger card, ${TRIGGER_REF_SHAPE}`, true);
   }
+  // A message whose own source gave it no permission to start a Ticket (#692): a schedule that was set with no standing
+  // brief to start work. The model is told what to do instead, since no parameter it can change would make this one start.
+  if (error instanceof CoreError && error.code === "no_start_permission") {
+    return text(`no_start_permission: this message's own source does not allow starting a Ticket from it; start Tickets only from a message that does, such as a person's. Do the work the brief names, or tell the person why it could not start`, true);
+  }
   return failure(error);
 }
 
 // Legacy slug-id inputs are unwrapped here; the shared API boundary resolves T-number aliases from the store.
 // Results use the persisted displayId, so the model can name the same short identity the person sees.
 const idOf = (shown: string): string => ticketIdFrom(shown);
+
+// What a triggerRef names, as the store can verify it: `entry:triggerId` at its first colon or, when the first part also
+// resolves as a pre-03 package name, the legacy `extension:instance:triggerId` reading (ids.ts `parseTriggerRefs`). A
+// schedule's ref is `schedule:schedule:<id>:<ms>`, which reads both ways; the reading the core actually received is the
+// message the model meant (#692), and with neither received the current reading is the one the refusal names.
+async function triggerRefIn(runtime: Runtime, ref: string): Promise<TriggerRefParse | undefined> {
+  const readings = parseTriggerRefs(ref, (name) => resolveLegacyExtension(name, runtime.options.migrateIdentity ?? {}));
+  if (readings.length === 0) return undefined;
+  for (const reading of readings) {
+    if ((await runtime.harness.snapshot(TriggerDoc, triggerKeyOf(reading.source, reading.triggerId), CTX))?.received === true) return reading;
+  }
+  return readings[0];
+}
 
 type ListArgs = { readonly [K in "text" | "threadKey" | "cursor"]?: string | undefined } & { readonly limit?: number; readonly status?: readonly (typeof TICKET_STATUSES)[number][] };
 
@@ -214,7 +232,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     replay: "safe",
     async execute(args) {
       const runtime = runtimeOf();
-      const parsed = parseTriggerRef(args.triggerRef, (name) => resolveLegacyExtension(name, runtime.options.migrateIdentity ?? {}));
+      const parsed = await triggerRefIn(runtime, args.triggerRef);
       if (!parsed) return text(`invalid_input: triggerRef must look like ${TRIGGER_REF_SHAPE}`, true);
       try {
         const result = await runtime.api.createTicket({
@@ -241,24 +259,51 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     name: "deliver",
     description: readPrompt("tools/deliver.md"),
     parameters: obj({
-      triggerRef: str({ description: `The triggerRef of the message to hand over, ${TRIGGER_REF_SHAPE}` }),
-      ticketId: str({ description: "One of the candidate tickets shown with that message, as T-11, a legacy slug-id or its bare id" }),
-      attachThread: opt(bool({ description: "Also follow the message's thread with this ticket; default false" })),
+      triggerRef: opt(str({ description: `Give this or mainNote, never both. The triggerRef of the message to hand over, ${TRIGGER_REF_SHAPE}` })),
+      mainNote: opt(
+        str({
+          description:
+            "Your own message to the ticket's Executor, for context or a follow-up you already hold when no person's message asks for it (a repair you made, a Report you extracted). It reaches the Executor marked as Main's, never as the person's words. Give this, or triggerRef, never both",
+        }),
+      ),
+      ticketId: str({ description: "The ticket to hand a message to, as T-11, a legacy slug-id or its bare id: a candidate shown with that message, or any ticket for mainNote" }),
+      attachThread: opt(bool({ description: "Also follow the message's thread with this ticket; default false. With triggerRef only" })),
       answers: opt(
         arr(str(), {
           description:
-            "Ids of the ticket's open questions this message answers, as listed on the candidate card. Only when the message plainly answers them; never guess. Omit for an ordinary follow-up.",
+            "Ids of the ticket's open questions this message answers, as listed on the candidate card. Only when the message plainly answers them; never guess. Omit for an ordinary follow-up. With triggerRef only",
         }),
       ),
-      context: opt(str({ description: "Your own reading of the message in a few sentences: what it points back at and what the person wants. Shown to the executor as your interpretation, after the person's words" })),
-      pointsAt: opt(str({ description: `The triggerRef of an earlier message this one points back at, ${TRIGGER_REF_SHAPE}; its text is quoted to the executor` })),
+      context: opt(str({ description: "Your own reading of the message in a few sentences: what it points back at and what the person wants. Shown to the executor as your interpretation, after the person's words. With triggerRef only" })),
+      pointsAt: opt(str({ description: `The triggerRef of an earlier message this one points back at, ${TRIGGER_REF_SHAPE}; its text is quoted to the executor. With triggerRef only` })),
     }),
     replay: "safe",
-    async execute(args) {
+    async execute(args, api) {
       const runtime = runtimeOf();
-      const parsed = parseTriggerRef(args.triggerRef, (name) => resolveLegacyExtension(name, runtime.options.migrateIdentity ?? {}));
+      if (args.triggerRef !== undefined && args.mainNote !== undefined) {
+        return text("invalid_input: deliver needs either triggerRef (a person's message to hand over) or mainNote (your own message to the ticket), never both", true);
+      }
+      if (args.mainNote !== undefined) {
+        const extra = (["attachThread", "answers", "context", "pointsAt"] as const).filter((name) => args[name] !== undefined);
+        if (extra.length > 0) return text(`invalid_input: mainNote is your message itself; ${extra.join(", ")} go with triggerRef`, true);
+        try {
+          const result = await runtime.api.deliver({
+            ticketId: idOf(args.ticketId),
+            // The call's own id names the note: a replayed tool call hands the same note over once.
+            note: { text: args.mainNote, key: `${api.taskId}:${api.callId}` },
+          });
+          const shown = await shownId(runtime, result.ticketId);
+          if (result.result === "delivered") return text(`ticket ${shown}: your note is recorded for delivery to its executor, marked as Main's`);
+          return text(`ticket ${shown} reopens with your note; its executor receives it, marked as Main's`);
+        } catch (error) {
+          return failure(error);
+        }
+      }
+      const ref = args.triggerRef;
+      if (ref === undefined) return text("invalid_input: deliver needs either triggerRef (a person's message to hand over) or mainNote (your own message to the ticket)", true);
+      const parsed = await triggerRefIn(runtime, ref);
       if (!parsed) return text(`invalid_input: triggerRef must look like ${TRIGGER_REF_SHAPE}`, true);
-      const pointsAt = args.pointsAt === undefined ? undefined : parseTriggerRef(args.pointsAt, (name) => resolveLegacyExtension(name, runtime.options.migrateIdentity ?? {}));
+      const pointsAt = args.pointsAt === undefined ? undefined : await triggerRefIn(runtime, args.pointsAt);
       if (args.pointsAt !== undefined && !pointsAt) return text(`invalid_input: pointsAt must look like ${TRIGGER_REF_SHAPE}`, true);
       try {
         const result = await runtime.api.deliver({
@@ -276,7 +321,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         if (result.result === "delivered") return text(`ticket ${shown} follow-up recorded for delivery${answered}${follows}`);
         return text(`ticket ${shown} resume recorded; it is open again${follows}`);
       } catch (error) {
-        return triggerFailure(error, args.triggerRef);
+        return triggerFailure(error, ref);
       }
     },
   });

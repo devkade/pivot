@@ -10,6 +10,7 @@ import { questionContextFields } from "./question-context.ts";
 import { readReportPicture } from "./report-picture.ts";
 import type { ReadRuntime } from "./runtime-context.ts";
 import { endedOf, inputOf, isEnded, resultOf, stageOf, type TicketRecord } from "./ticket-lookup.ts";
+import { isMainResume } from "./ticket-types.ts";
 
 // Main's additions to one delivery, as read_tickets shows them; undefined when it added nothing.
 function toldOf(entry: { readonly context?: string; readonly pointsAt?: string }, at: number): TicketView["deliveryContext"] {
@@ -31,9 +32,15 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
   const recordDoc = await rt.harness.snapshot(TicketRecordDoc, input.ticketId, CTX);
   const attached = await rt.harness.snapshot(TicketThreadsDoc, input.ticketId, CTX);
   const startedAt = (await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.source, input.triggerId), CTX))?.receivedAt ?? 0;
-  const resumedAt = input.resume ? ((await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.resume.source, input.resume.triggerId), CTX))?.receivedAt ?? 0) : 0;
+  // Main's own note carries its own time; a Trigger's resume reads when that message was received.
+  const resumedAt =
+    input.resume === null
+      ? 0
+      : isMainResume(input.resume)
+        ? input.resume.main.at
+        : ((await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.resume.source, input.resume.triggerId), CTX))?.receivedAt ?? 0);
   const known = [startedAt, resumedAt, ...(attached?.threads.map((thread) => thread.at) ?? [])];
-  const resumeContext = input.resume ? toldOf(input.resume, resumedAt) : undefined;
+  const resumeContext = input.resume !== null && !isMainResume(input.resume) ? toldOf(input.resume, resumedAt) : undefined;
   const base = {
     ticketId: input.ticketId,
     displayId: recordDoc?.number === undefined ? "Ticket" : `T-${recordDoc.number}`,

@@ -11,3 +11,5 @@ Titles and identity in the current UI: always supply a title of 3–5 words in t
 When the work is in a git repository, pass `workspace.path`: the repository's absolute path, taken from evidence in the request. If the request could mean more than one repository, ask the person one question first. Never reuse the last ticket's repository by default. The ticket then gets its own worktree on a new branch and its Executor starts there, so leave `branch` and `base` out unless the person names them.
 
 `doneWhen` is one shell command that must pass before the ticket's ready report counts. Set it only when the person's own words name such a check, and never invent one.
+
+A schedule's fire is the person's standing instruction: when the brief it carries names work that starts Tickets and the card says that schedule may start them, call create_ticket with the fire's triggerRef. A fire that may not start Tickets starts none, and no fire approves a merge, a deploy or a publish.

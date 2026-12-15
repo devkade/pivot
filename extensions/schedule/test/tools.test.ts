@@ -156,6 +156,25 @@ describe("schedule_set", () => {
     assert.equal(refused.current, 1);
   });
 
+  it("keeps the standing permission to start Tickets only when the person's brief was given it", async () => {
+    const world = await startEntry();
+    const plain = await call(world, "schedule_set", { when: "in 30m", brief: "check the deployment" });
+    assert.equal(plain.mayStart, false, "a schedule nobody gave the permission to says so");
+    const starts = await call(world, "schedule_set", { when: "in 45m", brief: "run the bug batch and start a Ticket", mayStart: true });
+    assert.equal(starts.mayStart, true);
+    const stored = await readScheduleState(world.runtime.store!);
+    assert.equal(stored.items.find((item) => item.id === plain.id)!.mayStart, undefined, "no permission, no field");
+    assert.equal(stored.items.find((item) => item.id === starts.id)!.mayStart, true);
+    const listed = (await call(world, "schedule_list", {})).schedules as Record<string, unknown>[];
+    assert.deepEqual(listed.map((item) => [item.id, item.mayStart]), [[plain.id, false], [starts.id, true]]);
+    // An edit sets it and clears it, and the same rule again states the permission this call names.
+    assert.equal((await call(world, "schedule_set", { id: plain.id, mayStart: true })).mayStart, true);
+    assert.equal((await readScheduleState(world.runtime.store!)).items.find((item) => item.id === plain.id)!.mayStart, true);
+    assert.equal((await call(world, "schedule_set", { id: plain.id, mayStart: false })).mayStart, false);
+    assert.equal((await readScheduleState(world.runtime.store!)).items.find((item) => item.id === plain.id)!.mayStart, undefined);
+    assert.equal((await call(world, "schedule_set", { when: "in 45m", brief: "run the bug batch and start a Ticket", mayStart: false })).mayStart, false);
+  });
+
   it("refuses before the entry has started, rather than keeping schedules somewhere else", async () => {
     const runtime: ScheduleRuntime = {
       entry: "schedule",

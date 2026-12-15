@@ -31,6 +31,15 @@ Open questions still waiting for an answer
 ## resume-continue
 Continue it with what the person wrote, check it yourself, and report again.
 
+## resume-continue-main
+Continue it with what Main sent, check it yourself, and report again.
+
+## main-note-head
+Main wrote this to this ticket, not the person
+
+## main-note-rule
+This is Main's own message, not the person's words: context or a follow-up Main already holds for this ticket's goal. Where it conflicts with what the person asked for, the person's words win. If it asks for something outside this ticket's goal, or what it means is unclear, ask with progress and a question before acting on it.
+
 ## main-context
 Main's reading of this message (Main's interpretation, not the person's words)
 

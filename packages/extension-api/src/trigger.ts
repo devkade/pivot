@@ -42,6 +42,12 @@ export interface Trigger {
   // or a message in a thread it opened. The extension still delivers unaddressed messages; the core files them as filtered
   // (Disposition) unless their Thread already has Subscriptions.
   readonly addressed: boolean;
+  // Whether a Ticket may be started from this Trigger (`create_ticket`). A Source whose Triggers are not a person's own
+  // message says so itself: a schedule that comes due carries the permission its own brief was given by the person who set
+  // it, and a fire of a schedule that was not given it says `false`, which the core refuses. Absent: the Trigger is a
+  // person's own message, which always may start a Ticket. It never permits what only a person decides: merging,
+  // deploying or publishing.
+  readonly mayStart?: boolean;
   // Milliseconds since the Unix epoch.
   readonly receivedAt: number;
   // Set when the message is a platform reply to another message (a Discord reply). Absent on a plain message.

@@ -69,6 +69,9 @@ export type ScheduleItem = {
   readonly zone: string;
   readonly brief: string;
   readonly target: ScheduleTarget;
+  // The person's standing permission for a fire of this schedule to start Tickets (`create_ticket`): set only when the
+  // brief they gave names work that starts them. Absent: a fire only wakes Main or the one Ticket it targets.
+  readonly mayStart?: true;
   readonly state: "active" | "paused" | "ended";
   // Who paused it: the person, or the extension after repeated failures.
   readonly pauseReason?: "person" | "auto";
@@ -223,6 +226,7 @@ function itemOf(value: unknown): ScheduleItem | undefined {
     zone: typeof value.zone === "string" ? value.zone : "UTC",
     brief: typeof value.brief === "string" ? value.brief : "",
     target,
+    ...(value.mayStart === true ? { mayStart: true } : {}),
     state,
     ...(value.pauseReason === "person" || value.pauseReason === "auto" ? { pauseReason: value.pauseReason } : {}),
     ...(endReason === "cancelled" || endReason === "ticket-stopped" || endReason === "unknown-ticket" || endReason === "until" || endReason === "undelivered" || endReason === "expired"

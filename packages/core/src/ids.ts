@@ -30,6 +30,9 @@ export function triggerRefOf(source: SourceInstance, triggerId: string): string 
   return `${source.entry}:${triggerId}`;
 }
 
+/** One reading of a triggerRef: the source entry and the trigger id it names. */
+export type TriggerRefParse = { readonly source: SourceInstance; readonly triggerId: string };
+
 /**
  * Splits at the first colon, so a triggerId may contain colons but an entry id may not (its charset refuses one).
  * `resolveLegacy`, when given, is tried first: a conversation entry written before 03's migration (messages.ts,
@@ -38,21 +41,32 @@ export function triggerRefOf(source: SourceInstance, triggerId: string): string 
  * splits off an `instance` segment, the ref is read as that form and `instance` is dropped; otherwise it is the
  * current one-colon form.
  */
-export function parseTriggerRef(ref: string, resolveLegacy?: (name: string) => string | undefined): { source: SourceInstance; triggerId: string } | undefined {
+export function parseTriggerRef(ref: string, resolveLegacy?: (name: string) => string | undefined): TriggerRefParse | undefined {
+  const readings = parseTriggerRefs(ref, resolveLegacy);
+  if (readings.length === 0) return undefined;
+  // The legacy reading comes last: it is what this function has always preferred.
+  return readings.length > 1 ? readings[readings.length - 1] : readings[0];
+}
+
+/**
+ * Every (source, triggerId) a ref could name, the current one-colon reading first and, when the first part names a
+ * legacy extension and a second colon follows, the pre-03 `extension:instance:triggerId` reading after it. The two are
+ * both plausible for an entry id that is also its trigger ids' first word, as a schedule's `schedule:<id>:<ms>` is:
+ * `schedule:schedule:<id>:<ms>` read at its first colon names the Trigger that was received, read as the legacy form it
+ * names a Trigger nobody ever received (`unknown_trigger`, #692). A caller that can ask the store which reading was
+ * received does; `parseTriggerRef` stays the current reading's legacy-first choice for a reader with no store.
+ */
+export function parseTriggerRefs(ref: string, resolveLegacy?: (name: string) => string | undefined): readonly TriggerRefParse[] {
   const first = ref.indexOf(":");
-  if (first <= 0 || first === ref.length - 1) return undefined;
+  if (first <= 0 || first === ref.length - 1) return [];
   const firstPart = ref.slice(0, first);
+  const current: TriggerRefParse = { source: { entry: firstPart as SourceInstance["entry"] }, triggerId: ref.slice(first + 1) };
   const legacyEntry = resolveLegacy?.(firstPart);
-  if (legacyEntry !== undefined) {
-    const second = ref.indexOf(":", first + 1);
-    if (second > first + 1 && second < ref.length - 1) {
-      return { source: { entry: legacyEntry as SourceInstance["entry"] }, triggerId: ref.slice(second + 1) };
-    }
-  }
-  return {
-    source: { entry: firstPart as SourceInstance["entry"] },
-    triggerId: ref.slice(first + 1),
-  };
+  if (legacyEntry === undefined) return [current];
+  const second = ref.indexOf(":", first + 1);
+  if (second <= first + 1 || second >= ref.length - 1) return [current];
+  const legacy: TriggerRefParse = { source: { entry: legacyEntry as SourceInstance["entry"] }, triggerId: ref.slice(second + 1) };
+  return legacy.source.entry === current.source.entry && legacy.triggerId === current.triggerId ? [current] : [current, legacy];
 }
 
 export function threadDocKeyOf(threadKey: string): string {

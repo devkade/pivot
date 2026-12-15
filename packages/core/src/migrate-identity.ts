@@ -160,7 +160,7 @@ async function migrateTickets(storage: Storage, identity: Readonly<Record<string
   for (const record of await pagedTickets(storage)) {
     const input = record.input as Record<string, unknown>;
     const source = input.source as { extension?: unknown; plugin?: unknown } | undefined;
-    const resume = input.resume as { source?: { extension?: unknown; plugin?: unknown }; threadKey?: unknown } | null | undefined;
+    const resume = input.resume as unknown as { source?: { extension?: unknown; plugin?: unknown }; threadKey?: unknown } | null | undefined;
     const legacySource = legacyNameOf(source);
     const legacyResume = legacyNameOf(resume?.source);
     if (legacySource === undefined && legacyResume === undefined) continue;

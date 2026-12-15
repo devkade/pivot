@@ -300,6 +300,19 @@ const ENDED_WORDS = { completed: "had completed", dropped: "had been dropped", f
 
 export type ResumedAfter = keyof typeof ENDED_WORDS;
 
+/**
+ * Main's own message to a Ticket (#692): no Trigger stands behind it, so the Executor reads that Main wrote it, never
+ * that the person did. `key` is the note's name in the Ticket's record, the same one the delivery ledger keeps.
+ */
+export function mainNoteText(key: string, text: string): string {
+  return [`${card("main-note-head")} (note ${key}): ${text}`, card("main-note-rule")].join("\n");
+}
+
+/** A Main note that reopened a Ticket that had ended (`deliver`'s `note` to a completed or dropped Ticket). */
+export function mainResumeText(key: string, text: string, after: ResumedAfter): string {
+  return [mainNoteText(key, text), `Your earlier work on this ticket ${ENDED_WORDS[after]}. ${card("resume-continue-main")}`].join("\n");
+}
+
 export function resumeText(trigger: Trigger, after: ResumedAfter, extra?: DeliveryContext): string {
   return [
     deliveryText(trigger, extra),

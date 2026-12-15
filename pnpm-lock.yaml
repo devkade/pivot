@@ -269,6 +269,9 @@ importers:
       '@pivot/coding-tools':
         specifier: workspace:*
         version: link:../../extensions/coding-tools
+      '@pivot/extension-schedule':
+        specifier: workspace:*
+        version: link:../../extensions/schedule
       '@pivot/extension-watchdog':
         specifier: workspace:*
         version: link:../../extensions/watchdog

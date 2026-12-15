@@ -61,6 +61,7 @@ function validate(trigger: Trigger): void {
     typeof trigger.text === "string" &&
     typeof trigger.addressed === "boolean" &&
     Number.isFinite(trigger.receivedAt) &&
+    (trigger.mayStart === undefined || typeof trigger.mayStart === "boolean") &&
     validImages(trigger.images) &&
     (trigger.replyTo === undefined || validReply(trigger.replyTo));
   if (!ok) throw new CoreError("invalid_input", "receive: the Trigger is malformed");
@@ -88,6 +89,7 @@ function recordTrigger(doc: TriggerState, trigger: Trigger, references: string[]
   doc.text = trigger.text;
   doc.receivedAt = trigger.receivedAt;
   doc.addressed = trigger.addressed;
+  if (trigger.mayStart !== undefined) doc.mayStart = trigger.mayStart;
   doc.raw = JSON.parse(JSON.stringify(trigger.raw)) as JsonObject;
   doc.references = references;
   if (images.length > 0) doc.images = images.map((image) => ({ ...image }));

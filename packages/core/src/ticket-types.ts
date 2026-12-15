@@ -13,6 +13,39 @@ export type Finished = Extract<Ended, "completed" | "dropped" | "failed">;
 
 export const endedAs = (state: EndingState | undefined): Finished => (state === "dropped" ? "dropped" : state === "failed" ? "failed" : "completed");
 
+/**
+ * What reopened an ended Ticket: the Trigger that asked for it (a person's message, a schedule's fire, a Source's
+ * delivery), or Main's own note (#692), which has no Trigger behind it and so carries its own time.
+ */
+export type TriggerResume = {
+  readonly source: { readonly entry: EntryId };
+  readonly triggerId: string;
+  readonly threadKey: string;
+  // resumeText(trigger, after, extra): the Assignment's brief.
+  readonly text: string;
+  readonly images?: ImageState[];
+  readonly after: Exclude<Ended, "stopped">;
+  // What Main added to the resuming delivery (its reading; the triggerRef it quoted). Absent when it added nothing.
+  readonly context?: string;
+  readonly pointsAt?: string;
+};
+
+/** Main's own note (#692) reopened an ended Ticket: no Trigger stands behind it, so it carries its own time. */
+export type MainResume = {
+  // The note's own name in the Ticket's record (`TicketRecordValue.notes`) and the moment it resumed the Ticket.
+  readonly main: { readonly key: string; readonly at: number };
+  readonly threadKey: string;
+  // mainResumeText(key, text, after): the Assignment's brief.
+  readonly text: string;
+  readonly after: Exclude<Ended, "stopped">;
+};
+
+/** Either kind of resume: a Trigger's message, or Main's own note. */
+export type TicketResume = TriggerResume | MainResume;
+
+/** Whether Main's own note reopened the Ticket, rather than a Trigger. */
+export const isMainResume = (resume: TicketResume): resume is MainResume => "main" in resume;
+
 export type TicketInput = {
   ticketId: string;
   // A concise name in the person's language, preserved across periods.
@@ -55,18 +88,7 @@ export type TicketInput = {
   lane: number | null;
   // Assignments of earlier periods; 0 in the first period.
   base: number;
-  resume: null | {
-    source: { entry: EntryId };
-    triggerId: string;
-    threadKey: string;
-    // resumeText(trigger, after, extra): the Assignment's brief.
-    text: string;
-    images?: ImageState[];
-    after: Exclude<Ended, "stopped">;
-    // What Main added to the resuming delivery (its reading; the triggerRef it quoted). Absent when it added nothing.
-    context?: string;
-    pointsAt?: string;
-  };
+  resume: null | TicketResume;
   // A period started by `retry` after the previous period faulted (S6). Absent in older records, read as null.
   // `compact`: the previous period's newest run ended because the provider refused the request for its size (#341), so the
   // start phase compacts the reused conversation before it hands over the new Assignment.

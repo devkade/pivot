@@ -20,6 +20,7 @@ export function triggerFromState(state: Readonly<TriggerState>): Trigger {
     text: state.text,
     addressed: state.addressed,
     receivedAt: state.receivedAt,
+    ...(state.mayStart === undefined ? {} : { mayStart: state.mayStart }),
     ...(state.replyTo === undefined ? {} : { replyTo: replyOf(state.replyTo) }),
     // The refs alone: the bytes are the attachment family's, so a Trigger read back from its record names them and
     // never holds them.
