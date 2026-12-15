@@ -79,7 +79,7 @@ export function present(input: Report, ticket: TicketInput, history: ReportHisto
   return blocks;
 }
 
-/** A question the relay names: one this Report opened, or an open one it escalated. */
+/** A question the relay names: one this Report opened, or an open one it escalated, as the Ticket holds it. */
 export type RelayQuestion = {
   readonly text: string;
   readonly options?: readonly {
@@ -92,16 +92,15 @@ export type RelayQuestion = {
   }[];
 };
 
-/** The same ordered fields as Console. A question's answer widgets become numbered alternatives in chat. */
-export function reportText(input: Report, blocks: readonly ReportBlock[] | undefined, proof: string | null, ko: boolean, escalated: readonly RelayQuestion[] = []): string {
+/**
+ * The same ordered fields as Console. A question's answer widgets become numbered alternatives in chat. The questions
+ * are the ones the Ticket holds after this Report (opened and escalated, once each by id), not the Report's own copy: a
+ * blocked Report that repeats an open question by its text still offers the choices the Ticket has for it.
+ */
+export function reportText(input: Report, blocks: readonly ReportBlock[] | undefined, proof: string | null, ko: boolean, questions: readonly RelayQuestion[]): string {
   const lines = [input.text, ...(blocks ?? []).map(blockText)];
   if (proof && !lines.some(text => text.endsWith(` · ${proof}`))) lines.push(proof);
   if (input.interview?.title) lines.push(input.interview.title);
-  const asked: readonly RelayQuestion[] = input.interview?.questions ?? (input.question ? [{ text: input.question }] : []);
-  // A blocked Report turns every open question blocking without repeating it. The relay carries the whole card, so the
-  // escalated questions come along, each once however the Report named it.
-  const named = new Set(asked.map(q => q.text.trim()));
-  const questions = [...asked, ...escalated.filter(q => !named.has(q.text.trim()))];
   for (const q of questions) {
     lines.push(q.text);
     for (const [i, option] of (q.options ?? []).entries()) {
