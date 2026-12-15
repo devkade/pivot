@@ -89,9 +89,9 @@ export type { UsageAnswer, UsageCall, UsageFacts, UsageReport, UsageRole, UsageT
 export { requestLabelsOf } from "./request-labels.ts";
 // The provider limit gate (#543): the host creates one when its cache keeper (#545) consults it, and reads its refusals.
 /** The provider limit gate (#543): the host creates one when its cache keeper (#545) asks it without waiting. */
-export { createProviderGate, isProviderGate, limitKindOf, retryAfterOf, withProviderGate } from "./provider-limit.ts";
+export { createProviderGate, failureKindOf, isProviderGate, limitKindOf, retryAfterOf, withProviderGate } from "./provider-limit.ts";
 /** What the gate admits, refuses, leases and announces to a host that built it around its own models. */
-export type { GateAdmission, ProviderGate, ProviderLease, ProviderLimitKind, ProviderLimitNotice } from "./provider-limit.ts";
+export type { GateAdmission, ProviderFailureKind, ProviderGate, ProviderLease, ProviderLimitKind, ProviderLimitNotice } from "./provider-limit.ts";
 /** How long the gate waits and how many waits one request may sit through (`providerGate` in the settings tests). */
 export type { ProviderGateTimings } from "./options.ts";
 export type { RequestLabels } from "./request-labels.ts";

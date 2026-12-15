@@ -38,6 +38,8 @@ function outcomeOf(event: PivotEvent): string {
       return event.reason;
     case "provider-limited":
       return event.reason;
+    case "provider-failed":
+      return event.reason;
     case "provider-recovered":
       return "recovered";
   }

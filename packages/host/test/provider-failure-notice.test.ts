@@ -125,9 +125,14 @@ test("a 429 notice with the next try reaches Console Main and the messenger befo
   const world = await boot(() => (limited ? fauxAssistantMessage([], { stopReason: "error", errorMessage: RATE_LIMITED }) : fauxAssistantMessage([fauxText("answered after the limit")])));
   try {
     const core = world.host.current()!.core;
+    const live: string[] = [];
+    const watch = await core.watchEntries({ conversation: "main" }, (batch) => {
+      for (const entry of batch) if ((entry.kind as string) === "notice") live.push(entry.text);
+    });
     await core.receive(consoleHome("r1", "while limited"));
     await waitUntil(() => world.sentNotices().some((text) => text.includes("rate-limited")), "the limited notice in the messenger", { ms: 4_000 });
     await waitUntil(async () => (await world.notices()).some((text) => text.includes("rate-limited")), "the limited notice in Console Main", { ms: 4_000 });
+    await waitUntil(() => live.some((text) => text.includes("rate-limited")), "the limited notice on Console Main's live follow", { ms: 4_000 });
     assert.equal(limited, true, "the notice reaches the person while the provider is still refusing");
     const limitedNotice = (await world.notices()).find((text) => text.includes("rate-limited"))!;
     assert.match(limitedNotice, /^Pivot: the model provider "anthropic" is rate-limited\. Affected: Main\. The next try is at \d\d:\d\d\. Waiting work resumes then; nothing is lost\.$/);
@@ -148,6 +153,9 @@ test("a 429 notice with the next try reaches Console Main and the messenger befo
     assert.equal(world.sentNotices().length, 2, "one limited notice and one recovery notice");
     assert.equal(world.events.filter((event) => (event.kind as string) === "provider-limited").length, 1);
     assert.equal(world.events.filter((event) => (event.kind as string) === "provider-recovered").length, 1);
+    assert.ok(live.some((text) => text.includes("is answering again")), "the recovery notice reached Console Main's live follow too");
+    await watch.stop();
+    await watch.closed;
   } finally {
     await world.close();
   }

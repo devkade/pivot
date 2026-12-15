@@ -35,7 +35,7 @@ import {
   type ProviderResponse,
   type SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
-import { createProviderGate, limitKindOf, requestLabelsOf, retryAfterOf, withProviderGate, type ProviderGate, type ProviderGateTimings, type RequestLabels } from "@pivot/core";
+import { createProviderGate, failureKindOf, limitKindOf, requestLabelsOf, retryAfterOf, withProviderGate, type ProviderGate, type ProviderGateTimings, type RequestLabels } from "@pivot/core";
 
 /** The span a warm request records: labeled like a request, counted as spend, not as a real request. */
 export const CACHE_WARM_SPAN = "pi.ai.cache_warm";
@@ -229,7 +229,11 @@ export function createCacheKeeper(input: CacheKeeperInput): CacheKeeper {
     if (message.stopReason === "error") {
       const kind = limitKindOf(message.errorMessage);
       if (kind !== undefined) admission.lease.limited(kind, retryAfterOf(headers, message.errorMessage, input.gate.now()));
-      else admission.lease.answered();
+      else {
+        const failure = failureKindOf(message.errorMessage);
+        if (failure !== undefined) admission.lease.failed(failure);
+        else admission.lease.answered();
+      }
       return stop(run);
     }
     admission.lease.answered();

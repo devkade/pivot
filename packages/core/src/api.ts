@@ -837,8 +837,8 @@ export interface AgentChangeInput {
   readonly thinkingLevel?: ModelThinkingLevel | null;
 }
 
-/** What a rendered entry is: the Trigger or input that started a turn, text the model said, a tool call, its result, a Report relay, a note of the core or the context, one of Main's own questions (#306), or one of its decisions (#693). @slice S9 */
-export type EntryKind = "trigger" | "assistant" | "thinking" | "tool_call" | "tool_result" | "report" | "system" | "reset" | "question" | "decision";
+/** What a rendered entry is: the Trigger or input that started a turn, text the model said, a tool call, its result, a Report relay, a note of the core or the context, a provider notice, one of Main's own questions (#306), or one of its decisions (#693). @slice S9 */
+export type EntryKind = "trigger" | "assistant" | "thinking" | "tool_call" | "tool_result" | "report" | "system" | "reset" | "question" | "decision" | "notice";
 
 /**
  * One of Main's questions to the person (#306), as a `question` entry carries it: the record it opened (`asked`), or the
