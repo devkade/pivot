@@ -6,7 +6,8 @@
 //   node packages/e2e/eval/routing/run.ts --yes [--n 5] [--scene S05] [--out <dir>] [--min-accept <rate>]
 //   node packages/e2e/eval/routing/run.ts --compare <a.json> <b.json>
 //
-// --yes is the real-model run. It is not wired in this file: it exits 3 without running anything.
+// --yes is the real-model run. It is not in this file: it exits 3 and names `history/run.ts`, which asks the real Main
+// model the cases taken from a live session's history.
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -252,7 +253,7 @@ function main(): number {
       console.error("A real run calls the Main Session model. Pass --yes to confirm, or --dry for the offline run.");
       return 2;
     }
-    console.error("Real runs are not wired in this harness (no core driver for the real Main). Nothing was run.");
+    console.error("Real runs are not in this harness (no core driver for the real Main). Run history/run.ts --yes instead; nothing was run here.");
     return 3;
   }
 
