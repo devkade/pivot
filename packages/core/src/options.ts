@@ -20,12 +20,31 @@ export interface TicketWorkspace {
   readonly base: string | null;
 }
 
+/** #694: what a branch changes in a repository against its base: its head commit, the paths its commits change since the merge base, and the paths its worktree changes without committing them. */
+export interface ChangedFiles {
+  readonly head: string;
+  readonly committed: readonly string[];
+  readonly uncommitted: readonly string[];
+}
+
+/** #694: an open pull request of a repository: its number, its head branch, and the paths it changes. */
+export interface PullFiles {
+  readonly number: number;
+  readonly branch: string;
+  readonly files: readonly string[];
+}
+
 // The host's git (host workspace.ts). `resolve` checks what Main asked for when the Ticket is created and rejects what
 // cannot be a workspace; `prepare` makes the Ticket's worktree under its work directory, or reuses the one already there,
 // and returns where the Executor starts, the base it was made from, and the repository's context files as prompt text.
+// `changedFiles` and `openPulls` answer the file-overlap warning (#694) and are cached by the host: a branch is diffed
+// again only when its head commit moves, and the pull request list is refreshed at most once a minute. A branch with no
+// commit yet answers null and a repository `gh` cannot read answers no pull requests: a warning, never an error.
 export interface Workspaces {
   resolve(input: { readonly path: string; readonly branch?: string; readonly base?: string; readonly defaultBranch: string }): Promise<TicketWorkspace>;
   prepare(input: TicketWorkspace & { readonly workDir: string }, signal: AbortSignal): Promise<{ readonly cwd: string; readonly base: string; readonly context: string }>;
+  changedFiles?(input: TicketWorkspace & { readonly worktree?: string }, signal?: AbortSignal): Promise<ChangedFiles | null>;
+  openPulls?(input: { readonly root: string }, signal?: AbortSignal): Promise<readonly PullFiles[]>;
 }
 
 /** One command's measured result: the exit code, the output the runner kept, and whether the deadline stopped it. */

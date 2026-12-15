@@ -32,7 +32,8 @@ const BEFORE = {
   // The language line in prompts/executor.md now says where the language comes from (this Ticket's `Report language:`
   // line), so this snapshot moved with that wording: 2,873 characters. The authoritative pin is
   // packages/core/test/prompt-files.test.ts; this one only says agent entries leave the prompt alone.
-  promptSha256: "bdcc34fb739e64fbe8671e1d514468b459994ae292ee8feadf6b58ff8dd01a70",
+  // #694: one appended line sends an Executor to `check_overlap` before it merges; the pin moved with it.
+  promptSha256: "3fc7e3623b092fcbaaed863bdafcb73ac70b941e04f068349012c91e4a3b25f6",
 };
 
 const DEFAULT_EXECUTOR_TOOLS = BEFORE.tools;

@@ -101,7 +101,7 @@ export type { InputChoice, InputMode } from "./input-mode.ts";
 export type { WithdrawInput, WithdrawResult } from "./api.ts";
 /** The three values a message's `mode` may name, in the order a surface offers them. */
 export { INPUT_CHOICES } from "./input-mode.ts";
-export type { TicketWorkspace, Workspaces, DoneChecks, DoneCheckResult } from "./options.ts";
+export type { TicketWorkspace, Workspaces, ChangedFiles, PullFiles, DoneChecks, DoneCheckResult } from "./options.ts";
 /** The investigation records (#695): the profile that decides which records may keep content, and the record shapes. */
 export type { ObservationProfile, Observations, ToolResultShape } from "./observe.ts";
 /** The record names a reader queries telemetry by, the commit observer that writes them, and the tool result shape reader. */

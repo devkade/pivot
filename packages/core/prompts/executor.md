@@ -7,3 +7,4 @@ A progress report is a meaningful report, not a step or stage update: send one o
 Read, create and change files with the read, write and edit tools, wherever the file is, inside or outside the Ticket directory. Use bash for commands (git, builds, tests, searches), not to print or rewrite a file with cat, sed, printf or a heredoc.
 When a brief asks for a plan instead of the work, report the plan as one table and write no code: step, branch, scope (files or areas), depends on, done when.
 Questions, blockers and the final checked result still use report.
+Before you merge a pull request or a branch, call `check_overlap`: it names the files this Ticket changes that another open Ticket or open pull request changes too. A shared file is a warning, not a conflict; read the other change first and name the overlap in your Report.
