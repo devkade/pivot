@@ -1,6 +1,6 @@
 // A conversation's rows, load older, working line, and jump to newest. The shell supplies the view and the box.
 
-import { memo, useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useConsole } from "../lib/console.tsx";
 import { cx } from "../lib/cx.ts";
 import { type TopicSpec, useStore, useStoreEvent } from "../lib/hooks.ts";
@@ -14,7 +14,7 @@ import { RowList, StreamingRow } from "./transcript.tsx";
 import { WorkingIndicator } from "./working.tsx";
 import { TicketTail } from "./ticket-head.tsx";
 import { LiveViews } from "./surface.tsx";
-import { MarkdownFiles } from "./markdown.tsx";
+import { MarkdownFiles, mainFiles, ticketFiles } from "./markdown.tsx";
 
 const NEAR_BOTTOM_PX = 80;
 const MONO = "font-mono text-xs leading-auto";
@@ -137,6 +137,14 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   const mountedView = useRef(view).current;
   const { readFile, openQuestions, ticketQuestions } = useReportReaders(actions, state);
   const readMarkdownFile = useCallback((path: string) => actions.request<TicketFile>(`/api/main/file?path=${encodeURIComponent(path)}`), [actions]);
+  // Main's view links only absolute paths under the instance's ticket root; a Ticket's own view links its relative paths
+  // too, read inside that Ticket's folder.
+  const ticketId = view.kind === "ticket" ? view.id : undefined;
+  const workRoot = state.access?.workRoot;
+  const markdownFiles = useMemo(
+    () => (ticketId === undefined ? mainFiles(readMarkdownFile, workRoot) : ticketFiles((path) => readFile(ticketId, path), { ticketId, workRoot })),
+    [ticketId, readFile, readMarkdownFile, workRoot],
+  );
 
   function updateBottom(scroller: HTMLElement) {
     // A hidden region has no height: it is at no position, so what it last knew stands.
@@ -307,7 +315,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
           {/* Prose gets air; machine rows sit tight. Only the newest row fades in. */}
           <div className="conv-rows flex flex-col gap-1 [&>.row.user]:mx-0 [&>.row.user]:mt-4 [&>.row.user]:mb-0 [&>.row.assistant]:mx-0 [&>.row.assistant]:mt-4 [&>.row.assistant]:mb-0 [&>.row.report]:mx-0 [&>.row.report]:my-4 [&>.quiet.divider]:mx-0 [&>.quiet.divider]:my-3 [&>*:last-child]:animate-fade-in" ref={rowsRef}>
             <LiveViews catalogs={state.access?.catalogs}>
-            <MarkdownFiles.Provider value={readMarkdownFile}>
+            <MarkdownFiles.Provider value={markdownFiles}>
             {built.rows.length || partials.length ? <RowList ticketNames={new Map(state.tickets.map((ticket) => [ticket.ticketId, ticket]))} rows={built.rows} overrides={overrides} cards={cardsFor(state, view)} runningRowId={built.runningRowId} onToggle={toggleRow} onCard={(itemId, open) => actions.rememberCard(view, itemId, open)} now={Date.now()} cacheKey={key} after={echoes.after} readFile={readFile} openQuestions={openQuestions} ticketQuestions={ticketQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} onOpenReport={view.kind === "main" ? (ticketId, seq) => actions.open({ kind: "report", ticketId, seq }, "center") : undefined} speaker={speaker} /> : <Placeholder state={state} view={view} />}
             {partials.map(({ partial, tag }) => <StreamingRow key={`${tag ?? ""}:${partial.gen}`} partial={partial} tag={tag} now={Date.now()} speaker={speaker} />)}
             </MarkdownFiles.Provider>

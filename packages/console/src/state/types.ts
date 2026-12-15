@@ -265,6 +265,8 @@ export interface Access {
   readonly state: string;
   readonly url?: string;
   readonly identity?: { readonly instance?: string; readonly home?: string; readonly defaultHome?: boolean };
+  /** The absolute tree each Ticket's working folder sits under, as only an admitted person reads it; a prose path below it names a Ticket file. */
+  readonly workRoot?: string;
 }
 
 /** One version a tree records: `package.json`'s, a release tag, and the commit it was built from. */

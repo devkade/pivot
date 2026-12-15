@@ -11,7 +11,7 @@ import type { Row, RunSummary, ThoughtItem, ToolItem } from "../state/rows.ts";
 import type { StreamingAnswer } from "../state/types.ts";
 import { clock, duration } from "../state/time.ts";
 import { clipBody, prettyArgs } from "../state/tools.ts";
-import { Markdown } from "./markdown.tsx";
+import { Markdown, MarkdownTicket } from "./markdown.tsx";
 import { ReportPicture, type ReadFile, UnreadablePicture } from "./picture.tsx";
 import { askedQuestions, InterviewCard } from "./interview.tsx";
 import { ReportSurface } from "./report-surface.tsx";
@@ -320,7 +320,7 @@ type ReportContentProps = {
 export function ReportContent({ row, markdownKey, readFile, openQuestions, answerInterview, newAnswerId, document = false, omitLead = false }: ReportContentProps) {
   const ticketId = row.reportTicketId;
   return (
-    <>
+    <MarkdownTicket ticketId={ticketId}>
       {row.reportSurface === undefined && row.reportSurfaceUnreadable === undefined ? (
         <>
           {omitLead ? null : <div className={REPORT_TEXT_CLASS}>
@@ -361,7 +361,7 @@ export function ReportContent({ row, markdownKey, readFile, openQuestions, answe
           newId={newAnswerId}
         />
       )}
-    </>
+    </MarkdownTicket>
   );
 }
 

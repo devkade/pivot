@@ -1,8 +1,8 @@
 // A Markdown attachment has its own route and tab. Its bytes are fetched only when that document is opened.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useStore } from "../lib/hooks.ts";
 import type { TicketFile, View } from "../state/types.ts";
-import { Markdown } from "./markdown.tsx";
+import { Markdown, MarkdownFiles, ticketFiles } from "./markdown.tsx";
 import type { ReadFile } from "./picture.tsx";
 
 type DocumentState = { readonly state: "loading" } | { readonly state: "error"; readonly message: string } | { readonly state: "ready"; readonly text: string };
@@ -31,7 +31,15 @@ export function MarkdownDocument({ view, readFile }: { readonly view: View & { k
 }
 
 export function DocumentPage({ view }: { readonly view: View & { kind: "document" } }) {
-  const { actions } = useStore();
+  const { actions, state } = useStore("access");
   const readFile = useCallback((ticketId: string, path: string) => actions.request<TicketFile>(`/api/tickets/${encodeURIComponent(ticketId)}/file?path=${encodeURIComponent(path)}`), [actions]);
-  return <MarkdownDocument view={view} readFile={readFile} />;
+  // A link inside the document is relative to its own folder, and paths are read from the Ticket's folder.
+  const folder = view.path.includes("/") ? view.path.slice(0, view.path.lastIndexOf("/")) : "";
+  const workRoot = state.access?.workRoot;
+  const files = useMemo(() => ticketFiles((path) => readFile(view.ticketId, path), { ticketId: view.ticketId, workRoot, base: folder }), [readFile, view.ticketId, workRoot, folder]);
+  return (
+    <MarkdownFiles.Provider value={files}>
+      <MarkdownDocument view={view} readFile={readFile} />
+    </MarkdownFiles.Provider>
+  );
 }
