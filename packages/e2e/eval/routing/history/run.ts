@@ -231,6 +231,7 @@ async function main(): Promise<number> {
 
   const results: CaseResult[] = [];
   for (const c of cases) {
+    console.log(`case ${c.id} ${c.category} (${results.length}/${cases.length * n} runs done)`);
     for (let i = 0; i < n; i++) {
       const observed = await runCase(c, driver);
       const decision = decisionOf(observed.outputs);
