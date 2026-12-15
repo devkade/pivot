@@ -4,6 +4,9 @@ import { pinViews, type ViewTerm } from "./browser.ts";
 /** Browser and messenger caps. The Host contract test checks these against Core and HTTP bounds. */
 export const VIEW_LIMITS = { bytes: 64 * 1024, components: 128, depth: 8, dataNodes: 2_000, id: 200, text: 100_000, body: 104_096 } as const;
 
+// A written word folds case and composition before the lookup, so every language's spelling reaches its term.
+const fold = (word: string) => word.normalize("NFC").toLowerCase();
+
 /** Pin public vocabulary for one render. The consumer decides how to present leaves and ordered children. */
 export function viewRenderer<T>(catalogs: unknown, draw: (term: ViewTerm, content: string | T[], id: string) => T) {
   const pinned = pinViews(VIEW_LIMITS, catalogs);
@@ -11,8 +14,10 @@ export function viewRenderer<T>(catalogs: unknown, draw: (term: ViewTerm, conten
   for (const catalog of pinned.catalogs) {
     for (const term of catalog.terms) {
       if (term.role !== "prose" || !term.level) continue;
-      const name = term.key.toLowerCase().replaceAll("_", " ");
-      markers.set(name, markers.has(name) ? null : { catalogId: catalog.id, key: term.key });
+      for (const word of [term.key.replaceAll("_", " "), ...(term.aliases ?? [])]) {
+        const name = fold(word);
+        markers.set(name, markers.has(name) ? null : { catalogId: catalog.id, key: term.key });
+      }
     }
   }
 
@@ -36,9 +41,9 @@ export function viewRenderer<T>(catalogs: unknown, draw: (term: ViewTerm, conten
     if (!markers.size || !text.includes("{{")) return [text];
     const parts: (T | string)[] = [];
     let start = 0;
-    for (const match of text.matchAll(/(?<!\{)\{\{([A-Za-z0-9 -]{1,200})\}\}(?!\})/g)) {
+    for (const match of text.matchAll(/(?<!\{)\{\{([\p{L}\p{M}\p{N} -]{1,200})\}\}(?!\})/gu)) {
       const [raw, word] = match;
-      const marker = markers.get(word.toLowerCase());
+      const marker = markers.get(fold(word));
       if (!marker) continue;
       const id = String(match.index);
       parts.push(text.slice(start, match.index), render({ version: "view/1", catalogId: marker.catalogId, root: id,
