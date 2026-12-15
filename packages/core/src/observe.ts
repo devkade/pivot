@@ -114,6 +114,9 @@ export function observeHarness(harness: Harness, telemetry: TelemetryContext, pr
   const queued = new Map<number, { readonly at: number }>();
   const traces = new Map<number, TelemetryCarrier>();
   const tasks = new Map<number, TrackedTask>();
+  // The Ticket task of the period each Ticket is on. A retry makes a new period while the failed one stays recorded as
+  // terminal, so the newest task is the one whose status says whether the Ticket has a run going.
+  const periods = new Map<string, number>();
   const lanes = new Map<ConversationId, string>();
   const live = new Map<ConversationId, JsonObject>();
   const ticketStates = new Map<string, JsonObject>();
@@ -310,6 +313,10 @@ export function observeHarness(harness: Harness, telemetry: TelemetryContext, pr
           lane: lane === undefined ? (known?.lane ?? null) : (lane as ConversationId),
         };
         tasks.set(task.id as number, tracked);
+        if (task.kind === "pivot.ticket" && ticketId !== undefined) {
+          const current = periods.get(ticketId);
+          if (current === undefined || current < (task.id as number)) periods.set(ticketId, task.id as number);
+        }
         if (tracked.lane !== null && tracked.ticketId !== undefined) lanes.set(tracked.lane, tracked.ticketId);
         if (tracked.ticketId !== undefined) mentions.add(tracked.ticketId);
         if (task.kind === "pivot.ticket" || task.kind === "pi.generation" || task.kind === "pi.tool") runRecord(task);
@@ -364,7 +371,8 @@ export function observeHarness(harness: Harness, telemetry: TelemetryContext, pr
 
     // Third pass: every Ticket this commit touched gets its idle interval settled.
     for (const ticketId of mentions) {
-      const ticketTask = [...tasks.values()].find((task) => task.kind === "pivot.ticket" && task.ticketId === ticketId);
+      const period = periods.get(ticketId);
+      const ticketTask = period === undefined ? undefined : tasks.get(period);
       if (ticketTask === undefined) continue;
       const run = ticketTask.lane === null ? undefined : (live.get(ticketTask.lane) as { run?: unknown } | undefined)?.run;
       trackIdle(ticketId, ticketTask.status === "terminal" || run !== undefined, at);
