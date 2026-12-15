@@ -1,8 +1,8 @@
 // v29p's left sidebar, the same on the desktop and in the phone's left drawer: a first row that switches between the
 // Inbox and the Ticket list (and folds the sidebar on the desktop), the Main row that opens Main in the centre, the list
-// itself under its name and count, and a foot with the brand, the theme, the instance, the job list and settings. The
-// connection, the Health board and the address are the drawer foot's on the phone; the desktop keeps them in the frame's
-// status bar along its bottom, once, not in both (the owner's footer, kept from before v29p).
+// itself under its name and count, and a foot with the brand, the instance, the usage button, the connection, the Health
+// board, the tailnet address, the theme and settings. The desktop's sidebar runs the window's full height and its foot
+// is the frame's only bottom, so the status row lives there and nowhere else, the same as the phone's drawer foot.
 
 import { cx } from "../lib/cx.ts";
 import { useMedia, useStore } from "../lib/hooks.ts";
@@ -18,12 +18,9 @@ export { Count, RAIL_BUTTON, RAIL_TOP } from "./rail.tsx";
 export function LeftSide({
   onFold,
   heading = "h1",
-  statusInFoot = true,
 }: {
   readonly onFold?: () => void;
   readonly heading?: "h1" | "p";
-  /** The connection, the Health board and the tailnet address in this foot, as the phone's drawer has them. */
-  readonly statusInFoot?: boolean;
 }) {
   const Brand = heading;
   const { state, actions } = useStore("frame", "view", "tabs", "tickets", "inbox-marks", "query", "theme");
@@ -52,8 +49,8 @@ export function LeftSide({
       </button>
       </LeftPanes>
       <footer className="lfoot side-foot grid flex-none gap-px border-t border-hair px-2 pt-1 pb-2">
-        {/* One line: the brand and the instance on the left, the theme and settings on the right. The phone's drawer adds
-            the connection, the Health board summary and the address, which take a row of their own there. */}
+        {/* One line: the brand, the instance and usage on the left. The second row holds the frame's status: the
+            connection, the Health board summary and the tailnet address, then the theme and settings on the right. */}
         <div className="brandrow flex h-8 min-w-0 items-center gap-1 pl-2">
           <span className="brand-logo grid size-4 flex-none place-items-center rounded-sm bg-brand text-on-brand" aria-hidden="true">
             <svg viewBox="0 0 24 24" className="size-2.5 fill-current" aria-hidden="true"><path d="M5 5h6v14H5zM13 5h6v6h-6z" /></svg>
@@ -61,35 +58,23 @@ export function LeftSide({
           <Brand className="brand m-0 text-sm font-semibold text-ink">Pivot</Brand>
           <Identity />
           <span className="flex-1" />
-          <button type="button" className={RAIL_BUTTON} title="사용량" aria-label="사용량" onClick={() => actions.setPage("usage")}>
+          <button type="button" className={cx(RAIL_BUTTON, "toggle-usage")} title="사용량" aria-label="사용량" onClick={() => actions.setPage("usage")}>
             <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 14V9M8 14V2M13 14V6" stroke="currentColor" strokeWidth="2" /></svg>
           </button>
-          {statusInFoot ? null : (
-            <>
-              <button type="button" className={cx(RAIL_BUTTON, "toggle-theme")} title={themeLabel} aria-label={themeLabel} onClick={() => actions.cycleTheme()}>
-                <Icon name={dark ? "sun" : "moon"} />
-              </button>
-              <button type="button" className={cx(RAIL_BUTTON, "toggle-settings")} title="설정 (⌘, / Ctrl+,)" aria-label="설정" onClick={() => actions.setPage("settings")}>
-                <Icon name="settings" size={16} />
-              </button>
-            </>
-          )}
         </div>
-        {statusInFoot ? (
-          <div className="wsrow flex min-w-0 items-center gap-1 pl-2">
-            <span className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden whitespace-nowrap">
-              <Connection />
-              <Health />
-              <Tailnet />
-            </span>
-            <button type="button" className={cx(RAIL_BUTTON, "toggle-theme")} title={themeLabel} aria-label={themeLabel} onClick={() => actions.cycleTheme()}>
-              <Icon name={dark ? "sun" : "moon"} />
-            </button>
-            <button type="button" className={cx(RAIL_BUTTON, "toggle-settings")} title="설정 (⌘, / Ctrl+,)" aria-label="설정" onClick={() => actions.setPage("settings")}>
-              <Icon name="settings" size={16} />
-            </button>
-          </div>
-        ) : null}
+        <div className="wsrow flex min-w-0 items-center gap-1 pl-2">
+          <span className="side-status flex min-w-0 flex-1 items-center gap-2 overflow-hidden whitespace-nowrap">
+            <Connection />
+            <Health />
+            <Tailnet />
+          </span>
+          <button type="button" className={cx(RAIL_BUTTON, "toggle-theme")} title={themeLabel} aria-label={themeLabel} onClick={() => actions.cycleTheme()}>
+            <Icon name={dark ? "sun" : "moon"} />
+          </button>
+          <button type="button" className={cx(RAIL_BUTTON, "toggle-settings")} title="설정 (⌘, / Ctrl+,)" aria-label="설정" onClick={() => actions.setPage("settings")}>
+            <Icon name="settings" size={16} />
+          </button>
+        </div>
       </footer>
     </>
   );
