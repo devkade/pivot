@@ -30,6 +30,7 @@ test("each lifecycle event adds one to pivot.events, by kind and outcome, with n
     { kind: "compaction", conversation: "main", requestId: "r2", state: "failed", tokensBefore: 900 },
     { kind: "compaction-started", conversation: "executor", conversationId: 41, reason: "threshold", entries: 120 },
     { kind: "provider-limited", provider: "anthropic", reason: "rate-limited", nextTryAt: 1_000 },
+    { kind: "provider-failed", provider: "anthropic", reason: "organization" },
     { kind: "provider-recovered", provider: "anthropic" },
   ];
   for (const event of events) count(event);
@@ -55,6 +56,7 @@ test("each lifecycle event adds one to pivot.events, by kind and outcome, with n
       [1, { kind: "compaction", outcome: "failed", conversation: "main" }],
       [1, { kind: "compaction-started", outcome: "threshold", conversation: "executor" }],
       [1, { kind: "provider-limited", outcome: "rate-limited" }],
+      [1, { kind: "provider-failed", outcome: "organization" }],
       [1, { kind: "provider-recovered", outcome: "recovered" }],
     ],
   );

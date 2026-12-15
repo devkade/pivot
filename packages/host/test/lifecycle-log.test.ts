@@ -56,6 +56,7 @@ test("lifecycle lines: every event kind has a one-line format", () => {
     lifecycleLine({ kind: "compaction", conversation: "main", requestId: "r1", state: "requested", tokensBefore: 823000 }),
     lifecycleLine({ kind: "compaction", conversation: "k1", requestId: "r2", state: "compacted", tokensBefore: 90000, tokensAfter: 21000 }),
     lifecycleLine({ kind: "provider-limited", provider: "anthropic", reason: "rate-limited", nextTryAt: 1000 }),
+    lifecycleLine({ kind: "provider-failed", provider: "anthropic", reason: "organization" }),
     lifecycleLine({ kind: "provider-recovered", provider: "anthropic" }),
   ];
   assert.deepEqual(lines, [
@@ -74,6 +75,7 @@ test("lifecycle lines: every event kind has a one-line format", () => {
     "pivot: compaction requested conversation=main request=r1 tokens=823000",
     "pivot: compaction compacted conversation=k1 request=r2 tokens=90000->21000",
     "pivot: provider limited provider=anthropic reason=rate-limited next=1970-01-01T00:00:01.000Z",
+    "pivot: provider failed provider=anthropic reason=organization",
     "pivot: provider recovered provider=anthropic",
   ]);
 });

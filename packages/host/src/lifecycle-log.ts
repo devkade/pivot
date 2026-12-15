@@ -45,6 +45,8 @@ export function lifecycleLine(event: PivotEvent): string {
       return `pivot: compaction ${event.state} conversation=${event.conversation} request=${event.requestId} tokens=${event.tokensBefore}${event.tokensAfter === undefined ? "" : `->${event.tokensAfter}`}`;
     case "provider-limited":
       return `pivot: provider limited provider=${event.provider} reason=${event.reason} next=${new Date(event.nextTryAt).toISOString()}`;
+    case "provider-failed":
+      return `pivot: provider failed provider=${event.provider} reason=${event.reason}`;
     case "provider-recovered":
       return `pivot: provider recovered provider=${event.provider}`;
   }

@@ -214,7 +214,8 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
     await migrateTicketRecords(input.storage);
     const telemetry = options.telemetry ?? NOOP_TELEMETRY_CONTEXT;
     // One backoff per provider for every request of this open (#543). The notice it calls reaches the person through
-    // the runtime, which is built after the Harness opens, so the callback reads the variable then.
+    // the runtime (Console Main and the messenger), which is built after the Harness opens, so the callback reads the
+    // variable then.
     let gateRuntime: Runtime | undefined;
     // A host keeps the prompt cache warm (#545) and built the gate around its own models already; it hands the instance
     // over, and the core adds only the notice listener below.

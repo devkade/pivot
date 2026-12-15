@@ -76,6 +76,14 @@ function renderEntry(entry: EntryRecord): ConversationEntry[] {
     return [{ id, at, kind: "report", text: textOf(message), ...fields }];
   }
   if (entry.kind === "pivot.ticket-created" || entry.kind === "pivot.fault") return [{ id, at, kind: "system", text: textOf(message) }];
+  // A provider notice the core wrote without a model call (#543): fixed, sanitized wording shown in Console Main even
+  // when Main's own run failed or no messenger is configured. `at` rides in data because a display-only write has no model.
+  if (entry.kind === "pivot.provider-notice") {
+    const data = entry.data as { text?: unknown; at?: unknown } | undefined;
+    const text = typeof data?.text === "string" ? data.text : textOf(message);
+    const atValue = typeof data?.at === "number" ? data.at : at;
+    return text === "" ? [] : [{ id, at: atValue, kind: "notice", text }];
+  }
   // One of Main's own questions to the person (#306), asked or closed: the Console folds these into the open list it
   // shows, and the record itself lives in MainQuestionsDoc, so a compaction or `/clear` never takes it away.
   if (entry.kind === "pivot.question") {

@@ -16,6 +16,9 @@ import { requestLabelsOf, type RequestLabels } from "./request-labels.ts";
 /** What a provider limit failure is: a rate limit (429 and its wording) or an overload (529/503 and its wording). */
 export type ProviderLimitKind = "rate-limited" | "overloaded";
 
+/** What a non-retried provider refusal is: a credential or account permission the person must fix. */
+export type ProviderFailureKind = "organization" | "authentication" | "permission";
+
 /** How long one backoff step may be, when the provider names no time. */
 export const DEFAULT_PROVIDER_GATE_TIMINGS = {
   // The first wait after a limit failure, doubling each further failure of the same episode.
@@ -32,7 +35,10 @@ export const DEFAULT_PROVIDER_GATE_TIMINGS = {
   releaseSpacingMs: 2_000,
 } as const;
 
-/** What a person is told: once when a provider starts failing with a limit, once more when it answers again. */
+/**
+ * What a person is told: once when a provider starts failing with a limit or a refusable permission error, once more
+ * when it answers again. The wording is fixed by provider-notice.ts, never the provider's own error text.
+ */
 export type ProviderLimitNotice =
   | {
       readonly kind: "limited";
@@ -43,6 +49,14 @@ export type ProviderLimitNotice =
       /** When the gate will next send a request for this provider. */
       readonly nextTryAt: number;
       /** The start of this episode: the same value identifies its two notices. */
+      readonly since: number;
+    }
+  | {
+      readonly kind: "failed";
+      readonly provider: string;
+      readonly reason: ProviderFailureKind;
+      readonly affected: "main" | "ticket" | "all";
+      /** The start of this refusal episode: the same value identifies its notice and its recovery. */
       readonly since: number;
     }
   | { readonly kind: "recovered"; readonly provider: string; readonly since: number };
@@ -64,6 +78,11 @@ export interface ProviderLease {
    * whether the request should try again through the gate, and the time of the next allowed try either way.
    */
   limited(reason: ProviderLimitKind, retryAfterMs: number | undefined): { readonly retry: boolean; readonly nextTryAt: number };
+  /**
+   * The attempt was refused for authentication or permission. The gate never retries it or waits on it; the person is
+   * told once per episode and once more when the provider answers again.
+   */
+  failed(reason: ProviderFailureKind): void;
   /** The attempt was aborted before it ended; a probe lets the next waiter take over. */
   aborted(): void;
 }
@@ -142,6 +161,26 @@ export function limitKindOf(errorMessage: string | undefined): ProviderLimitKind
   return undefined;
 }
 
+// An organization refusing the current sign-in (Anthropic's 403 permission_error oauth_not_allowed_for_organization):
+// fixed wording in the notice names only the provider, never an organization id or the provider's sentence.
+const ORGANIZATION_REFUSAL = /oauth_not_allowed_for_organization|not (?:allowed|permitted) for (?:this|your) organization|organization[^\n]{0,60}(?:does not allow|not allowed|disabled)/i;
+const AUTHENTICATION_REFUSAL = /(?<![a-z0-9])401(?![a-z0-9])|authentication[ _-]?error|invalid[ _-]?api[ _-]?key|unauthori[sz]ed|invalid x-api-key|credential/i;
+const PERMISSION_REFUSAL = /(?<![a-z0-9])403(?![a-z0-9])|permission[ _-]?error|forbidden|access denied|does not have access/i;
+
+/**
+ * Whether a failed provider message is an authentication or permission refusal the gate must not retry like a limit:
+ * a wrong or disallowed credential, or an account/org refused access. Undefined for a transient or throttling failure
+ * (pi-ai retries those), a quota/billing exhaustion and any other text.
+ */
+export function failureKindOf(errorMessage: string | undefined): ProviderFailureKind | undefined {
+  if (!errorMessage) return undefined;
+  // Explicit refusals win over pi-ai's retryable wording: an HTTP 403 permission error is never retried like a 429.
+  if (ORGANIZATION_REFUSAL.test(errorMessage)) return "organization";
+  if (AUTHENTICATION_REFUSAL.test(errorMessage)) return "authentication";
+  if (PERMISSION_REFUSAL.test(errorMessage)) return "permission";
+  return undefined;
+}
+
 const UNIT_MS: Readonly<Record<string, number>> = {
   ms: 1, msec: 1, msecs: 1, millisecond: 1, milliseconds: 1,
   s: 1000, sec: 1000, secs: 1000, second: 1000, seconds: 1000,
@@ -212,8 +251,15 @@ interface Episode {
   waiters: number;
 }
 
+interface FailureEpisode {
+  readonly since: number;
+  readonly reason: ProviderFailureKind;
+  announced: boolean;
+}
+
 interface ProviderState {
   episode: Episode | undefined;
+  failure: FailureEpisode | undefined;
   refuseUntil: number;
   refuseNextAt: number | undefined;
   // The requests released by a recovery, let through one every `releaseSpacingMs`; absent when nobody waited.
@@ -229,7 +275,7 @@ export function createProviderGate(input: ProviderGateInput = {}): ProviderGate 
   const stateOf = (provider: string): ProviderState => {
     let state = states.get(provider);
     if (state === undefined) {
-      state = { episode: undefined, refuseUntil: 0, refuseNextAt: undefined, release: undefined };
+      state = { episode: undefined, failure: undefined, refuseUntil: 0, refuseNextAt: undefined, release: undefined };
       states.set(provider, state);
     }
     return state;
@@ -247,17 +293,22 @@ export function createProviderGate(input: ProviderGateInput = {}): ProviderGate 
     episode.probe = undefined;
     probe?.release();
   };
-  // The episode is over: the provider answered again. Waiting requests flow, spaced by `releaseSpacingMs`.
+  // The episode is over: the provider answered again (or failed for a reason that is not the refusal). Waiting
+  // requests flow, spaced by `releaseSpacingMs`; one announced episode gets one recovery notice.
   const recover = (provider: string, state: ProviderState): void => {
     const episode = state.episode;
+    const failure = state.failure;
     state.episode = undefined;
+    state.failure = undefined;
     state.refuseUntil = 0;
     state.refuseNextAt = undefined;
-    if (episode === undefined) return;
-    const waiting = episode.waiters;
-    releaseProbe(episode);
-    state.release = waiting > 0 ? { remaining: waiting, next: now() } : undefined;
-    if (episode.announced) announce({ kind: "recovered", provider, since: episode.since });
+    if (episode !== undefined) {
+      const waiting = episode.waiters;
+      releaseProbe(episode);
+      state.release = waiting > 0 ? { remaining: waiting, next: now() } : undefined;
+    }
+    const since = episode?.announced === true ? episode.since : failure?.announced === true ? failure.since : undefined;
+    if (since !== undefined) announce({ kind: "recovered", provider, since });
   };
 
   const leaseOf = (provider: string, probe: boolean, labels: RequestLabels | undefined): ProviderLease => {
@@ -274,6 +325,11 @@ export function createProviderGate(input: ProviderGateInput = {}): ProviderGate 
         if (settled) return { retry: false, nextTryAt: at };
         settled = true;
         const state = stateOf(provider);
+        if (state.failure !== undefined) {
+          const previous = state.failure;
+          state.failure = undefined;
+          if (previous.announced) announce({ kind: "recovered", provider, since: previous.since });
+        }
         let episode = state.episode;
         if (episode === undefined) {
           episode = { since: at, strike: 0, until: at, announced: false, probe: undefined, waiters: 0 };
@@ -298,6 +354,22 @@ export function createProviderGate(input: ProviderGateInput = {}): ProviderGate 
           return { retry: false, nextTryAt: episode.until };
         }
         return { retry: true, nextTryAt: episode.until };
+      },
+      failed(reason) {
+        if (settled) return;
+        settled = true;
+        const at = now();
+        const state = stateOf(provider);
+        // A refusal after a limit episode means the provider answered again (with a refusal): end the limit episode and
+        // release its waiters, then record the refusal without any retry or wait.
+        if (state.episode !== undefined) recover(provider, state);
+        if (state.failure === undefined || state.failure.reason !== reason) {
+          state.failure = { since: at, reason, announced: false };
+        }
+        if (!state.failure.announced) {
+          state.failure.announced = true;
+          announce({ kind: "failed", provider, reason, affected: affectedOf(labels), since: state.failure.since });
+        }
       },
       aborted() {
         if (settled) return;
@@ -538,6 +610,14 @@ function gatedStream(provider: string, model: Model<Api>, options: SimpleStreamO
           endWith(out, refusalMessage(model, at), "error");
           return;
         }
+        // A credential or account permission refusal is never retried like a limit: one sanitized notice tells the
+        // person what to fix, and the provider's error passes on for diagnostics as before.
+        const failure = failureKindOf(terminal.errorMessage);
+        if (failure !== undefined) {
+          admission.lease.failed(failure);
+          endWith(out, terminal, "error");
+          return;
+        }
         admission.lease.answered();
         endWith(out, terminal, "error");
         return;
@@ -575,6 +655,11 @@ async function gatedComplete(provider: string, model: Model<Api>, options: Simpl
         if (outcome.retry && waits <= gate.maxWaits) continue;
         const at = outcome.retry ? gate.refuse(provider, outcome.nextTryAt) : outcome.nextTryAt;
         return refusalMessage(model, at);
+      }
+      const failure = failureKindOf(message.errorMessage);
+      if (failure !== undefined) {
+        admission.lease.failed(failure);
+        return message;
       }
     }
     admission.lease.answered();

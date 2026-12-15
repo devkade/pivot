@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createAssistantMessageEventStream, type Api, type AssistantMessage, type AssistantMessageEventStream, type Context, type Model, type Models, type SimpleStreamOptions } from "@earendil-works/pi-ai";
 import type { ProviderGateTimings } from "../src/options.ts";
-import { createProviderGate, limitKindOf, retryAfterOf, withProviderGate, type ProviderLimitNotice } from "../src/provider-limit.ts";
+import { createProviderGate, failureKindOf, limitKindOf, retryAfterOf, withProviderGate, type ProviderLimitNotice } from "../src/provider-limit.ts";
 import { labelRequest } from "../src/request-labels.ts";
 
 const MODEL: Model<Api> = {
@@ -121,6 +121,17 @@ test("limitKindOf names rate limits and overloads and leaves a size refusal or a
   assert.equal(limitKindOf(undefined), undefined);
 });
 
+test("failureKindOf names authentication and permission refusals and leaves limits, quota and overflow alone", () => {
+  assert.equal(failureKindOf('403 {"type":"error","error":{"type":"permission_error","message":"OAuth authentication is currently not allowed for this organization (oauth_not_allowed_for_organization)"}}'), "organization");
+  assert.equal(failureKindOf("403 Forbidden"), "permission");
+  assert.equal(failureKindOf("401 authentication_error: invalid api key"), "authentication");
+  assert.equal(failureKindOf("429 rate_limit_error: Too many requests"), undefined);
+  assert.equal(failureKindOf("529 overloaded_error: Overloaded"), undefined);
+  assert.equal(failureKindOf("insufficient_quota: you exceeded your current quota"), undefined);
+  assert.equal(failureKindOf("The request exceeds the model's context window."), undefined);
+  assert.equal(failureKindOf(undefined), undefined);
+});
+
 test("retryAfterOf reads the standard headers first, then a delay the error text names", () => {
   assert.equal(retryAfterOf({ "Retry-After-Ms": "1500" }, undefined, 0), 1500);
   assert.equal(retryAfterOf({ "retry-after": "30" }, undefined, 0), 30_000);
@@ -228,6 +239,40 @@ test("a retry-after hint sets the wait; one farther than the gate waits out is r
   const refused = await gate.begin("mock-provider");
   assert.deepEqual(refused, { kind: "refuse", nextTryAt: 1_004_000 + 6 * 60 * 60_000 });
   assert.equal(notices.length, 1, "the far reset still tells the person once");
+});
+
+test("a 403 permission refusal is announced once without waiting or retrying, then recovered when the provider answers", async () => {
+  const clock = testClock();
+  const notices: ProviderLimitNotice[] = [];
+  const gate = createProviderGate({ timings: timings(), notice: (notice) => notices.push(notice), now: clock.now, sleep: clock.sleep });
+  const { models, attempts } = scriptedModels(clock.now, (_model, _options, attempt) =>
+    attempt <= 2 ? message("error", '403 {"type":"error","error":{"type":"permission_error","message":"OAuth authentication is currently not allowed for this organization (oauth_not_allowed_for_organization)"}}') : message("stop"));
+  const wrapped = withProviderGate(models, gate);
+  const span = {};
+  labelRequest(span, { "pivot.role": "main", "pivot.conversation": 1 });
+  const options = { telemetry: span } as unknown as SimpleStreamOptions;
+  const context = { messages: [] } as unknown as Context;
+
+  const first = await wrapped.streamSimple(MODEL, context, options).result();
+  assert.equal(first.stopReason, "error");
+  assert.equal(attempts.length, 1, "a 403 is not retried or waited out");
+  assert.deepEqual(notices, [{ kind: "failed", provider: "mock-provider", reason: "organization", affected: "main", since: 1_000_000 }]);
+
+  const second = await wrapped.streamSimple(MODEL, context, options).result();
+  assert.equal(second.stopReason, "error");
+  assert.equal(attempts.length, 2);
+  assert.equal(notices.length, 1, "a repeated refusal in the same episode is not announced again");
+
+  const third = await wrapped.streamSimple(MODEL, context, options).result();
+  assert.equal(third.stopReason, "stop");
+  assert.equal(attempts.length, 3);
+  // The done event resolves the result before the gate's completion callback runs.
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(notices[1], { kind: "recovered", provider: "mock-provider", since: 1_000_000 });
+
+  await wrapped.streamSimple(MODEL, context, options).result();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(notices.length, 2, "a later success announces no second recovery");
 });
 
 test("withProviderGate waits through a 429, retries once, and announces one episode then recovery", async () => {

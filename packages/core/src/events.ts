@@ -80,6 +80,11 @@ export type PivotEvent =
    * episode, not once per failed request.
    */
   | { readonly kind: "provider-limited"; readonly provider: string; readonly reason: "rate-limited" | "overloaded"; readonly nextTryAt: number }
+  /**
+   * The provider limit gate met a non-retried authentication or permission refusal (for example HTTP 403
+   * permission_error) and announced it: the person must fix the provider login or access. Emitted once per episode.
+   */
+  | { readonly kind: "provider-failed"; readonly provider: string; readonly reason: "organization" | "authentication" | "permission" }
   /** The provider answered again and the episode's waiting work continues. Emitted once per episode. */
   | { readonly kind: "provider-recovered"; readonly provider: string }
   /**
