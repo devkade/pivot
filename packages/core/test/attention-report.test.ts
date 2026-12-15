@@ -404,3 +404,23 @@ test("QS10: a blocked Report that escalates without repeating the question relay
     assert.match(relay.text, /2\. Hold ★ · waits for a fix/);
   });
 });
+
+test("QS11: a blocked Report that repeats the question it escalates relays it once", OPTIONS, async () => {
+  const main = scripted((last) => {
+    const match = /reportRef=(\S+) threadKey=(\S+)/.exec(last.text);
+    return match && last.role !== "toolResult" ? call("reply", { reportRef: match[1]!, threadKey: match[2]! }) : say("ok");
+  });
+  const telemetry = observedTelemetry();
+  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async (pivot) => {
+    const { core, messenger } = pivot;
+    const trigger = await messenger.emit({ text: "work", addressed: false });
+    const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
+    await whenAssigned(pivot, telemetry, ticketId);
+    assert.equal((await core.report({ ticketId, state: "progress", text: "asked", question: "Ship it?" })).result, "accepted");
+    const body = [{ kind: "markdown" as const, text: "Waiting on that answer." }];
+    assert.equal((await core.report({ ticketId, state: "blocked", text: "blocked now", question: "Ship it?", body })).result, "accepted");
+    await waitUntil(() => messenger.sent.length >= 1, "the blocked Report relayed");
+    await pivot.probe.mainIdle();
+    assert.equal(messenger.sent[0]!.text.match(/Ship it\?/g)?.length, 1, "the relayed card names the escalated question once");
+  });
+});
