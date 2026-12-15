@@ -34,6 +34,12 @@ const PRODUCT_RULES: readonly { readonly rule: string; readonly prompt: string; 
     anchor: "only when the message continues or corrects that ticket's own deliverable",
   },
   {
+    // REVIEW.md R-01: the core text is appended to, so the sentence this rule narrows still says what it said.
+    rule: "the reopen rule narrows the original sentence without replacing it",
+    prompt: "main.md",
+    anchor: "Delivering to a completed or dropped ticket reopens it as the same ticket. Do that when the person wants more work on it.",
+  },
+  {
     rule: "Main never does the work itself and never judges whether it is complete",
     prompt: "main.md",
     anchor: "Never do the work yourself and never judge whether work is complete.",

@@ -46,9 +46,10 @@ const PINNED = {
   // (10,983 before it, +299). Every earlier line of main.md is left byte for byte.
   // The reopen rule: a completed or dropped Ticket reopens only when the message continues or corrects its deliverable,
   // new work on the same topic is a new Ticket, and a question's answer or a merge request still goes to that Ticket.
-  // It replaces the "when the person wants more work on it" bullet, which is the only line of main.md that changed;
-  // Main measures 11,107 characters (10,680 before it, +427). The routing eval's goal-rule scenes cover the three cases.
-  main: "3a96e1941d7a3210782f4b795fd4642d6687925d431306790c46a3bbe35b8ef0",
+  // REVIEW.md R-01 holds: the bullet's original two sentences stay byte for byte and the rule is written after them.
+  // Main measures 11,161 characters (10,680 before it, +481). The routing eval's goal-rule scenes and the history eval's
+  // cases cover the three answers.
+  main: "1ff59b2c2aa8777c276efd0f958818fbb5e3a015c488bb8efd8170be96f9c3f2",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   // Keep Main-only substantive-note guidance without encouraging routine updates, retaining the original core text and the existing note limits.
@@ -96,9 +97,9 @@ const TOOL_PINS: Record<string, string> = {
   // `compaction-long-run.test.ts` LR2's first compaction one filler earlier, which is why its kept window is smaller now.
   create_ticket: "52dc49c2e5252b89788e0f00e2952f5fb05446038355f8d59a8ebac1eb9b6b19",
   // The optional context and pointsAt: when a message points back at something, Main adds its reading beside it.
-  // The reopen sentence now says a rejoin continues or corrects that Ticket's deliverable and new work on its topic is
-  // a new Ticket; the description measures 1,064 characters.
-  deliver: "1ec9b815995a7197940fe490948f15ce2d5b2cceb7de2ba05f056fc04f1f40f0",
+  // The reopen sentence is kept as it was and the narrowing rule follows it: a rejoin continues or corrects that
+  // Ticket's deliverable, and new work on its topic is a new Ticket. The description measures 1,071 characters.
+  deliver: "5214cae7f15322ceb8f5d1ad00387d3fd3cee6fcf6875e21306d6ff4a7525aa2",
   reply: "e06e303b620b4a13858d096939c94de1672b8f28f2d9e8a4c82933d26471fa5e",
   stop_ticket: "32512efcbad7fb4a1c6afe26193254aee7f03af95605082e4e67e17ede33f010",
   // find_tickets' wording with read_ticket's folded in (a ticketId reads one ticket) and the activity it now shows.
