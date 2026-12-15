@@ -452,3 +452,33 @@ test("QS12: a blocked Report that repeats an open choice question as plain text 
     assert.match(relay.text, /Reply with a number/, "and says how to answer them");
   });
 });
+
+test("QS13: revising an already-blocking choice question relays the revised choices", OPTIONS, async () => {
+  const main = scripted((last) => {
+    const match = /reportRef=(\S+) threadKey=(\S+)/.exec(last.text);
+    return match && last.role !== "toolResult" ? call("reply", { reportRef: match[1]!, threadKey: match[2]! }) : say("ok");
+  });
+  const telemetry = observedTelemetry();
+  const first = [
+    { key: "a", label: "Ship", result: "merges now", pros: "fast", cons: "risky" },
+    { key: "b", label: "Hold", result: "waits for a fix", pros: "safe", cons: "slow", recommended: true },
+  ];
+  const revised = [
+    { key: "a", label: "Ship today", result: "merges now", pros: "fast", cons: "risky", recommended: true },
+    { key: "b", label: "Hold", result: "waits for a fix", pros: "safe", cons: "slow" },
+  ];
+  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async (pivot) => {
+    const { core, messenger } = pivot;
+    const trigger = await messenger.emit({ text: "work", addressed: false });
+    const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
+    await whenAssigned(pivot, telemetry, ticketId);
+    assert.equal((await core.report({ ticketId, state: "blocked", text: "blocked", interview: { questions: [{ text: "Which export format?", options: first }] } })).result, "accepted");
+    const body = [{ kind: "markdown" as const, text: "The trade-offs changed." }];
+    assert.equal((await core.report({ ticketId, state: "progress", text: "revised", interview: { questions: [{ text: "Which export format?", options: revised }] }, body })).result, "accepted");
+    await waitUntil(() => messenger.sent.length >= 1, "the revised Report relayed");
+    await pivot.probe.mainIdle();
+    const relay = messenger.sent.at(-1)!;
+    assert.match(relay.text, /1\. Ship today ★ · merges now/, "the relay carries the revised choices the Ticket now offers");
+    assert.match(relay.text, /2\. Hold · waits for a fix/);
+  });
+});
