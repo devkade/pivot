@@ -63,9 +63,16 @@ function nameOf(name: string | undefined, brief: string, maxChars: number): stri
   return firstLine.trim().slice(0, Math.min(60, maxChars));
 }
 
-// The same rule and target the person already set: a second identical request is the same schedule, not a second one.
-function sameSchedule(item: ScheduleItem, rule: ScheduleItem["rule"], target: ScheduleTarget): boolean {
-  return item.state !== "ended" && JSON.stringify(item.rule) === JSON.stringify(rule) && JSON.stringify(item.target) === JSON.stringify(target);
+// The same rule, target and brief the person already set: a second identical request is the same schedule, not a second
+// one. A different brief at the same time and target is a schedule of its own, never the old brief's record given the
+// new brief's permission (#692 review).
+function sameSchedule(item: ScheduleItem, rule: ScheduleItem["rule"], target: ScheduleTarget, brief: string): boolean {
+  return (
+    item.state !== "ended" &&
+    JSON.stringify(item.rule) === JSON.stringify(rule) &&
+    JSON.stringify(item.target) === JSON.stringify(target) &&
+    item.brief === brief
+  );
 }
 
 function targetOf(ticketId: string | undefined): ScheduleTarget {
@@ -193,7 +200,7 @@ ${SET_ACTION}`,
           answer = over;
           return current;
         }
-        const twin = current.items.find((item) => sameSchedule(item, parsed.rule, target));
+        const twin = current.items.find((item) => sameSchedule(item, parsed.rule, target, args.brief as string));
         if (twin !== undefined) {
           // The same rule and target again: the same schedule, with the permission this call states when it states one.
           const permitted = args.mayStart === undefined ? twin : withMayStart(twin, args.mayStart);

@@ -114,12 +114,15 @@ export async function startAssignment(
     const opening = input.images ?? [];
     const firstBrief = assignment.firstBrief;
     const restoreOpening = opening.length > 0 && firstBrief !== undefined && (lane === undefined || (context.conversation !== undefined && !(await context.conversation.reads(firstBrief))));
+    // A retry carries the resuming message it followed (a Trigger's, or Main's own note) and replays it when the
+    // conversation no longer reads it: the Assignment that was to carry it may never have reached the Executor (the
+    // session was full, or `start` failed), and a compaction may have dropped it (#692 review).
     const kept = input.retry?.resume;
+    const restoreResume = kept !== undefined && (lane === undefined || (context.conversation !== undefined && !(await context.conversation.reads(kept.text))));
+    if (restoreResume) assignment = { ...assignment, brief: `${assignment.brief}\n\n${kept.text}` };
     // Only a Trigger's resume carries images: Main's own note is text.
-    const resume = kept !== undefined && !isMainResume(kept) ? kept : undefined;
-    const restoreResume = resume?.images?.length && (lane === undefined || (context.conversation !== undefined && !(await context.conversation.reads(resume.text))));
-    if (restoreResume) assignment = { ...assignment, brief: `${assignment.brief}\n\n${resume.text}` };
-    const current = assignment.reason === "start" ? input.images : assignment.reason === "resume" ? (input.resume !== null && !isMainResume(input.resume) ? input.resume.images : undefined) : restoreResume ? resume.images : undefined;
+    const images = kept !== undefined && !isMainResume(kept) ? kept.images : undefined;
+    const current = assignment.reason === "start" ? input.images : assignment.reason === "resume" ? (input.resume !== null && !isMainResume(input.resume) ? input.resume.images : undefined) : restoreResume ? images : undefined;
     const refs = restoreOpening ? [...opening, ...(current ?? [])] : current;
     if (refs?.length) {
       const brief = assignment.reason === "start" ? withImageTrace(assignment.brief, refs) : assignment.brief;
@@ -127,7 +130,7 @@ export async function startAssignment(
       assignment = { ...assignment, brief: inputText(content), ...(typeof content === "string" ? {} : { images: content.filter((part) => part.type === "image") }) };
     }
     // Both the context read and materialization may await; a stop during either still prevents handoff.
-    if ((opening.length > 0 || resume?.images?.length || refs?.length) && await startBlocked(runtime, input.ticketId)) {
+    if ((opening.length > 0 || (restoreResume ? images?.length : 0) || refs?.length) && await startBlocked(runtime, input.ticketId)) {
       await finishReservation(runtime, session.reserved, false);
       return;
     }
