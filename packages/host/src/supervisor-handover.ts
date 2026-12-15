@@ -73,7 +73,7 @@ async function extensionDigest(root: string) {
 }
 
 /** Preserve the current executable and verify both paths before another generation takes work. */
-export async function handoverFiles(repo: string, parent: string, version: string, port: number | undefined, checkout = repo) {
+export async function handoverFiles(repo: string, parent: string, version: string, port: number | undefined, checkout = repo, onJournalError?: (line: string) => void) {
   let previous = await preserve(repo, parent, version);
   let source = repo;
   let live = repo;
@@ -164,7 +164,13 @@ export async function handoverFiles(repo: string, parent: string, version: strin
         previous: previous.version,
         ...(failure === undefined ? {} : { failure: failure.slice(0, 300) }),
       };
-      await appendFile(join(parent, "handover-journal.jsonl"), `${JSON.stringify(line)}\n`, { mode: 0o600 });
+      // #731: the journal is diagnostic. Its append is reported on its own and the stage record stands, so a full disk
+      // or a bad journal path never turns a recorded handover into a failed one or stops the rotation below.
+      try {
+        await appendFile(join(parent, "handover-journal.jsonl"), `${JSON.stringify(line)}\n`, { mode: 0o600 });
+      } catch (error) {
+        onJournalError?.(`pivot-supervisor: handover journal append failed at ${stage}: ${error instanceof Error ? error.message : String(error)}`);
+      }
       if (saved && (stage === "active" || stage === "restored" || stage === "cancelled")) {
         const retired = candidate ? previous : saved;
         if (candidate && saved.reuse) await rename(join(retired.root, "node_modules"), join(saved.root, "node_modules"));
