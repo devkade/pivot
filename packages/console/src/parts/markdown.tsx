@@ -301,7 +301,7 @@ function fileBodyOf(opened: FileOpen, files: MarkdownFilesValue, source: boolean
   return <pre className="m-0 overflow-auto px-4 py-3 font-mono text-xs leading-[1.6] whitespace-pre-wrap">{file.text ?? ""}</pre>;
 }
 
-function MarkdownImage({ href, alt, title }: { readonly href: string; readonly alt: string; readonly title?: string | null }) {
+function MarkdownImage({ href, alt, title, link = true }: { readonly href: string; readonly alt: string; readonly title?: string | null; readonly link?: boolean }) {
   const files = useContext(MarkdownFiles);
   const [loaded, setLoaded] = useState<{ href: string; src?: string; error?: string }>();
   const local = useMemo(() => (files === undefined ? undefined : resolveFile(files, href)), [files, href]);
@@ -321,7 +321,9 @@ function MarkdownImage({ href, alt, title }: { readonly href: string; readonly a
   const source = local !== undefined ? (loaded?.href === href ? loaded.src : undefined)
     : /^(https?:\/\/|data:image\/(?:png|jpeg|gif|webp|avif|svg\+xml|bmp|x-icon)(?:;|,))/i.test(href) ? href : undefined;
   if (source === undefined) return <span className="image-note" title={loaded?.href === href ? loaded.error : undefined}>{alt || href}{local !== undefined ? " (image unavailable or loading)" : ""}</span>;
-  return <a className="image-link" href={source} target="_blank" rel="noopener noreferrer"><img className="markdown-image" src={source} alt={alt} title={title ?? undefined} loading="lazy" referrerPolicy="no-referrer" style={{ maxWidth: "100%", height: "auto" }} /></a>;
+  const image = <img className="markdown-image" src={source} alt={alt} title={title ?? undefined} loading="lazy" referrerPolicy="no-referrer" style={{ maxWidth: "100%", height: "auto" }} />;
+  // A thumbnail inside a link's own control draws without an anchor of its own: a button cannot hold one.
+  return link ? <a className="image-link" href={source} target="_blank" rel="noopener noreferrer">{image}</a> : image;
 }
 
 type Block = { readonly raw: string; readonly token: Token };
@@ -495,6 +497,8 @@ interface Views {
   readonly images: boolean;
   readonly files: MarkdownFilesValue | undefined;
   readonly linkify: boolean;
+  /** Whether an image wraps itself in the link to its own source; false inside a file link's control. */
+  readonly imageLink: boolean;
 }
 
 /**
@@ -512,7 +516,7 @@ export function Markdown({ text, cacheKey = "", streaming = false }: { readonly 
 
 const BlockView = memo(
   function BlockView({ block, files, linkify }: { readonly block: Block; readonly files: MarkdownFilesValue | undefined; readonly linkify: boolean }) {
-    return blockOf(block.token, { images: true, files, linkify });
+    return blockOf(block.token, { images: true, files, linkify, imageLink: true });
   },
   (before, after) => before.block.raw === after.block.raw && before.files === after.files && before.linkify === after.linkify,
 );
@@ -731,7 +735,7 @@ const SAFE_LINK = /^(https?:|mailto:)/i;
 /** Cell-sized text shares the safe link renderer without admitting images, block Markdown or embedded diagrams. */
 export function InlineMarkdown({ text }: { readonly text: string }) {
   const files = useContext(MarkdownFiles);
-  return inlinesOf(parser.Lexer.lexInline(text, parser.defaults), { images: false, files, linkify: true });
+  return inlinesOf(parser.Lexer.lexInline(text, parser.defaults), { images: false, files, linkify: true, imageLink: true });
 }
 
 function inlinesOf(tokens: readonly Token[] | undefined, views: Views): ReactNode {
@@ -803,11 +807,12 @@ function inlineOf(token: Token, views: Views): ReactNode {
       return <br />;
     case "link": {
       const link = token as Tokens.Link;
-      // A link is already a link: a path in its label is never rewritten into another one inside it.
-      const label = inlinesOf(link.tokens, { ...views, linkify: false });
       // A Markdown link whose target is a Ticket file opens that file; an external link keeps its own destination, and a
       // scheme that is not http stays its label alone.
       const file = SAFE_LINK.test(link.href) ? undefined : localFile(link.href.trim(), views);
+      // A link is already a link: a path in its label is never rewritten into another one inside it, and an image in a
+      // link's label draws without an anchor of its own inside that one.
+      const label = inlinesOf(link.tokens, { ...views, linkify: false, imageLink: false });
       return <ProseViews.Provider value={undefined}>{file !== undefined ? (
         <MarkdownFileLink path={link.href.trim()} file={file} files={views.files as MarkdownFilesValue} label={label} />
       ) : SAFE_LINK.test(link.href) ? (
@@ -820,7 +825,7 @@ function inlineOf(token: Token, views: Views): ReactNode {
     }
     case "image": {
       const image = token as Tokens.Image;
-      return views.images ? <MarkdownImage href={image.href} alt={image.text} title={image.title} /> : image.text;
+      return views.images ? <MarkdownImage href={image.href} alt={image.text} title={image.title} link={views.imageLink} /> : image.text;
     }
     case "html":
       return (token as Tokens.HTML).raw;
