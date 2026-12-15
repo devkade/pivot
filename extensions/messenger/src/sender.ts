@@ -4,6 +4,7 @@ import { messageText } from "./view.ts";
 import { splitMarkdown } from "./fences.ts";
 import { channelOf } from "./keys.ts";
 import { type Chunk, findOwnChunks } from "./own-chunks.ts";
+import type { RenderPlans } from "./render-plans.ts";
 import { DiscordGoneError, type DiscordPostedMessage, type DiscordTransport } from "./transport.ts";
 
 // Discord rejects content above 2000 code points. The live API accepted 2000 emoji and rejected 2001 on 2026-11-17.
@@ -24,6 +25,8 @@ export function chunkNonce(messageId: string, index: number): string {
 
 interface SenderOptions {
   readonly viewCatalogs?: HostServices["viewCatalogs"];
+  // Read at every send: the plans live in the entry's store, which is only known once the entry starts.
+  readonly renderPlans: () => RenderPlans;
   readonly transport: DiscordTransport;
   readonly now: () => number;
   readonly nonceWindowMs: number | undefined;
@@ -38,16 +41,23 @@ type Sender = Pick<ChannelAPI, "send"> & Required<Pick<ChannelAPI, "confirmSend"
 export function createSender(options: SenderOptions): Sender {
   const { transport, now, nonceWindowMs = DEFAULT_NONCE_WINDOW_MS, botUserId, botMessageIds, postedNonces, replyTarget } = options;
   const sent = new Map<string, Exclude<ChannelSendResult, "gone">>();
-  const chunksOf = (text: string, messageId: string): Chunk[] =>
-    splitMarkdown(messageText(text, options.viewCatalogs?.()), DISCORD_CHUNK_LIMIT).map((piece, index) => ({ text: piece, nonce: chunkNonce(messageId, index) }));
   const findLanded = (channelId: string, chunks: readonly Chunk[], earlier: number) =>
     findOwnChunks({ transport, botUserId: botUserId(), postedNonces }, channelId, chunks, earlier - LOOKUP_SKEW_MS);
+  // The text a message was rendered to on its first attempt, and that same rendering on every retry: the catalogs may
+  // have changed since, and the landed post carries the words of the attempt that actually went out.
+  const chunksOf = async (text: string, messageId: string): Promise<Chunk[]> => {
+    const plans = options.renderPlans();
+    const planned = await plans.get(messageId);
+    const rendered = planned ?? messageText(text, options.viewCatalogs?.());
+    if (planned === undefined) await plans.put(messageId, rendered);
+    return splitMarkdown(rendered, DISCORD_CHUNK_LIMIT).map((piece, index) => ({ text: piece, nonce: chunkNonce(messageId, index) }));
+  };
   return {
     async send(key, text, messageId, attempt) {
       const known = sent.get(messageId);
       if (known !== undefined) return known;
       const channelId = channelOf(key);
-      const chunks = chunksOf(text, messageId);
+      const chunks = await chunksOf(text, messageId);
       try {
         const earlier = attempt?.earlierAttemptAt;
         // Inside the window the nonce dedupes. After it, a failed lookup must never lead to a blind post.
@@ -63,7 +73,7 @@ export function createSender(options: SenderOptions): Sender {
       const known = sent.get(messageId);
       if (known !== undefined) return known;
       const channelId = channelOf(key);
-      const chunks = chunksOf(text, messageId);
+      const chunks = await chunksOf(text, messageId);
       if (chunks.length === 0) return undefined;
       const landed = await findLanded(channelId, chunks, earlierAttemptAt);
       if (landed.size !== chunks.length) return undefined;

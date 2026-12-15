@@ -22,6 +22,7 @@ import { isPivotMessage, replyTargetOf } from "./reply.ts";
 import { createReceiver } from "./receiver.ts";
 import { DISCORD_EPOCH_MS } from "./rest.ts";
 import { messengerSettings, type MessengerSettings } from "./settings.ts";
+import { renderPlans, type RenderPlans } from "./render-plans.ts";
 import { createSender, DISCORD_TEXT_LIMIT } from "./sender.ts";
 import { threadNameOf } from "./thread-name.ts";
 import type { DiscordMessageEvent, DiscordTransport } from "./transport.ts";
@@ -202,7 +203,9 @@ export function createDiscordMessenger(
     },
   });
 
-  const sender = createSender({ viewCatalogs: config.viewCatalogs, transport, now, nonceWindowMs: config.nonceWindowMs, botUserId: () => botUserId, botMessageIds, postedNonces, replyTarget });
+  // The entry's durable store is only handed to `start`, so the plans start in memory and move to the store there.
+  let plans: RenderPlans = renderPlans(undefined);
+  const sender = createSender({ viewCatalogs: config.viewCatalogs, renderPlans: () => plans, transport, now, nonceWindowMs: config.nonceWindowMs, botUserId: () => botUserId, botMessageIds, postedNonces, replyTarget });
 
   const extension: DiscordMessenger = {
     name: DISCORD_EXTENSION_NAME,
@@ -210,7 +213,10 @@ export function createDiscordMessenger(
     // What the platform carries, not what a piece is cut to: DISCORD_CHUNK_LIMIT is the messenger's private budget.
     textLimit: DISCORD_TEXT_LIMIT,
 
-    start: (receive, context) => receiver.start(receive, context),
+    start: (receive, context) => {
+      plans = renderPlans(context.store);
+      return receiver.start(receive, context);
+    },
 
     ...sender,
 
