@@ -29,6 +29,10 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- A Report that uses its full ordered body with a question's context is accepted: Core's own context blocks no longer count against the 24-block input budget, and the assembled body is bounded by the stored surface limits (64 KiB and 2,000 nodes) instead.
+- A blocked Report that turns an open question blocking relays that question and its choices with the Report, in the thread that asked it, instead of relaying a Report that leaves the person waiting with no word of what for.
+- Turning Emphasis on or off no longer posts a pending Discord message twice: a retry and its confirmation read the same rendering of the first attempt, including after a restart.
+- The idle-time records include the waiting time of a Ticket's period after a retry, instead of reading the retried period as busy from its first commit.
 - Job ends that arrive while a Ticket's Executor is still working reach it as one message at the next request instead of waking a turn of their own for each job: one turn reads every job's result, each result text is there once, and a finished job is noticed within a fifth of a second of its exit. A job's end now also lets a short command still running in the Executor's own Bash call finish in that call, as it already did in Main.
 - A provider rate limit or overload now backs off once for every conversation that shares it: Main and parallel Tickets wait out one window (a retry-after when the provider names one, else 15 seconds doubling to a 10-minute cap) and continue when it opens, instead of each retrying four times and failing. The person gets one message when the provider stops and one when it answers again; queued Main messages and Tickets finish afterwards.
 - A short foreground Bash command in Main now ends in the same call when a Report or another job's end arrives, instead of moving to a background job at once. A person's message still moves it to the background immediately.
