@@ -47,6 +47,8 @@ interface GateResult {
 
 export interface SupervisorDeps {
   spawn(start: ProcessStart, recovery?: boolean, source?: string): ChildProcess;
+  // How long a port hold may last before it answers the retryable 503 instead of waiting (#705). Absent: HOLD_BUDGET_MS.
+  readonly holdBudgetMs?: number;
   devUpdate?(reason: string, run: (gate: GateResult, restart: boolean, extensions: boolean) => Promise<{ generation: number; switched: boolean }>): Promise<void>;
   readonly handover?: {
     record(stage: Stage, generation: number, gate: GateResult, failure?: string): Promise<void>;
@@ -80,11 +82,20 @@ export const SETTLE_MS = 300;
 export const RELOAD_WAIT_MS = 60_000;
 // How long the next generation may take to load its settings, compose its extensions and bind its port.
 const PREPARE_WAIT_MS = 60_000;
+// Each stage after the database is released has its own bound, and nothing bounds their sum, so a handover that stalls can
+// keep a client waiting for minutes. Past this budget the port answers the retryable 503 at once and the handover gives up
+// the waiting it can still give up: before the database is released the old generation resumes, after it the candidate is
+// stopped and the previous generation is recovered. Measured holds on the 2026-12-15 snapshot (#705): p50 6.6 s, p90
+// 10.8 s, p99 60 s, so an ordinary handover never reaches it.
+/** How long the port may hold connections while no generation serves them, before it answers the retryable 503. */
+export const HOLD_BUDGET_MS = 20_000;
 const RESTART_DELAYS_MS = [1_000, 2_000, 4_000];
 const FAILED_BOOTS_BEFORE_WAITING = 3;
 const CONFIG_EXIT_CODE = 78;
 const DRAIN_WAIT_MS = 5_000;
 class RetryHandover extends Error {}
+// A handover that passed its hold budget. Retrying it at once would stall the port again, so this never asks for one.
+class HoldBudget extends Error {}
 
 interface Signal<T> {
   readonly promise: Promise<T>;
@@ -95,6 +106,37 @@ function signal<T>(): Signal<T> {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((settle) => (resolve = settle));
   return { promise, resolve };
+}
+
+// How long one port hold may last before it answers the retryable 503 instead of keeping clients queued (#705).
+interface HoldWindow {
+  // Set once the budget passed: from then on the port answers 503 handover itself.
+  readonly over: boolean;
+  // "over" when the budget ran out before the work settled.
+  within<T>(work: Promise<T>): Promise<T | "over">;
+  // The port stopped holding for this swap: a budget that has not passed yet never answers for it afterwards.
+  done(): void;
+}
+
+function holdWindow(deps: SupervisorDeps, budget: number, generation: number): HoldWindow {
+  let passed!: () => void;
+  const expired = new Promise<"over">((resolve) => (passed = () => resolve("over")));
+  let over = false;
+  let ended = false;
+  void deps.delay(budget).then(() => {
+    if (ended) return;
+    over = true;
+    passed();
+    // Answer the held connections at once instead of leaving each of them to its own deadline, and say so once: a
+    // person reading the log learns which process kept the port.
+    deps.proxy?.stall({ kind: "handover" });
+    deps.logError(`pivot-supervisor: the handover from process ${generation} passed its ${budget} ms hold budget; the port answers 503 handover until a generation takes it`);
+  });
+  return {
+    get over() { return over; },
+    within: (work) => Promise.race([work, expired]),
+    done() { ended = true; },
+  };
 }
 
 export interface Supervisor {
@@ -335,6 +377,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       return;
     }
     const record = (stage: Stage, active: number, failure?: string) => deps.handover?.record(stage, active, gate, failure);
+    const budget = deps.holdBudgetMs ?? HOLD_BUDGET_MS;
     if (deps.handover) await record("preparing", old.generation);
     if (stopped || old !== running) return;
     let candidate: Running;
@@ -359,7 +402,14 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     }
     const id = candidate.generation;
     const drained = signal<boolean>();
+    // The budget starts when the port starts holding: before that the old generation still serves every request. One
+    // budget covers the drain, the release and the candidate's open, because it is the sum of them a client waits
+    // through; the recovery of the previous generation gets a fresh one of its own.
+    let hold: HoldWindow | undefined;
+    let recoveryHold: HoldWindow | undefined;
     const fail = async (reason: string) => {
+      hold?.done();
+      recoveryHold?.done();
       halted = true;
       waitingForChange = true;
       const diagnostics = `${reason}. Handover stopped. See the instance update journal.`;
@@ -381,9 +431,14 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       await checkTarget();
       // Stop sending new connections to a generation that is sealing admission.
       deps.proxy?.hold();
+      hold = holdWindow(deps, budget, old.generation);
       old.drain = { id, resolve: drained.resolve };
       old.child.send({ type: "drain", id });
-      if (!await bounded(drained.promise, DRAIN_WAIT_MS) || next !== candidate || running !== old || changeBlocked(reason)) throw new RetryHandover("drain failed or cancelled");
+      const sealed = await hold.within(bounded(drained.promise, DRAIN_WAIT_MS));
+      // Before the database is released the old generation can still take the port back, so a budget overrun here ends
+      // the swap instead of leaving the port waiting for it.
+      if (sealed === "over") throw new HoldBudget(`the database was not released within the ${budget} ms hold budget`);
+      if (!sealed || next !== candidate || running !== old || changeBlocked(reason)) throw new RetryHandover("drain failed or cancelled");
       await checkTarget();
       await record("releasing", old.generation);
       if (next !== candidate || running !== old || changeBlocked(reason)) throw new Error("handover cancelled");
@@ -395,8 +450,12 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       await stopChild(deps, candidate);
       if (stopped) return;
       if (running === old) {
-        deps.logError(`handover cancelled: ${String(error)}`);
-        await record("cancelled", old.generation, String(error));
+        // The port is someone else's again: a budget that had not passed yet never answers for this swap.
+        hold?.done();
+        // A budget overrun reads as what it is in the journal, without the JavaScript error class in front of it.
+        const why = error instanceof HoldBudget ? error.message : String(error);
+        deps.logError(`handover cancelled: ${why}`);
+        await record("cancelled", old.generation, why);
         if (gate.target && error instanceof RetryHandover) return "retry";
         return;
       }
@@ -410,13 +469,19 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       await stopChild(deps, candidate);
       return fail("previous owner exit unconfirmed");
     }
-    async function promote(entry: Running, failure?: string) {
+    async function promote(entry: Running, failure?: string, window: HoldWindow = hold as HoldWindow) {
       const check = () => {
         if (stopped || next !== entry) throw new Error("candidate exited during handover");
       };
       check();
+      // Over budget this candidate is not told to open the database: the swap hands over to the previous generation
+      // instead, so the database is opened once.
+      if (window.over) throw new HoldBudget(`process ${entry.generation} was not opened within the ${budget} ms hold budget`);
       entry.child.send({ type: "go" });
-      if (!await bounded(entry.opened)) throw new Error("candidate did not open");
+      const opened = await window.within(bounded(entry.opened));
+      // Nothing serves yet, so the port keeps answering 503 handover: what the budget cuts here is the wait.
+      if (opened === "over") throw new HoldBudget(`process ${entry.generation} did not open within the ${budget} ms hold budget`);
+      if (!opened) throw new Error("candidate did not open");
       check();
       if (!failure) {
         await gate.verify?.();
@@ -428,6 +493,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       await record(failure ? "restoring" : "routing", entry.generation, failure);
       check();
       route(entry);
+      window.done();
       await deps.handover?.probe(entry.listenPort ?? null, true, !!failure, entry.generation);
       check();
       if (!failure) await checkTarget();
@@ -452,15 +518,19 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       await promote(candidate);
     } catch (error) {
       if (stopped) return;
-      deps.proxy?.hold();
+      // Over budget the port must keep answering instead of queueing again: the recovery below can take a while.
+      if (hold?.over) deps.proxy?.stall({ kind: "handover" });
+      else deps.proxy?.hold();
       await stopChild(deps, candidate);
       if (stopped) return;
       deps.logError(`pivot-supervisor: ${String(error)}; starting a fresh process from the previous generation`);
+      const recovery = holdWindow(deps, budget, old.generation);
+      recoveryHold = recovery;
       try {
         const previous = launch("next", "swap", "recover previous generation", true);
-        if (!await bounded(previous.prepared)) throw new Error("recovery failed to prepare");
+        if (await recovery.within(bounded(previous.prepared)) !== true) throw new Error("recovery failed to prepare");
         if (deps.handover?.version && previous.version !== deps.handover.version) throw new Error("recovery version mismatch");
-        await promote(previous, String(error));
+        await promote(previous, String(error), recovery);
       } catch (recovery) {
         await stopChild(deps, next);
         if (!stopped) await fail(`${String(error)}. Recovery failed: ${String(recovery)}`);
