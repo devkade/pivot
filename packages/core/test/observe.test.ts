@@ -106,6 +106,15 @@ test("a placed submission records its entry, its run and the link to its admissi
     const received = spansNamed(telemetry, "pivot.receive").find((span) => span.attributes.triggerId === "second" && span.attributes.result === "accepted")!;
     const admission = spansNamed(telemetry, "pi.durable.submit").find((span) => span.links.some((link) => JSON.stringify(link.context) === JSON.stringify(received.context)));
     assert.ok(admission, "the admission represents the second message and links to its receive record");
+
+    // #701: `wait.ms` is the queue wait only. The record of what the submission answered is the whole run after that, and
+    // a reader summing `wait.ms` by kind must not count a run's length as queue.
+    await withTimeout(main.whenCalls(3), "the queued message's own run");
+    const answered = await until(
+      () => spansNamed(telemetry, SUBMISSION_RECORD).find((span) => span.attributes.stage === "done" && span.attributes.submission === waiting.attributes.submission),
+      "the same submission's done record",
+    );
+    assert.equal(answered.attributes["wait.ms"], undefined, "the done record carries no queue wait: its time from admission is the run that answered it");
   });
 });
 

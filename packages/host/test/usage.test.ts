@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { UsageCall, UsageFacts } from "@pivot/core";
-import { coldCauseOf, formatUsage, isColdWrite, percentile, ticketRows, waitedOnPerson, warmCallsOf } from "../src/usage.ts";
+import { coldCauseOf, formatUsage, isColdWrite, percentile, queueWaitsOf, ticketRows, waitedOnPerson, warmCallsOf, type QueueWait } from "../src/usage.ts";
 
 const call = (over: Partial<UsageCall>): UsageCall => ({ role: "executor", conversationId: 2, ticketId: "t1", model: "p/m", at: 0, durationMs: 1000, input: 10, output: 100, cacheRead: 0, cacheWrite: 0, cost: 0.1, stop: "stop", ...over });
 
@@ -105,4 +105,43 @@ test("the report lists cache warming apart, inside the spend totals, beside the 
   const empty = formatUsage({ facts, timings: [] }, { timeZone: "UTC", since: 0, asOf: 1_000_000 }).join("\n");
   assert.match(empty, /cache warming \(one-token replays, from telemetry spans kept by telemetry\.retentionDays\): 0 calls, \$0\.00/);
   assert.match(empty, /total +\$0\.50 +\$6\.00/);
+});
+
+// #701: the queue wait a submission spent between its admission and the entry it was placed as, read from the
+// `pivot.submission` records (#724) and printed by kind: the measurement a budget for Main's queue is read from.
+test("the queue-wait section prints each kind's placements, how many waited, and the tail of those waits", () => {
+  const waits: QueueWait[] = [
+    { role: "main", kind: "report", waitMs: 3_400 },
+    { role: "main", kind: "report", waitMs: 19_100 },
+    { role: "main", kind: "report" },
+    { role: "main", kind: "person" },
+    { role: "executor", kind: "job", waitMs: 2_100 },
+  ];
+  const text = formatUsage({ facts, timings: [], waits }, { timeZone: "UTC", since: 0, asOf: 1_000_000 }).join("\n");
+  assert.match(text, /queue wait \(admission to placement by kind, from pivot\.submission placed records\):/);
+  assert.match(text, / {2}main report +placed +3 queued +2 +p50 \d+\.\ds p90 \d+\.\ds p99 \d+\.\ds max 19\.1s; over 5s 1/);
+  assert.match(text, / {2}executor job +placed +1 queued +1 +p50 2\.1s/);
+  assert.match(text, / {2}main person +placed +1 queued +0 +none waited/, "a submission placed as it was admitted waited nothing");
+  // No records: the section is left out rather than printed empty.
+  assert.doesNotMatch(formatUsage({ facts, timings: [] }, { timeZone: "UTC", since: 0, asOf: 1_000_000 }).join("\n"), /queue wait/);
+});
+
+test("a queue wait is read from a placement record only, and its kind from the request key and the trigger", () => {
+  const rows = [
+    { attributes: JSON.stringify({ stage: "placed", conversation: 1, request: "report:t1:2", "wait.ms": 12_000, joined: false }) },
+    { attributes: JSON.stringify({ stage: "done", conversation: 1, request: "report:t1:2", answer: 30 }) },
+    { attributes: JSON.stringify({ stage: "queued", conversation: 1, request: "report:t1:2" }) },
+    { attributes: JSON.stringify({ stage: "placed", conversation: 1, request: "relay:abc", trigger: "watchdog:home", "wait.ms": 30 }) },
+    { attributes: JSON.stringify({ stage: "placed", conversation: 1, request: "relay:def", trigger: "user:u1" }) },
+    { attributes: JSON.stringify({ stage: "placed", conversation: 7, request: "exec:t1:deliver:job:j1", "wait.ms": 400 }) },
+    { attributes: JSON.stringify({ stage: "placed", conversation: 1, request: "job:j9", "wait.ms": 900 }) },
+    { attributes: "not json" },
+  ];
+  assert.deepEqual(queueWaitsOf(rows, 1), [
+    { role: "main", kind: "report", waitMs: 12_000 },
+    { role: "main", kind: "watchdog", waitMs: 30 },
+    { role: "main", kind: "person" },
+    { role: "executor", kind: "job", waitMs: 400 },
+    { role: "main", kind: "job", waitMs: 900 },
+  ]);
 });

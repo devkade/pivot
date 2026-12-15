@@ -208,19 +208,25 @@ test("QS7: ready and dropped close every open item and carry no question lines",
 test("QS8: withdraw closes named open items and nothing else", OPTIONS, async () => {
   const clock = { t: Date.now() };
   await withTicket(async (world) => {
+    await world.pivot.probe.mainIdle();
     clock.t += 180_000;
     await world.report({ state: "progress", text: "s1", question: "format?" });
+    await world.pivot.probe.mainIdle();
     clock.t += 180_000;
     await world.report({ state: "progress", text: "s2", withdraw: ["q1"] });
+    await world.pivot.probe.mainIdle();
     clock.t += 180_000;
     await world.report({ state: "progress", text: "s3", withdraw: ["q99"] });
+    await world.pivot.probe.mainIdle();
     clock.t += 180_000;
     await world.report({ state: "progress", text: "s4", withdraw: ["q1"] });
     assert.equal((await world.view()).status, "working");
+    await world.pivot.probe.mainIdle();
     clock.t += 180_000;
     await world.report({ state: "blocked", text: "need the range" });
     const blocked = await world.view();
     assert.deepEqual(blocked.questions.map((item) => [item.id, item.blocking]), [["q5", true]]);
+    await world.pivot.probe.mainIdle();
     clock.t += 180_000;
     await world.report({ state: "progress", text: "s6", withdraw: ["q5"] });
     const view = await world.view();

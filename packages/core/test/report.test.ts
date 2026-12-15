@@ -94,9 +94,16 @@ test("a diagram the page could not draw is refused at the Report, with its line 
 test("report records and relays states, ignores repeats and ends the Ticket only on the first ready", { timeout: 30_000 }, async () => {
   const main = scripted(() => say("ok"));
   const telemetry = observedTelemetry();
+  // The clock stands still except where a progress Report has to wait out its three-minute interval, and it moves only
+  // while Main is idle: a run that outlasts the wait budget (#701) would otherwise let the next Report join it instead
+  // of waiting for its end.
   let now = Date.now();
-  await withPivot({ main, executor: createFakeExecutor(), telemetry, now: () => (now += 180_000) }, async (pivot) => {
+  await withPivot({ main, executor: createFakeExecutor(), telemetry, now: () => now }, async (pivot) => {
     const { core, messenger, storage } = pivot;
+    const afterInterval = async (): Promise<void> => {
+      await withTimeout(pivot.probe.mainIdle(), "Main to finish relaying before the clock moves on");
+      now += 180_000;
+    };
     const trigger = await messenger.emit({ text: "quiet", addressed: false });
     const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
     await whenAssigned(pivot, telemetry, ticketId);
@@ -110,8 +117,10 @@ test("report records and relays states, ignores repeats and ends the Ticket only
       (error: unknown) => error instanceof CoreError && error.code === "invalid_input",
     );
 
+    await afterInterval();
     assert.partialDeepStrictEqual(await core.report({ ticketId, state: "progress", text: "halfway" }), { result: "accepted", stage: "open" });
     const picture = { type: "sequence", actors: ["person", "executor"], messages: [{ from: "person", to: "executor", label: "fix it" }] } as const;
+    await afterInterval();
     assert.partialDeepStrictEqual(await core.report({ ticketId, state: "progress", text: "with a picture", picture }), { result: "accepted", stage: "open" });
     assert.partialDeepStrictEqual(await core.report({ ticketId, state: "progress", text: "with a picture", picture }), { result: "ignored", stage: "open", identical: true }, "a repeat with the same picture changes nothing");
     const parts = {
@@ -126,6 +135,7 @@ test("report records and relays states, ignores repeats and ends the Ticket only
         ],
       },
     } as const;
+    await afterInterval();
     assert.partialDeepStrictEqual(await core.report({ ticketId, state: "progress", text: "with parts", parts }), { result: "accepted", stage: "open" });
     assert.partialDeepStrictEqual(await core.report({ ticketId, state: "progress", text: "with parts", parts }), { result: "ignored", stage: "open", identical: true }, "a repeat with the same parts changes nothing");
     const interview = {
@@ -143,6 +153,7 @@ test("report records and relays states, ignores repeats and ends the Ticket only
         { text: "One line for the notes?", kind: "text" as const, input: "long" as const },
       ],
     };
+    await afterInterval();
     assert.partialDeepStrictEqual(await core.report({ ticketId, state: "progress", text: "with an interview", interview }), { result: "accepted", stage: "open" });
     assert.partialDeepStrictEqual(
       await core.report({ ticketId, state: "progress", text: "with an interview", interview }),
