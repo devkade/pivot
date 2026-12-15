@@ -5,8 +5,8 @@ import { test } from "node:test";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
-import { PROVIDER_RETRY_RECORD, SUBMISSION_RECORD, TOOL_RESULT_RECORD, toolResultShape } from "../src/observe.ts";
-import { call, consoleTrigger, deferred, observedTelemetry, say, scripted, withPivot, withTimeout, type ObservedTelemetry, type Scripted } from "./kit.ts";
+import { PROVIDER_RETRY_RECORD, SUBMISSION_RECORD, TICKET_IDLE_RECORD, TOOL_RESULT_RECORD, toolResultShape } from "../src/observe.ts";
+import { call, consoleTrigger, deferred, observedTelemetry, say, scripted, SOURCE, whenAssigned, withPivot, withTimeout, type ObservedTelemetry, type Scripted } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
 
@@ -161,5 +161,32 @@ test("a provider error that is retried records its attempt and the backoff it wa
     assert.equal(typeof record.attributes["retry.at"], "number");
     assert.equal(record.attributes["text.len"], "Provider overloaded (429)".length);
     assert.equal(record.attributes["text.sample"], undefined, "the default `prod` profile keeps the error's length, not its text");
+  });
+});
+
+test("a retried Ticket's new period records its idle interval like the first period's (#727)", OPTIONS, async () => {
+  const telemetry = observedTelemetry();
+  const main: Scripted = scripted(() => say("ok"));
+  await withPivot({ main, executor: createFakeExecutor(), telemetry }, async (pivot) => {
+    const { core, messenger } = pivot;
+    const trigger = await messenger.emit({ text: "work", addressed: false });
+    const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
+    await whenAssigned(pivot, telemetry, ticketId);
+    assert.equal((await core.report({ ticketId, state: "failed", text: "the provider stopped" })).result, "accepted");
+    await telemetry.waitEnded("pivot.ticket");
+    const before = spansNamed(telemetry, TICKET_IDLE_RECORD).length;
+    assert.deepEqual(await core.retry({ ticketId }), { result: "retried", ticketId, assignment: 2 });
+    await telemetry.waitFor(async () => ((await core.read({ kind: "ticket", ticketId }))?.assignments ?? 0) >= 2, "the retry Assignment to start");
+    // The retried period waits for its next input: that wait must be an idle interval of its own, not hidden by the
+    // first period's terminal task.
+    assert.equal((await core.report({ ticketId, state: "ready", text: "picked it up again" })).result, "accepted");
+    const interval = await until(
+      () => spansNamed(telemetry, TICKET_IDLE_RECORD).filter((span) => span.attributes.ticket === ticketId)[before],
+      "the retried period's idle interval",
+    );
+    assert.equal(typeof interval.attributes["idle.ms"], "number");
+    assert.ok((interval.attributes["idle.ms"] as number) >= 0);
+    assert.equal(typeof interval.attributes.from, "number");
+    assert.equal(typeof interval.attributes.reason, "string");
   });
 });
