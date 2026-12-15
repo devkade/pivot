@@ -2,7 +2,6 @@
 import type { Report, ReportBlock, ReportPicture } from "@pivot/extension-api";
 import { completionBlocks, type ReportHistory } from "./completion.ts";
 import { viewReader } from "./surface-schema.ts";
-import { checkReportBody } from "./report-surface.ts";
 import type { TicketInput } from "./ticket-types.ts";
 
 function pictureText(picture: ReportPicture): string {
@@ -74,7 +73,10 @@ export function present(input: Report, ticket: TicketInput, history: ReportHisto
     if (primary && body[0]) blocks.push(body[0]);
     blocks.push(...completionBlocks(input.completion, ko), ...(body?.slice(primary ? 1 : 0) ?? []));
   } else blocks.push(...(body ?? []));
-  return checkReportBody(blocks);
+  // The authored body was checked against its 24-block, 64 KiB input budget before it arrived, and the context and
+  // completion blocks are Core's own. The assembled list is bounded by the stored surface limits the caller applies, not
+  // by the input budget, so a full body is not refused for the blocks Core added.
+  return blocks;
 }
 
 /** The same ordered fields as Console. A question's answer widgets become numbered alternatives in chat. */

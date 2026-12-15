@@ -102,6 +102,11 @@ test("a decision Report keeps the authored blocks within its 24-block budget whe
     const body = Array.from({ length: 24 }, (_, index) => ({ kind: "markdown" as const, text: `Block ${index + 1}.` }));
     const result = await core.report({ state: "progress", ticketId, text: "어떤 형식으로 내보낼까요?", body, question: text, context });
     assert.equal(result.result, "accepted", "24 authored blocks plus Core's own context blocks fit");
+    await assert.rejects(
+      core.report({ state: "progress", ticketId, text: "too many", body: [...body, { kind: "markdown", text: "Block 25." }], context }),
+      /at most 24 items/,
+      "the authored budget itself is unchanged",
+    );
     const entry = (await core.entries({ conversation: "main" })).items.find(item => item.report?.ticketId === ticketId && item.report?.seq === 1);
     const update = entry?.report?.surface?.messages.find(message => "updateComponents" in message);
     assert.ok(update !== undefined && "updateComponents" in update, "the Report keeps its stored surface");
