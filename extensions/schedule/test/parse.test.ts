@@ -80,9 +80,11 @@ describe("§4.1 intervals", () => {
     assert.deepEqual(ruleOf("매 30분"), { kind: "interval", everyMs: 30 * MINUTE, anchorMs: NOW });
   });
 
-  it("refuses an interval under ten minutes, and says what to ask for", () => {
+  it("refuses an interval under ten minutes, names the shortest, and suggests one it takes", () => {
     assert.match(reasonOf("매 5분"), /shortest repeat is every 10m/);
     assert.match(reasonOf("every 5m"), /shortest repeat is every 10m/);
+    assert.match(reasonOf("매 5분"), /such as "every 10m"/);
+    assert.match(reasonOf("every 5m"), /such as "every 10m"/);
   });
 
   it("accepts exactly the minimum, and the caller may lower it for a test", () => {
@@ -102,6 +104,32 @@ describe("§4.1 wall-clock rules", () => {
     assert.deepEqual(ruleOf("매주 월·목 9시"), { kind: "wall", days: [1, 4], hour: 9, minute: 0 });
     assert.deepEqual(ruleOf("월요일, 목요일 9시"), { kind: "wall", days: [1, 4], hour: 9, minute: 0 });
     assert.deepEqual(ruleOf("주말 10시"), { kind: "wall", days: [0, 6], hour: 10, minute: 0 });
+  });
+});
+
+describe("B3: a daylight-saving zone keeps the wall clock", () => {
+  const NEW_YORK = "America/New_York";
+  // 2026-03-08 02:00 moves to 03:00 in New York, and 2026-11-01 02:00 falls back to 01:00. 08:00 is not in either gap,
+  // so a daily 08:00 stays 08:00 and only its UTC instant moves.
+  it("keeps every day 8:00 at 8:00 across the spring-forward night", () => {
+    const before = instantOf(NEW_YORK, { year: 2026, month: 3, day: 7, hour: 9, minute: 0 });
+    const result = parseWhen("every day 8:00", { now: before, zone: NEW_YORK }) as { ok: true; nextDueMs: number };
+    assert.equal(result.ok, true);
+    assert.equal(zonedParts(result.nextDueMs, NEW_YORK).hour, 8);
+    assert.equal(new Date(result.nextDueMs).toISOString(), "2026-03-08T12:00:00.000Z", "08:00 EDT is 12:00Z, an hour earlier than yesterday's UTC");
+  });
+
+  it("keeps every day 8:00 at 8:00 across the fall-back night", () => {
+    const before = instantOf(NEW_YORK, { year: 2026, month: 10, day: 31, hour: 9, minute: 0 });
+    const result = parseWhen("every day 8:00", { now: before, zone: NEW_YORK }) as { ok: true; nextDueMs: number };
+    assert.equal(result.ok, true);
+    assert.equal(zonedParts(result.nextDueMs, NEW_YORK).hour, 8);
+    assert.equal(new Date(result.nextDueMs).toISOString(), "2026-11-01T13:00:00.000Z", "08:00 EST is 13:00Z");
+  });
+
+  it("Asia/Seoul has no daylight saving: its 8:00 is always 23:00Z the day before", () => {
+    const result = parseWhen("매일 8시", { now: NOW, zone: ZONE }) as { ok: true; nextDueMs: number };
+    assert.equal(new Date(result.nextDueMs).toISOString().slice(11), "23:00:00.000Z");
   });
 });
 

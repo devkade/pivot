@@ -126,4 +126,14 @@ export function localText(ms: number, zone: string): string {
   return formatTime(ms, zone);
 }
 
+/**
+ * The wall clock a person reads in the schedule's zone, to the minute: `2026-12-15 08:00`. A fire, a skip notice and a
+ * tool's answer say the next run this way so a person sees 08:00 rather than an ISO offset they have to convert.
+ */
+export function wallClock(ms: number, zone: string): string {
+  const parts = zonedParts(ms, zone === "" ? "UTC" : zone);
+  const two = (value: number): string => String(value).padStart(2, "0");
+  return `${parts.year}-${two(parts.month)}-${two(parts.day)} ${two(parts.hour)}:${two(parts.minute)}`;
+}
+
 export { DAY_MS };

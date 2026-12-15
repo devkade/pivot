@@ -1,8 +1,9 @@
 // The text a due schedule hands the Ticket or Main, and the Trigger that carries it. The header is what tells a model this
 // is not a person's new instruction, and "next:" is the only place a schedule's future is visible to a person in this row.
 import { readFileSync } from "node:fs";
-import { DEFAULT_TIME_ZONE, entryId, formatTime, threadKey, type Trigger } from "@pivot/extension-api";
+import { DEFAULT_TIME_ZONE, entryId, threadKey, type Trigger } from "@pivot/extension-api";
 import type { ScheduleItem } from "./store.ts";
+import { wallClock } from "./zone.ts";
 
 // The sentence that bounds what a wake-up may do lives in ../prompts/ so it can be tuned as prose; it is this extension's
 // own asset, read once at load. One trailing newline is the file's, not the text's.
@@ -30,19 +31,19 @@ export interface FireSentence {
 }
 
 /**
- * The sentence a fire carries. The times are the schedule's own zone's wall clock, and a one-shot says `next: —` because
- * there is nothing after it.
+ * The sentence a fire carries. The times are the schedule's own zone's wall clock, `YYYY-MM-DD HH:MM`, so the next run reads
+ * as the hour a person knows; a one-shot says `next: -` because there is nothing after it.
  */
 export function fireText(sentence: FireSentence, timeZone: string = DEFAULT_TIME_ZONE): string {
   const zone = sentence.item.zone === "" ? timeZone : sentence.item.zone;
   const lateness = lateMinutes(sentence.lateMs);
-  const when = [formatTime(sentence.nominalDueMs, zone), lateness > 0 ? `late ${lateness}m` : undefined, sentence.missed > 0 ? `missed ${sentence.missed}` : undefined]
+  const when = [wallClock(sentence.nominalDueMs, zone), lateness > 0 ? `late ${lateness}m` : undefined, sentence.missed > 0 ? `missed ${sentence.missed}` : undefined]
     .filter((part) => part !== undefined)
     .join(", ");
   const lines = [
     `[event schedule ${sentence.item.id}] schedule fired: ${sentence.item.name}`,
-    `when: ${when}`,
-    `next: ${sentence.nextDueMs === undefined ? "-" : formatTime(sentence.nextDueMs, zone)}`,
+    `when: ${when} (${zone})`,
+    `next: ${sentence.nextDueMs === undefined ? "-" : `${wallClock(sentence.nextDueMs, zone)} (${zone})`}`,
     // Whether the person's standing brief gave this schedule the permission to start Tickets (#692): the same fact the
     // core enforces, said where Main reads it, so the wrapper below can point at it instead of guessing.
     `may start tickets: ${sentence.item.mayStart === true ? "yes" : "no"}`,

@@ -3,8 +3,8 @@
 // (entry, triggerId) makes the repeat harmless.
 import type { Clock, HealthEntry, Receive, SourceContext, SourceDelivery, ThreadKey, Trigger } from "@pivot/extension-api";
 import { fireTrigger, lateMinutes, type FireSentence } from "./fire.ts";
-import { zonedParts } from "./zone.ts";
-import { endNoticeTrigger } from "./notice.ts";
+import { wallClock, zonedParts } from "./zone.ts";
+import { endNoticeTrigger, skipNoticeTrigger, type SkipSentence } from "./notice.ts";
 import { nextDueAfter, slotsDue } from "./next-due.ts";
 import { isDeepStrictEqual } from "node:util";
 import { commitScheduleState, readScheduleState, scheduleOf, ScheduleVersionError, VERSION_MISMATCH, withItem, type EndReason, type FireKind, type RefusalWhy, type ScheduleItem, type ScheduleState } from "./store.ts";
@@ -28,8 +28,10 @@ export interface SweepSummary {
   readonly status: "done" | "skipped-clock-back" | "store-failed" | "version-mismatch";
   readonly due: number;
   readonly fired: number;
-  // Slots skipped because they were older than the catch-up window, or because the day's cap was reached.
+  // Slots skipped because they were older than the catch-up window, because the Target could not take them this round,
+  // or because the day's cap was reached.
   readonly skippedStale?: number;
+  readonly skippedBusy?: number;
   readonly skippedCapped?: number;
   // Active schedules whose due slot is more than three looks old: the look itself may have stopped.
   readonly overdue?: readonly string[];
@@ -101,6 +103,16 @@ async function notify(deps: SweepDeps, item: ScheduleItem, reason: EndReason): P
   }
 }
 
+// The line that says a round was skipped and why: the next round keeps its normal rhythm, so a person who hears nothing
+// at 08:00 is told why instead of wondering whether the schedule broke.
+async function notifySkip(deps: SweepDeps, sentence: SkipSentence): Promise<void> {
+  try {
+    await deps.receive(skipNoticeTrigger(sentence, { entry: deps.entry, threadKey: deps.threadKey, receivedAt: deps.clock.now(), timeZone: deps.timeZone }));
+  } catch (error) {
+    deps.onEvent?.({ type: "notice-failed", id: sentence.item.id, error });
+  }
+}
+
 /** One look at every schedule: fires what is due, in due order, at most `maxFiresPerTick` of them. */
 export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): Promise<SweepSummary> {
   function storeFailure(error: unknown): SweepSummary["status"] {
@@ -145,9 +157,11 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
 
   const transitions: ScheduleItem[] = [];
   const endings: { readonly item: ScheduleItem; readonly reason: EndReason }[] = [];
+  const skips: SkipSentence[] = [];
   let fired = 0;
   let failed = 0;
   let stale = 0;
+  let busy = 0;
   let capped = 0;
   for (const item of due) {
     const slots = slotsDue(item.rule, item.zone, item.nextDueMs, now);
@@ -187,6 +201,7 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
       capped += 1;
       transitions.push({
         ...item,
+        skippedCapped: (item.skippedCapped ?? 0) + 1,
         updatedAt: now,
         nextDueMs: nextDueAfter(item.rule, item.zone, now) ?? item.nextDueMs,
       });
@@ -216,7 +231,9 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
     // A repeated rule with no slot left cannot fire again: it ends with the reason, so nobody waits for a fire that is
     // never coming.
     const exhausted = !oneShot && nextDueMs === undefined ? ("expired" as const) : undefined;
-    const endReason = outcome.kind === "refused" ? ENDING_REFUSALS[outcome.why] : exhausted;
+    // A one-shot whose one round was refused has no other slot to try: it ends as undelivered rather than vanishing without
+    // a word. A repeating rule keeps running, because the Target may take the next round.
+    const endReason = outcome.kind === "refused" ? (ENDING_REFUSALS[outcome.why] ?? (oneShot ? ("undelivered" as const) : undefined)) : exhausted;
     const failures = outcome.kind === "refused" ? item.failures + 1 : 0;
     const autoPaused = failures >= deps.maxConsecutiveFailures;
     const journal = [
@@ -229,6 +246,7 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
       lastFiredAtMs: now,
       lastResult: { atMs: now, kind: outcome.kind, ...(outcome.kind === "refused" ? { why: outcome.why } : {}), missed, lateMs },
       fires: journal,
+      ...(outcome.kind === "refused" && endReason === undefined ? { skippedBusy: (item.skippedBusy ?? 0) + 1 } : {}),
       firesToday: { day: today, count: countToday + 1 },
       failures,
       updatedAt: now,
@@ -240,6 +258,15 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
     };
     transitions.push(record);
     if (endReason !== undefined) endings.push({ item: record, reason: endReason });
+    if (outcome.kind === "refused" && endReason === undefined) {
+      busy += 1;
+      skips.push({
+        item: record,
+        nominalDueMs: slots.nominal,
+        why: outcome.why,
+        ...(autoPaused ? { paused: true as const } : nextDueMs === undefined ? {} : { nextDueMs }),
+      });
+    }
     if (autoPaused) deps.onEvent?.({ type: "paused-auto", id: item.id, failures });
   }
 
@@ -268,9 +295,13 @@ export async function sweepDue(deps: SweepDeps, store: SourceContext["store"]): 
     deps.onEvent?.({ type: "ended", id: ending.item.id, reason: ending.reason });
     await notify(deps, ending.item, ending.reason);
   }
+  for (const skip of skips) {
+    if (superseded.has(skip.item.id)) continue;
+    await notifySkip(deps, skip);
+  }
   deps.onEvent?.({ type: "tick-done", active: active.length, due: due.length, fired });
   const overdue = committed.items.filter((item) => item.state === "active" && now - item.nextDueMs > 3 * deps.tickMs).map((item) => item.id);
-  return { status: "done", due: due.length, fired, failed, skippedStale: stale, skippedCapped: capped, ...(overdue.length === 0 ? {} : { overdue }) };
+  return { status: "done", due: due.length, fired, failed, skippedStale: stale, skippedBusy: busy, skippedCapped: capped, ...(overdue.length === 0 ? {} : { overdue }) };
 }
 
 /** The health entries one look leaves behind: what it did, and what the last fire was. */
@@ -281,10 +312,18 @@ export function healthOf(summary: SweepSummary, state: ScheduleState, now: numbe
   const active = state.items.filter((item) => item.state === "active").length;
   const paused = state.items.filter((item) => item.state === "paused").length;
   const overdue = summary.overdue ?? [];
+  // Skipped rounds are counted per reason, not just per schedule: "no fire last Tuesday" is answerable from health alone.
+  const sum = (field: "skippedStale" | "skippedBusy" | "skippedCapped"): number => state.items.reduce((total, item) => total + (item[field] ?? 0), 0);
+  const skipped = [
+    ["stale", sum("skippedStale")],
+    ["busy", sum("skippedBusy")],
+    ["capped", sum("skippedCapped")],
+  ] as const;
+  const skipText = skipped.some(([, count]) => count > 0) ? ` · skipped ${skipped.filter(([, count]) => count > 0).map(([reason, count]) => `${reason} ${count}`).join(" ")}` : "";
   const sweep: HealthEntry = {
     key: "sweep",
     status: summary.status === "done" && overdue.length === 0 ? "ok" : "degraded",
-    detail: `${new Date(now).toISOString()} · active ${active} · due ${summary.due} · fired ${summary.fired} · paused ${paused}${overdue.length === 0 ? "" : ` · overdue ${overdue.join(",")}`}`,
+    detail: `${new Date(now).toISOString()} · active ${active} · due ${summary.due} · fired ${summary.fired} · paused ${paused}${skipText}${overdue.length === 0 ? "" : ` · overdue ${overdue.join(",")}`}`,
     updatedAt: now,
   };
   const last = state.items.reduce<ScheduleItem | undefined>((newest, item) => {
@@ -293,13 +332,22 @@ export function healthOf(summary: SweepSummary, state: ScheduleState, now: numbe
     return item.lastResult.atMs > newest.lastResult.atMs ? item : newest;
   }, undefined);
   const result = last?.lastResult;
+  // The newest round that did its work: what a person checks when a fire was refused, so health says when the schedule
+  // last worked rather than only why it did not.
+  const worked = state.items.reduce<ScheduleItem | undefined>((newest, item) => {
+    if (item.lastResult === undefined || item.lastResult.kind === "refused") return newest;
+    if (newest?.lastResult === undefined) return item;
+    return item.lastResult.atMs > newest.lastResult.atMs ? item : newest;
+  }, undefined);
+  const lastWorked =
+    worked?.lastResult === undefined ? "" : ` · last success ${wallClock(worked.lastResult.atMs, worked.zone)} ${worked.zone === "" ? "UTC" : worked.zone}`;
   const fire: HealthEntry =
     result === undefined
       ? { key: "fire", status: "ok", detail: "no fire yet", updatedAt: now }
       : {
           key: "fire",
           status: result.kind === "refused" ? "degraded" : "ok",
-          detail: `${last?.id} ${new Date(result.atMs).toISOString()} ${result.kind}${result.why === undefined ? "" : `: ${result.why}`}${result.missed === 0 ? "" : ` (missed ${result.missed})`}${result.lateMs === 0 ? "" : `, late ${lateMinutes(result.lateMs)}m`}`,
+          detail: `${last?.id} ${new Date(result.atMs).toISOString()} ${result.kind}${result.why === undefined ? "" : `: ${result.why}`}${result.missed === 0 ? "" : ` (missed ${result.missed})`}${result.lateMs === 0 ? "" : `, late ${lateMinutes(result.lateMs)}m`}${result.kind === "refused" ? lastWorked : ""}`,
           updatedAt: now,
         };
   return [sweep, fire];
