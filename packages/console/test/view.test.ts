@@ -68,18 +68,29 @@ test("a leveled marker draws any language's word and Pivot's own report markers 
   assert.match(labelled, / · 남은 일/);
 });
 
-test("a drawn marker opens its own line as first visible content, mid-line, after another marker and inside bold", () => {
+test("only actual prose breaks before a marker group; consecutive markers stay together and explicit newlines stay", () => {
   const catalog = { id: "sample.lines", terms: [
     { key: "Done", role: "prose", level: "ok", aliases: ["완료"] },
     { key: "Implemented", role: "prose", level: "work", aliases: ["구현"] },
     { key: "Observed", role: "prose", level: "ok", aliases: ["직접 확인"] },
   ] };
-  const text = "가운데 {{완료}} 문장\n{{구현}} {{직접 확인}} 문장\n\n**굵게 {{완료}}** 뒤";
+  const text = [
+    "가운데 {{완료}} 문장",
+    "{{구현}} {{직접 확인}} 설명",
+    "앞 문장 {{구현}} {{직접 확인}} 뒤 문장",
+    "{{구현}}\n{{직접 확인}} 줄",
+    "",
+    "**굵게 {{완료}}** 뒤",
+  ].join("\n");
   const html = renderToStaticMarkup(createElement(LiveViews, { catalogs: [catalog] }, createElement(Markdown, { text })));
   assert.match(html, /가운데<br\/><strong data-level="ok"[^>]*>.*완료.*<\/strong> 문장/);
-  assert.match(html, /<strong data-level="work"[^>]*>.*구현.*<\/strong><br\/><strong data-level="ok"[^>]*>.*직접 확인/);
+  assert.match(html, /<strong data-level="work"[^>]*>.*구현.*<\/strong> <strong data-level="ok"[^>]*>.*직접 확인.*<\/strong> 설명/);
+  assert.match(html, /앞 문장<br\/><strong data-level="work"[^>]*>.*구현.*<\/strong> <strong data-level="ok"[^>]*>.*직접 확인.*<\/strong> 뒤 문장/);
+  assert.match(html, /<strong data-level="work"[^>]*>.*구현.*<\/strong><br\/><strong data-level="ok"[^>]*>.*직접 확인.*<\/strong> 줄/);
   assert.match(html, /<strong>굵게<br\/><strong data-level="ok"[^>]*>.*완료.*<\/strong><\/strong> 뒤/);
-  assert.equal(html.match(/<br\/>/g)?.length, 4, "the source line break stays and each moved marker adds one");
+  const auto = renderToStaticMarkup(createElement(LiveViews, { catalogs: [catalog] },
+    createElement(Markdown, { text: "{{ok:완료|}} {{구현}} {{직접 확인}} 설명" })));
+  assert.match(auto, /<strong data-level="ok"[^>]*>.*완료.*<\/strong> <strong data-level="work"[^>]*>.*구현.*<\/strong> <strong data-level="ok"[^>]*>.*직접 확인.*<\/strong> 설명/);
 });
 
 test("a marker-led list item loses its bullet, while a later marker opens a line under the item's bullet", () => {
@@ -87,9 +98,10 @@ test("a marker-led list item loses its bullet, while a later marker opens a line
     { key: "Fixed", role: "prose", level: "ok", aliases: ["고침"] },
     { key: "Passed", role: "prose", level: "ok", aliases: ["통과"] },
   ] };
-  const text = "- {{고침}} 목록 항목\n- 일반 {{통과}} 항목\n1. {{통과}} 번호 항목";
+  const text = "- {{고침}} 목록 항목\n- {{고침}} {{통과}} 함께 항목\n- 일반 {{통과}} 항목\n1. {{통과}} 번호 항목";
   const html = renderToStaticMarkup(createElement(LiveViews, { catalogs: [catalog] }, createElement(Markdown, { text })));
   assert.match(html, /<li class="marker-led list-none"><strong data-level="ok"[^>]*>.*고침.*<\/strong> 목록 항목<\/li>/);
+  assert.match(html, /<li class="marker-led list-none"><strong data-level="ok"[^>]*>.*고침.*<\/strong> <strong data-level="ok"[^>]*>.*통과.*<\/strong> 함께 항목<\/li>/);
   assert.match(html, /<li>일반<br\/><strong data-level="ok"[^>]*>.*통과.*<\/strong> 항목<\/li>/);
   assert.match(html, /<ol><li class="marker-led list-none"><strong data-level="ok"[^>]*>.*통과.*<\/strong> 번호 항목<\/li><\/ol>/);
 });

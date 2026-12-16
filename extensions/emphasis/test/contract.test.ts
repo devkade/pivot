@@ -56,8 +56,9 @@ test("the guidance teaches every level, evidence, ownership and action lead-ins 
   assert.match(text, /Write every marker and lead-in in the reply's language/);
   assert.match(text, /in a language without words below write \{\{level: word\}\}/);
   assert.match(text, /Pivot marks its state, observations, limits and decision itself/);
-  assert.match(text, /as the first visible content of each sentence's own line/);
-  assert.match(text, /never put a bullet or dash, another marker, a work label, or other text before a marker/);
+  assert.match(text, /at the start of each sentence's own line/);
+  assert.match(text, /Consecutive markers that start a line stay together with single spaces before their sentence \(\{\{Done\}\} \{\{Observed\}\}\)/);
+  assert.match(text, /only break before a marker group when actual prose comes before it, and never put a bullet or dash or other text before a marker/);
   for (const marker of text.matchAll(/\{\{([^}]+)\}\}/g)) assert.ok(names.has(marker[1]!) || marker[1] === "level: word", marker[1]);
 });
 

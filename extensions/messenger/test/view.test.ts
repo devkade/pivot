@@ -46,7 +46,7 @@ test("a leveled marker reads in any language, and Pivot's own report markers fal
   const channel = createDiscordMessenger({ ...testConfig(), viewCatalogs: () => [levels] }, transport);
   const text = "{{ok:完了}} {{attention:未検証}}\r\n{{attention:미검증|검증 범위}} **{{attention:결정 필요|다음 판단}}** · 지금 병합";
   await channel.send(discordThreadKey(CHANNEL_ID), text, "first");
-  assert.equal(transport.messagesIn(CHANNEL_ID)[0]?.content, "[完了]\r\n[未検証]\r\n[미검증]\r\n**[결정 필요]** · 지금 병합");
+  assert.equal(transport.messagesIn(CHANNEL_ID)[0]?.content, "[完了] [未検証]\r\n[미검증] **[결정 필요]** · 지금 병합");
   // With the extension off, the same stored text reads the plain labels it showed before.
   assert.equal(messageText(text, []), "{{ok:完了}} {{attention:未検証}}\r\n검증 범위 **다음 판단** · 지금 병합");
   assert.equal(messageText("`{{attention:미검증|검증 범위}}` {{attention:미검증|검증 범위}}", [levels]), "`{{attention:미검증|검증 범위}}`\n[미검증]");
@@ -64,21 +64,26 @@ test("each drawn marker opens a line as first visible content, list dashes step 
   const channel = createDiscordMessenger({ ...testConfig(), viewCatalogs: () => [words] }, transport);
   const text = [
     "- {{고침}} 목록 항목",
+    "- {{구현}} {{직접 확인}} 설명",
     "1. {{통과}} 번호 항목",
     "가운데 {{완료}} 문장",
-    "{{구현}} {{직접 확인}} 문장",
+    "{{구현}} {{직접 확인}} 설명",
+    "앞 문장 {{구현}} {{직접 확인}} 뒤 문장",
     "- 일반 {{통과}} 항목",
     "`{{완료}}` [{{완료}}](https://example.org) **굵게 {{완료}}**",
   ].join("\n");
   await channel.send(discordThreadKey(CHANNEL_ID), text, "lines");
   assert.equal(transport.messagesIn(CHANNEL_ID)[0]?.content, [
     "[고침] 목록 항목",
+    "[구현] [직접 확인] 설명",
     "[통과] 번호 항목",
     "가운데\n[완료] 문장",
-    "[구현]\n[직접 확인] 문장",
+    "[구현] [직접 확인] 설명",
+    "앞 문장\n[구현] [직접 확인] 뒤 문장",
     "- 일반\n[통과] 항목",
     "`{{완료}}` [{{완료}}](https://example.org) **굵게\n[완료]**",
   ].join("\n"));
+  assert.equal(messageText("{{구현}}\n{{직접 확인}} 줄\n앞 {{완료}} 뒤", [words]), "[구현]\n[직접 확인] 줄\n앞\n[완료] 뒤");
 });
 
 test("an unrelated board renders ordered metrics and falls back whole on a dangling reference", () => {
