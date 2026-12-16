@@ -1,17 +1,18 @@
-import { SURFACE_CATALOGS, type ContributionLimits, type ReportSurface, type SurfaceCatalogId, type SurfaceLimits } from "@pivot/extension-api";
+import {
+  SURFACE_CATALOG_CONTRACTS,
+  SURFACE_LIMITS,
+  type ContributionLimits,
+  type ReportSurface,
+  type SurfaceCatalogContract,
+  type SurfaceCatalogName,
+} from "@pivot/extension-api";
 import { isRecord } from "./type-guards.ts";
 import { createViewReader } from "./view.ts";
 
-// The catalog contract a stored surface must satisfy. The core writes these surfaces itself, so a failure here is a
-// tampered or older stored value: the reader drops the whole surface instead of drawing half of it. The renderer keeps
-// the same component names and the same three-message order; nan extra component is a page fallback, not a partial card.
-
-export const SURFACE_LIMITS: SurfaceLimits = {
-  bytes: 64 * 1024,
-  components: 128,
-  depth: 8,
-  dataNodes: 2_000,
-};
+// The shared catalog contract and caps a stored surface must satisfy. Core validates with them; the page only draws
+// the components its registry names (packages/console/test/report-catalog.test.ts compares the two component lists).
+export { SURFACE_CATALOG_CONTRACTS, SURFACE_LIMITS };
+export type { SurfaceCatalogContract, SurfaceCatalogName };
 
 /** Live views share the stored surface caps. The Host supplies its request bounds. */
 export function viewReader(bounds: Pick<ContributionLimits, "id" | "text" | "body">) {
@@ -21,54 +22,6 @@ export function viewReader(bounds: Pick<ContributionLimits, "id" | "text" | "bod
 // The shape a surface id and a component id may take. The page keys surfaces and components by them.
 export const SURFACE_ID = /^[A-Za-z0-9:_-]{1,64}$/;
 const COMPONENT_ID = /^[A-Za-z0-9._:-]{1,64}$/;
-
-export type SurfaceCatalogName = "report" | "interview";
-
-/** One catalog's contract: its wire id, its root component, and the props each component declares. */
-export type SurfaceCatalogContract = {
-  readonly id: SurfaceCatalogId;
-  readonly root: string;
-  readonly props: Readonly<Record<string, readonly string[]>>;
-};
-
-const REPORT: SurfaceCatalogContract = {
-  id: SURFACE_CATALOGS.report,
-  root: "Report",
-  props: {
-    Report: ["children"],
-    Lead: ["text"],
-    // A body's prose block: Markdown, drawn in the author's order rather than under a fixed section title.
-    Prose: ["text"],
-    How: ["text"],
-    Changed: ["lines", "files"],
-    Picture: ["picture"],
-    Commands: ["items"],
-    BeforeAfter: ["before", "after", "beforeLabel", "afterLabel"],
-    Observation: ["claim", "raw"],
-    Unavailable: ["text"],
-    Evidence: ["text"],
-    Next: ["question", "options"],
-    Differences: ["text"],
-  },
-};
-
-const INTERVIEW: SurfaceCatalogContract = {
-  id: SURFACE_CATALOGS.interview,
-  root: "Interview",
-  props: {
-    Interview: ["title", "children"],
-    Question: ["questionId", "kind", "text", "options", "selection", "value", "input", "state", "blocking", "required", "recommended"],
-    Option: ["key", "label", "result", "recommended", "preview"],
-    FreeText: ["questionId", "value", "placeholder"],
-    AnswerState: ["state", "answeredAt", "by"],
-    Submit: ["label", "enabled"],
-  },
-};
-
-// The board catalog (`pivot.board.v1`) is declared in the wire types for #166; its component contract lands with that phase.
-// Exported because the page's registry is a second statement of the same contract: `packages/console/test/report-catalog.test.ts`
-// compares the two and fails when a component or a prop exists on one side only.
-export const SURFACE_CATALOG_CONTRACTS: Readonly<Record<SurfaceCatalogName, SurfaceCatalogContract>> = { report: REPORT, interview: INTERVIEW };
 
 const onlyKeys = (value: Record<string, unknown>, keys: readonly string[]): boolean => {
   const actual = Object.keys(value);

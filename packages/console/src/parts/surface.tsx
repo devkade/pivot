@@ -3,12 +3,9 @@
 // the frame never draws a component itself, so a new surface adds a registry, not a second renderer.
 import { createContext, Fragment, useContext, useMemo, type ReactNode } from "react";
 import { plainEmphasis, viewRenderer } from "@pivot/extension-api/render";
-import type { EmphasisLevel } from "@pivot/extension-api/emphasis";
+import { EMPHASIS_LEVEL_LABELS, statusEmphasis, type EmphasisFact, type EmphasisLevel } from "@pivot/extension-api/emphasis";
+import { SURFACE_LIMITS } from "@pivot/extension-api/surface";
 import type { SurfaceComponent, SurfaceMessages, SurfacePath, SurfaceUnreadable, SurfaceValue } from "../state/types.ts";
-
-// The caps the core enforces on one stored surface, copied because the page bundles no core code: any surface over one
-// is tampered or older data. `report-catalog.test.ts` fails when these drift from the core's `SURFACE_LIMITS`.
-export const SURFACE_LIMITS = { bytes: 64 * 1024, components: 128, depth: 8, dataNodes: 2_000 } as const;
 
 const tones = {
   ok: "bg-ok/10 text-ok", fail: "bg-error/10 text-error", attention: "bg-warn/15 text-warn",
@@ -27,7 +24,7 @@ export function reactViews(catalogs: unknown) {
       ))}</ul> : content;
     if (!level) return <Fragment key={id}>{body}</Fragment>;
     return <strong key={id} data-level={level} className={`rounded-sm px-1.5 py-0.5 text-[0.9em] ${tones[level]}`}>
-      <span className="sr-only">{{ ok: "성공", fail: "실패", attention: "주의", consequence: "영향", work: "작업", ownership: "소유", context: "맥락" }[level]} </span>{body}
+      <span className="sr-only">{EMPHASIS_LEVEL_LABELS[level]} </span>{body}
     </strong>;
   });
 }
@@ -39,6 +36,13 @@ export const ProseViews = createContext<ReturnType<typeof reactViews> | undefine
 export function useEmphasisLevel(level: EmphasisLevel | undefined): boolean {
   const views = useContext(ProseViews);
   return level !== undefined && views?.hasLevel(level) === true;
+}
+
+/** The level and tone a status word takes when an active catalog draws that level; absent when it draws plain. */
+export function useStatusEmphasis(state: string): { readonly level: EmphasisLevel | undefined; readonly tone: string | undefined } {
+  const fact: EmphasisFact | undefined = statusEmphasis(state);
+  const emphasized = useEmphasisLevel(fact?.level);
+  return emphasized && fact !== undefined ? { level: fact.level, tone: EMPHASIS_TONES[fact.level] } : { level: undefined, tone: undefined };
 }
 
 /** Keep a catalog snapshot for the conversation. */
@@ -66,13 +70,8 @@ export interface ComponentProps<T> {
   readonly render: (id: string) => ReactNode;
 }
 
-/**
- * One catalog component: the props the core's catalog declares for it, and the draw function. The props are declared
- * here so `report-catalog.test.ts` can compare them with the core's list; a prop the core sends and this entry does not
- * name fails the test, rather than reaching a page that silently ignores it.
- */
+/** One catalog component's draw function. The catalog contract in `@pivot/extension-api/surface` owns its props. */
 export interface SurfaceComponentDraw<T> {
-  readonly props: readonly string[];
   readonly draw: (props: ComponentProps<T>) => ReactNode;
 }
 

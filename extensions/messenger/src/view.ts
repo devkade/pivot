@@ -1,17 +1,15 @@
 // Present live views at delivery without changing stored text.
 import { viewRenderer } from "@pivot/extension-api/render";
-import { EMPHASIS_MARKER, leadingEmphasisMarker } from "@pivot/extension-api/emphasis";
+import { EMPHASIS_LEVEL_LABELS, EMPHASIS_MARKER, leadingEmphasisMarker } from "@pivot/extension-api/emphasis";
 import { parse, postprocess, preprocess } from "micromark";
 import { gfmAutolinkLiteral } from "micromark-extension-gfm-autolink-literal";
-
-const labels = { ok: "성공", fail: "실패", attention: "주의", consequence: "영향", work: "작업", ownership: "소유", context: "맥락" };
 
 /** Plain text for prose and ordered semantic trees. */
 export function textViews(catalogs: unknown) {
   return viewRenderer<string>(catalogs, ({ role, level }, content) => {
     const text = typeof content === "string" ? content : content.map(item => role === "list" ? `- ${item}` : item).join("\n");
     if (!level) return text;
-    return role === "prose" ? `[${text}]` : `${labels[level]} — ${text}`;
+    return role === "prose" ? `[${text}]` : `${EMPHASIS_LEVEL_LABELS[level]} — ${text}`;
   });
 }
 

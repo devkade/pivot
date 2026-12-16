@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  EMPHASIS_LEVEL_LABELS, EMPHASIS_LEVELS,
   emphasisMarker, leadingEmphasisMarker, parseEmphasisMarker, REPORT_EMPHASIS, reportEmphasisLanguage, statusEmphasis, statusEmphasisPrefix,
 } from "../src/emphasis.ts";
 
@@ -13,6 +14,11 @@ test("a marker body names a declared word, a leveled word in any language, or th
   for (const bad of ["", "unknown:完了", "ok:", "ok: 完了", "ok:完了 ", "attention:미검증| 검증", "attention:미검증|두  칸", "attention:미검증|검증 범위|x"]) {
     assert.equal(parseEmphasisMarker(bad), undefined, bad);
   }
+});
+
+test("every emphasis level has one plain Korean label", () => {
+  assert.deepEqual(Object.keys(EMPHASIS_LEVEL_LABELS).sort(), [...EMPHASIS_LEVELS].sort());
+  assert.deepEqual(EMPHASIS_LEVEL_LABELS, { fail: "실패", attention: "주의", ok: "성공", consequence: "영향", work: "작업", ownership: "소유", context: "맥락" });
 });
 
 test("Pivot's structured facts name their level and both listed words", () => {

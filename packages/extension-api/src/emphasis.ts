@@ -6,6 +6,17 @@ export const EMPHASIS_LEVELS = ["fail", "attention", "ok", "consequence", "work"
 /** One of the seven levels a catalog declares. */
 export type EmphasisLevel = (typeof EMPHASIS_LEVELS)[number];
 
+/** The plain Korean word each level uses for screen-reader labels and messenger fallback text. */
+export const EMPHASIS_LEVEL_LABELS: Readonly<Record<EmphasisLevel, string>> = {
+  fail: "실패",
+  attention: "주의",
+  ok: "성공",
+  consequence: "영향",
+  work: "작업",
+  ownership: "소유",
+  context: "맥락",
+};
+
 /** A structured Report fact: the level it is drawn at and the word each listed surface language writes for it. */
 export interface EmphasisFact {
   readonly level: EmphasisLevel;

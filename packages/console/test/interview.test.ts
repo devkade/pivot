@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { after, test } from "node:test";
 import type { SurfaceComponent, SurfaceMessages, SurfaceValue } from "../src/state/types.ts";
 import { renderInterviewText } from "@pivot/core";
+import { SURFACE_CATALOGS } from "@pivot/extension-api/surface";
 import type * as InterviewModule from "../src/parts/interview.tsx";
 import { closeLoader, draw, load, tagged, walk } from "./tree.ts";
 
@@ -11,7 +12,7 @@ const part = await load<typeof InterviewModule>("parts/interview.tsx");
 after(closeLoader);
 
 const surface = (components: readonly SurfaceComponent[], content: SurfaceValue): SurfaceMessages => [
-  { version: "1.0", createSurface: { surfaceId: "interview:T1:7", catalogId: part.INTERVIEW_CATALOG } },
+  { version: "1.0", createSurface: { surfaceId: "interview:T1:7", catalogId: SURFACE_CATALOGS.interview } },
   { version: "1.0", updateComponents: { surfaceId: "interview:T1:7", components } },
   {
     version: "1.0",

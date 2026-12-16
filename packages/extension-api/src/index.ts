@@ -129,13 +129,15 @@ export type {
   ReportState,
 } from "./report.ts";
 export { cardMarker, parseCardMarker } from "./report.ts";
-export { SURFACE_CATALOGS } from "./surface.ts";
+export { SURFACE_CATALOGS, SURFACE_CATALOG_CONTRACTS, SURFACE_LIMITS } from "./surface.ts";
 export type {
   A2uiMessage,
   CreateSurfaceMessage,
   ReportSurface,
   SurfaceCatalog,
+  SurfaceCatalogContract,
   SurfaceCatalogId,
+  SurfaceCatalogName,
   SurfaceComponent,
   SurfaceLimits,
   SurfaceMessage,

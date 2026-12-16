@@ -6,9 +6,14 @@ import type * as Surface from "../src/parts/surface.tsx";
 import type * as MarkdownModule from "../src/parts/markdown.tsx";
 import { closeLoader, load } from "./tree.ts";
 
-const { LiveViews, reactViews } = await load<typeof Surface>("parts/surface.tsx");
+const { LiveViews, reactViews, useStatusEmphasis } = await load<typeof Surface>("parts/surface.tsx");
 const { Markdown } = await load<typeof MarkdownModule>("parts/markdown.tsx");
 after(closeLoader);
+
+function StatusFlag() {
+  const { level, tone } = useStatusEmphasis("ready");
+  return createElement("span", { "data-level": level, className: tone }, "완료");
+}
 
 test("a Korean alias draws the same badge and level as its English word, and unknown or collided words stay text", () => {
   const catalog = { id: "sample.ko", terms: [
@@ -27,6 +32,15 @@ test("a Korean alias draws the same badge and level as its English word, and unk
   assert.equal(render([catalog, catalog]), render([]));
   assert.equal(render([catalog, { id: "other", terms: [{ key: "Keep", role: "prose", level: "ok", aliases: ["완료"] }] }]),
     render([{ ...catalog, terms: [catalog.terms[1]!] }]));
+});
+
+test("a status chip takes its level and tone from the same emphasis lookup", () => {
+  const catalog = { id: "sample.status", terms: [{ key: "Done", role: "prose", level: "ok" }] };
+  const on = renderToStaticMarkup(createElement(LiveViews, { catalogs: [catalog] }, createElement(StatusFlag)));
+  assert.match(on, /data-level="ok"/);
+  assert.match(on, /class="bg-ok\/10 text-ok"/);
+  const off = renderToStaticMarkup(createElement(StatusFlag));
+  assert.doesNotMatch(off, /data-level|bg-ok/);
 });
 
 test("only known prose receives emphasis, never code, fenced blocks or nested link text", () => {

@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./surface": "./src/surface.ts",
     "./render": "./src/render.ts",
     "./emphasis": "./src/emphasis.ts",
     "./browser": "./src/browser.ts",
