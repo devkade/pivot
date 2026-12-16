@@ -16,8 +16,8 @@ import { askedQuestions, QuestionText } from "./interview.tsx";
 import { ReportContent } from "./transcript.tsx";
 import { MarkdownFiles, ticketFiles } from "./markdown.tsx";
 import { reportEvidence } from "./report-surface.tsx";
-import { EMPHASIS_TONES, LiveViews, ProseText, useEmphasisLevel } from "./surface.tsx";
-import { REPORT_EMPHASIS, emphasisMarker, statusEmphasis } from "@pivot/extension-api/emphasis";
+import { LiveViews, ProseText, useStatusEmphasis } from "./surface.tsx";
+import { REPORT_EMPHASIS, emphasisMarker } from "@pivot/extension-api/emphasis";
 
 const META = "font-mono text-xs text-faint";
 const CHIP = "report-flag inline-flex min-h-5 items-center rounded-full px-2 text-xs font-medium";
@@ -36,11 +36,10 @@ function reportNotice(status: number | undefined, retry: () => void) {
 
 /** The Report's state as Pivot draws it: a structured fact, so with a catalog open its word takes the level's tone. */
 function StateFlag({ state, word }: { readonly state: string; readonly word: string }) {
-  const fact = statusEmphasis(state);
-  const emphasized = useEmphasisLevel(fact?.level);
+  const { level, tone } = useStatusEmphasis(state);
   return (
-    <span className={cx(emphasized && fact !== undefined ? EMPHASIS_TONES[fact.level] : TONE[state] ?? QUIET_CHIP, "report-flag-state")}
-      data-report-kind={reportKind({ state })} data-level={emphasized && fact !== undefined ? fact.level : undefined}>{word}</span>
+    <span className={cx(tone ?? TONE[state] ?? QUIET_CHIP, "report-flag-state")}
+      data-report-kind={reportKind({ state })} data-level={level}>{word}</span>
   );
 }
 

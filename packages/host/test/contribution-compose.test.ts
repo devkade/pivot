@@ -7,6 +7,7 @@ import { entryId, type ExtensionAPIs, type ExtensionContracts, type ViewAPI, typ
 import { VIEW_LIMITS } from "@pivot/extension-api/render";
 import { BOUNDS } from "../src/server/request-fields.ts";
 import { ReloadNeedsRestart, startPivotHost } from "../src/assemble.ts";
+import { SURFACE_LIMITS as SHARED_LIMITS } from "@pivot/extension-api/surface";
 import { SURFACE_LIMITS as CORE_LIMITS } from "@pivot/core/surface";
 import { composeFromConfig, SURFACE_LIMITS } from "../src/compose.ts";
 import type { LoadedEntry } from "../src/config.ts";
@@ -15,10 +16,11 @@ import { extensionContract } from "../src/extension-modules.ts";
 import { mountWebhooks, WebhookMountError } from "../src/server/webhooks.ts";
 import { deferred, fauxModels, say, scripted, send } from "./kit.ts";
 
-test("Host uses Core's surface budget", () => {
-  assert.deepEqual(SURFACE_LIMITS, CORE_LIMITS);
+test("Host, Core and the page share extension-api's surface budget", () => {
+  assert.equal(SURFACE_LIMITS, SHARED_LIMITS);
+  assert.equal(CORE_LIMITS, SHARED_LIMITS);
   const { id, text, body } = BOUNDS;
-  assert.deepEqual(VIEW_LIMITS, { ...CORE_LIMITS, id, text, body });
+  assert.deepEqual(VIEW_LIMITS, { ...SHARED_LIMITS, id, text, body });
 });
 
 function entry(id: string, apis: ExtensionAPIs, contracts: ExtensionContracts = {}): LoadedEntry {

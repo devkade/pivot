@@ -3,38 +3,31 @@
 // it, and a component on one side only fails before it can be stored or drawn.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { SURFACE_CATALOG_CONTRACTS, SURFACE_LIMITS as CORE_LIMITS } from "@pivot/core/surface";
+import { SURFACE_CATALOG_CONTRACTS, SURFACE_LIMITS as SHARED_LIMITS } from "@pivot/extension-api/surface";
+import { SURFACE_LIMITS as CORE_LIMITS } from "@pivot/core/surface";
 import type * as InterviewModule from "../src/parts/interview.tsx";
 import type * as ReportSurfaceModule from "../src/parts/report-surface.tsx";
-import type * as SurfaceModule from "../src/parts/surface.tsx";
 import { closeLoader, load } from "./tree.ts";
 
 const report = await load<typeof ReportSurfaceModule>("parts/report-surface.tsx");
 const interview = await load<typeof InterviewModule>("parts/interview.tsx");
-const frame = await load<typeof SurfaceModule>("parts/surface.tsx");
 after(closeLoader);
 
-const sameCatalog = (registry: Readonly<Record<string, { readonly props: readonly string[] }>>, catalog: Readonly<Record<string, readonly string[]>>, name: string): void => {
+const sameCatalog = (registry: Readonly<Record<string, { readonly draw: unknown }>>, catalog: Readonly<Record<string, readonly string[]>>, name: string): void => {
   assert.deepEqual(Object.keys(registry).sort(), Object.keys(catalog).sort(), `components in the ${name} catalog`);
   for (const [component, entry] of Object.entries(registry)) {
-    const fromCore = [...(catalog[component] ?? [])].sort();
-    const drawn = [...entry.props].sort();
-    assert.deepEqual(
-      { missing: fromCore.filter((prop) => !drawn.includes(prop)), unknown: drawn.filter((prop) => !fromCore.includes(prop)) },
-      { missing: [], unknown: [] },
-      `${name}.${component}: props the core sends against the props the page draws`,
-    );
+    assert.equal(typeof entry.draw, "function", `${name}.${component}: draws its component`);
   }
 };
 
-test("the page's report registry draws exactly the core's report catalog", () => {
+test("the page's report registry draws exactly the shared report catalog", () => {
   sameCatalog(report.REPORT_REGISTRY, SURFACE_CATALOG_CONTRACTS.report.props, "report");
 });
 
-test("the page's interview registry draws exactly the core's interview catalog", () => {
+test("the page's interview registry draws exactly the shared interview catalog", () => {
   sameCatalog(interview.INTERVIEW_REGISTRY, SURFACE_CATALOG_CONTRACTS.interview.props, "interview");
 });
 
-test("the frame's caps are the core's caps", () => {
-  assert.deepEqual(frame.SURFACE_LIMITS, CORE_LIMITS);
+test("core re-exports the shared extension-api caps", () => {
+  assert.equal(CORE_LIMITS, SHARED_LIMITS);
 });

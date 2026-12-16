@@ -6,6 +6,7 @@ import {
   definePivotExtensionDefinition,
   isViewAPI,
   entryId,
+  SURFACE_LIMITS,
   systemClock,
   type AgentAPI,
   type AttachPoint,
@@ -17,7 +18,6 @@ import {
   type HostServices,
   type StartJudge,
   type SurfaceExtension,
-  type SurfaceLimits,
   type TriggerAPI,
   type ViewAPI,
   type WatchdogFactory,
@@ -130,8 +130,8 @@ function created<T>(entry: LoadedEntry, build: () => T): T {
   }
 }
 
-/** Kept in lockstep with Core by contribution-compose.test.ts. Host cannot import Core's surface internals. */
-export const SURFACE_LIMITS: SurfaceLimits = { bytes: 64 * 1024, components: 128, depth: 8, dataNodes: 2_000 };
+/** The shared extension-api surface budget; contribution-compose.test.ts pins the single owner. */
+export { SURFACE_LIMITS };
 const limits = { ...BOUNDS, ...SURFACE_LIMITS };
 /** Use the same bounds for each declaration, the entire registration set and every projection. */
 export const viewChecks = contributionChecks(limits);

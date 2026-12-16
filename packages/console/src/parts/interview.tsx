@@ -1,5 +1,6 @@
 // Interview cards display questions and stage choices. Only the shared chat composer sends an answer.
 import { useId, type Ref } from "react";
+import { SURFACE_CATALOGS } from "@pivot/extension-api/surface";
 import { cx } from "../lib/cx.ts";
 import { useStore } from "../lib/hooks.ts";
 import { stagedChoice, type InterviewAnswer } from "../state/actions/answer.ts";
@@ -9,7 +10,6 @@ import { asText, isRecord, readSurface, resolve, SurfaceFrame, type ComponentPro
 import type { SurfaceComponent } from "../state/types.ts";
 import { Markdown } from "./markdown.tsx";
 
-export const INTERVIEW_CATALOG = "https://example.org/pivot/catalogs/interview/v1";
 export const DECLINE_OPTION = { key: "", label: "선택 안함", result: "" };
 export interface InterviewDraftEntry {
   readonly choice?: { readonly key: string; readonly label: string };
@@ -36,7 +36,7 @@ export interface AskedQuestion {
 /** The questions a Report's Interview asked, in the order it asked them: what a folded group still has to say, and what
  * its pointer card waits on. An unreadable surface asked nothing this page can name. */
 export function askedQuestions(messages: SurfaceMessages | undefined): readonly AskedQuestion[] {
-  const surface = readSurface(messages, INTERVIEW_CATALOG, Object.keys(INTERVIEW_REGISTRY));
+  const surface = readSurface(messages, SURFACE_CATALOGS.interview, Object.keys(INTERVIEW_REGISTRY));
   if (surface === undefined) return [];
   return [...surface.components.values()].flatMap((component) => {
     if (component.component !== "Question") return [];
@@ -118,12 +118,12 @@ function AnswerState({ surface, component }: ComponentProps<InterviewContext>) {
   return <span className="text-xs text-mute">{asText(resolve(surface, component.state))}</span>;
 }
 export const INTERVIEW_REGISTRY: SurfaceRegistry<InterviewContext> = {
-  Interview: { props: ["title", "children"], draw: Interview },
-  Question: { props: ["questionId", "kind", "text", "options", "selection", "value", "input", "state", "blocking", "required", "recommended"], draw: Question },
-  Option: { props: ["key", "label", "result", "recommended", "preview"], draw: Option },
-  FreeText: { props: ["questionId", "value", "placeholder"], draw: () => null },
-  AnswerState: { props: ["state", "answeredAt", "by"], draw: AnswerState },
-  Submit: { props: ["label", "enabled"], draw: () => null },
+  Interview: { draw: Interview },
+  Question: { draw: Question },
+  Option: { draw: Option },
+  FreeText: { draw: () => null },
+  AnswerState: { draw: AnswerState },
+  Submit: { draw: () => null },
 };
 export function InterviewForm({ document = false, messages, draft, open, answered, phase, ticketId, readFile, onChoose, onFocusQuestion }: {
   readonly messages: SurfaceMessages | undefined;
@@ -141,7 +141,7 @@ export function InterviewForm({ document = false, messages, draft, open, answere
   readonly onRetry?: () => void;
   readonly formRef?: Ref<HTMLFormElement> | undefined;
 }) {
-  return <div className={cx("interview-form flex flex-col gap-2", !document && "rounded-sm border border-hair bg-paper px-3 py-2")}><SurfaceFrame messages={messages} catalogId={INTERVIEW_CATALOG} registry={INTERVIEW_REGISTRY} context={{ document, draft, open, answered, phase, ticketId, readFile, onChoose, onFocusQuestion }} fallback={<p className="m-0 text-xs text-faint">구조화된 부분을 표시할 수 없습니다.</p>} /></div>;
+  return <div className={cx("interview-form flex flex-col gap-2", !document && "rounded-sm border border-hair bg-paper px-3 py-2")}><SurfaceFrame messages={messages} catalogId={SURFACE_CATALOGS.interview} registry={INTERVIEW_REGISTRY} context={{ document, draft, open, answered, phase, ticketId, readFile, onChoose, onFocusQuestion }} fallback={<p className="m-0 text-xs text-faint">구조화된 부분을 표시할 수 없습니다.</p>} /></div>;
 }
 export function InterviewCard({ document = false, messages, open, ticketId, reportSeq, readFile }: {
   readonly document?: boolean;
@@ -155,7 +155,7 @@ export function InterviewCard({ document = false, messages, open, ticketId, repo
   readonly newId: () => string;
 }) {
   const { state, actions } = useStore("tickets", "composer");
-  const surface = readSurface(messages, INTERVIEW_CATALOG, Object.keys(INTERVIEW_REGISTRY));
+  const surface = readSurface(messages, SURFACE_CATALOGS.interview, Object.keys(INTERVIEW_REGISTRY));
   const draft = Object.fromEntries((surface ? openQuestions(surface, undefined, new Set()) : []).map((question) => {
     const id = asText(question.questionId);
     const choice = ticketId ? stagedChoice(state, ticketId, { id }, reportSeq) : undefined;

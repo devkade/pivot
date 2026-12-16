@@ -3,6 +3,7 @@
 // evidence. Nothing here is HTML: pictures are data, and the one file read goes through the host's confined route
 // (parts/picture.tsx). The frame and its whole-surface fallback are shared with every other Pivot catalog in
 // parts/surface.tsx.
+import { SURFACE_CATALOGS } from "@pivot/extension-api/surface";
 import { cx } from "../lib/cx.ts";
 import { REPORT_TEXT_CLASS, SUMMARY_CLASS } from "../lib/classes.ts";
 import { Markdown } from "./markdown.tsx";
@@ -10,8 +11,6 @@ import { type ReadFile, ReportPicture } from "./picture.tsx";
 import { BeforeAfterBlock, ChangedBlock, CommandsBlock, EvidenceBlock, ObservationBlock, Section, UnavailableBlock } from "./report-blocks.tsx";
 import { asStrings, asText, isRecord, resolve, SurfaceFrame, valueAt, type ComponentProps, type Surface, type SurfaceRegistry } from "./surface.tsx";
 import type { Entry, Picture, SurfaceComponent, SurfaceMessages, SurfaceUnreadable } from "../state/types.ts";
-
-const REPORT_CATALOG = "https://example.org/pivot/catalogs/report/v1";
 
 interface ReportContext {
   readonly omitLead: boolean;
@@ -55,10 +54,9 @@ function Next({ surface, component, context }: ComponentProps<ReportContext>) {
   );
 }
 
-/** The report catalog's components and the props each draws. `report-catalog.test.ts` compares both lists with core's. */
+/** Draws each component of the shared report catalog; `report-catalog.test.ts` compares the component list. */
 export const REPORT_REGISTRY: SurfaceRegistry<ReportContext> = {
   Report: {
-    props: ["children"],
     draw({ surface, component, render }) {
       const children = resolve(surface, component.children);
       if (!Array.isArray(children)) return null;
@@ -70,7 +68,6 @@ export const REPORT_REGISTRY: SurfaceRegistry<ReportContext> = {
     },
   },
   Lead: {
-    props: ["text"],
     draw({ surface, component, context }) {
       return context.omitLead ? null : (
         <div className={REPORT_TEXT_CLASS}>
@@ -80,7 +77,6 @@ export const REPORT_REGISTRY: SurfaceRegistry<ReportContext> = {
     },
   },
   How: {
-    props: ["text"],
     draw({ surface, component, context }) {
       return (
         <Section title="어떻게 했나">
@@ -91,19 +87,16 @@ export const REPORT_REGISTRY: SurfaceRegistry<ReportContext> = {
   },
   // A body block of prose: Markdown in the order the Executor wrote it, not under a section title the console chose.
   Prose: {
-    props: ["text"],
     draw({ surface, component, context }) {
       return <div className="prose"><Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} /></div>;
     },
   },
   Changed: {
-    props: ["lines", "files"],
     draw({ surface, component }) {
       return <ChangedBlock lines={asStrings(resolve(surface, component.lines))} files={asStrings(resolve(surface, component.files))} />;
     },
   },
   Picture: {
-    props: ["picture"],
     draw({ surface, component, context }) {
       const picture = resolve(surface, component.picture);
       if (!isRecord(picture) || typeof picture.type !== "string") return null;
@@ -112,7 +105,6 @@ export const REPORT_REGISTRY: SurfaceRegistry<ReportContext> = {
     },
   },
   Commands: {
-    props: ["items"],
     draw({ surface, component }) {
       const items = resolve(surface, component.items);
       if (!Array.isArray(items)) return null;
@@ -121,7 +113,6 @@ export const REPORT_REGISTRY: SurfaceRegistry<ReportContext> = {
     },
   },
   BeforeAfter: {
-    props: ["before", "after", "beforeLabel", "afterLabel"],
     draw({ surface, component }) {
       return (
         <BeforeAfterBlock
@@ -134,26 +125,22 @@ export const REPORT_REGISTRY: SurfaceRegistry<ReportContext> = {
     },
   },
   Observation: {
-    props: ["claim", "raw"],
     draw({ surface, component }) {
       return <ObservationBlock claim={textOf(surface, component, "claim")} raw={textOf(surface, component, "raw")} />;
     },
   },
   Unavailable: {
-    props: ["text"],
     draw({ surface, component, context }) {
       return <UnavailableBlock text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} />;
     },
   },
   Evidence: {
-    props: ["text"],
     draw({ surface, component }) {
       return <EvidenceBlock text={textOf(surface, component, "text")} />;
     },
   },
-  Next: { props: ["question", "options"], draw: Next },
+  Next: { draw: Next },
   Differences: {
-    props: ["text"],
     draw({ surface, component, context }) {
       return (
         <Section title="차이">
@@ -216,7 +203,7 @@ export function ReportSurface({ messages, unreadable, traceKey, text, evidence, 
       messages={messages}
       unreadable={unreadable}
       traceKey={traceKey}
-      catalogId={REPORT_CATALOG}
+      catalogId={SURFACE_CATALOGS.report}
       registry={REPORT_REGISTRY}
       context={{ ticketId, readFile, markdownKey, omitLead }}
       fallback={<Fallback text={omitLead ? "" : text ?? bound.text} evidence={evidence ?? bound.evidence} markdownKey={markdownKey} />}

@@ -25,6 +25,64 @@ export interface SurfaceLimits {
   readonly dataNodes: number;
 }
 
+/** The caps one stored surface and live view share across Core, Host and Console. */
+export const SURFACE_LIMITS: SurfaceLimits = {
+  bytes: 64 * 1024,
+  components: 128,
+  depth: 8,
+  dataNodes: 2_000,
+};
+
+/** The two catalogs whose component contract Core validates and the page draws. */
+export type SurfaceCatalogName = "report" | "interview";
+
+/** One catalog's contract: its wire id, its root component, and the props each component declares. */
+export type SurfaceCatalogContract = {
+  readonly id: SurfaceCatalogId;
+  readonly root: string;
+  readonly props: Readonly<Record<string, readonly string[]>>;
+};
+
+const REPORT_CATALOG_CONTRACT: SurfaceCatalogContract = {
+  id: SURFACE_CATALOGS.report,
+  root: "Report",
+  props: {
+    Report: ["children"],
+    Lead: ["text"],
+    // A body's prose block: Markdown, drawn in the author's order rather than under a fixed section title.
+    Prose: ["text"],
+    How: ["text"],
+    Changed: ["lines", "files"],
+    Picture: ["picture"],
+    Commands: ["items"],
+    BeforeAfter: ["before", "after", "beforeLabel", "afterLabel"],
+    Observation: ["claim", "raw"],
+    Unavailable: ["text"],
+    Evidence: ["text"],
+    Next: ["question", "options"],
+    Differences: ["text"],
+  },
+};
+
+const INTERVIEW_CATALOG_CONTRACT: SurfaceCatalogContract = {
+  id: SURFACE_CATALOGS.interview,
+  root: "Interview",
+  props: {
+    Interview: ["title", "children"],
+    Question: ["questionId", "kind", "text", "options", "selection", "value", "input", "state", "blocking", "required", "recommended"],
+    Option: ["key", "label", "result", "recommended", "preview"],
+    FreeText: ["questionId", "value", "placeholder"],
+    AnswerState: ["state", "answeredAt", "by"],
+    Submit: ["label", "enabled"],
+  },
+};
+
+/** The one catalog contract Core validates and the page draws; a registry only names the draw for each component. */
+export const SURFACE_CATALOG_CONTRACTS: Readonly<Record<SurfaceCatalogName, SurfaceCatalogContract>> = {
+  report: REPORT_CATALOG_CONTRACT,
+  interview: INTERVIEW_CATALOG_CONTRACT,
+};
+
 /** A binding to the surface's data model, resolved by the renderer. */
 export interface SurfacePath {
   readonly "@path": string;
