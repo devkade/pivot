@@ -378,6 +378,8 @@ export type QuestionState = {
   seq: number;
   askedAt: number;
   kind?: "choice" | "text";
+  /** The canonical card number of a text question (options carry their own `number`). */
+  number?: number;
   context?: QuestionContext;
   options?: Omit<InterviewOption, "preview">[];
   input?: "short" | "long" | "number" | "date";

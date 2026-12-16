@@ -1,4 +1,4 @@
-import { arr, bool, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
+import { arr, bool, int, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { reportPictureSchema } from "./report-picture-schema.ts";
 
 // The show-me parts of a Report, as a model writes them. One schema for the tool and the boundary; semantic rules
@@ -57,7 +57,7 @@ const optionFields = {
   preview: opt(reportPictureSchema),
 };
 const reportOptionSchema = obj(optionFields);
-export const interviewOptionSchema = obj({ ...optionFields, pros: opt(str(optionResult)), cons: opt(str(optionResult)) });
+export const interviewOptionSchema = obj({ ...optionFields, number: opt(int({ minimum: 1 })), pros: opt(str(optionResult)), cons: opt(str(optionResult)) });
 
 export const reportPartsSchema = obj(
   {

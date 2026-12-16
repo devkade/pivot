@@ -133,6 +133,8 @@ export function applyReport(state: TicketStateValue, input: Report, seq: number,
         if (next.options) known.options = next.options;
         else delete known.options;
         if (next.kind) known.kind = next.kind;
+        if (next.number !== undefined) known.number = next.number;
+        else delete known.number;
         if (next.input) known.input = next.input;
         else delete known.input;
         if (next.interviewId) known.interviewId = next.interviewId;
@@ -155,7 +157,7 @@ export function applyReport(state: TicketStateValue, input: Report, seq: number,
   const text = questionOf(input);
   if (text !== null && !ending) {
     const blocking = input.blocking === true || input.state === "blocked";
-    open(text, blocking, () => ({ id: `q${seq}`, text, blocking, seq, askedAt: now }));
+    open(text, blocking, () => ({ id: `q${seq}`, text, blocking, seq, askedAt: now, number: 1 }));
   }
   if (input.interview !== undefined && !ending) {
     input.interview.questions.forEach((question, index) => {
@@ -169,6 +171,7 @@ export function applyReport(state: TicketStateValue, input: Report, seq: number,
         seq,
         askedAt: now,
         kind,
+        ...(kind === "text" && question.number !== undefined ? { number: question.number } : {}),
         ...(kind === "choice"
           ? {
               options: question.options?.map(({ preview: _preview, ...choice }) => choice),
@@ -188,7 +191,7 @@ export function applyReport(state: TicketStateValue, input: Report, seq: number,
       }
     }
     if (work.open.length === 0) {
-      const item = { id: `q${seq}`, text: input.text, blocking: true, seq, askedAt: now };
+      const item = { id: `q${seq}`, text: input.text, blocking: true, seq, askedAt: now, number: 1 };
       work.open.push(item);
       opened.push(item);
     }
@@ -232,7 +235,7 @@ export const questionViews = (state: TicketStateValue | null | undefined): Quest
     .map((item) => ({
       id: item.id, text: item.text, blocking: item.blocking, askedAt: item.askedAt, reportSeq: item.surfaceSeq ?? item.seq,
       ...questionContextFields(item.context),
-      ...(item.options === undefined ? {} : { options: item.options }),
+      ...(item.options === undefined ? {} : { options: item.options.map(({ number: _number, ...option }) => option) }),
     }));
 
 // The stage table (section 1.2). `ended` is `endedOf(newest period's task)`: undefined while the task is open. `state` is
