@@ -28,12 +28,12 @@ test("an alias reads as its own word in Korean prose and stays source inside cod
   const text = "{{완료}}이 응답은 {{확인 필요}}합니다.\r\n`{{완료}}` [{{확인 필요}}](https://example.org/{{완료}}) {{없는 말}} {{Done}}";
   await channel.send(discordThreadKey(CHANNEL_ID), text, "first");
   assert.equal(transport.messagesIn(CHANNEL_ID)[0]?.content,
-    "[완료]이 응답은 [확인 필요]합니다.\r\n`{{완료}}` [{{확인 필요}}](https://example.org/{{완료}}) {{없는 말}} [Done]");
+    "[완료]이 응답은\r\n[확인 필요]합니다.\r\n`{{완료}}` [{{확인 필요}}](https://example.org/{{완료}}) {{없는 말}}\r\n[Done]");
   const collided = { id: "sample.clash", terms: [
     { key: "Done", role: "prose", level: "ok", aliases: ["완료"] },
     { key: "Keep", role: "prose", level: "ok", aliases: ["완료"] },
   ] };
-  assert.equal(messageText("{{완료}} {{Done}}", [collided]), "{{완료}} [Done]");
+  assert.equal(messageText("{{완료}} {{Done}}", [collided]), "{{완료}}\n[Done]");
   assert.equal(messageText("{{완료}}", [{ ...korean, terms: [{ ...korean.terms[0]!, aliases: ["완료  확인"] }] }]), "{{완료}}");
 });
 
@@ -46,10 +46,39 @@ test("a leveled marker reads in any language, and Pivot's own report markers fal
   const channel = createDiscordMessenger({ ...testConfig(), viewCatalogs: () => [levels] }, transport);
   const text = "{{ok:完了}} {{attention:未検証}}\r\n{{attention:미검증|검증 범위}} **{{attention:결정 필요|다음 판단}}** · 지금 병합";
   await channel.send(discordThreadKey(CHANNEL_ID), text, "first");
-  assert.equal(transport.messagesIn(CHANNEL_ID)[0]?.content, "[完了] [未検証]\r\n[미검증] **[결정 필요]** · 지금 병합");
+  assert.equal(transport.messagesIn(CHANNEL_ID)[0]?.content, "[完了]\r\n[未検証]\r\n[미검증]\r\n**[결정 필요]** · 지금 병합");
   // With the extension off, the same stored text reads the plain labels it showed before.
   assert.equal(messageText(text, []), "{{ok:完了}} {{attention:未検証}}\r\n검증 범위 **다음 판단** · 지금 병합");
-  assert.equal(messageText("`{{attention:미검증|검증 범위}}` {{attention:미검증|검증 범위}}", [levels]), "`{{attention:미검증|검증 범위}}` [미검증]");
+  assert.equal(messageText("`{{attention:미검증|검증 범위}}` {{attention:미검증|검증 범위}}", [levels]), "`{{attention:미검증|검증 범위}}`\n[미검증]");
+});
+
+test("each drawn marker opens a line as first visible content, list dashes step aside, and source stays protected", async () => {
+  const words = { id: "sample.words", terms: [
+    { key: "Done", role: "prose", level: "ok", aliases: ["완료"] },
+    { key: "Fixed", role: "prose", level: "ok", aliases: ["고침"] },
+    { key: "Passed", role: "prose", level: "ok", aliases: ["통과"] },
+    { key: "Implemented", role: "prose", level: "work", aliases: ["구현"] },
+    { key: "Observed", role: "prose", level: "ok", aliases: ["직접 확인"] },
+  ] } as const;
+  const transport = createFakeTransport();
+  const channel = createDiscordMessenger({ ...testConfig(), viewCatalogs: () => [words] }, transport);
+  const text = [
+    "- {{고침}} 목록 항목",
+    "1. {{통과}} 번호 항목",
+    "가운데 {{완료}} 문장",
+    "{{구현}} {{직접 확인}} 문장",
+    "- 일반 {{통과}} 항목",
+    "`{{완료}}` [{{완료}}](https://example.org) **굵게 {{완료}}**",
+  ].join("\n");
+  await channel.send(discordThreadKey(CHANNEL_ID), text, "lines");
+  assert.equal(transport.messagesIn(CHANNEL_ID)[0]?.content, [
+    "[고침] 목록 항목",
+    "[통과] 번호 항목",
+    "가운데\n[완료] 문장",
+    "[구현]\n[직접 확인] 문장",
+    "- 일반\n[통과] 항목",
+    "`{{완료}}` [{{완료}}](https://example.org) **굵게\n[완료]**",
+  ].join("\n"));
 });
 
 test("an unrelated board renders ordered metrics and falls back whole on a dangling reference", () => {

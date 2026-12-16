@@ -111,6 +111,8 @@ export interface ConsoleFixture {
   readonly activity?: Readonly<Record<string, ConversationActivity>>;
   /** The instance's ticket tree exposed to Main's local media reader. */
   readonly ticketFileRoot?: string;
+  /** The live view catalogs `/api/access` reports, as enabled view extensions publish them. */
+  readonly catalogs?: unknown;
   readonly tickets: readonly FakeTicket[];
   /** Entries per conversation: `main`, or a Ticket's id. */
   readonly entries: Readonly<Record<string, readonly FakeEntry[]>>;
@@ -162,6 +164,8 @@ export interface ConsoleServer {
   push(conversation: string, entries: readonly FakeEntry[]): void;
   /** Hands the answer being written (or its clear) to every open follow of `conversation`, as the core does. */
   partial(conversation: string, partial: PartialAnswer | null): void;
+  /** Replaces the live view catalogs `/api/access` reports, as an extension change and host swap do. */
+  setCatalogs(catalogs: unknown): void;
   activity(conversation: string, activity: ConversationActivity | undefined): void;
   /** Every follow the page has open: its conversation and whether it asked for block events. */
   readonly follows: readonly { readonly conversation: string; readonly blocks: boolean }[];
@@ -434,6 +438,7 @@ export async function startConsole(fixture: ConsoleFixture, staticDir?: string):
   // The update check's one fact: what the next GET /api/update answers. A test changes it as a pull or a fetch would.
   let updateState = fixture.update;
   const activities: Record<string, ConversationActivity> = { ...fixture.activity };
+  let catalogs = fixture.catalogs;
   const core = fakeCore({ ...fixture, activity: activities }, tickets, sent, stopped, listeners, backlog, compaction, cleared, aborted, marks, gate, answerFault);
   let mode: "queue" | "steer" = "queue";
   const inputRow = () => ({ mode, source: "settings" as const, path: "config.json", inEffect: true });
@@ -455,6 +460,7 @@ export async function startConsole(fixture: ConsoleFixture, staticDir?: string):
     staticDir: staticDir ?? await builtPage(),
     ...(fixture.usage ? { usage: fixture.usage } : {}),
     ...(fixture.ticketFileRoot === undefined ? {} : { ticketFileRoot: fixture.ticketFileRoot }),
+    access: () => ({ state: "off", ...(catalogs === undefined ? {} : { catalogs }) }),
     // As the host's own route does when `update.check` is off: nothing was read, and the header draws no chip.
     update: async () => updateState ?? updateOff(),
   });
@@ -513,6 +519,9 @@ export async function startConsole(fixture: ConsoleFixture, staticDir?: string):
     compaction: { hold: compaction.hold, release: compaction.release },
     push,
     partial,
+    setCatalogs(next) {
+      catalogs = next;
+    },
     activity(conversation, activity) {
       if (activity === undefined) delete activities[conversation];
       else activities[conversation] = activity;
