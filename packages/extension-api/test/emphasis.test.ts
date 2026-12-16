@@ -37,6 +37,8 @@ test("a status marker leads only a lead that does not already emphasize its own 
   assert.equal(statusEmphasisPrefix("dropped", "그만둠"), "{{attention:건너뜀|}} ");
   assert.equal(statusEmphasisPrefix("unknown-state", "text"), "");
   assert.equal(statusEmphasisPrefix("ready", "이제 보고 {{완료}} 입니다."), "{{ok:완료|}} ", "a mid-line marker moves to its own line, so the status leads the Report");
+  assert.equal(statusEmphasisPrefix("ready", "{{구현}} {{완료}} 보고"), "", "a leading marker group that names the state carries it");
+  assert.equal(statusEmphasisPrefix("ready", "{{구현}} {{직접 확인}} 보고"), "{{ok:완료|}} ", "a leading group without the state still gets its status marker");
   assert.deepEqual(leadingEmphasisMarker("  {{ok:完了}} text"), { raw: "{{ok:完了}}", body: "ok:完了" });
   assert.deepEqual(leadingEmphasisMarker("text {{ok:完了}}"), undefined);
   assert.equal(reportEmphasisLanguage("한국어 보고"), "ko");

@@ -25,7 +25,7 @@ const CATALOGS = [{ id: "pivot.emphasis.v1", terms: [
 ] }];
 
 const explicit = [
-  "{{구현}} {{직접 확인}} 한국어 답변은 이제 표시까지 한국어로 씁니다. 문장 가운데 {{완료}} 마커.",
+  "{{구현}} {{직접 확인}} 설명. 한국어 답변은 이제 표시까지 한국어로 씁니다. 문장 가운데 {{완료}} 마커.",
   "",
   "첫 줄",
   "둘째 줄 {{확인 필요}} 뒤",
@@ -91,6 +91,7 @@ async function shot(page: Page, name: string): Promise<void> {
 
 interface MarkerLine {
   readonly text: string;
+  readonly top: number;
   readonly hasTextBefore: boolean;
   readonly listStyle: string | null;
   readonly firstLineOfItem: boolean;
@@ -127,7 +128,7 @@ function markerLines(root: HTMLElement): readonly MarkerLine[] {
     const bottom = first.rect.bottom;
     const left = first.rect.left;
     const hasTextBefore = fragments.some((fragment) => {
-      if (marker.contains(fragment.node)) return false;
+      if (marker.contains(fragment.node) || fragment.node.parentElement?.closest("strong[data-level]") !== null) return false;
       return fragment.rects.some((rect) => {
         const overlap = Math.min(rect.bottom, bottom) - Math.max(rect.top, top);
         return overlap > Math.min(rect.height, bottom - top) * 0.5 && rect.left < left - 1;
@@ -136,18 +137,19 @@ function markerLines(root: HTMLElement): readonly MarkerLine[] {
     const li = marker.closest("li");
     const listStyle = li === null ? null : getComputedStyle(li).listStyleType;
     const firstLineOfItem = li !== null && Math.abs(top - li.getBoundingClientRect().top) < Math.max(10, first.rect.height);
-    out.push({ text: visible.map((item) => item.text).join(" "), hasTextBefore, listStyle, firstLineOfItem });
+    out.push({ text: visible.map((item) => item.text).join(" "), top: Math.round(top), hasTextBefore, listStyle, firstLineOfItem });
   }
   return out;
 }
 
-async function expectMarkersStartLines(scope: Locator, expected: readonly string[], where: string): Promise<void> {
+async function expectMarkersStartLines(scope: Locator, expected: readonly string[], where: string): Promise<readonly MarkerLine[]> {
   const lines = (await scope.locator("strong[data-level]").count()) === 0 ? [] : await scope.evaluate(markerLines);
   assert.deepEqual(lines.map((line) => line.text), expected, `${where}: every drawn marker is checked`);
   for (const line of lines) {
-    assert.equal(line.hasTextBefore, false, `${where}: ${line.text} starts its line with no text, marker or label before it`);
+    assert.equal(line.hasTextBefore, false, `${where}: ${line.text} has no prose, bullet, dash or label before it on its line`);
     assert.ok(!(line.firstLineOfItem && line.listStyle !== null && line.listStyle !== "none"), `${where}: ${line.text} has no bullet or dash before it`);
   }
+  return lines;
 }
 
 
@@ -167,9 +169,10 @@ for (const { viewport, name } of viewports) {
         const head = page.locator(".conv[data-view='main'] .report-group-head").first();
         if ((await head.count()) > 0 && (await head.getAttribute("aria-expanded")) === "false") await head.click();
         await page.waitForSelector(".conv[data-view='main'] .report-surface");
-        await expectMarkersStartLines(row, ["구현", "직접 확인", "완료", "확인 필요", "고침", "통과", "완료", "완료", "통과"], "Main answer");
+        const mainLines = await expectMarkersStartLines(row, ["구현", "직접 확인", "완료", "확인 필요", "고침", "통과", "완료", "완료", "통과"], "Main answer");
+        assert.ok(Math.abs(mainLines[0]!.top - mainLines[1]!.top) <= 1, "the consecutive start-of-line marker group stays on one line");
         const mainText = (await row.textContent()) ?? "";
-        for (const part of ["첫 줄", "둘째 줄", "문장 가운데", "일반", "완료 마커", "항목"]) assert.ok(mainText.includes(part), `the answer keeps ${part}`);
+        for (const part of ["설명", "첫 줄", "둘째 줄", "문장 가운데", "일반", "완료 마커", "항목"]) assert.ok(mainText.includes(part), `the answer keeps ${part}`);
         assert.match(await row.locator("p", { hasText: "첫 줄" }).innerHTML(), /첫 줄<br>둘째 줄<br><strong data-level="attention"[^>]*>.*확인 필요.*<\/strong> 뒤/u, "the answer's own line break stays and the mid-line marker opens the next line");
         assert.equal(await row.locator("code").first().textContent(), "{{완료}}", "code keeps its literal marker");
         assert.equal(await row.locator("a").first().textContent(), "{{완료}}", "a link label keeps its literal marker");
@@ -190,7 +193,8 @@ for (const { viewport, name } of viewports) {
         await page.evaluate(() => { location.hash = "#/ticket/T1"; });
         const ticketRow = page.locator(".conv[data-view='ticket:T1'] .row.assistant .prose").first();
         await ticketRow.waitFor();
-        await expectMarkersStartLines(ticketRow, ["구현", "직접 확인", "완료", "확인 필요", "고침", "통과", "완료", "완료", "통과"], "Ticket answer");
+        const ticketLines = await expectMarkersStartLines(ticketRow, ["구현", "직접 확인", "완료", "확인 필요", "고침", "통과", "완료", "완료", "통과"], "Ticket answer");
+        assert.ok(Math.abs(ticketLines[0]!.top - ticketLines[1]!.top) <= 1, "the Ticket answer keeps its consecutive marker group on one line");
         const ticketReport = page.locator(".conv[data-view='ticket:T1'] .report-surface").first();
         await expectMarkersStartLines(ticketReport, ["직접 확인", "미검증", "결정 필요"], "Ticket Report surface");
         await shot(page, `emphasis-ticket-${name}`);
@@ -256,7 +260,9 @@ test("a first /api/access read that fails at boot is retried when the follow ope
       await page.waitForSelector(".conv[data-view='main'] .row.assistant .prose strong[data-level]");
       const retried = page.locator(".conv[data-view='main'] .row.assistant .prose").first();
       assert.equal(await retried.locator("strong[data-level]").count(), 9, "the retried read draws every Korean marker instead of raw braces");
-      await expectMarkersStartLines(retried, ["구현", "직접 확인", "완료", "확인 필요", "고침", "통과", "완료", "완료", "통과"], "boot retry");
+      const retriedLines = await expectMarkersStartLines(retried, ["구현", "직접 확인", "완료", "확인 필요", "고침", "통과", "완료", "완료", "통과"], "boot retry");
+      assert.ok(Math.abs(retriedLines[0]!.top - retriedLines[1]!.top) <= 1, "the retried answer keeps its consecutive marker group on one line");
+      await shot(page, "emphasis-stale-desktop");
     } finally {
       await context.close();
     }
