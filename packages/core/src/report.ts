@@ -1,11 +1,12 @@
 import type { JsonObject, TaskId } from "@earendil-works/pi-durable";
-import type { Report, ReportBlock, ReportParts, ReportState } from "@pivot/extension-api";
+import type { InterviewInput, Report, ReportBlock, ReportParts, ReportPicture, ReportState } from "@pivot/extension-api";
 import type { ReportResult, TicketStage } from "./api.ts";
 import { applyReport, checkReportFields, endingOf, type ReportEffect, sameReport, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
 import { TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, type EndingState, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { diagramFenceProblem } from "./diagram-source.ts";
+import { workRootOf } from "./executor-context.ts";
 import { automaticWhenBusy } from "./input-mode.ts";
 import { answerHow } from "./messages.ts";
 import { runDoneCheck } from "./done-check.ts";
@@ -19,8 +20,9 @@ import { recordProgress } from "./progress-latch.ts";
 import { checkProgressRate, nextProgressAt } from "./progress-rate.ts";
 import { settleKeyOf, TicketSettled } from "./settle-signal.ts";
 import { shortTitle, shownIn } from "./ticket-names.ts";
+import { resolveTicketFile, ticketDirectoryOf, worktreeDirectoryOf, type TicketFileRoots } from "./ticket-files.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { checkpointOf, findTicketIn, inputOf, isEnded, stageOf } from "./ticket-lookup.ts";
+import { checkpointOf, findTicketIn, findTicketRead, inputOf, isEnded, stageOf } from "./ticket-lookup.ts";
 import { reportSeqOf, setReportSeq } from "./period.ts";
 
 const STATES: ReadonlySet<string> = new Set<ReportState>(["progress", "idle", "ready", "blocked", "failed", "dropped"]);
@@ -50,6 +52,50 @@ const windowOf = (lastAcceptedAt: number | undefined, now: number) => {
 const endedStage = (state: EndingState): TicketStage => (state === "ready" ? "completed" : state === "dropped" ? "dropped" : "open");
 
 type ReportInput = Report;
+
+// Every file picture a new Report carries, in its slots, so admission checks the same files the Console later reads.
+function reportFilePictures(input: {
+  readonly picture: ReportPicture | undefined;
+  readonly parts: ReportParts | undefined;
+  readonly body: readonly ReportBlock[] | undefined;
+  readonly interview: InterviewInput | undefined;
+}): readonly Extract<ReportPicture, { readonly type: "file" }>[] {
+  const files: Extract<ReportPicture, { readonly type: "file" }>[] = [];
+  const add = (picture: ReportPicture | undefined): void => {
+    if (picture?.type === "file") files.push(picture);
+  };
+  add(input.picture);
+  add(input.parts?.picture);
+  for (const option of input.parts?.next?.options ?? []) add(option.preview);
+  for (const block of input.body ?? []) if (block.kind === "picture") add(block.picture);
+  for (const question of input.interview?.questions ?? []) for (const option of question.options ?? []) add(option.preview);
+  return files;
+}
+
+// A new Report's file pictures must resolve now, inside the Ticket's own directory: a missing or escaping path would
+// otherwise reach a person as a broken card. Stored Reports keep their text and pictures without this check.
+async function checkReportFilePictures(rt: Runtime, ticketId: string, files: readonly Extract<ReportPicture, { readonly type: "file" }>[]): Promise<void> {
+  if (files.length === 0) return;
+  const record = await findTicketRead(rt.harness, ticketId);
+  if (record === undefined) return;
+  const recordDoc = await rt.harness.snapshot(TicketRecordDoc, ticketId, CTX);
+  const ticketDir = ticketDirectoryOf(workRootOf(rt), ticketId);
+  const roots: TicketFileRoots = {
+    ticketDir,
+    ...(recordDoc?.workingDir === undefined || recordDoc.workingDir === "" ? {} : { workingDir: recordDoc.workingDir }),
+  };
+  const worktreeDir = worktreeDirectoryOf(ticketDir, inputOf(record).workspace);
+  const all = worktreeDir === undefined ? roots : { ...roots, worktreeDir };
+  for (const picture of files) {
+    const resolved = resolveTicketFile(all, picture.path);
+    if (!resolved.ok) {
+      throw new CoreError(
+        "invalid_input",
+        `report: picture path ${JSON.stringify(picture.path)}: ${resolved.message}; save the attachment in the Ticket's folder and give its relative path`,
+      );
+    }
+  }
+}
 
 /** Evidence is literal text. Only Markdown surfaces can draw a diagram fence. */
 function reportProse(text: string, parts: ReportParts | undefined, body: readonly ReportBlock[] | undefined): readonly string[] {
@@ -88,6 +134,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   const interview = input.interview === undefined ? undefined : checkInterviewInput(input.interview);
   const checked = interview === undefined ? input : { ...input, interview };
   checkQuestionContext(checked);
+  await checkReportFilePictures(rt, input.ticketId, reportFilePictures({ picture: normalized, parts, body, interview }));
   // The validated picture is JSON by construction; only its `readonly` arrays keep it out of the document's JsonObject.
   const picture = normalized === undefined ? undefined : (normalized as unknown as JsonObject);
   const ending = endingOf(input.state);

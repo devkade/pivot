@@ -1,6 +1,7 @@
 import type { ReportChartLabels, ReportPicture, StoredReportPicture } from "@pivot/extension-api";
 import { compile } from "@earendil-works/pi-schema";
 import { diagramSourceProblem } from "./diagram-source.ts";
+import { relativeTicketPathProblem } from "./ticket-files.ts";
 import { CoreError } from "./errors.ts";
 import { legacyReportColumnsSchema, legacyReportGraphSchema, legacyReportMermaidSchema, legacyReportTableSchema, reportPictureSchema } from "./report-picture-schema.ts";
 import { isRecord } from "./type-guards.ts";
@@ -44,9 +45,8 @@ function labelsOf(picture: { readonly title?: string; readonly xLabel?: string; 
 // A path a Report names: relative, and never climbing out of the Ticket's folder. The host repeats the check against the
 // real folder; this stops the case at `report` time, where the model can see the refusal.
 function checkPath(path: string): string {
-  if (path.includes("\0")) throw invalid("file path contains a NUL");
-  if (/^[\\/]/.test(path) || /^[A-Za-z]:[\\/]/.test(path)) throw invalid("file path must be relative to the Ticket's folder");
-  if (path.split(/[\\/]/).includes("..")) throw invalid("file path must stay inside the Ticket's folder");
+  const problem = relativeTicketPathProblem(path);
+  if (problem !== undefined) throw invalid(problem);
   return path;
 }
 

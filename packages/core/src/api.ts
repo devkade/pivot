@@ -582,6 +582,14 @@ export interface TicketView {
    * Report names is read relative to this directory, and never outside it.
    */
   readonly workingDir?: string;
+  /**
+   * The Ticket's own directory (`<workRoot>/<ticketId>`), the boundary for Report file pictures and Console file reads.
+   * It is the Ticket's working folder for a non-git Ticket, and the parent of its worktree for a git Ticket. Absent only
+   * when an older embedder does not provide it, when the recorded working folder stands as the boundary.
+   */
+  readonly ticketDir?: string;
+  /** The Ticket's git worktree when it has a repository, inside `ticketDir`; legacy worktree-relative paths resolve here. */
+  readonly worktreeDir?: string;
   /** The person's requested model for this Ticket; absent when it follows the configured Executor default. */
   readonly model?: { readonly provider: string; readonly model: string };
   /** The person's requested thinking level for this Ticket; absent when it follows the Executor's configured level. */
