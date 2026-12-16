@@ -69,6 +69,11 @@ test("the relay text leads with the Report's status marker and reads as before w
   // A lead that already emphasizes its own state keeps the writer's marker.
   assert.equal(reportText({ ...input, text: "{{완료}} 보고를 바로 읽을 수 있습니다." }, [], null, true, []), "{{완료}} 보고를 바로 읽을 수 있습니다.");
   assert.equal(reportText({ ...input, state: "blocked", text: "결정이 필요합니다." }, [], null, true, []), "{{attention:확인 필요|}} 결정이 필요합니다.");
+  // A leading block keeps the start of its line even when the status marker is generated above it.
+  assert.equal(reportText({ ...input, text: "```ts\nconst ok = true;\n```" }, [], null, true, []), "{{ok:완료|}}\n```ts\nconst ok = true;\n```");
+  assert.equal(reportText({ ...input, text: "- 첫 항목\n- 둘째 항목" }, [], null, true, []), "{{ok:완료|}}\n- 첫 항목\n- 둘째 항목");
+  // Only the first visible content of the lead's first line replaces the generated status.
+  assert.equal(reportText({ ...input, text: "설명 {{완료}} 보고" }, [], null, true, []), "{{ok:완료|}} 설명 {{완료}} 보고");
 });
 
 test("design requires a recommendation, trade-offs and an ordered plan", () => {

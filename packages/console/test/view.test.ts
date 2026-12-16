@@ -68,6 +68,45 @@ test("a leveled marker draws any language's word and Pivot's own report markers 
   assert.match(labelled, / · 남은 일/);
 });
 
+test("a drawn marker opens its own line as first visible content, mid-line, after another marker and inside bold", () => {
+  const catalog = { id: "sample.lines", terms: [
+    { key: "Done", role: "prose", level: "ok", aliases: ["완료"] },
+    { key: "Implemented", role: "prose", level: "work", aliases: ["구현"] },
+    { key: "Observed", role: "prose", level: "ok", aliases: ["직접 확인"] },
+  ] };
+  const text = "가운데 {{완료}} 문장\n{{구현}} {{직접 확인}} 문장\n\n**굵게 {{완료}}** 뒤";
+  const html = renderToStaticMarkup(createElement(LiveViews, { catalogs: [catalog] }, createElement(Markdown, { text })));
+  assert.match(html, /가운데<br\/><strong data-level="ok"[^>]*>.*완료.*<\/strong> 문장/);
+  assert.match(html, /<strong data-level="work"[^>]*>.*구현.*<\/strong><br\/><strong data-level="ok"[^>]*>.*직접 확인/);
+  assert.match(html, /<strong>굵게<br\/><strong data-level="ok"[^>]*>.*완료.*<\/strong><\/strong> 뒤/);
+  assert.equal(html.match(/<br\/>/g)?.length, 4, "the source line break stays and each moved marker adds one");
+});
+
+test("a marker-led list item loses its bullet, while a later marker opens a line under the item's bullet", () => {
+  const catalog = { id: "sample.list", terms: [
+    { key: "Fixed", role: "prose", level: "ok", aliases: ["고침"] },
+    { key: "Passed", role: "prose", level: "ok", aliases: ["통과"] },
+  ] };
+  const text = "- {{고침}} 목록 항목\n- 일반 {{통과}} 항목\n1. {{통과}} 번호 항목";
+  const html = renderToStaticMarkup(createElement(LiveViews, { catalogs: [catalog] }, createElement(Markdown, { text })));
+  assert.match(html, /<li class="marker-led list-none"><strong data-level="ok"[^>]*>.*고침.*<\/strong> 목록 항목<\/li>/);
+  assert.match(html, /<li>일반<br\/><strong data-level="ok"[^>]*>.*통과.*<\/strong> 항목<\/li>/);
+  assert.match(html, /<ol><li class="marker-led list-none"><strong data-level="ok"[^>]*>.*통과.*<\/strong> 번호 항목<\/li><\/ol>/);
+});
+
+test("a table keeps its structure and cells with markers open lines without touching code or link source", () => {
+  const catalog = { id: "sample.cells", terms: [
+    { key: "Done", role: "prose", level: "ok", aliases: ["완료"] },
+    { key: "Passed", role: "prose", level: "ok", aliases: ["통과"] },
+  ] };
+  const text = "| {{완료}} 머리 | 둘째 |\n| --- | --- |\n| 셀 {{통과}} 뒤 | `{{완료}}` [{{완료}}](https://example.org) |";
+  const html = renderToStaticMarkup(createElement(LiveViews, { catalogs: [catalog] }, createElement(Markdown, { text })));
+  assert.equal((html.match(/<table/g) ?? []).length, 1);
+  assert.match(html, /<th[^>]*><strong data-level="ok"[^>]*>.*완료.*<\/strong> 머리<\/th>/);
+  assert.match(html, /<td[^>]*>셀<br\/><strong data-level="ok"[^>]*>.*통과.*<\/strong> 뒤<\/td>/);
+  assert.match(html, /<td[^>]*><code>{{완료}}<\/code> <a href="https:\/\/example\.org"[^>]*>{{완료}}<\/a><\/td>/);
+});
+
 test("an unrelated board renders ordered metrics and rejects a broken tree", () => {
   const reader = reactViews([{ id: "sample.board", terms: [{ key: "board", role: "group" }, { key: "items", role: "list" }, { key: "count", role: "metric", level: "attention" }] }]);
   const tree = { version: "view/1", catalogId: "sample.board", root: "root", fallbackText: "untrusted", nodes: [
