@@ -1,4 +1,7 @@
 import type { TaskId } from "@earendil-works/pi-durable";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { ticketDirectoryOf, worktreeDirectoryOf } from "./ticket-files.ts";
 import { threadKey as makeThreadKey } from "@pivot/extension-api";
 import type { TicketView } from "./api.ts";
 import { questionViews, statusOf } from "./attention.ts";
@@ -41,6 +44,8 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
         : ((await rt.harness.snapshot(TriggerDoc, triggerKeyOf(input.resume.source, input.resume.triggerId), CTX))?.receivedAt ?? 0);
   const known = [startedAt, resumedAt, ...(attached?.threads.map((thread) => thread.at) ?? [])];
   const resumeContext = input.resume !== null && !isMainResume(input.resume) ? toldOf(input.resume, resumedAt) : undefined;
+  const ticketDir = rt.options === undefined ? undefined : ticketDirectoryOf(rt.options.builtinExecutor?.workRoot ?? join(tmpdir(), "pivot-tickets"), input.ticketId);
+  const worktreeDir = ticketDir === undefined ? undefined : worktreeDirectoryOf(ticketDir, input.workspace);
   const base = {
     ticketId: input.ticketId,
     displayId: recordDoc?.number === undefined ? "Ticket" : `T-${recordDoc.number}`,
@@ -57,6 +62,8 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
     ...(input.thinkingLevel === undefined ? {} : { thinkingLevel: input.thinkingLevel }),
     title: shortTitle(input.title, input.brief),
     startedAt,
+    ...(ticketDir === undefined ? {} : { ticketDir }),
+    ...(worktreeDir === undefined ? {} : { worktreeDir }),
     ...(recordDoc?.workingDir === undefined || recordDoc.workingDir === "" ? {} : { workingDir: recordDoc.workingDir }),
   };
 

@@ -98,6 +98,10 @@ export type { RequestLabels } from "./request-labels.ts";
 // The stored-entry read boundary: a Report's own fields, its surface or the bounded reason it was refused, and its
 // unreadable-picture kind. The page and the e2e read an entry through this rather than restating the rules.
 export { reportOf } from "./report-entry.ts";
+/** The owner-scoped Ticket file resolution shared by Report admission and the host's Console file route. */
+export { resolveTicketFile, relativeTicketPathProblem, ticketDirectoryOf, worktreeDirectoryOf } from "./ticket-files.ts";
+/** The roots and outcome of resolving a Ticket file path. */
+export type { TicketFileRoots, TicketFileResolution } from "./ticket-files.ts";
 export { watchdogReaderOf } from "./watchdogs.ts";
 export type { FailedReceipt, PendingReceipt, PivotStatus, StatusOptions, ThreadLastTrigger } from "./status.ts";
 export type { BuiltinExecutorOptions, ExecutorEntryOptions, LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./runtime.ts";

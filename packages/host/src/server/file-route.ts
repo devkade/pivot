@@ -1,9 +1,10 @@
-// Reports read relative paths from core.read's recorded Ticket working folder. Main reads absolute paths from the
-// instance's injected ticket tree. Both boundaries share realpath containment, regular-file and byte-limit checks;
-// the page receives text or base64 image/video bytes, never a browser file: URL.
+// Reports read relative paths inside the Ticket's own directory (its recorded working folder and worktree when they
+// lie inside it). Main reads absolute paths from the instance's injected ticket tree. Both boundaries share realpath
+// containment, regular-file and byte-limit checks; the page receives text or base64 image/video bytes, never a browser
+// file: URL.
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
-import type { ConsoleCore } from "@pivot/core";
+import { resolveTicketFile, type ConsoleCore, type TicketFileRoots } from "@pivot/core";
 import { RequestError } from "./request-fields.ts";
 
 const TEXT_MAX_BYTES = 512 * 1024;
@@ -98,12 +99,17 @@ function isWebm(bytes: Buffer): boolean {
 export async function readTicketFile(core: ConsoleCore, ticketId: string, path: string): Promise<TicketFile> {
   const view = await core.read({ kind: "ticket", ticketId });
   if (view === undefined) throw new RequestError("unknown_ticket", `no Ticket ${ticketId}`);
-  if (view.workingDir === undefined) throw new RequestError("unavailable", "this Ticket recorded no working folder to read files from");
-  if (isAbsolute(path) || /^[A-Za-z]:[\\/]/.test(path) || path.split(/[\\/]/).includes("..")) {
-    throw new RequestError("invalid_input", "path must stay inside the Ticket's working folder");
+  if (view.ticketDir === undefined && view.workingDir === undefined) {
+    throw new RequestError("unavailable", "this Ticket recorded no working folder to read files from");
   }
-
-  return readConfinedFile(view.workingDir, path);
+  const roots: TicketFileRoots = {
+    ...(view.ticketDir === undefined ? {} : { ticketDir: view.ticketDir }),
+    ...(view.workingDir === undefined ? {} : { workingDir: view.workingDir }),
+    ...(view.worktreeDir === undefined ? {} : { worktreeDir: view.worktreeDir }),
+  };
+  const resolved = resolveTicketFile(roots, path);
+  if (!resolved.ok) throw new RequestError(resolved.code, resolved.message);
+  return readResolvedFile(path, resolved.file);
 }
 
 // Main has no Ticket id. Only absolute paths within this instance's ticket tree are readable.
@@ -114,23 +120,7 @@ export function readMainFile(ticketRoot: string, path: string): TicketFile {
   return readConfinedFile(ticketRoot, local);
 }
 
-function readConfinedFile(folder: string, path: string): TicketFile {
-  const root = (() => {
-    try {
-      return realpathSync(folder);
-    } catch {
-      throw new RequestError("not_found", "the Ticket's working folder is gone");
-    }
-  })();
-  const target = (() => {
-    try {
-      return realpathSync(join(root, path));
-    } catch {
-      throw new RequestError("not_found", `no file ${path} in this Ticket's working folder`);
-    }
-  })();
-  if (target !== root && !target.startsWith(root + sep)) throw new RequestError("forbidden", "path may not leave the Ticket's working folder");
-
+function readResolvedFile(path: string, target: string): TicketFile {
   const stat = statSync(target);
   if (!stat.isFile()) throw new RequestError("invalid_input", `${path} is not a file`);
 
@@ -150,4 +140,24 @@ function readConfinedFile(folder: string, path: string): TicketFile {
   }
   if (stat.size > TEXT_MAX_BYTES) throw new RequestError("invalid_input", `${path} is larger than ${TEXT_MAX_BYTES} bytes`);
   return { path, kind, mime: kind === "html" ? "text/html; charset=utf-8" : "text/plain; charset=utf-8", text: readFileSync(target, "utf8") };
+}
+
+function readConfinedFile(folder: string, path: string): TicketFile {
+  const root = (() => {
+    try {
+      return realpathSync(folder);
+    } catch {
+      throw new RequestError("not_found", "the Ticket's working folder is gone");
+    }
+  })();
+  const target = (() => {
+    try {
+      return realpathSync(join(root, path));
+    } catch {
+      throw new RequestError("not_found", `no file ${path} in this Ticket's working folder`);
+    }
+  })();
+  if (target !== root && !target.startsWith(root + sep)) throw new RequestError("forbidden", "path may not leave the Ticket's working folder");
+
+  return readResolvedFile(path, target);
 }

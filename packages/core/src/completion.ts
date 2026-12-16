@@ -1,7 +1,8 @@
 // Validate versioned completion facts and render them in reading order.
 import { arr, bool, compile, lit, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
-import type { Report, ReportBlock, ReportCompletion, ReportWork } from "@pivot/extension-api";
+import { REPORT_EMPHASIS, type Report, type ReportBlock, type ReportCompletion, type ReportWork } from "@pivot/extension-api";
 import { CoreError } from "./errors.ts";
+import { factMarker, hasEmphasisMarker } from "./report-emphasis.ts";
 
 const field = (maxLength = 600) => str({ minLength: 1, maxLength });
 /** The keys of the completion contract in one line: advertised on the tool and repeated by every completion refusal. */
@@ -138,7 +139,14 @@ export function completionBlocks(c: ReportCompletion, ko: boolean): ReportBlock[
     }
     add(table);
   }
-  for (const o of c.observations) add(`**${o.claim}**\n\n${literal(`${o.source}\n${o.output}`)}`);
-  add(`**${ko ? "검증 범위" : "Limits"}** · ${c.limits}\n\n**${ko ? "다음 판단" : "Decision"}** · ${c.decision}`);
+  // Pivot emphasizes verification, limits and the decision itself; a field the writer already marked keeps its own.
+  const observation = factMarker(REPORT_EMPHASIS.observation, ko, "");
+  for (const o of c.observations) {
+    const marked = hasEmphasisMarker(o.claim) || hasEmphasisMarker(o.source) || hasEmphasisMarker(o.output);
+    add(`${marked ? "" : `${observation} `}**${o.claim}**\n\n${literal(`${o.source}\n${o.output}`)}`);
+  }
+  const limits = ko ? "검증 범위" : "Limits";
+  const decision = ko ? "다음 판단" : "Decision";
+  add(`**${hasEmphasisMarker(c.limits) ? limits : factMarker(REPORT_EMPHASIS.limits, ko, limits)}** · ${c.limits}\n\n**${hasEmphasisMarker(c.decision) ? decision : factMarker(REPORT_EMPHASIS.decision, ko, decision)}** · ${c.decision}`);
   return blocks;
 }

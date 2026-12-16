@@ -8,6 +8,7 @@ export type { BlockCloseEvent, BlockDeltaEvent, BlockEvent, BlockKind, BlockMeta
 export { ATTACH_POINTS, CONTRACT_VERSIONS } from "./attach-points.ts";
 export type { AttachPoint, ExtensionAPIs, ExtensionContracts } from "./attach-points.ts";
 export * from "./browser.ts";
+export * from "./emphasis.ts";
 export { isViewAPI, type PanelProjection, type PanelSnapshot, type ViewAPI } from "./view.ts";
 export type { TriggerAPI } from "./trigger-api.ts";
 export type { ChannelAPI, ChannelPost, ChannelSendResult, SendAttempt } from "./channel-api.ts";

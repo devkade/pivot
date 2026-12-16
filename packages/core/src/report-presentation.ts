@@ -4,6 +4,7 @@ import { completionBlocks, type ReportHistory } from "./completion.ts";
 import { renderInterviewCard } from "./interview-surface.ts";
 import { viewReader } from "./surface-schema.ts";
 import type { TicketInput } from "./ticket-types.ts";
+import { reportKorean, statusEmphasisPrefix } from "./report-emphasis.ts";
 
 function pictureText(picture: ReportPicture): string {
   switch (picture.type) {
@@ -44,7 +45,7 @@ export function remember(history: ReportHistory, input: Report, seq: number): Re
 /** Merge Core facts with the writer's fields, preserving the order of additional blocks. */
 export function present(input: Report, ticket: TicketInput, history: ReportHistory, body: readonly ReportBlock[] | undefined, structured: boolean): readonly ReportBlock[] | undefined {
   if (input.parts || input.picture || (!input.completion && !input.context && !structured)) return body;
-  const ko = ticket.reportLanguage === "ko" || (!ticket.reportLanguage && /[가-힣]/.test(input.text));
+  const ko = reportKorean(ticket.reportLanguage, input.text);
   const blocks: ReportBlock[] = [];
   const add = (text: string) => blocks.push({ kind: "markdown", text });
   const context = input.context;
@@ -99,7 +100,9 @@ export type RelayQuestion = {
  * blocked Report that repeats an open question by its text still offers the choices the Ticket has for it.
  */
 export function reportText(input: Report, blocks: readonly ReportBlock[] | undefined, proof: string | null, ko: boolean, questions: readonly RelayQuestion[], cardText?: string): string {
-  const lines = [input.text, ...(blocks ?? []).map(blockText)];
+  // The Report's state leads its text in this same system; the marker falls back to nothing when emphasis is off.
+  const lead = `${statusEmphasisPrefix(input.state, input.text, ko ? "ko" : "en")}${input.text}`;
+  const lines = [lead, ...(blocks ?? []).map(blockText)];
   if (proof && !lines.some(text => text.endsWith(` · ${proof}`))) lines.push(proof);
   if (cardText !== undefined) lines.push(cardText);
   else if (questions.length > 0) {

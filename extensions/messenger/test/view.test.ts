@@ -18,6 +18,40 @@ test("delivery preserves source outside known prose, including identical words i
   }
 });
 
+test("an alias reads as its own word in Korean prose and stays source inside code and links", async () => {
+  const korean = { id: "sample.ko", terms: [
+    { key: "Done", role: "prose", level: "ok", aliases: ["완료"] },
+    { key: "Needs_you", role: "prose", level: "attention", aliases: ["확인 필요"] },
+  ] } as const;
+  const transport = createFakeTransport();
+  const channel = createDiscordMessenger({ ...testConfig(), viewCatalogs: () => [korean] }, transport);
+  const text = "{{완료}}이 응답은 {{확인 필요}}합니다.\r\n`{{완료}}` [{{확인 필요}}](https://example.org/{{완료}}) {{없는 말}} {{Done}}";
+  await channel.send(discordThreadKey(CHANNEL_ID), text, "first");
+  assert.equal(transport.messagesIn(CHANNEL_ID)[0]?.content,
+    "[완료]이 응답은 [확인 필요]합니다.\r\n`{{완료}}` [{{확인 필요}}](https://example.org/{{완료}}) {{없는 말}} [Done]");
+  const collided = { id: "sample.clash", terms: [
+    { key: "Done", role: "prose", level: "ok", aliases: ["완료"] },
+    { key: "Keep", role: "prose", level: "ok", aliases: ["완료"] },
+  ] };
+  assert.equal(messageText("{{완료}} {{Done}}", [collided]), "{{완료}} [Done]");
+  assert.equal(messageText("{{완료}}", [{ ...korean, terms: [{ ...korean.terms[0]!, aliases: ["완료  확인"] }] }]), "{{완료}}");
+});
+
+test("a leveled marker reads in any language, and Pivot's own report markers fall back to the plain label without a catalog", async () => {
+  const levels = { id: "sample.levels", terms: [
+    { key: "Done", role: "prose", level: "ok", aliases: ["완료"] },
+    { key: "Needs_you", role: "prose", level: "attention", aliases: ["확인 필요"] },
+  ] } as const;
+  const transport = createFakeTransport();
+  const channel = createDiscordMessenger({ ...testConfig(), viewCatalogs: () => [levels] }, transport);
+  const text = "{{ok:完了}} {{attention:未検証}}\r\n{{attention:미검증|검증 범위}} **{{attention:결정 필요|다음 판단}}** · 지금 병합";
+  await channel.send(discordThreadKey(CHANNEL_ID), text, "first");
+  assert.equal(transport.messagesIn(CHANNEL_ID)[0]?.content, "[完了] [未検証]\r\n[미검증] **[결정 필요]** · 지금 병합");
+  // With the extension off, the same stored text reads the plain labels it showed before.
+  assert.equal(messageText(text, []), "{{ok:完了}} {{attention:未検証}}\r\n검증 범위 **다음 판단** · 지금 병합");
+  assert.equal(messageText("`{{attention:미검증|검증 범위}}` {{attention:미검증|검증 범위}}", [levels]), "`{{attention:미검증|검증 범위}}` [미검증]");
+});
+
 test("an unrelated board renders ordered metrics and falls back whole on a dangling reference", () => {
   const reader = textViews([{ id: "sample.board", terms: [{ key: "board", role: "group" }, { key: "items", role: "list" }, { key: "count", role: "metric", level: "attention" }] }]);
   const tree = { version: "view/1", catalogId: "sample.board", root: "root", fallbackText: "untrusted", nodes: [

@@ -415,6 +415,76 @@ test("a file picture opens an HTML report in a frame with no scripts, and refuse
   }
 });
 
+// The Ticket's own directory is the boundary for a Report's file picture: a git Ticket's attachment saved there resolves
+// with its path relative to that directory, a legacy worktree-relative path resolves inside the same worktree, and a
+// non-git Ticket resolves the same way; a direct Report reload reads the same file again.
+const ATTACHMENT_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+for (const { viewport, name } of viewports) {
+  test(`${viewport.width} wide: a Report file picture resolves for git and non-git Tickets, including on direct reload`, async () => {
+    const root = await mkdtemp(join(tmpdir(), "pivot-report-attachment-"));
+    const gitDir = join(root, "T1");
+    const gitWorktree = join(gitDir, "pivot");
+    const plainDir = join(root, "T2");
+    await mkdir(join(gitDir, "shots"), { recursive: true });
+    await mkdir(join(gitWorktree, ".scratch"), { recursive: true });
+    await mkdir(plainDir, { recursive: true });
+    const png = Buffer.from(ATTACHMENT_PNG, "base64");
+    await writeFile(join(gitDir, "shots", "shot.png"), png);
+    await writeFile(join(gitWorktree, ".scratch", "legacy.png"), png);
+    await writeFile(join(plainDir, "shot.png"), png);
+    const report = (ticketId: string, seq: number, path: string, at: number) => ({
+      ticketId, seq, state: "ready", text: `Attachment ${ticketId} ${seq}`, receivedAt: at,
+      picture: { type: "file", kind: "image", path },
+    });
+    const server = await startConsole({
+      tickets: [
+        { ticketId: "T1", title: "Git attachments", status: "working", updatedAt: AT, workingDir: gitWorktree, ticketDir: gitDir, worktreeDir: gitWorktree },
+        { ticketId: "T2", title: "Plain attachments", status: "working", updatedAt: AT + 1, workingDir: plainDir, ticketDir: plainDir },
+      ],
+      entries: {
+        main: [
+          { id: "g1", at: AT, kind: "report", text: "Report: git.", report: report("T1", 1, "shots/shot.png", AT) },
+          { id: "g2", at: AT + 1, kind: "report", text: "Report: reverse.", report: report("T1", 2, ".scratch/legacy.png", AT + 1) },
+          { id: "p1", at: AT + 2, kind: "report", text: "Report: plain.", report: report("T2", 1, "shot.png", AT + 2) },
+        ],
+        T1: [],
+        T2: [],
+      },
+    });
+    try {
+      for (const { ticketId, seq, path } of [
+        { ticketId: "T1", seq: 1, path: "shots/shot.png" },
+        { ticketId: "T1", seq: 2, path: ".scratch/legacy.png" },
+        { ticketId: "T2", seq: 1, path: "shot.png" },
+      ]) {
+        const { context, page } = await openConsole(browser, `${server.url}#/report/${ticketId}/${seq}`, viewport);
+        try {
+          const image = async (): Promise<{ readonly alt: string; readonly width: number } | null> =>
+            page.evaluate(() => {
+              const element = document.querySelector(".report-page img.file-image") as HTMLImageElement | null;
+              return element === null ? null : { alt: element.alt, width: element.naturalWidth };
+            });
+          await page.waitForSelector(".report-page img.file-image");
+          const drawn = await image();
+          assert.equal(drawn?.alt, path);
+          assert.ok((drawn?.width ?? 0) > 0, `${ticketId} report ${seq} drew its attachment`);
+          await page.reload();
+          await page.waitForSelector(".report-page img.file-image");
+          const reloaded = await image();
+          assert.equal(reloaded?.alt, path);
+          assert.ok((reloaded?.width ?? 0) > 0, `${ticketId} report ${seq} redrew its attachment after reload`);
+          await shot(page, `report-attachment-${ticketId}-${seq}-${name}`);
+        } finally {
+          await context.close();
+        }
+      }
+    } finally {
+      await server.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+}
+
 // A graph is drawn at a fixed width, and a card is often wider than it: the drawing is centred in the card rather than
 // pinned to its left, and every box's label and the arrows meeting a box sit on the middle of it. A graph pinned to the
 // left edge reads as a left-aligned drawing beside a wide empty band.

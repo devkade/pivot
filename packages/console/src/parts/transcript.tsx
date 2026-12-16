@@ -16,6 +16,8 @@ import { Markdown, MarkdownTicket } from "./markdown.tsx";
 import { ReportPicture, type ReadFile, UnreadablePicture } from "./picture.tsx";
 import { askedQuestions, InterviewCard } from "./interview.tsx";
 import { ReportSurface } from "./report-surface.tsx";
+import { EMPHASIS_TONES, useEmphasisLevel } from "./surface.tsx";
+import { statusEmphasis } from "@pivot/extension-api/emphasis";
 import type { InterviewAnswer } from "../state/actions/answer.ts";
 import type { Question } from "../state/types.ts";
 
@@ -427,7 +429,13 @@ function askedSeqs(reports: readonly Row[], stored: readonly Question[], open: r
 /** A Report's kind as a badge: the word says which kind it is, and its colour repeats that in the palette of what the kind
  * asks of the person (index.css, `.report-kind-*`). The word is what carries the kind, so the colour can be missed. */
 function KindChip({ kind }: { readonly kind: ReportKind }) {
-  return <span className={cx("report-kind flex-none rounded-sm border px-2", `report-kind-${kind}`, MONO)} data-report-kind={kind}>{reportKindWord(kind)}</span>;
+  // The Report's state is a structured fact: with a catalog open it takes the emphasis tone of its level.
+  const fact = statusEmphasis(kind);
+  const emphasized = useEmphasisLevel(fact?.level);
+  return (
+    <span className={cx("report-kind flex-none rounded-sm border px-2", `report-kind-${kind}`, emphasized && fact !== undefined ? EMPHASIS_TONES[fact.level] : "", MONO)}
+      data-report-kind={kind} data-level={emphasized && fact !== undefined ? fact.level : undefined}>{reportKindWord(kind)}</span>
+  );
 }
 
 interface GroupProps extends Pick<ReportContentProps, "readFile" | "openQuestions" | "answerInterview" | "newAnswerId">, Pick<RowListProps, "onOpenReport" | "ticketNames" | "ticketQuestions"> {

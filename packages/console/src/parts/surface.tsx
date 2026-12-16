@@ -2,7 +2,8 @@
 // data model, and drop the whole surface when anything is outside the catalog. A catalog supplies a component registry;
 // the frame never draws a component itself, so a new surface adds a registry, not a second renderer.
 import { createContext, Fragment, useContext, useMemo, type ReactNode } from "react";
-import { viewRenderer } from "@pivot/extension-api/render";
+import { plainEmphasis, viewRenderer } from "@pivot/extension-api/render";
+import type { EmphasisLevel } from "@pivot/extension-api/emphasis";
 import type { SurfaceComponent, SurfaceMessages, SurfacePath, SurfaceUnreadable, SurfaceValue } from "../state/types.ts";
 
 // The caps the core enforces on one stored surface, copied because the page bundles no core code: any surface over one
@@ -13,6 +14,8 @@ const tones = {
   ok: "bg-ok/10 text-ok", fail: "bg-error/10 text-error", attention: "bg-warn/15 text-warn",
   consequence: "bg-error text-paper", work: "bg-brand/10 text-brand", ownership: "bg-brand text-on-brand", context: "bg-soft text-ink",
 };
+/** The tone a marker of each level draws in, so a surface's own state word takes the same one. */
+export const EMPHASIS_TONES: Readonly<Record<EmphasisLevel, string>> = tones;
 
 /** Render validated semantic views as React elements in declared order. */
 export function reactViews(catalogs: unknown) {
@@ -32,15 +35,22 @@ export function reactViews(catalogs: unknown) {
 /** Suspend prose markers inside links. */
 export const ProseViews = createContext<ReturnType<typeof reactViews> | undefined>(undefined);
 
+/** True when an active catalog draws markers at `level`; a surface's own state word then takes the same emphasis. */
+export function useEmphasisLevel(level: EmphasisLevel | undefined): boolean {
+  const views = useContext(ProseViews);
+  return level !== undefined && views?.hasLevel(level) === true;
+}
+
 /** Keep a catalog snapshot for the conversation. */
 export function LiveViews({ catalogs, children }: { catalogs: unknown; children?: ReactNode }) {
   const views = useMemo(() => reactViews(catalogs), [catalogs]);
   return <ProseViews.Provider value={views}>{children}</ProseViews.Provider>;
 }
 
-/** Read only a plain Markdown text token. */
+/** Read only a plain Markdown text token. Pivot's own fallback markers read as their plain label without a catalog. */
 export function ProseText({ text }: { text: string }) {
-  return useContext(ProseViews)?.prose(text) ?? text;
+  const views = useContext(ProseViews);
+  return views === undefined ? plainEmphasis(text) : views.prose(text);
 }
 
 export interface Surface {

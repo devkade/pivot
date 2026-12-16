@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Report, ReportCompletion } from "@pivot/extension-api";
+import { plainEmphasis } from "@pivot/extension-api/render";
 import { checkCompletion, completionBlocks } from "../src/completion.ts";
+import { reportText } from "../src/report-presentation.ts";
 import { call, say, scripted, SOURCE, withPivot, withTimeout } from "./kit.ts";
 
 const completion = {
@@ -30,6 +32,43 @@ test("completion rejects links, copied fields, empty comparisons and unsupported
     assert.match(report.evidence ?? "", /messages=1/);
   }
   assert.equal(checkCompletion({ state: "ready", ticketId: "old", text: "legacy" }).text, "legacy");
+});
+
+const blockText = (blocks: readonly { readonly kind: string; readonly text?: string }[]) => blocks.map(block => (block.kind === "markdown" ? block.text ?? "" : "")).join("\n");
+
+test("Pivot emphasizes a structured Report's observations, limits and decision unless the writer marked them", () => {
+  const korean = blockText(completionBlocks(completion, true));
+  assert.match(korean, /\{\{ok:직접 확인\|\}\} \*\*전체 본문이 한 번 도착했습니다\.\*\*/);
+  assert.match(korean, /\*\*\{\{attention:미검증\|검증 범위\}\}\*\* · 실제 채널 발송은 검증하지 않았습니다\./);
+  assert.match(korean, /\*\*\{\{attention:결정 필요\|다음 판단\}\}\*\* · 추가 승인은 필요하지 않습니다\./);
+  const english = blockText(completionBlocks(completion, false));
+  assert.match(english, /\{\{ok:Observed\|\}\} \*\*전체 본문이 한 번 도착했습니다\.\*\*/);
+  assert.match(english, /\*\*\{\{attention:Unverified\|Limits\}\}\*\* · /);
+  assert.match(english, /\*\*\{\{attention:Decision\|Decision\}\}\*\* · /);
+  // A field the writer already marked keeps the writer's own marker.
+  const marked = {
+    ...completion,
+    observations: [{ ...completion.observations[0]!, claim: "전체 본문이 한 번 도착했습니다. {{직접 확인}}" }],
+    limits: "{{미검증}} 실제 채널 발송은 검증하지 않았습니다.",
+    decision: "{{결정 필요}} 추가 승인은 필요하지 않습니다.",
+  };
+  const own = blockText(completionBlocks(marked, true));
+  assert.doesNotMatch(own, /\{\{ok:직접 확인\|\}\}/);
+  assert.match(own, /\*\*검증 범위\*\* · \{\{미검증\}\} /);
+  assert.match(own, /\*\*다음 판단\*\* · \{\{결정 필요\}\} /);
+});
+
+test("the relay text leads with the Report's status marker and reads as before without a catalog", () => {
+  const input = { state: "ready", text: "이제 보고 내용을 바로 읽을 수 있습니다.", ticketId: "T1" } as const;
+  const relay = reportText(input, [], null, true, []);
+  assert.equal(relay, "{{ok:완료|}} 이제 보고 내용을 바로 읽을 수 있습니다.");
+  assert.equal(plainEmphasis(relay), "이제 보고 내용을 바로 읽을 수 있습니다.");
+  const english = reportText({ ...input, text: "The report can be read now." }, [], null, false, []);
+  assert.equal(english, "{{ok:Done|}} The report can be read now.");
+  assert.equal(plainEmphasis(english), "The report can be read now.");
+  // A lead that already emphasizes its own state keeps the writer's marker.
+  assert.equal(reportText({ ...input, text: "{{완료}} 보고를 바로 읽을 수 있습니다." }, [], null, true, []), "{{완료}} 보고를 바로 읽을 수 있습니다.");
+  assert.equal(reportText({ ...input, state: "blocked", text: "결정이 필요합니다." }, [], null, true, []), "{{attention:확인 필요|}} 결정이 필요합니다.");
 });
 
 test("design requires a recommendation, trade-offs and an ordered plan", () => {
