@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { statusEmphasisPrefix } from "@pivot/extension-api";
 import { CTX } from "../src/ctx.ts";
 import { execForQuestions, mainForAnswers, periodsSettled, QUESTION, rep, viewOf, waitStatus, withAttention } from "./attention-kit.ts";
 import { consoleTrigger, deferred, observedTelemetry, scripted, say, SOURCE, startPivot, withTimeout } from "./kit.ts";
@@ -21,7 +22,7 @@ test("interim Reports stay in Main and history without Inbox marks, even when th
       await exec.whenCalls(1);
       await pivot.core.report({ ticketId, state, text: `${state} interim update` });
       await pivot.probe.mainIdle();
-      assert.deepEqual(main.relays().map((relay) => relay.body), state === "idle" ? [] : [`${state} interim update`]);
+      assert.deepEqual(main.relays().map((relay) => relay.body), state === "idle" ? [] : [state === "blocked" ? `${statusEmphasisPrefix("blocked", "blocked interim update", "en")}blocked interim update` : `${state} interim update`]);
       const entries = await pivot.core.entries({ conversation: "main", limit: 20 });
       assert.ok(entries.items.some((entry) => entry.report?.ticketId === ticketId && entry.report.text === `${state} interim update`));
       for (const action of [{ kind: "seen" }, { kind: "handle", how: "explicit" }] as const) {
