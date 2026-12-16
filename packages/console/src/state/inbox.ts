@@ -4,6 +4,7 @@
 // plain one.
 
 import type { ReportRef } from "./store.ts";
+import { foldMainQuestions, type MainQuestion } from "./main-questions.ts";
 import type { Entry, InboxHow, InboxMark, InboxMarks, InboxReportRef, Question, Ticket, View } from "./types.ts";
 
 /** Only the states that end a period enter Report lists; interim bodies stay in Main, questions stay independent. */
@@ -34,6 +35,17 @@ export interface InboxReportRow {
   readonly read: boolean;
 }
 
+/** One of Main's open questions (#306), folded from Main's question entries as an Inbox Report arrival. */
+export interface InboxMainQuestionRow {
+  readonly id: string;
+  readonly kind: "main-question";
+  readonly question: MainQuestion;
+  /** When Main asked it: the arrival's time in 새 도착. */
+  readonly receivedAt: number;
+  /** Opened from Inbox, not bold. An open question stays until answered or withdrawn. */
+  readonly read: boolean;
+}
+
 /** One Report the person handled, as the 처리됨 view names it after its Ticket has moved on. */
 export interface InboxHandledRow {
   readonly id: string;
@@ -57,11 +69,30 @@ interface InboxSections {
   readonly decide: readonly InboxQuestionRow[];
   /** Newest Report first. */
   readonly report: readonly InboxReportRow[];
+  /** Main's own open questions as Question Report arrivals (새 도착), newest first. */
+  readonly main: readonly InboxMainQuestionRow[];
   /** Open questions put away for later; still unanswered. Longest wait first. */
   readonly aside: readonly InboxQuestionRow[];
   /** Newest handled first. */
   readonly handled: readonly InboxHandledRow[];
 }
+
+/** Main's open question records as Inbox Report arrivals, newest first: answered or withdrawn questions leave the list. */
+export function inboxMainQuestions(entries: readonly Entry[], seen: ReadonlySet<string>): readonly InboxMainQuestionRow[] {
+  return foldMainQuestions(entries).questions
+    .filter((item) => item.question.state === "open")
+    .map((item): InboxMainQuestionRow => ({
+      id: `question:main:${item.id}`,
+      kind: "main-question",
+      question: item.question,
+      receivedAt: item.question.askedAt,
+      read: seen.has(item.id),
+    }))
+    .sort(newestMainQuestion);
+}
+
+const newestMainQuestion = (a: InboxMainQuestionRow, b: InboxMainQuestionRow): number =>
+  b.receivedAt - a.receivedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 const REPORT_TITLE_MAX = 100;
 
@@ -151,7 +182,7 @@ function reportRow(ticket: Ticket, mark: InboxMark | undefined): InboxReportRow 
  * Report; a set-aside question leaves its section but stays under 나중에. The handled list keeps a Report after its
  * Ticket moves on, and marks it superseded when a newer Report has arrived.
  */
-export function inboxSections(tickets: readonly Ticket[], marks: InboxMarks): InboxSections {
+export function inboxSections(tickets: readonly Ticket[], marks: InboxMarks, mainQuestions: readonly InboxMainQuestionRow[] = []): InboxSections {
   const stop: InboxQuestionRow[] = [];
   const decide: InboxQuestionRow[] = [];
   const report: InboxReportRow[] = [];
@@ -201,6 +232,7 @@ export function inboxSections(tickets: readonly Ticket[], marks: InboxMarks): In
     stop: stop.sort(oldest),
     decide: decide.sort(oldest),
     report: report.sort(newest),
+    main: mainQuestions.filter((row) => row.question.state === "open").sort(newestMainQuestion),
     aside: aside.sort(oldest),
     handled: handled.sort((a, b) => b.handledAt - a.handledAt || b.receivedAt - a.receivedAt || (a.ticketId < b.ticketId ? -1 : a.ticketId > b.ticketId ? 1 : 0)),
   };
@@ -219,13 +251,14 @@ export interface InboxTicketGroup {
 }
 
 /** Preserve section priority and ordering, while grouping all items by their canonical Ticket key. */
-export function inboxGroups(tickets: readonly Ticket[], marks: InboxMarks): {
+export function inboxGroups(tickets: readonly Ticket[], marks: InboxMarks, mainQuestions: readonly InboxMainQuestionRow[] = []): {
   readonly attention: readonly InboxTicketGroup[];
   readonly report: readonly InboxTicketGroup[];
   readonly aside: readonly InboxTicketGroup[];
   readonly handled: readonly InboxTicketGroup[];
+  readonly main: readonly InboxMainQuestionRow[];
 } {
-  const sections = inboxSections(tickets, marks);
+  const sections = inboxSections(tickets, marks, mainQuestions);
   const group = (ticket: Ticket, questions: readonly InboxQuestionRow[], report?: InboxReportRow): InboxTicketGroup => ({
     ticketId: ticket.ticketId,
     title: ticket.title || "Ticket work report",
@@ -257,6 +290,7 @@ export function inboxGroups(tickets: readonly Ticket[], marks: InboxMarks): {
       displayId: tickets.find((ticket) => ticket.ticketId === row.ticketId)?.displayId,
       questions: [], handled: row, attention: 0, unread: 0,
     })),
+    main: sections.main,
   };
 }
 

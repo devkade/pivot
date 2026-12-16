@@ -7,7 +7,7 @@ import { useStore, useTick } from "../lib/hooks.ts";
 import { CHEVRON_CLASS } from "../lib/classes.ts";
 import { cx } from "../lib/cx.ts";
 import { entriesOfView, ticketOf } from "../state/actions/index.ts";
-import { inboxGroups, questionView, type InboxHandledRow, type InboxQuestionRow, type InboxReportRow, type InboxTicketGroup } from "../state/inbox.ts";
+import { inboxGroups, inboxMainQuestions, questionView, type InboxHandledRow, type InboxMainQuestionRow, type InboxQuestionRow, type InboxReportRow, type InboxTicketGroup } from "../state/inbox.ts";
 import { MAIN, sameView } from "../state/store.ts";
 import { reportKind, reportKindLabel } from "../state/model.ts";
 import { clock } from "../state/time.ts";
@@ -63,8 +63,8 @@ export function InboxList() {
   const { state, actions } = useStore("tickets", "inbox-marks", "sidebar", "view", ["conversation", "main"]);
   useTick(AGE_REDRAW_MS);
   const now = Date.now();
-  const groups = inboxGroups(state.tickets, state.inbox);
   const mainEntries = entriesOfView(state, MAIN);
+  const groups = inboxGroups(state.tickets, state.inbox, inboxMainQuestions(mainEntries, state.inboxMainSeen));
   const nameOf = (ticketId: string) => {
     const ticket = ticketOf(state, { kind: "ticket", id: ticketId });
     return ticket ? `${ticket.displayId ?? "Ticket"} · ${ticket.title || "Ticket work report"}` : "Ticket work report";
@@ -118,6 +118,35 @@ export function InboxList() {
             <span className={META}>
               {clock(row.receivedAt, now)}
               {row.read ? " \u00b7 읽음" : ""}
+            </span>
+          </span>
+        </button>
+      </div>
+    );
+  };
+
+  const mainReport = (row: InboxMainQuestionRow) => {
+    const text = row.question.text || "질문";
+    return (
+      <div
+        key={row.id}
+        className={cx(ROW, "inbox-report inbox-main-question", !row.read && "unread")}
+        data-inbox-report="main"
+        data-inbox-main-question={row.question.id}
+        data-unread={row.read ? undefined : "1"}
+      >
+        <button
+          type="button"
+          className={OPEN}
+          aria-label={`${row.read ? "읽은 " : "읽지 않은 "}질문, Main, ${text}`}
+          onClick={() => actions.openMainQuestion(row.question.id)}
+        >
+          <Dot tone={row.question.blocking ? "bg-error" : "bg-warn"} />
+          <span className="inbox-line flex min-w-0 flex-1 flex-col">
+            <span className={cx(TITLE, row.read ? "text-mute" : "font-medium text-ink")} data-report-kind="question">{text}</span>
+            <span className={META}>
+              <span className="inbox-kind">질문</span>
+              {` \u00b7 ${clock(row.receivedAt, now)}${row.read ? " \u00b7 읽음" : ""}`}
             </span>
           </span>
         </button>
@@ -183,13 +212,18 @@ export function InboxList() {
     );
   };
 
+  const reportItems = [
+    ...groups.main.map((row) => ({ key: row.id, at: row.receivedAt, node: mainReport(row) })),
+    ...groups.report.map((group) => ({ key: group.ticketId, at: group.report?.receivedAt ?? 0, node: ticketGroup(group, false, false) })),
+  ].sort((a, b) => b.at - a.at || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  const reportUnread = groups.report.reduce((total, group) => total + group.unread, 0) + groups.main.filter((row) => !row.read).length;
   return (
     <div className="inbox-rows flex flex-col">
       {state.inboxRead.failed && <p className="inbox-stale m-0 flex-none px-2 py-1 text-xs text-warn">처리 상태를 읽지 못했습니다. 마지막으로 읽은 상태입니다.</p>}
       <Band label="정할 것" count={groups.attention.length} />
       {groups.attention.map((group) => ticketGroup(group))}
-      <Band label="새 도착" count={groups.report.length} unread={groups.report.reduce((total, group) => total + group.unread, 0)} />
-      {groups.report.map((group) => ticketGroup(group, false, false))}
+      <Band label="새 도착" count={groups.report.length + groups.main.length} unread={reportUnread} />
+      {reportItems.map((item) => item.node)}
       {groups.aside.length > 0 && (
         <details className="inbox-aside group/aside flex-none">
           <summary className={cx(BAND, "cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden")}>

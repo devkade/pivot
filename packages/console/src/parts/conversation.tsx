@@ -195,6 +195,18 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
     actions.reportShown(focus.ticketId);
   }
 
+  /** Scrolls one Main Question Report card into view once the Inbox asked for it, then clears the focus. */
+  function focusMainQuestion(rows: HTMLElement) {
+    const id = state.mainQuestionFocus;
+    if (id === undefined || view.kind !== "main") return;
+    const card = rows.querySelector<HTMLElement>(`[data-main-question="${CSS.escape(id)}"]`);
+    if (card === null || rows.clientHeight === 0) return;
+    card.scrollIntoView({ block: "center" });
+    card.setAttribute("data-report-focus", "1");
+    setTimeout(() => card.removeAttribute("data-report-focus"), 2_000);
+    actions.mainQuestionShown(id);
+  }
+
   /** Reads Main's history back page by page until the focused Report is in it; the draw that follows shows its card. */
   async function readBackToReport(focus: ReportRef): Promise<void> {
     if (reportPaging.current === focus) return;
@@ -268,6 +280,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
         // A column with nothing to scroll cannot take a place, but a Report the person asked to see still comes into
         // view: a transcript shorter than its column never gets that room, so waiting for it dropped the focus for good.
         focusReport(rows);
+        focusMainQuestion(rows);
         waited += 1;
         frame = requestAnimationFrame(place);
         return;
@@ -285,6 +298,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
         else if (atBottomRef.current) scroller.scrollTop = scroller.scrollHeight;
       }
       focusReport(rows);
+      focusMainQuestion(rows);
       updateBottom(scroller);
     };
     place();

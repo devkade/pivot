@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inboxGroups, inboxRows, inboxSections, isResult, reportEntryOf, reportTitle, sameReport, sameReportEntry } from "../src/state/inbox.ts";
+import { inboxGroups, inboxMainQuestions, inboxRows, inboxSections, isResult, reportEntryOf, reportTitle, sameReport, sameReportEntry } from "../src/state/inbox.ts";
 import type { Entry, InboxMark, InboxMarks, Ticket } from "../src/state/types.ts";
 
 const AT = 1_790_000_000_000;
@@ -195,6 +195,25 @@ test("a report title is the first line of prose, one row long", () => {
   assert.equal(reportTitle(""), "보고서");
   assert.equal(reportTitle("가".repeat(200)).length, 100, "cut to one row, ellipsis included");
   assert.ok(reportTitle("가".repeat(200)).endsWith("\u2026"));
+});
+
+test("Main's open questions enter 새 도착 as Question Report arrivals, newest first; closed ones leave and seen ones are read", () => {
+  const asked = (id: string, at: number, text: string): Entry => ({ id: `q-${id}`, at, kind: "question", text, question: { event: "asked", id, text, kind: "text", blocking: true, askedAt: at } });
+  const closed = (id: string, at: number): Entry => ({ id: `c-${id}`, at, kind: "question", text: "", question: { event: "closed", id, at, by: "answer" } });
+  const entries = [asked("m1", AT, "first?"), asked("m2", AT + 1_000, "second?"), closed("m1", AT + 2_000), asked("m3", AT + 3_000, "third?")];
+  const rows = inboxMainQuestions(entries, new Set(["m3"]));
+  assert.deepEqual(rows.map((row) => [row.id, row.question.id, row.receivedAt, row.read]), [
+    ["question:main:m3", "m3", AT + 3_000, true],
+    ["question:main:m2", "m2", AT + 1_000, false],
+  ], "newest first; the answered question left; the opened id reads");
+  assert.equal(rows[0]?.kind, "main-question");
+  assert.equal(rows[0]?.question.blocking, true, "the question record keeps what the card draws");
+  assert.deepEqual(inboxSections([], marks({}), rows).main.map((row) => row.question.id), ["m3", "m2"]);
+  assert.deepEqual(inboxGroups([], marks({}), rows).main.map((row) => row.question.id), ["m3", "m2"]);
+  assert.deepEqual(inboxSections([], marks({})).main, [], "no Main entries, no Main arrivals");
+  // A closed question stays out even if a caller hands in a stale row.
+  const stale = { ...rows[0]!, question: { ...rows[0]!.question, state: "answered" as const } };
+  assert.deepEqual(inboxSections([], marks({}), [stale]).main, []);
 });
 
 test("report identity: only the place in the Ticket's count names the card", () => {

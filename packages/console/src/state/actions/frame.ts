@@ -190,8 +190,12 @@ export function open(ctx: Context, view: View, area?: AreaId): void {
   const key = viewKey(view);
   const shown = layoutView(state.layout);
   const alreadyShown = area === undefined && shown !== undefined && viewKey(shown) === key && state.layout.areas[state.layout.focusedArea].activeKey === key;
-  // A focus names one Ticket's one Report in Main; opening anything else ends it, so a later visit cannot be scrolled.
-  if (state.reportFocus !== undefined && view.kind !== "main") state.reportFocus = undefined;
+  // A focus names one Ticket's one Report or one Main question in Main; opening anything else ends it, so a later
+  // visit cannot be scrolled. It does not keep a stale scroll after a view change.
+  if (view.kind !== "main") {
+    state.reportFocus = undefined;
+    state.mainQuestionFocus = undefined;
+  }
   // The Report a person could have answered in Main belongs to that visit; another view ends the offer.
   if (view.kind !== "main") state.replyTarget = undefined;
   // Opening anything on the phone closes the drawer over it, so what was opened is what shows.
