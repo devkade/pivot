@@ -1,14 +1,15 @@
 // The desktop frame (v29p, the Obsidian-style frame): three columns that each start with their own 36 px first row, and
-// nothing spanning the window above or below them: every column runs the window's full height, and the left sidebar
-// takes the bottom edge. The left sidebar holds the Inbox and the Ticket list, the centre and the right column are two
-// equal tab areas (each its own tab bar, location bar and body), and either sidebar folds; a folded one leaves its
-// toggle at that end of the centre's tab bar. The right area folds away when it holds no tabs. The sidebar's foot is the
-// frame's one place for the connection, the Health board, the tailnet address, the theme and settings.
+// nothing spanning the window above them. The left sidebar holds the Inbox and the Ticket list, the centre and the right
+// column are two equal tab areas (each its own tab bar, location bar and body), and either sidebar folds; a folded one
+// leaves its toggle at that end of the centre's tab bar. The right area folds away when it holds no tabs. Below all of
+// them runs the frame's status bar, the owner's footer kept from before v29p: the one connection, Health board and tailnet
+// address, as wide as the window.
 
 import { type CSSProperties, type FocusEvent, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { useMedia, useStore, useStoreEvent } from "../lib/hooks.ts";
 import { ViewBody } from "../parts/center.tsx";
+import { Connection, Health, Tailnet } from "../parts/header.tsx";
 import { Icon } from "../parts/icons.tsx";
 import { LeftSide, RAIL_BUTTON } from "../parts/left-side.tsx";
 import { LocationBar } from "../parts/location-bar.tsx";
@@ -203,9 +204,9 @@ export function Desktop() {
 
   return (
     <div ref={frame} className="frame desk relative flex h-full min-w-0 flex-col overflow-hidden bg-chrome" data-narrow={narrow} style={columns}>
-      {/* The three columns side by side, each the window's full height: nothing runs under them now, so the sidebar
-          takes the bottom edge and holds the status row in its foot. A narrow window's sidebar lies over the centre
-          inside this row. */}
+      {/* The three columns side by side, above the frame's status bar: the bar runs the window's bottom under all of
+          them, as it did before v29p (the owner's footer). A narrow window's sidebar lies over the centre inside this
+          row, so it never reaches the bar. */}
       <div className="desk-row relative flex min-h-0 min-w-0 flex-1">
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: The rows are native buttons; their keyboard activation emits this same click, which only closes the narrow overlay. */}
         <aside
@@ -224,7 +225,7 @@ export function Desktop() {
             });
           }}
         >
-          <LeftSide onFold={() => setSidebarShown(false)} />
+          <LeftSide onFold={() => setSidebarShown(false)} statusInFoot={false} />
         </aside>
         <main aria-label="본문" tabIndex={-1} className="body center flex min-h-0 min-w-0 flex-1 flex-col bg-paper" onFocusCapture={(event) => focusedInto(event, enterCenter)} onMouseDownCapture={enterCenter}>
           <TabBar area="center" chip start={sideShown && !narrow ? undefined : <SideToggle side="left" onClick={() => setSidebarShown(true)} />} end={rightShown ? undefined : <SideToggle side="right" onClick={() => actions.setRightCollapsed(false)} />} />
@@ -267,6 +268,15 @@ export function Desktop() {
           />
         )}
       </div>
+      {/* The owner's footer (2026-12-08, kept from before v29p): one 28 px status bar along the frame's bottom, holding the
+          frame's one connection, Health board and tailnet address. The left sidebar's foot above it keeps the brand, the
+          instance, the usage button, the theme and settings, so nothing appears twice. */}
+      {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: Preserve the legacy status bar's region label. */}
+      <footer className="statusbar flex h-7 min-w-0 flex-none items-center gap-4 overflow-hidden border-t border-hair bg-chrome px-3 font-mono text-xs leading-auto whitespace-nowrap text-mute" aria-label="상태 표시줄">
+        <Connection />
+        <Health />
+        <Tailnet />
+      </footer>
     </div>
   );
 }

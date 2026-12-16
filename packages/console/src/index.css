@@ -124,14 +124,6 @@
 [data-shell="phone"] .bubble { padding: 4px 8px; }
 [data-shell="phone"] .tab-label { padding-left: 4px; }
 
-/* The desktop sidebar is narrower than the phone's drawer, so the frame's status in its foot wraps rather than squeezing
-   the connection away: the connection keeps its width, and the Health board summary and the address take the line they
-   need. The phone's drawer keeps its single status line. */
-[data-shell="desktop"] .side-foot .side-status { flex-wrap: wrap; row-gap: 2px; }
-[data-shell="desktop"] .side-foot .side-status .conn { flex: none; }
-[data-shell="desktop"] .side-foot .side-status .tailnet { display: flex; min-width: 0; align-items: center; }
-[data-shell="desktop"] .side-foot .side-status .tailnet > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
 @theme inline {
   --color-paper: var(--paper);
   --color-chrome: var(--chrome);
