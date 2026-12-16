@@ -132,11 +132,14 @@ test("the parsers read completionBlocks' literal preview and observation structu
   assert.equal(hasMarkdownTable("```md\n| a | b |\n| --- | --- |\n| 1 | 2 |\n```"), false, "a table inside a code fence is not a rendered table");
 });
 
-test("observation evidence already folded in the body is removed from the global evidence without rewriting the rest", () => {
+test("exact duplicate observation evidence is removed only as a standalone unit, never from annotated evidence", () => {
   const raw = "node --test test/report-visual.test.ts\n12 pass 0 fail";
-  const evidence = `${raw}\n\npnpm run check:static\n1 exit 0`;
-  assert.equal(dedupeObservationEvidence(evidence, [raw]), "pnpm run check:static\n1 exit 0");
+  assert.equal(dedupeObservationEvidence(`${raw}\n\npnpm run check:static\n1 exit 0`, [raw]), "pnpm run check:static\n1 exit 0");
+  assert.equal(dedupeObservationEvidence(`prefix\n\n${raw}\n\nsuffix`, [raw]), "prefix\n\nsuffix");
+  assert.equal(dedupeObservationEvidence(`prefix\n\n${raw}`, [raw]), "prefix");
   assert.equal(dedupeObservationEvidence(raw, [raw]), null, "only duplicated observation evidence leaves no empty fold");
+  assert.equal(dedupeObservationEvidence(`annotated: ${raw}`, [raw]), `annotated: ${raw}`, "a quoted substring is not a standalone unit");
+  assert.equal(dedupeObservationEvidence(`note\n${raw}\n\nother`, [raw]), `note\n${raw}\n\nother`, "a unit that starts with prose keeps its lines");
   assert.equal(dedupeObservationEvidence("supplemental\n\nline two", [raw]), "supplemental\n\nline two", "unrelated evidence stays byte for byte");
   assert.equal(dedupeObservationEvidence(null, [raw]), null);
 });

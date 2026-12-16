@@ -23,12 +23,12 @@ function render(body: Parameters<typeof checkReportBody>[0], evidence: string | 
 
 test("completion preview, observation, commands and long changes render compactly with folded verbatim detail", () => {
   const root = render([
-    { kind: "picture", picture: chart },
+    { kind: "picture", picture: chart, authored: true },
     { kind: "markdown", text: preview },
     { kind: "markdown", text: observation },
-    { kind: "markdown", text: "What the measurement means." },
-    { kind: "commands", items: [{ command: "pnpm bench", output: ["measured-output-unique", "60 fps"] }] },
-    { kind: "changed", lines: longLines, files: ["src/loop.ts", "src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts"] },
+    { kind: "markdown", text: "What the measurement means.", authored: true },
+    { kind: "commands", items: [{ command: "pnpm bench", output: ["measured-output-unique", "60 fps"] }], authored: true },
+    { kind: "changed", lines: longLines, files: ["src/loop.ts", "src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts"], authored: true },
   ], "bench-tool\nmeasured-output-unique\n\nsupplemental evidence line");
 
   const text = root.textContent;
@@ -63,7 +63,7 @@ test("completion preview, observation, commands and long changes render compactl
 
 test("short changes stay visible and an observation-only report has no empty evidence fold", () => {
   const root = render([
-    { kind: "changed", lines: ["+ one line"], files: ["src/one.ts"] },
+    { kind: "changed", lines: ["+ one line"], files: ["src/one.ts"], authored: true },
     { kind: "markdown", text: observation },
   ], "bench-tool\nmeasured-output-unique");
   assert.equal(walk(root).some((node) => node.tagName === "details" && node.getAttribute("data-report-fold") === "changed"), false, "a short change is not folded");
@@ -75,8 +75,8 @@ test("short changes stay visible and an observation-only report has no empty evi
 test("explicit unavailable evidence shows an honest note and no picture", () => {
   const reason = "브라우저를 실행할 수 없는 환경이라 캡처가 없습니다.";
   const root = render([
-    { kind: "markdown", text: reason, visualEvidence: "unavailable", lead: true },
-    { kind: "markdown", text: "설정 한 줄만 바뀌었습니다." },
+    { kind: "markdown", text: reason, visualEvidence: "unavailable", lead: true, authored: true },
+    { kind: "markdown", text: "설정 한 줄만 바뀌었습니다.", authored: true },
   ]);
   const note = tagged(root, "report-unavailable")[0];
   assert.ok(note !== undefined, "the unavailable note is drawn");
@@ -87,11 +87,21 @@ test("explicit unavailable evidence shows an honest note and no picture", () => 
 });
 
 test("an observation keeps its claim visible even when raw detail is collapsed, and summaries are named controls", () => {
-  const root = render([{ kind: "markdown", text: observation }], null);
+  const root = render([{ kind: "markdown", text: "Authored detail.", authored: true }, { kind: "markdown", text: observation }], null);
   const observationNode = tagged(root, "report-observation")[0];
   assert.ok(observationNode !== undefined);
   const summary = walk(observationNode).find((node) => node.tagName === "summary");
   assert.ok(summary?.textContent.includes("관찰 원문 보기"));
   const claim = walk(observationNode).find((node) => node.tagName === "strong");
   assert.equal(claim?.textContent, "측정값이 두 배가 되었습니다.");
+});
+
+test("a plain Report with observation-shaped Markdown keeps its evidence verbatim and draws no observation fold", () => {
+  const plainText = "**Bench output**\n\n```text\npnpm bench\n30 -> 60 fps\n```";
+  const evidence = "Context line\n\npnpm bench\n30 -> 60 fps\n\nTrailing note";
+  const root = render([{ kind: "markdown", text: plainText }], evidence, "Plain report.");
+  assert.equal(tagged(root, "report-observation").length, 0, "no generated observation is inferred from a plain Report");
+  const evidenceFold = tagged(root, "report-evidence")[0];
+  assert.ok(evidenceFold !== undefined);
+  assert.match(evidenceFold.textContent, /Context line\n\npnpm bench\n30 -> 60 fps\n\nTrailing note/, "the evidence keeps the quoted lines verbatim");
 });

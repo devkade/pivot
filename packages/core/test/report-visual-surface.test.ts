@@ -24,17 +24,18 @@ const contentOf = (surface: ReturnType<typeof lowerReportSurface>) => {
 
 test("completion preview and observation blocks lower to comparison and folded observation components", () => {
   const body = checkReportBody([
-    { kind: "picture", picture: chart },
+    { kind: "picture", picture: chart, authored: true },
+    // Preview, observations and limits/decisions are Core-generated (unmarked); authored blocks carry the boundary marker.
     { kind: "markdown", text: preview },
     { kind: "markdown", text: observation },
     { kind: "markdown", text: "**한계** · 합성 예시입니다." },
-    { kind: "commands", items: [{ command: "pnpm bench", output: ["60 fps"] }] },
-    { kind: "changed", lines: ["+ tuned the loop"], files: ["src/loop.ts"] },
+    { kind: "commands", items: [{ command: "pnpm bench", output: ["60 fps"] }], authored: true },
+    { kind: "changed", lines: ["+ tuned the loop"], files: ["src/loop.ts"], authored: true },
   ]);
   // The evidence holds the observation raw plus one unrelated line; only the duplicate observation is folded away.
   const surface = lowerReportSurface({ ticketId: "T1", seq: 7, text: "처리량이 두 배가 되었습니다.", evidence: "pnpm bench\n30 -> 60 fps\n\nfull log line", body, parts: undefined, picture: undefined });
-  assert.deepEqual(componentsOf(surface).map((component) => component.component), ["Report", "Lead", "Picture", "BeforeAfter", "Observation", "Prose", "Commands", "Changed", "Evidence"]);
-  assert.deepEqual(componentsOf(surface)[0]?.children, ["lead", "block-0", "block-1", "block-2", "block-3", "block-4", "block-5", "evidence"]);
+  assert.deepEqual(componentsOf(surface).map((component) => component.component), ["Report", "Lead", "Picture", "BeforeAfter", "Observation", "Commands", "Changed", "Prose", "Evidence"]);
+  assert.deepEqual(componentsOf(surface)[0]?.children, ["lead", "block-0", "block-1", "block-2", "block-4", "block-5", "block-3", "evidence"]);
   const content = contentOf(surface);
   assert.equal(content.evidence, "full log line", "the observation's duplicate evidence is gone, the unrelated evidence stays verbatim");
   const blocks = content.blocks as readonly Record<string, unknown>[];
@@ -46,9 +47,12 @@ test("completion preview and observation blocks lower to comparison and folded o
 });
 
 test("when every piece of evidence is an observation, the duplicate evidence fold is omitted entirely", () => {
-  const body = checkReportBody([{ kind: "markdown", text: observation }]);
+  const body = checkReportBody([
+    { kind: "markdown", text: "Authored detail.", authored: true },
+    { kind: "markdown", text: observation },
+  ]);
   const surface = lowerReportSurface({ ticketId: "T1", seq: 2, text: "done", evidence: "pnpm bench\n30 -> 60 fps", body, parts: undefined, picture: undefined });
-  assert.deepEqual(componentsOf(surface).map((component) => component.component), ["Report", "Lead", "Observation"]);
+  assert.deepEqual(componentsOf(surface).map((component) => component.component), ["Report", "Lead", "Prose", "Observation"]);
   assert.equal("evidence" in contentOf(surface), false, "no empty Evidence part");
 });
 
@@ -124,10 +128,22 @@ test("a historical plain body keeps its exact order, data and components", () =>
 
 test("an emphasized observation from the merged emphasis system still lowers as one observation", () => {
   const marked = "{{ok:Observed|}} **전체 본문이 한 번 도착했습니다.**\n\n```text\nmessenger.sent\nmessages=1, body=true\n```";
-  const body = checkReportBody([{ kind: "markdown", text: marked }]);
+  const body = checkReportBody([
+    { kind: "markdown", text: "Authored detail.", authored: true },
+    { kind: "markdown", text: marked },
+  ]);
   const surface = lowerReportSurface({ ticketId: "T1", seq: 1, text: "done", evidence: "messenger.sent\nmessages=1, body=true", body, parts: undefined, picture: undefined });
-  assert.deepEqual(componentsOf(surface).map((component) => component.component), ["Report", "Lead", "Observation"]);
+  assert.deepEqual(componentsOf(surface).map((component) => component.component), ["Report", "Lead", "Prose", "Observation"]);
   const blocks = contentOf(surface).blocks as readonly Record<string, unknown>[];
-  assert.deepEqual(blocks[0]?.observation, { claim: "전체 본문이 한 번 도착했습니다.", raw: "messenger.sent\nmessages=1, body=true" });
-  assert.equal(blocks[0]?.text, marked);
+  assert.deepEqual(blocks[1]?.observation, { claim: "전체 본문이 한 번 도착했습니다.", raw: "messenger.sent\nmessages=1, body=true" });
+  assert.equal(blocks[1]?.text, marked);
+});
+
+test("a plain Report's observation-shaped Markdown and evidence quoting it stay verbatim", () => {
+  const plainText = "**Bench output**\n\n```text\npnpm bench\n30 -> 60 fps\n```";
+  const evidence = "Context line\n\npnpm bench\n30 -> 60 fps\n\nTrailing note";
+  const body = checkReportBody([{ kind: "markdown", text: plainText }]);
+  const surface = lowerReportSurface({ ticketId: "T1", seq: 6, text: "plain report", evidence, body, parts: undefined, picture: undefined });
+  assert.deepEqual(componentsOf(surface).map((component) => component.component), ["Report", "Lead", "Prose", "Evidence"]);
+  assert.deepEqual(contentOf(surface), { lead: "plain report", blocks: [{ kind: "markdown", text: plainText }], evidence });
 });
