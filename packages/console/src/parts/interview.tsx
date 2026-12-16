@@ -78,13 +78,14 @@ function Question({ surface, component, context }: ComponentProps<InterviewConte
             if (!isRecord(option)) return null;
             const key = asText(option.key);
             const label = asText(option.label);
+            const shownNumber = key === "" ? undefined : typeof option.number === "number" && Number.isSafeInteger(option.number) && option.number > 0 ? option.number : index + 1;
             const checked = context.draft[id]?.choice?.key === key;
             const control = `${prefix}-${index}`;
             return (
               <div key={key} className={cx("interview-option flex items-start gap-2 rounded-sm border px-2 py-1 text-sm phone:min-h-(--target)", checked ? "border-brand bg-page" : "border-hair bg-paper")} data-interview-option={key} data-selected={checked ? "1" : undefined}>
                 <input id={control} type="radio" value={key} className="m-0 mt-1 accent-[var(--brand)]" name={prefix} checked={checked} disabled={context.phase === "sending"} onChange={() => context.onChoose(id, { key, label })} />
                 <div className="min-w-0 flex-1">
-                  <label htmlFor={control} className="flex flex-wrap gap-x-2"><strong>{label}</strong><span className="text-mute">{asText(option.result)}</span>{option.recommended === true ? <span className="text-brand">추천</span> : null}</label>
+                  <label htmlFor={control} className="flex flex-wrap gap-x-2"><strong>{shownNumber === undefined ? label : `${shownNumber}. ${label}`}</strong><span className="text-mute">{asText(option.result)}</span>{option.recommended === true ? <span className="text-brand">추천</span> : null}</label>
                   {option.pros && option.cons ? <dl className="m-0 mt-1 grid grid-cols-[auto_1fr] gap-x-2 text-sm">
                     <dt className="text-brand">장점</dt><dd className="m-0">{asText(option.pros)}</dd>
                     <dt className="text-mute">단점</dt><dd className="m-0">{asText(option.cons)}</dd>

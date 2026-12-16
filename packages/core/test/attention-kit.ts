@@ -3,7 +3,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import type { ExecutorConversation, ExecutorExtension } from "@pivot/extension-api";
+import { statusEmphasisPrefix, type ExecutorConversation, type ExecutorExtension } from "@pivot/extension-api";
 import { createFakeMessenger, type FakeMessenger } from "@pivot/extension-api/testing";
 import type { FailpointName, TicketStatus } from "../src/index.ts";
 import { ACK, FOLLOW_MARKER, newTicket, periodsSettled, post, userTexts } from "./follow-kit.ts";
@@ -205,6 +205,10 @@ export function mainForAnswers(): MainQ {
 
 // The numbered line a core-rendered question card carries: how a test counts "the person was asked once".
 export const askLine = (_id: string, text: string): string => `1. ${text}`;
+
+/** The exact raw channel text of a core-rendered question card (the test channel does not render emphasis markers). */
+export const askCard = (state: "progress" | "blocked", body: string, text: string): string =>
+  `${statusEmphasisPrefix(state, body, "en")}${body}\n\n${askLine("q1", text)}\nReply with a number, no selection or a comment.`;
 
 // ---------------------------------------------------------------- reading the world
 

@@ -9,6 +9,7 @@ import {
   ANSWER_TEXT,
   ASK_BODY,
   askingVariant,
+  askCard,
   askLine,
   attentionCounters,
   BLOCK_BODY,
@@ -81,7 +82,7 @@ function expectedPosts(recovered: AttentionRecovered, variant: AttentionVariant)
   const body = asking ? ASK_BODY : BLOCK_BODY;
   const text = asking ? QUESTION : BLOCKING_QUESTION;
   void recovered;
-  return [`${body}\n\n${askLine("q1", text)}\nReply with a number, no selection or a comment.`, ACK, resultFor("work")];
+  return [askCard(asking ? "progress" : "blocked", body, text), ACK, resultFor("work")];
 }
 
 // A reopenable over a raw pivot/messenger pair for stories (QR10) that never built an `AttentionRecovered`-shaped

@@ -127,18 +127,19 @@ export function lowerInterviewSurface(input: {
   const state: Record<string, SurfaceValue> = {};
   const components: SurfaceComponent[] = [];
   const children: string[] = [];
+  let number = 0;
 
   for (const [index, question] of input.interview.questions.entries()) {
     const open = input.questions[index];
     if (open === undefined) throw invalid("does not match its open questions");
     const { id, blocking } = open;
     const kind = kindOf(question);
-    content.set(id, {
-      text: question.text,
-      ...(question.options === undefined
-        ? {}
-        : {
-            options: question.options.map((option) => ({
+    const numberedOptions =
+      kind === "choice" && question.options !== undefined
+        ? question.options.map((option) => {
+            number += 1;
+            return {
+              number,
               key: option.key,
               label: option.label,
               result: option.result,
@@ -146,8 +147,14 @@ export function lowerInterviewSurface(input: {
               ...(option.cons === undefined ? {} : { cons: option.cons }),
               ...(option.recommended === undefined ? {} : { recommended: option.recommended }),
               ...(option.preview === undefined ? {} : { preview: option.preview as unknown as SurfaceValue }),
-            })),
-          }),
+            };
+          })
+        : undefined;
+    if (kind !== "choice") number += 1;
+    content.set(id, {
+      text: question.text,
+      ...(kind === "choice" ? {} : { number }),
+      ...(numberedOptions === undefined ? {} : { options: numberedOptions }),
       ...(question.input === undefined ? {} : { input: question.input }),
     });
     draft[id] = kind === "choice" ? [] : "";
@@ -253,7 +260,9 @@ export interface InterviewCardQuestion {
   readonly id?: string;
   readonly text: string;
   readonly kind?: "choice" | "text";
+  readonly number?: number;
   readonly options?: readonly {
+    readonly number?: number;
     readonly key?: string;
     readonly label: string;
     readonly result: string;
@@ -283,24 +292,26 @@ export function renderInterviewCard(
     if (kind === "choice" && question.options !== undefined && question.options.length > 0) {
       lines.push(question.text);
       for (const option of question.options) {
-        number += 1;
+        const targetNumber = typeof option.number === "number" && Number.isSafeInteger(option.number) && option.number > 0 ? option.number : number + 1;
+        number = Math.max(number, targetNumber);
         const target: InterviewNumberTarget = {
-          number,
+          number: targetNumber,
           questionId: question.id ?? "",
           ...(option.key === undefined ? {} : { key: option.key }),
           label: option.label,
           result: option.result,
         };
-        map.set(number, target);
-        lines.push(`${number}. ${option.label}${option.recommended === true ? " ★" : ""} · ${option.result}`);
+        map.set(targetNumber, target);
+        lines.push(`${targetNumber}. ${option.label}${option.recommended === true ? " ★" : ""} · ${option.result}`);
         if (option.pros !== undefined) lines.push(`${ko ? "장점" : "Pros"} · ${option.pros}`);
         if (option.cons !== undefined) lines.push(`${ko ? "단점" : "Cons"} · ${option.cons}`);
       }
     } else {
-      number += 1;
-      const target: InterviewNumberTarget = { number, questionId: question.id ?? "", label: question.text };
-      map.set(number, target);
-      lines.push(`${number}. ${question.text}`);
+      const targetNumber = typeof question.number === "number" && Number.isSafeInteger(question.number) && question.number > 0 ? question.number : number + 1;
+      number = Math.max(number, targetNumber);
+      const target: InterviewNumberTarget = { number: targetNumber, questionId: question.id ?? "", label: question.text };
+      map.set(targetNumber, target);
+      lines.push(`${targetNumber}. ${question.text}`);
     }
   }
   if (map.size > 0) lines.push(ko ? "번호나 의견으로 답해 주세요. 선택 안함도 가능합니다." : "Reply with a number, no selection or a comment.");
@@ -349,6 +360,7 @@ function surfaceCard(surface: ReportSurface): { title?: string; questions: Surfa
           ? raw.options.flatMap((option) => {
               if (!isRecord(option) || typeof option.label !== "string" || typeof option.result !== "string") return [];
               return [{
+                ...(typeof option.number === "number" && Number.isSafeInteger(option.number) && option.number > 0 ? { number: option.number } : {}),
                 ...(typeof option.key === "string" ? { key: option.key } : {}),
                 label: option.label,
                 result: option.result,
@@ -362,6 +374,7 @@ function surfaceCard(surface: ReportSurface): { title?: string; questions: Surfa
           id,
           text: raw.text,
           ...(raw.kind === "choice" || raw.kind === "text" ? { kind: raw.kind } : {}),
+          ...(typeof raw.number === "number" && Number.isSafeInteger(raw.number) && raw.number > 0 ? { number: raw.number } : {}),
           ...(options === undefined ? {} : { options }),
           ...(typeof raw.input === "string" ? { input: raw.input as InterviewCardQuestion["input"] } : {}),
         });

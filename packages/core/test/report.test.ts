@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SURFACE_CATALOGS } from "@pivot/extension-api";
+import { statusEmphasisPrefix, SURFACE_CATALOGS } from "@pivot/extension-api";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { CoreError, readUsage } from "../src/index.ts";
 import { CONSOLE_SOURCE, consoleTrigger, observedTelemetry, parseReport, say, scripted, SOURCE, whenAssigned, withPivot, withTimeout, ctx } from "./kit.ts";
@@ -172,7 +172,13 @@ test("report records and relays states, ignores repeats and ends the Ticket only
     await withTimeout(main.whenCalls(5), "the five relayed Reports");
     assert.deepEqual(
       main.calls.map((last) => parseReport(last.text)?.body),
-      ["halfway", "with a picture", "with parts", "with an interview", "need a key"],
+      [
+        "halfway",
+        "with a picture",
+        "with parts",
+        `${statusEmphasisPrefix("progress", "with an interview", "en")}with an interview`,
+        `${statusEmphasisPrefix("blocked", "need a key", "en")}need a key`,
+      ],
     );
     const choiceRelay = main.calls.find((call) => call.text.includes("with an interview"))?.text ?? "";
     assert.match(choiceRelay, /a: main — deploys now/);
