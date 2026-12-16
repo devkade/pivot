@@ -523,3 +523,50 @@ test("a ledger record linked to a question rides that question card instead of a
   assert.deepEqual(cards[1]?.decisions?.map((item) => [item.record, item.id, item.state]), [["pending", "d2", "approved"], ["approval", "a1", "used"]], "the approval follows its decision to the linked question");
   assert.equal(cards[1]?.decisions?.[1]?.questionId, "m2", "and carries the resolved question link into audit");
 });
+
+test("a folded ledger row sits at its own time, and a linked update arriving later never pins below Main's reply", () => {
+  const orphan = (at: number) => entry({
+    id: "d9-down", at, kind: "decision", text: "",
+    decision: {
+      record: "pending", id: "d9", source: { kind: "main" },
+      scope: { kind: "merge", target: "PR #777", into: "dev" }, resultingAction: "merge PR #777 into dev",
+      state: "pending", questionId: undefined, updatedAt: at, at,
+    },
+  });
+  const reply = entry({ id: "reply", at: 3_000, kind: "assistant", text: "나중 답변" });
+  const rows = buildRows([orphan(2_000), reply], { role: "main", groups: true }).rows;
+  assert.deepEqual(rows.map((row) => row.kind), ["decisions", "assistant"], "the ledger sits at 2 s, before the 3 s reply");
+  assert.equal(rows.at(-1)?.id, "reply", "the Main reply stays last");
+
+  const asked = entry({ id: "a-m4", at: 1_000, kind: "question", text: "", question: { event: "asked", id: "m4", text: "merge?", kind: "text", blocking: false, askedAt: 1_000 } });
+  const closed = entry({ id: "c-m4", at: 1_500, kind: "question", text: "", question: { event: "closed", id: "m4", at: 1_500, by: "answer" } });
+  const approved = entry({
+    id: "a2-used", at: 4_000, kind: "decision", text: "",
+    decision: {
+      record: "approval", id: "a2", source: { kind: "message", triggerRef: "chat:1" },
+      scope: { kind: "merge", target: "PR #777", into: "dev" }, resultingAction: "merge PR #777 into dev",
+      state: "used", questionId: "m4", quote: "병합", updatedAt: 4_000, at: 4_000,
+    },
+  });
+  const linked = buildRows([asked, closed, reply, approved], { role: "main", groups: true }).rows;
+  assert.deepEqual(linked.map((row) => row.kind), ["question", "assistant"], "the approval updates its m4 card, never a bottom row");
+  assert.deepEqual(linked[0]?.decisions?.map((item) => [item.id, item.state]), [["a2", "used"]]);
+  assert.equal(linked.at(-1)?.id, "reply", "a linked ledger update arriving after the reply leaves the reply last");
+});
+
+test("a folded ledger row after a live tool call does not hide the running row", () => {
+  const rows = buildRows([
+    entry({ id: "1.1", at: 1_000, kind: "tool_call", tool: "bash", callId: "c1", args: JSON.stringify({ command: "sleep 5" }) }),
+    entry({
+      id: "d9-down", at: 2_000, kind: "decision", text: "",
+      decision: {
+        record: "pending", id: "d9", source: { kind: "main" },
+        scope: { kind: "merge", target: "PR #777", into: "dev" }, resultingAction: "merge PR #777 into dev",
+        state: "pending", questionId: undefined, updatedAt: 2_000, at: 2_000,
+      },
+    }),
+  ], { role: "main", groups: true });
+  assert.equal(rows.rows.at(-1)?.kind, "decisions", "the history ledger still sits at its own time after the run");
+  assert.equal(rows.working, true, "the live tool call still counts as working");
+  assert.equal(rows.runningRowId, "1.1", "and its run line keeps saying so");
+});

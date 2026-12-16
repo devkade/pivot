@@ -199,6 +199,94 @@ for (const [name, viewport] of [["1440", WIDE], ["390", NARROW]] as const) {
   });
 }
 
+const PINNED: readonly FakeEntry[] = [
+  { id: "q4", at: AT - 60_000, kind: "question", text: "PR #777을 dev에 병합할까요?", question: { event: "asked", id: "m4", text: "PR #777을 dev에 병합할까요?", kind: "choice", blocking: false, askedAt: AT - 60_000, options: [
+    { key: "yes", number: 1, label: "병합", result: "dev에 리베이스 병합", recommended: true },
+    { key: "no", number: 2, label: "보류", result: "대기" },
+  ] } },
+  { id: "d9", at: AT - 50_000, kind: "decision", text: "", decision: { record: "pending", id: "d9", source: { kind: "main" }, scope: { kind: "merge", target: "PR #777", into: "dev" }, resultingAction: "PR #777을 dev에 병합", state: "pending", updatedAt: AT - 50_000, at: AT - 50_000 } },
+  { id: "qc4", at: AT - 45_000, kind: "question", text: "", question: { event: "closed", id: "m4", at: AT - 45_000, by: "answer" } },
+  { id: "d4a", at: AT - 44_000, kind: "decision", text: "", decision: { record: "pending", id: "d4", source: { kind: "question", questionId: "m4" }, scope: SCOPE, resultingAction: ACTION, state: "pending", questionId: "m4", updatedAt: AT - 44_000, at: AT - 44_000 } },
+  { id: "d4b", at: AT - 43_000, kind: "decision", text: "", decision: { record: "pending", id: "d4", source: { kind: "question", questionId: "m4" }, scope: SCOPE, resultingAction: ACTION, state: "approved", questionId: "m4", updatedAt: AT - 43_000, at: AT - 43_000 } },
+  { id: "av2", at: AT - 42_000, kind: "decision", text: "", decision: { record: "approval", id: "a2", source: { kind: "message", triggerRef: "chat:1" }, scope: SCOPE, resultingAction: ACTION, state: "used", questionId: "m4", decisionId: "d4", quote: "병합", grantedAt: AT - 43_000, updatedAt: AT - 42_000, at: AT - 42_000 } },
+  { id: "av3", at: AT - 41_000, kind: "decision", text: "", decision: { record: "approval", id: "a3", source: { kind: "message", triggerRef: "chat:2" }, scope: SCOPE, resultingAction: ACTION, state: "used", questionId: "m4", decisionId: "d4", quote: "병합", grantedAt: AT - 43_000, updatedAt: AT - 41_000, at: AT - 41_000 } },
+  { id: "reply", at: AT - 30_000, kind: "assistant", text: "PR #777을 dev에 리베이스 병합했습니다. CI와 리뷰를 확인했습니다." },
+];
+
+for (const [name, viewport] of [["1440", WIDE], ["390", NARROW]] as const) {
+  test(`${name}: answering a question and recording used approvals never pins ledger rows below Main's later reply`, async () => {
+    const fixture = await startConsole({ tickets: [], entries: { main: PINNED } });
+    const { context, page } = await openConsole(browser, `${fixture.url}#/main`, viewport);
+    try {
+      const conv = page.locator('.conv[data-view="main"]');
+      const card = conv.locator('.main-question[data-main-question="m4"]');
+      await card.waitFor();
+      assert.equal(await card.getAttribute("data-question-state"), "answered");
+      assert.deepEqual(await card.locator(".question-decision-flag").allTextContents(), ["결정 승인됨", "승인 사용됨", "승인 사용됨"], "the approvals ride their linked m4 card");
+      assert.equal(await conv.locator(".decisions").count(), 0, "no raw decision row");
+      assert.equal(await conv.locator(".decisions-ledger").count(), 1, "only the unlinked record keeps a folded ledger row");
+      const order = await conv.locator(".conv-rows").evaluate((root) => [...root.children]
+        .filter((node): node is HTMLElement => node instanceof HTMLElement && node.classList.contains("row"))
+        .map((node) => node.classList.contains("assistant") ? `assistant:${node.textContent?.includes("PR #777을 dev에 리베이스 병합했습니다")}`
+          : node.classList.contains("main-question") ? "question"
+          : node.classList.contains("decisions-ledger") ? "ledger" : node.className));
+      assert.deepEqual(order, ["question", "ledger", "assistant:true"], "the unlinked ledger sits at its own time, and Main's reply stays last");
+      const trailing = await conv.locator(".row.assistant").last().evaluate((node) => {
+        const after: string[] = [];
+        for (let next = node.nextElementSibling; next !== null; next = next.nextElementSibling) if (next.classList.contains("row")) after.push(next.className);
+        return after;
+      });
+      assert.deepEqual(trailing, [], "no raw or ledger row under the Main reply");
+      await shot(page, `after-pinned-${name}`);
+    } finally {
+      await context.close();
+      await fixture.close();
+    }
+  });
+}
+
+test("answering a Main question never handles an unrelated legacy Ticket Report", async () => {
+  const handles: string[] = [];
+  const fixture = await startConsole({
+    tickets: [{ ticketId: "T1", title: "Legacy report", status: "completed", updatedAt: AT - 30_000, latestReport: { state: "ready", text: "예전 보고", receivedAt: AT - 30_000 } }],
+    entries: { main: [
+      { id: "q4", at: AT - 20_000, kind: "question", text: "병합할까요?", question: { event: "asked", id: "m4", text: "병합할까요?", kind: "choice", blocking: false, askedAt: AT - 20_000, options: [{ key: "yes", number: 1, label: "병합", result: "진행" }, { key: "no", number: 2, label: "보류", result: "대기" }] } },
+      { id: "q5", at: AT - 10_000, kind: "question", text: "한 줄 메모?", question: { event: "asked", id: "m5", text: "한 줄 메모?", kind: "text", blocking: false, askedAt: AT - 10_000 } },
+    ] },
+  });
+  const { context, page } = await openConsole(browser, `${fixture.url}#/main`, WIDE);
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().includes("/api/inbox/T1/handle")) handles.push(request.url());
+  });
+  try {
+    const sidebar = page.locator(".sidebar .inbox-rows");
+    await sidebar.waitFor();
+    const legacy = sidebar.locator('.inbox-report[data-inbox-report="T1"]');
+    await legacy.waitFor();
+    const conv = page.locator('.conv[data-view="main"]');
+    const m4 = conv.locator('.main-question[data-main-question="m4"]');
+    const m5 = conv.locator('.main-question[data-main-question="m5"]');
+    // A sequence-less legacy Report arms the reply target; opening a Main question from the Inbox clears it.
+    await legacy.locator(".inbox-open").click();
+    await sidebar.locator('.inbox-main-question[data-inbox-main-question="m4"] .inbox-open').click();
+    await m4.locator(".main-question-option").first().click();
+    await m4.locator(".main-question-sent").waitFor();
+    fixture.push("main", [{ id: "qc4", at: AT, kind: "question", text: "", question: { event: "closed", id: "m4", at: AT, by: "answer" } }]);
+    await page.waitForFunction(() => document.querySelector('.conv[data-view="main"] .main-question[data-main-question="m4"]')?.getAttribute("data-question-state") === "answered");
+    assert.deepEqual(handles, [], "answering m4 did not handle the unrelated legacy Report");
+    // Answering directly on a Main card also suppresses an armed legacy Report reply target.
+    await legacy.locator(".inbox-open").click();
+    await m5.locator(".main-question-input").fill("메모입니다");
+    await m5.locator(".main-question-send").click();
+    await m5.locator(".main-question-sent").waitFor();
+    assert.deepEqual(handles, [], "the direct card answer did not handle the legacy Report either");
+    assert.deepEqual(fixture.sent.filter((each) => each.route === "say").map((each) => (each.body as { text: string }).text), ["m4: 선택: 병합", "m5: 메모입니다"]);
+  } finally {
+    await context.close();
+    await fixture.close();
+  }
+});
+
 test("older stored question and decision entries load cleanly: cards and one folded ledger, never raw prose", async () => {
   const oldEntries: readonly FakeEntry[] = [
     { id: "a1", at: AT - 40_000, kind: "assistant", text: "예전 기록을 불러왔습니다." },

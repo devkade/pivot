@@ -463,13 +463,17 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
   flushReports();
   if (foldedQuestions.orphanDecisions.length > 0) {
     const decisions = foldedQuestions.orphanDecisions;
-    rows.push({
+    const ledger: Row = {
       kind: "decisions",
       id: "decisions",
       key: "decisions",
       at: decisions.reduce((latest, item) => Math.max(latest, item.at), 0),
       decisions,
-    });
+    };
+    // Unlinked ledger records sit at their own time in the transcript: not pinned under a later Main reply.
+    const at = rows.findIndex((row) => row.at >= ledger.at);
+    if (at === -1) rows.push(ledger);
+    else rows.splice(at, 0, ledger);
   }
   return finish(rows);
 }
@@ -481,7 +485,8 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
  * drawing that as `working` would claim work that is not happening. */
 function finish(rows: Row[]): Rows {
   for (const row of rows) row.key = row.tag ? `${row.tag}:${row.id}` : row.id;
-  const last = rows.at(-1);
+  // The folded ledger is a synthetic history row, never the live transcript tail that says a run is still working.
+  const last = rows.findLast((row) => row.kind !== "decisions");
   const newest = last?.kind === "steps" ? last.items?.at(-1) : undefined;
   const working = newest?.kind === "tool" && newest.status === "running";
   return { rows, working, runningRowId: working ? last?.id : undefined };

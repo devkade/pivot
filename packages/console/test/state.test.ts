@@ -2409,7 +2409,10 @@ test("a gap wider than the reconnect walk stays reachable through Load older, ev
 
 test("opening a Main Question Report from the Inbox focuses Main, marks it read across reloads, and clears on leaving", () => {
   const { store, actions, stored } = harness();
+  actions.showReportInMain("T9", { receivedAt: 900 });
+  assert.equal(store.state.replyTarget?.ticketId, "T9", "an older Ticket Report left its reply armed");
   actions.openMainQuestion("m1");
+  assert.equal(store.state.replyTarget, undefined, "opening a Main question clears an unrelated armed Report reply");
   assert.equal(store.state.view.kind, "main", "Main opens where the Question Report card lives");
   assert.equal(store.state.mainQuestionFocus, "m1", "and the card is asked to come into view");
   assert.equal(store.state.inboxMainSeen.has("m1"), true);

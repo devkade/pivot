@@ -92,6 +92,8 @@ export function inboxActions(ctx: Context) {
      */
     openMainQuestion(questionId: string): void {
       state.reportFocus = undefined;
+      // Answering a Main question is not a reply to an older Ticket Report that was left armed in this Main session.
+      state.replyTarget = undefined;
       state.mainQuestionFocus = questionId;
       markMainQuestionRead(questionId);
       focusMain(ctx);
