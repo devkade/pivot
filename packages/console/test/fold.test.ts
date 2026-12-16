@@ -370,25 +370,30 @@ test("a row that is not a run carries no items, so nothing can be drawn from a f
   assert.equal(row?.summary, undefined);
 });
 
-test("Main's question records fold into one waiting row: asked opens one, closed leaves, oldest first", () => {
-  const asked = (id: string, at: number) =>
-    entry({ id: `a-${id}`, at, kind: "question", text: "", question: { event: "asked", id, text: `question ${id}`, kind: "choice", blocking: false, askedAt: at, options: [{ key: "a", label: "A", result: "x", recommended: true }] } });
-  const closed = (id: string, at: number) => entry({ id: `c-${id}`, at, kind: "question", text: "", question: { event: "closed", id, at, by: "answer" } });
-  const rows = buildRows([asked("m2", 2_000), asked("m1", 1_000), asked("m3", 1_500), closed("m1", 3_000)], { role: "main", groups: true }).rows;
-  // A question record is never a row of its own: the newest row is the one waiting list.
-  assert.equal(rows.some((row) => row.kind === "question"), false);
-  const waiting = rows.at(-1);
-  assert.equal(waiting?.kind, "waiting");
-  assert.deepEqual(waiting?.waiting?.map((question) => question.id), ["m3", "m2"], "oldest first, and the answered one is gone");
-  assert.deepEqual(waiting?.waiting?.[0]?.options, [{ key: "a", label: "A", recommended: true }], "the choices and their recommendation are kept");
-  // Nothing asked: no waiting row, so a transcript with no questions of Main's is exactly what it was.
-  assert.equal(buildRows([entry({ id: "1", kind: "assistant", text: "hi" })], { role: "main", groups: true }).rows.some((row) => row.kind === "waiting"), false);
-  // A close whose ask is older than the page's history takes nothing out of another record.
+test("Main's question records draw as Question Report cards: asked opens one and closed updates its state", () => {
+  const asked = (id: string, at: number, question: Record<string, unknown> = {}) =>
+    entry({ id: `a-${id}`, at, kind: "question", text: "", question: { event: "asked", id, text: `question ${id}`, kind: "choice", blocking: false, askedAt: at, options: [{ key: "a", number: 1, label: "A", result: "x", recommended: true, pros: "fast", cons: "risky" }], ...question } });
+  const closed = (id: string, at: number, by: "answer" | "withdrawn" = "answer") =>
+    entry({ id: `c-${id}`, at, kind: "question", text: "", question: { event: "closed", id, at, by } });
+  const rows = buildRows([asked("m2", 2_000), asked("m1", 1_000, { kind: "text", options: undefined }), asked("m3", 1_500), closed("m1", 3_000), closed("m3", 4_000, "withdrawn")], { role: "main", groups: true }).rows;
+  const cards = rows.filter((row) => row.kind === "question");
+  assert.deepEqual(cards.map((row) => [row.mainQuestion?.id, row.mainQuestion?.state]), [["m2", "open"], ["m1", "answered"], ["m3", "withdrawn"]], "one card per record, in transcript order, closed in place");
+  assert.equal(cards[0]?.key, "a-m2", "each card keeps its own row key");
+  assert.equal(cards[1]?.mainQuestion?.closedAt, 3_000);
+  assert.equal(cards[1]?.mainQuestion?.closedBy, "answer");
+  assert.equal(cards[2]?.mainQuestion?.closedBy, "withdrawn");
+  assert.deepEqual(cards[0]?.mainQuestion?.options, [{ key: "a", number: 1, label: "A", result: "x", recommended: true, pros: "fast", cons: "risky" }], "choices keep their canonical number, predicted result, recommendation and trade-offs");
+  assert.equal(cards[1]?.mainQuestion?.options, undefined, "a text question keeps no options");
+  // Main's own questions are Question Report cards, never duplicated in a separate waiting list or a raw row.
+  assert.equal(rows.some((row) => row.kind === "waiting"), false);
+  assert.equal(rows.some((row) => row.kind === "decisions"), false);
+  assert.equal(buildRows([entry({ id: "1", kind: "assistant", text: "hi" })], { role: "main", groups: true }).rows.some((row) => row.kind === "question"), false);
+  // A close whose ask is older than the page's history takes nothing out of another record and invents no card.
   const late = buildRows([closed("m9", 4_000)], { role: "main", groups: true }).rows;
-  assert.equal(late.some((row) => row.kind === "waiting"), false);
+  assert.equal(late.some((row) => row.kind === "question"), false);
 });
 
-test("Main's decision ledger snapshots fold into one row with the latest state, scope, source and action per record", () => {
+test("Main's decision ledger snapshots fold to the latest state per record and stay off raw prose rows", () => {
   const pending = (state: string, at: number, over: Record<string, unknown> = {}) =>
     entry({
       id: `d1-${state}`,
@@ -452,14 +457,69 @@ test("Main's decision ledger snapshots fold into one row with the latest state, 
   const rows = buildRows([pending("pending", 1_000), pending("answered", 2_000), pending("approved", 3_000), approval, used], { role: "main", groups: true }).rows;
   assert.equal(rows.some((row) => row.kind === "decision"), false, "a ledger snapshot is never a row of its own");
   const ledger = rows.at(-1);
-  assert.equal(ledger?.kind, "decisions");
+  assert.equal(ledger?.kind, "decisions", "records without a question card in the transcript stay in one folded ledger row");
   assert.deepEqual(ledger?.decisions?.map((item) => [item.record, item.id, item.state]), [["pending", "d1", "approved"], ["approval", "a1", "used"]]);
   assert.equal(ledger?.decisions?.[0]?.source, "question m1");
   assert.equal(ledger?.decisions?.[0]?.scope, "merge PR #742 into dev");
   assert.equal(ledger?.decisions?.[0]?.resultingAction, "merge PR #742 into dev");
   assert.equal(ledger?.decisions?.[1]?.source, "message chat:1");
   assert.equal(ledger?.decisions?.[1]?.quote, "yes, merge it");
-  assert.match(ledger?.text ?? "", /결정 d1 · 승인됨 · 범위 merge PR #742 into dev · 결과 merge PR #742 into dev · 출처 question m1 · 질문 m1/);
-  assert.match(ledger?.text ?? "", /승인 a1 · 사용됨 · 범위 merge PR #742 into dev · 결과 merge PR #742 into dev · 출처 message chat:1 · 질문 m1 · 인용 "yes, merge it"/);
+  assert.equal(ledger?.decisions?.[1]?.decisionId, "d1");
+  assert.equal(ledger?.text, undefined, "the ledger row carries no raw prose line");
+  assert.match(ledger?.decisions?.map((item) => item.questionId).join(",") ?? "", /m1/);
   assert.equal(buildRows([entry({ id: "1", kind: "assistant", text: "hi" })], { role: "main", groups: true }).rows.some((row) => row.kind === "decisions"), false);
+});
+
+test("a ledger record linked to a question rides that question card instead of a decisions row", () => {
+  const asked = (id: string, at: number) =>
+    entry({ id: `a-${id}`, at, kind: "question", text: "", question: { event: "asked", id, text: `질문 ${id}`, kind: "text", blocking: false, askedAt: at } });
+  const closed = (id: string, at: number, by: "answer" | "withdrawn") =>
+    entry({ id: `c-${id}`, at, kind: "question", text: "", question: { event: "closed", id, at, by } });
+  const decision = (id: string, state: string, at: number, over: Record<string, unknown> = {}) =>
+    entry({
+      id: `${id}-${state}`,
+      at,
+      kind: "decision",
+      text: "",
+      decision: {
+        record: "pending",
+        id,
+        source: { kind: "question", questionId: id === "d1" ? "m1" : "m2" },
+        scope: { kind: "merge", target: "PR #742", into: "dev" },
+        resultingAction: "merge PR #742 into dev",
+        state,
+        questionId: id === "d1" ? "m1" : "m2",
+        updatedAt: at,
+        at,
+        ...over,
+      },
+    });
+  const approval = entry({
+    id: "a1-used",
+    at: 9_000,
+    kind: "decision",
+    text: "",
+    decision: {
+      record: "approval",
+      id: "a1",
+      source: { kind: "message", triggerRef: "chat:1" },
+      scope: { kind: "merge", target: "PR #742", into: "dev" },
+      resultingAction: "merge PR #742 into dev",
+      state: "used",
+      decisionId: "d2",
+      quote: "yes, merge it",
+      updatedAt: 9_000,
+      at: 9_000,
+    },
+  });
+  const rows = buildRows([
+    asked("m1", 1_000), asked("m2", 2_000), closed("m1", 3_000, "withdrawn"), closed("m2", 4_000, "answer"),
+    decision("d1", "pending", 1_100), decision("d1", "withdrawn", 3_000), decision("d2", "pending", 2_100), decision("d2", "approved", 4_100), approval,
+  ], { role: "main", groups: true }).rows;
+  assert.equal(rows.some((row) => row.kind === "decisions"), false, "every record found its question card");
+  const cards = rows.filter((row) => row.kind === "question");
+  assert.deepEqual(cards.map((row) => [row.mainQuestion?.id, row.mainQuestion?.state]), [["m1", "withdrawn"], ["m2", "answered"]]);
+  assert.deepEqual(cards[0]?.decisions?.map((item) => [item.record, item.id, item.state]), [["pending", "d1", "withdrawn"]]);
+  assert.deepEqual(cards[1]?.decisions?.map((item) => [item.record, item.id, item.state]), [["pending", "d2", "approved"], ["approval", "a1", "used"]], "the approval follows its decision to the linked question");
+  assert.equal(cards[1]?.decisions?.[1]?.questionId, "m2", "and carries the resolved question link into audit");
 });

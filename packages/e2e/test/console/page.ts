@@ -70,12 +70,33 @@ export interface FakeEntry {
     readonly id: string;
     readonly text?: string;
     readonly kind?: "choice" | "text";
-    readonly options?: readonly { readonly key: string; readonly label: string; readonly result: string; readonly recommended?: boolean }[];
+    readonly options?: readonly { readonly key: string; readonly number?: number; readonly label: string; readonly result: string; readonly recommended?: boolean; readonly pros?: string; readonly cons?: string }[];
     readonly input?: "short" | "long" | "number" | "date";
     readonly blocking?: boolean;
     readonly askedAt?: number;
     readonly at?: number;
     readonly by?: "answer" | "withdrawn";
+  };
+  /** `decision` only (#693): one pending decision or explicit approval snapshot from Main's durable ledger. */
+  readonly decision?: {
+    readonly record: "pending" | "approval";
+    readonly id: string;
+    readonly source:
+      | { readonly kind: "question"; readonly questionId: string }
+      | { readonly kind: "message"; readonly triggerRef: string; readonly threadKey?: string }
+      | { readonly kind: "ticket"; readonly ticketId: string; readonly reportSeq?: number }
+      | { readonly kind: "main" };
+    readonly scope: { readonly kind: string; readonly target: string; readonly into?: string };
+    readonly resultingAction: string;
+    readonly state: string;
+    readonly questionId?: string;
+    readonly decisionId?: string;
+    readonly quote?: string;
+    readonly standing?: boolean;
+    readonly askedAt?: number;
+    readonly grantedAt?: number;
+    readonly updatedAt: number;
+    readonly at: number;
   };
 }
 

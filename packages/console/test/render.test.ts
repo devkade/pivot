@@ -36,6 +36,8 @@ interface DrawOptions {
   readonly onOpenReport?: (ticketId: string, seq: number) => void;
   /** Who answers here, as the conversation passes it: Main in Main's view, the Ticket's Executor in its own. */
   readonly speaker?: { readonly name: string; readonly kind: "you" | "main" | "executor" };
+  /** How a Main question's answer is sent. */
+  readonly sendMain?: (text: string) => Promise<boolean>;
 }
 
 /** Builds the rows with `buildRows` and draws them with the real `RowList`, exactly as the conversation does. */
@@ -53,6 +55,7 @@ function draw(entries: readonly Entry[], options: DrawOptions = {}): { rows: rea
       ticketQuestions: options.ticketQuestions ?? (() => undefined),
       answerInterview: async () => undefined,
       newAnswerId: () => "test-answer",
+      sendMain: options.sendMain ?? (async () => false),
       ...(options.ticketNames === undefined ? {} : { ticketNames: options.ticketNames }),
       ...(options.onOpenReport === undefined ? {} : { onOpenReport: options.onOpenReport }),
       ...(options.speaker === undefined ? {} : { speaker: options.speaker }),
@@ -766,7 +769,7 @@ test("one Report's kind is one word: the chip says it, and a surface that names 
   assert.equal(reportKindLabel(reportKind({ note: true })), "진행 보고", "and a stored note Report is the progress Report it always was, in the same words");
 });
 
-test("Main's decision ledger row draws each pending request and approval with its state, scope, source and action", () => {
+test("Main's decision ledger row without a question card is one collapsed ledger, never raw prose in the transcript", () => {
   const { root } = draw([
     entry({
       id: "d1",
@@ -776,37 +779,87 @@ test("Main's decision ledger row draws each pending request and approval with it
       decision: {
         record: "pending",
         id: "d1",
-        source: { kind: "question", questionId: "m1" },
+        source: { kind: "main" },
         scope: { kind: "merge", target: "PR #742", into: "dev" },
         resultingAction: "merge PR #742 into dev",
         state: "pending",
-        questionId: "m1",
         askedAt: 1_000,
         updatedAt: 2_000,
         at: 2_000,
       },
     }),
+  ]);
+  assert.equal(tagged(root, "decisions").length, 0, "no raw decisions row");
+  assert.equal(tagged(root, "waiting").length, 0, "and no waiting list duplicated it");
+  const ledger = only(root, "decisions-ledger");
+  assert.equal(ledger.getAttribute("data-decision-count"), "1");
+  assert.equal(classes(ledger.className).includes("quiet"), false, "not drawn as a quiet prose row");
+  const details = walk(ledger).find((node) => node.tagName === "details");
+  assert.ok(details !== undefined && details.open === false, "the audit detail starts folded");
+  const summary = walk(ledger).find((node) => node.tagName === "summary");
+  assert.equal(summary?.textContent, "결정·승인 기록 1건");
+  assert.match(details.textContent, /결정 d1/);
+  assert.match(details.textContent, /범위/);
+  assert.match(details.textContent, /merge PR #742 into dev/);
+});
+
+test("Main's questions draw as Question Report cards with options, answer state and folded decision history", () => {
+  const asked = (id: string, at: number, text: string, over: Record<string, unknown> = {}) =>
+    entry({ id: `a-${id}`, at, kind: "question", text: "", question: { event: "asked", id, text, kind: "choice", blocking: false, askedAt: at, ...over } });
+  const closed = (id: string, at: number, by: "answer" | "withdrawn") =>
+    entry({ id: `c-${id}`, at, kind: "question", text: "", question: { event: "closed", id, at, by } });
+  const decision = (record: "pending" | "approval", id: string, state: string, at: number, over: Record<string, unknown>) =>
     entry({
-      id: "a1",
-      at: 3_000,
+      id: `${record}-${id}-${state}`,
+      at,
       kind: "decision",
       text: "",
       decision: {
-        record: "approval",
-        id: "a1",
-        source: { kind: "message", triggerRef: "chat:1" },
-        scope: { kind: "merge", target: "PR #742", into: "dev" },
-        resultingAction: "merge PR #742 into dev",
-        state: "active",
-        quote: "yes, merge it",
-        grantedAt: 3_000,
-        updatedAt: 3_000,
-        at: 3_000,
+        record,
+        id,
+        source: record === "pending" ? { kind: "question", questionId: "m1" } : { kind: "message", triggerRef: "chat:1" },
+        scope: { kind: "merge", target: "PR #772", into: "dev" },
+        resultingAction: "PR #772을 dev에 리베이스 병합",
+        state,
+        updatedAt: at,
+        at,
+        ...over,
       },
-    }),
-  ]);
-  const row = only(root, "decisions");
-  assert.match(row.className, /\bquiet\b/, "drawn with the transcript's quiet row");
-  assert.match(row.textContent, /결정 d1 · 대기 · 범위 merge PR #742 into dev · 결과 merge PR #742 into dev · 출처 question m1 · 질문 m1/);
-  assert.match(row.textContent, /승인 a1 · 유효 · 범위 merge PR #742 into dev · 결과 merge PR #742 into dev · 출처 message chat:1 · 인용 "yes, merge it"/);
+    });
+  const { root, rows } = draw([
+    entry({ id: "u1", at: 500, kind: "trigger", text: "질문을 question report 형태로 제시하는게 맞다고 보는대" }),
+    asked("m1", 1_000, "PR #772 범위로 진행할까요?", { options: [{ key: "yes", number: 1, label: "진행", result: "dev에 병합", recommended: true, pros: "빠름", cons: "위험" }, { key: "no", number: 2, label: "보류", result: "병합 안 함" }] }),
+    asked("m2", 2_000, "릴리스 노트에 적을까요?", { kind: "text", options: undefined }),
+    asked("m3", 3_000, "리뷰어는 누구로 할까요?", { kind: "choice", blocking: true, options: [{ key: "yes", number: 1, label: "진행", result: "dev에 병합", recommended: true, pros: "빠름", cons: "위험" }, { key: "no", number: 2, label: "보류", result: "병합 안 함" }] }),
+    closed("m1", 4_000, "withdrawn"),
+    closed("m2", 5_000, "answer"),
+    decision("pending", "d1", "pending", 1_100, { questionId: "m1", askedAt: 1_000 }),
+    decision("pending", "d1", "withdrawn", 4_000, { questionId: "m1", askedAt: 1_000 }),
+    decision("pending", "d2", "approved", 5_100, { questionId: "m2", askedAt: 2_000, decisionId: undefined }),
+    decision("approval", "a1", "used", 6_000, { questionId: "m2", decisionId: "d2", quote: "병합" }),
+  ], { speaker: { name: "Main", kind: "main" } });
+  assert.equal(rows.some((row) => row.kind === "decisions"), false, "every record rode its question card");
+  assert.equal(tagged(root, "decisions").length, 0, "no raw prose decisions row");
+  assert.equal(tagged(root, "waiting").length, 0, "Main's questions are not duplicated in a separate waiting list");
+  const cards = tagged(root, "main-question");
+  assert.deepEqual(cards.map((card) => [card.getAttribute("data-main-question"), card.getAttribute("data-question-state")]), [["m1", "withdrawn"], ["m2", "answered"], ["m3", "open"]]);
+  for (const card of cards) assert.equal(only(card, "report-kind").textContent, "질문", "the same Question Report badge as an Executor question");
+  const openCard = cards[2] as Fake;
+  assert.equal(tagged(openCard, "main-question-option").length, 2, "choices are listed");
+  assert.equal(tagged(openCard, "main-question-option")[0]?.getAttribute("data-option-number"), "1", "numbered like the chat card");
+  for (const text of ["진행", "dev에 병합", "추천", "장점", "빠름", "단점", "위험", "보류"]) assert.ok(openCard.textContent.includes(text), text);
+  assert.equal(walk(openCard).filter((node) => node.tagName === "input" && node.props.type !== "radio").length, 1, "a free-text answer stays available beside the choices");
+  assert.match(openCard.textContent, /답하기 전까지 멈춤/, "a blocking question says it waits");
+  assert.equal(tagged(cards[0] as Fake, "main-question-controls").length, 0, "an answered or withdrawn question has no answer controls");
+  assert.equal(tagged(cards[1] as Fake, "main-question-controls").length, 0);
+  assert.deepEqual(tagged(cards[0] as Fake, "question-decision-flag").map((node) => node.textContent), ["결정 철회됨"], "compact state, never the raw ledger line");
+  assert.deepEqual(tagged(cards[1] as Fake, "question-decision-flag").map((node) => node.textContent), ["결정 승인됨", "승인 사용됨"]);
+  const detailsOf = (card: Fake) => walk(card).find((node) => node.tagName === "details" && classes(node.className).includes("main-question-history"));
+  const withdrawnDetails = detailsOf(cards[0] as Fake);
+  const answeredDetails = detailsOf(cards[1] as Fake);
+  assert.ok(withdrawnDetails !== undefined && withdrawnDetails.open === false, "audit detail starts closed");
+  assert.ok(answeredDetails !== undefined && answeredDetails.open === false);
+  assert.equal(detailsOf(openCard), undefined, "no history fold when no decision links it");
+  for (const text of ["질문 m1", "철회됨", "결정 d1", "범위", "merge PR #772 into dev", "질문 m1", "질문 id"]) assert.ok(withdrawnDetails.textContent.includes(text), text);
+  for (const text of ["질문 m2", "결정 d2", "승인됨", "승인 a1", "사용됨", "인용", "병합"]) assert.ok(answeredDetails.textContent.includes(text), text);
 });
