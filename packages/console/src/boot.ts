@@ -49,6 +49,7 @@ export async function boot({ store, actions }: Console, resume?: ReturnType<type
   window.addEventListener("focus", () => {
     refreshInput();
     void actions.refreshTickets();
+    void actions.refreshAccess();
     void actions.refreshBuild();
     void actions.refreshUpdate();
   });

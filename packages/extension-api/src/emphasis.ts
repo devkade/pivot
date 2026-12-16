@@ -92,6 +92,15 @@ export const EMPHASIS_MARKER = /(?<!\{)\{\{([\p{L}\p{M}\p{N} :|-]{1,420})\}\}(?!
 
 const HANGUL = /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]/u;
 
+const LEADING_SPACE = /^\s*/u;
+const EMPHASIS_AT_START = new RegExp(`^${EMPHASIS_MARKER.source}`, "u");
+
+/** A marker a text opens with, after any leading whitespace, and the body it names. */
+export function leadingEmphasisMarker(text: string): { readonly raw: string; readonly body: string } | undefined {
+  const match = EMPHASIS_AT_START.exec(text.replace(LEADING_SPACE, ""));
+  return match === null ? undefined : { raw: match[0], body: match[1] ?? "" };
+}
+
 /** Which listed words a Report text reads in: Korean when Hangul is present, English otherwise. */
 export const reportEmphasisLanguage = (text: string): "ko" | "en" => (HANGUL.test(text) ? "ko" : "en");
 
@@ -102,14 +111,14 @@ export const reportEmphasisLanguage = (text: string): "ko" | "en" => (HANGUL.tes
 export function statusEmphasisPrefix(state: string, text: string, language: "ko" | "en" = reportEmphasisLanguage(text)): string {
   const fact = statusEmphasis(state);
   if (!fact) return "";
-  const line = text.split("\n")[0] ?? "";
-  for (const match of line.matchAll(EMPHASIS_MARKER)) {
-    const marker = parseEmphasisMarker(match[1]);
-    if (marker?.kind === "level" && marker.level === fact.level) return "";
-    if (marker?.kind === "word") {
-      const word = marker.word.normalize("NFC").toLowerCase();
-      if (word === fact.word.ko || word === fact.word.en.toLowerCase()) return "";
-    }
+  // Only the lead's first visible content can be that status: a marker later on its line opens its own line
+  // under the emphasis layout, so it no longer leads the Report.
+  const leading = leadingEmphasisMarker(text.split("\n")[0] ?? "");
+  const marker = leading === undefined ? undefined : parseEmphasisMarker(leading.body);
+  if (marker?.kind === "level" && marker.level === fact.level) return "";
+  if (marker?.kind === "word") {
+    const word = marker.word.normalize("NFC").toLowerCase();
+    if (word === fact.word.ko || word === fact.word.en.toLowerCase()) return "";
   }
   return `${emphasisMarker(fact, language, "")} `;
 }

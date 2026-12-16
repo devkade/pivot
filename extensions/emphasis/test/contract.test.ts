@@ -34,8 +34,12 @@ test("the tool-free entry declares all 57 words and seven levels, each with one 
   for (const term of terms) {
     for (const word of [term.key.toLowerCase().replaceAll("_", " "), ...(term.aliases ?? [])]) {
       assert.deepEqual(reader.prose(`{{${word}}}`), ["", term.level, ""], word);
+      assert.equal(reader.draws(word), true, word);
     }
   }
+  assert.equal(reader.draws("없는 말"), false);
+  assert.equal(reader.draws("ok:完了"), true);
+  assert.equal(reader.draws("조치:"), false);
   assert.deepEqual(reader.prose("{{Done}}{{Failed}}{{Needs you}}{{Costs money}}{{Implement}}{{Owned}}{{Inferred}}").filter(Boolean),
     ["ok", "fail", "attention", "consequence", "work", "ownership", "context"]);
   assert.deepEqual(reader.prose("{{완료}}{{실패}}{{확인 필요}}{{비용 발생}}{{구현}}{{직접 만듦}}{{추론}}").filter(Boolean),
@@ -52,6 +56,8 @@ test("the guidance teaches every level, evidence, ownership and action lead-ins 
   assert.match(text, /Write every marker and lead-in in the reply's language/);
   assert.match(text, /in a language without words below write \{\{level: word\}\}/);
   assert.match(text, /Pivot marks its state, observations, limits and decision itself/);
+  assert.match(text, /as the first visible content of each sentence's own line/);
+  assert.match(text, /never put a bullet or dash, another marker, a work label, or other text before a marker/);
   for (const marker of text.matchAll(/\{\{([^}]+)\}\}/g)) assert.ok(names.has(marker[1]!) || marker[1] === "level: word", marker[1]);
 });
 
@@ -76,6 +82,8 @@ test("a leveled marker writes any language's word, and falls back to the plain l
   assert.equal(plainEmphasis("**{{attention:미검증|검증 범위}}** · 남은 것은 서버 확인"), "**검증 범위** · 남은 것은 서버 확인");
   const off = viewRenderer([], term => term.level);
   assert.deepEqual(off.prose("{{attention:미검증|검증 범위}} {{ok:完了}} {{Done}}"), ["", "검증 범위", " {{ok:完了}} {{Done}}"]);
+  assert.equal(off.draws("attention:미검증|검증 범위"), false, "a plain fallback label is not a drawn marker");
+  assert.equal(off.draws("완료"), false);
   assert.deepEqual(reader.prose("{{attention:미검증|}} 남은 일").filter(Boolean), ["attention", " 남은 일"]);
 });
 
