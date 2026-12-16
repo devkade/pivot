@@ -235,7 +235,7 @@ test("desktop: a host that does not check draws no chip, and the frame it had is
     assert.equal(await page.$(".update"), null, "no chip at all where the check is off");
     assert.equal(await page.textContent(".side-foot .identity-instance"), "console-test");
     assert.equal(await page.isVisible(".sidebar .left-tickets"), true, "the rest of the frame is where it was");
-    assert.equal(await page.isVisible(".side-foot .conn-text"), true);
+    assert.equal(await page.isVisible(".statusbar .conn-text"), true);
     assert.equal(await page.isVisible(".tabbar .body-tabs"), true);
   } finally {
     await close();
@@ -317,7 +317,7 @@ test("desktop: the popover closes when a person clicks anywhere else, and the ch
     assert.equal(await opened(page), true, "a click inside the popover leaves it open");
 
     // A click anywhere else on the page closes it, as a menu does: nothing has to be clicked twice to put it away.
-    await page.click(".side-foot .conn-text");
+    await page.click(".statusbar .conn-text");
     await settled(page, false);
     assert.equal(await page.isVisible(".update-summary"), true, "the chip is still there, saying what it said");
     assert.equal(await chip(page), "새 커밋 3개");
