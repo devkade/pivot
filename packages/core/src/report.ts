@@ -215,7 +215,9 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     // keeps its id, so the Interview the page draws and the Inbox row name the same item.
     const plain = input.context && input.question ? state.attention?.open.find((item) => item.text === input.question?.trim()) : undefined;
     const answerForm = interview ?? (plain && {
-      questions: [plain.options ? { text: plain.text, options: plain.options } : { text: plain.text, input: plain.input ?? "long" as const }],
+      questions: [plain.options
+        ? { text: plain.text, options: plain.options }
+        : { text: plain.text, ...(plain.number === undefined ? {} : { number: plain.number }), input: plain.input ?? "long" as const }],
     });
     const interviewSurfaceValue =
       answerForm === undefined

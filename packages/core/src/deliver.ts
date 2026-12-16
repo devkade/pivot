@@ -79,6 +79,7 @@ export async function planCardReply(tx: Tx, trigger: Trigger): Promise<CardReply
       id: question.id,
       text: question.text,
       ...(question.kind === undefined ? {} : { kind: question.kind }),
+      ...(question.number === undefined ? {} : { number: question.number }),
       ...(question.options === undefined ? {} : { options: question.options }),
     },
     trigger.text,

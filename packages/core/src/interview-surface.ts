@@ -61,6 +61,7 @@ export function checkInterviewInput(value: unknown): InterviewInput {
   const title = interview.title?.trim();
   if (interview.title !== undefined && title === "") throw invalid("has an empty title");
   const texts = new Set<string>();
+  let nextNumber = 0;
   const questions = interview.questions.map((question, index): InterviewQuestion => {
     const text = question.text.trim();
     if (text === "") throw invalid(`question ${index + 1} has no text`);
@@ -69,7 +70,8 @@ export function checkInterviewInput(value: unknown): InterviewInput {
     const kind = kindOf(question);
     if (kind === "text") {
       if (question.options !== undefined) throw invalid(`question ${index + 1} is text and cannot carry options`);
-      return { ...question, text, kind };
+      nextNumber += 1;
+      return { ...question, text, kind, number: nextNumber };
     }
     const options = question.options;
     if (options === undefined) throw invalid(`question ${index + 1} is a choice and needs options`);
@@ -81,10 +83,14 @@ export function checkInterviewInput(value: unknown): InterviewInput {
       ...question,
       text,
       kind,
-      options: options.map((option) => ({
-        ...option,
-        ...(option.preview === undefined ? {} : { preview: checkReportPicture(option.preview) }),
-      })),
+      options: options.map((option) => {
+        nextNumber += 1;
+        return {
+          ...option,
+          number: nextNumber,
+          ...(option.preview === undefined ? {} : { preview: checkReportPicture(option.preview) }),
+        };
+      }),
     };
   });
   return { ...(title === undefined ? {} : { title }), questions };
@@ -137,9 +143,10 @@ export function lowerInterviewSurface(input: {
     const numberedOptions =
       kind === "choice" && question.options !== undefined
         ? question.options.map((option) => {
-            number += 1;
+            const target = typeof option.number === "number" && Number.isSafeInteger(option.number) && option.number > 0 ? option.number : number + 1;
+            number = Math.max(number, target);
             return {
-              number,
+              number: target,
               key: option.key,
               label: option.label,
               result: option.result,
@@ -150,10 +157,11 @@ export function lowerInterviewSurface(input: {
             };
           })
         : undefined;
-    if (kind !== "choice") number += 1;
+    const questionNumber = kind === "choice" ? undefined : typeof question.number === "number" && Number.isSafeInteger(question.number) && question.number > 0 ? question.number : number + 1;
+    if (questionNumber !== undefined) number = Math.max(number, questionNumber);
     content.set(id, {
       text: question.text,
-      ...(kind === "choice" ? {} : { number }),
+      ...(questionNumber === undefined ? {} : { number: questionNumber }),
       ...(numberedOptions === undefined ? {} : { options: numberedOptions }),
       ...(question.input === undefined ? {} : { input: question.input }),
     });
@@ -465,9 +473,14 @@ export function resolveInterviewReply(
   const kind = question.kind ?? (question.options === undefined ? "text" : "choice");
   const choices = question.options;
   if (kind === "choice" && choices !== undefined && choices.length > 0) {
+    const byNumber = new Map<number, (typeof choices)[number]>();
+    for (const [index, option] of choices.entries()) {
+      const number = typeof option.number === "number" && Number.isSafeInteger(option.number) && option.number > 0 ? option.number : index + 1;
+      byNumber.set(number, option);
+    }
     const options: NonNullable<InterviewCardQuestion["options"]>[number][] = [];
     for (const number of new Set(parsed.numbers)) {
-      const option = choices[number - 1];
+      const option = byNumber.get(number);
       if (option === undefined) return undefined;
       options.push(option);
     }
@@ -476,7 +489,8 @@ export function resolveInterviewReply(
     const answerText = parsed.comment === undefined ? `선택: ${labels}` : `선택: ${labels} / 추가 의견: ${parsed.comment}`;
     return { questionId: id, answerText, keys };
   }
-  if (parsed.comment === undefined || parsed.numbers.length !== 1 || parsed.numbers[0] !== 1) return undefined;
+  const targetNumber = typeof question.number === "number" && Number.isSafeInteger(question.number) && question.number > 0 ? question.number : 1;
+  if (parsed.comment === undefined || parsed.numbers.length !== 1 || parsed.numbers[0] !== targetNumber) return undefined;
   return { questionId: id, answerText: parsed.comment, keys: [] };
 }
 
