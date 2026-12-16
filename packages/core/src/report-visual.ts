@@ -7,7 +7,7 @@ import { isRecord } from "./type-guards.ts";
 
 /** One line the tool description, prompt and every refusal carry: the lead rule and both ways to meet it. */
 export const VISUAL_LEAD_RULE =
-  'A completion/1 Report leads `body` with meaningful visual evidence: body[0] is {kind:"picture", picture} (a screenshot/file, chart, Pele diagram, sequence, diff/tree/code), or focused structured evidence ({kind:"changed", lines, files}, {kind:"commands", items} with observed output, or a Markdown table in {kind:"markdown", text}); when no truthful visual exists, body[0] is {kind:"markdown", text:"why no visual is available", visualEvidence:"unavailable"}. Failed and dropped Reports follow the same rule; never invent a picture.';
+  'A completion/1 Report leads `body` with meaningful visual evidence immediately after the concise summary `text`: body[0] is {kind:"picture", picture} (a screenshot/file, chart, Pele diagram, sequence, diff/tree/code), or focused structured evidence ({kind:"changed", lines, files}, {kind:"commands", items} with observed output, or a Markdown table in {kind:"markdown", text}); when no truthful visual exists, body[0] is {kind:"markdown", text:"why no visual is available", visualEvidence:"unavailable"}. Failed and dropped Reports follow the same rule; never invent a picture.';
 
 const invalid = (why: string): CoreError => new CoreError("invalid_input", `report: ${why}`);
 

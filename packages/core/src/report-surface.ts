@@ -141,7 +141,8 @@ function bodyComponents(body: readonly ReportBlock[]): BodyComponents {
     const id = `block-${at}`;
     const path = `/content/blocks/${at}`;
     // A completion Report's rendered body mixes Core-generated blocks (unmarked) with the writer's (marked). The last
-    // generated markdown block is Core's limits/decision pair; promote it after the conclusion and visual evidence.
+    // generated markdown block is Core's limits/decision pair; it is held back until after the detailed progress so it
+    // never interrupts summary → visual → details.
     if (authored && !isAuthoredBlock(block) && block.kind === "markdown") lastGeneratedMarkdown = id;
     if (isPromotedVisualLead(block) || (authored && at === 0 && block.kind === "picture")) promoted.push(id);
     switch (block.kind) {
@@ -252,12 +253,13 @@ function buildReportSurface(input: ReportLoweringInput): { messages: SurfaceMess
   const components: SurfaceComponent[] = [{ id: "root", component: "Report", children }];
   components.push({ id: "lead", component: "Lead", text: { "@path": "/content/lead" } });
   if (blocks !== undefined) {
-    // A non-picture visual lead (diff, command output, table or explicit unavailable note) sits directly after the
-    // conclusion even when Core's completion blocks precede it in the body; Core's limits/decision pair follows it.
+    // The order is concise conclusion, then its visual lead, then detailed progress. A non-picture visual lead (diff,
+    // command output, table or explicit unavailable note) sits directly after the conclusion even when Core's
+    // completion blocks precede it in the body; limits/decisions follow the details and the evidence fold stays last.
     // Authored order in a plain body stays intact because plain bodies carry no markers.
     const promoted = new Set(blocks.promoted);
     const decision = blocks.decision;
-    const tier = (component: SurfaceComponent): number => promoted.has(component.id) ? 0 : component.id === decision ? 1 : 2;
+    const tier = (component: SurfaceComponent): number => promoted.has(component.id) ? 0 : component.id === decision ? 2 : 1;
     const ordered = [...blocks.components].sort((a, b) => tier(a) - tier(b));
     components.push(...ordered);
     for (const component of ordered) children.push(component.id);
