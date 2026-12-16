@@ -16,6 +16,8 @@ import { askedQuestions, QuestionText } from "./interview.tsx";
 import { ReportContent } from "./transcript.tsx";
 import { MarkdownFiles, ticketFiles } from "./markdown.tsx";
 import { reportEvidence } from "./report-surface.tsx";
+import { EMPHASIS_TONES, LiveViews, ProseText, useEmphasisLevel } from "./surface.tsx";
+import { REPORT_EMPHASIS, emphasisMarker, statusEmphasis } from "@pivot/extension-api/emphasis";
 
 const META = "font-mono text-xs text-faint";
 const CHIP = "report-flag inline-flex min-h-5 items-center rounded-full px-2 text-xs font-medium";
@@ -30,6 +32,16 @@ function reportNotice(status: number | undefined, retry: () => void) {
   if (status === 410) return "이 보고는 Main 기록에 추가되지 않았습니다";
   if (status === 401 || status === 403) return "이 보고를 볼 권한이 없습니다";
   return <>기록을 불러오지 못했습니다. <button type="button" className="underline" onClick={retry}>다시 시도</button></>;
+}
+
+/** The Report's state as Pivot draws it: a structured fact, so with a catalog open its word takes the level's tone. */
+function StateFlag({ state, word }: { readonly state: string; readonly word: string }) {
+  const fact = statusEmphasis(state);
+  const emphasized = useEmphasisLevel(fact?.level);
+  return (
+    <span className={cx(emphasized && fact !== undefined ? EMPHASIS_TONES[fact.level] : TONE[state] ?? QUIET_CHIP, "report-flag-state")}
+      data-report-kind={reportKind({ state })} data-level={emphasized && fact !== undefined ? fact.level : undefined}>{word}</span>
+  );
 }
 
 export function ReportPage({ view }: { readonly view: View & { kind: "report" } }) {
@@ -67,8 +79,9 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
     : report === undefined ? null
     // The document says whose report it is as well as how it ended (`작업자 완료 보고`); the word itself is built from the
     // same place the chip and the Inbox row read, so the three cannot drift apart (#556, `reportKindLabel`).
-    : <span className={TONE[report.state] ?? QUIET_CHIP} data-report-kind={reportKind({ state: report.state })}>{report.state === "ready" ? `작업자 ${reportKindLabel(reportKind({ state: report.state }))}` : reportStateWord(report.state)}</span>;
+    : <StateFlag state={report.state} word={report.state === "ready" ? `작업자 ${reportKindLabel(reportKind({ state: report.state }))}` : reportStateWord(report.state)} />;
   return (
+    <LiveViews catalogs={state.access?.catalogs}>
     <div className="report-page flex min-h-0 flex-1 flex-col" data-report-view={key}>
       <div className="report-scroller flex-1 overflow-y-auto">
         <article className="report-doc th mx-auto flex w-full max-w-180 flex-col px-5 pt-5 pb-6 phone:px-4 phone:pt-2" aria-label={`${ticket?.displayId ?? "Ticket"} Report #${view.seq}`}>
@@ -82,7 +95,7 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
             </div>
             {report === undefined || !isResult(report.state) ? null : (
               <dl className="report-assurance m-0 mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-sm bg-page p-3 text-xs">
-                <dt className="text-mute">독립 검증</dt><dd className="report-verification m-0 text-ink">확인되지 않음</dd>
+                <dt className="text-mute">독립 검증</dt><dd className="report-verification m-0 text-ink"><ProseText text={emphasisMarker(REPORT_EMPHASIS.verification, "ko", "확인되지 않음")} /></dd>
                 <dt className="text-mute">근거</dt><dd className="report-evidence-source m-0 text-ink">{reportEvidence(report)?.trim() ? "작업자 제공 · 아래 보고에서 확인" : "제공되지 않음"}</dd>
               </dl>
             )}
@@ -100,5 +113,6 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
       </div>
       <div className="report-foot docfoot center-composer flex-none"><Composer view={view} /></div>
     </div>
+    </LiveViews>
   );
 }

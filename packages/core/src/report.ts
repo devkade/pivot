@@ -12,6 +12,7 @@ import { runDoneCheck } from "./done-check.ts";
 import { checkInterviewInput, lowerInterviewSurface } from "./interview-surface.ts";
 import { checkCompletion } from "./completion.ts";
 import { present, remember, reportText } from "./report-presentation.ts";
+import { reportKorean } from "./report-emphasis.ts";
 import { checkQuestionContext } from "./question-context.ts";
 import { checkReportPicture } from "./report-picture.ts";
 import { checkReportBody, checkReportParts, surfaceJson, tryLowerReportSurface } from "./report-surface.ts";
@@ -263,7 +264,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
         : [];
     const displayId = await shownIn(tx, input.ticketId);
     const proof = input.completion ? [supplemental, gateLine].filter(Boolean).join("\n\n") : evidence;
-    const exact = rendered && input.state !== "idle" ? reportText(checked, rendered, proof, ticket.reportLanguage === "ko" || /[가-힣]/.test(input.text), relayQuestions) : undefined;
+    const exact = rendered && input.state !== "idle" ? reportText(checked, rendered, proof, reportKorean(ticket.reportLanguage, input.text), relayQuestions) : undefined;
     const asked = input.question !== undefined || interview !== undefined || effect.escalated.length > 0;
     const relay = exact && hasChannel ? { ref: requestId, text: exact, thread: asked ? startThread : latestMessage ?? startThread } : undefined;
     // The submission record takes its mode from this admission (#695), so a reader of `pivot.submission` sees which mode
