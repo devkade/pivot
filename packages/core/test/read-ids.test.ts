@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { statusEmphasisPrefix } from "@pivot/extension-api";
 import { shortTitle } from "../src/ticket-names.ts";
 import { ticketIdFrom } from "./ticket-alias-kit.ts";
 import { waitStatus } from "./attention-kit.ts";
@@ -27,7 +28,7 @@ test("RI1: the Report relay carries a title: line between status: and threads: (
     assert.ok(lines.at(-1)!.startsWith("threads: "), "threads: is still the last line");
     assert.equal(lines.length, status + 3);
     assert.equal(parseReportLines(relay).title, titleOf(brief));
-    assert.equal(parseReport(relay)?.body, "did the easy part", "the old parser still reads the first two lines");
+    assert.equal(parseReport(relay)?.body, `${statusEmphasisPrefix("progress", "did the easy part", "en")}did the easy part`, "the old parser still reads the first two lines");
     world.release();
   });
 

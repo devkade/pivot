@@ -49,7 +49,11 @@ test("the report tool explains missing trade-offs, then stores the corrected dec
     const messages = history[0]?.report?.interview?.messages;
     const model = messages?.find(message => "updateDataModel" in message);
     assert.ok(model && "updateDataModel" in model);
-    assert.deepEqual(model.updateDataModel.value, { content: { questions: { q1: { text, options } } }, draft: { q1: [] }, state: { q1: { state: "open" }, canSubmit: false } });
+    assert.deepEqual(model.updateDataModel.value, {
+      content: { questions: { q1: { text, options: options.map((option, index) => ({ number: index + 1, ...option })) } } },
+      draft: { q1: [] },
+      state: { q1: { state: "open" }, canSubmit: false },
+    });
   });
 });
 
