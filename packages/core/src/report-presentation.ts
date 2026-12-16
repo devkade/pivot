@@ -1,6 +1,7 @@
 // Assemble the accepted Report once for the Console and text-only channels.
 import type { Report, ReportBlock, ReportPicture } from "@pivot/extension-api";
 import { completionBlocks, type ReportHistory } from "./completion.ts";
+import { renderInterviewCard } from "./interview-surface.ts";
 import { viewReader } from "./surface-schema.ts";
 import type { TicketInput } from "./ticket-types.ts";
 import { reportKorean, statusEmphasisPrefix } from "./report-emphasis.ts";
@@ -98,21 +99,26 @@ export type RelayQuestion = {
  * are the ones the Ticket holds after this Report (opened and escalated, once each by id), not the Report's own copy: a
  * blocked Report that repeats an open question by its text still offers the choices the Ticket has for it.
  */
-export function reportText(input: Report, blocks: readonly ReportBlock[] | undefined, proof: string | null, ko: boolean, questions: readonly RelayQuestion[]): string {
+export function reportText(input: Report, blocks: readonly ReportBlock[] | undefined, proof: string | null, ko: boolean, questions: readonly RelayQuestion[], cardText?: string): string {
   // The Report's state leads its text in this same system; the marker falls back to nothing when emphasis is off.
   const lead = `${statusEmphasisPrefix(input.state, input.text, ko ? "ko" : "en")}${input.text}`;
   const lines = [lead, ...(blocks ?? []).map(blockText)];
   if (proof && !lines.some(text => text.endsWith(` · ${proof}`))) lines.push(proof);
-  if (input.interview?.title) lines.push(input.interview.title);
-  for (const q of questions) {
-    lines.push(q.text);
-    for (const [i, option] of (q.options ?? []).entries()) {
-      lines.push(`${i + 1}. ${option.label}${option.recommended ? " ★" : ""} · ${option.result}`);
-      if (option.pros) lines.push(`${ko ? "장점" : "Pros"} · ${option.pros}`);
-      if (option.cons) lines.push(`${ko ? "단점" : "Cons"} · ${option.cons}`);
-    }
+  if (cardText !== undefined) lines.push(cardText);
+  else if (questions.length > 0) {
+    lines.push(renderInterviewCard(questions.map((question) => ({
+      text: question.text,
+      kind: question.options === undefined ? "text" : "choice",
+      ...(question.options === undefined ? {} : { options: question.options.map((option) => ({
+        label: option.label,
+        result: option.result,
+        ...(option.key === undefined ? {} : { key: option.key }),
+        ...(option.recommended === undefined ? {} : { recommended: option.recommended }),
+        ...(option.pros === undefined ? {} : { pros: option.pros }),
+        ...(option.cons === undefined ? {} : { cons: option.cons }),
+      })) }),
+    })), { ...(input.interview?.title === undefined ? {} : { title: input.interview.title }), ko }).text);
   }
-  if (questions.some(q => q.options)) lines.push(ko ? "번호나 의견으로 답해 주세요. 선택 안함도 가능합니다." : "Reply with a number, no selection or a comment.");
   return relayView(lines, blocks ?? []);
 }
 

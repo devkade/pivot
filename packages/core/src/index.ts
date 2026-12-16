@@ -98,6 +98,8 @@ export type { RequestLabels } from "./request-labels.ts";
 // The stored-entry read boundary: a Report's own fields, its surface or the bounded reason it was refused, and its
 // unreadable-picture kind. The page and the e2e read an entry through this rather than restating the rules.
 export { reportOf } from "./report-entry.ts";
+/** The canonical numbered chat card and its number map, shared by the chat relay and the Console's option numbering. */
+export { renderInterviewText } from "./interview-surface.ts";
 /** The owner-scoped Ticket file resolution shared by Report admission and the host's Console file route. */
 export { resolveTicketFile, relativeTicketPathProblem, ticketDirectoryOf, worktreeDirectoryOf } from "./ticket-files.ts";
 /** The roots and outcome of resolving a Ticket file path. */

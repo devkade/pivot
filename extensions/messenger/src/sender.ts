@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ChannelAPI, ChannelSendResult, HostServices, TextLimit } from "@pivot/extension-api";
+import { parseCardMarker, type CardReply, type ChannelAPI, type ChannelSendResult, type HostServices, type TextLimit } from "@pivot/extension-api";
 import { messageText } from "./view.ts";
 import { splitMarkdown } from "./fences.ts";
 import { channelOf } from "./keys.ts";
@@ -34,6 +34,9 @@ interface SenderOptions {
   readonly botMessageIds: Set<string>;
   readonly postedNonces: Map<string, string>;
   readonly replyTarget: Map<string, string>;
+  // Remembers the last numbered card sent in a channel, so the receiver can mark an owner's numeric reply with its
+  // generation. The marker is stripped from the posted text before rendering/chunking.
+  readonly rememberCard?: (channelId: string, card: CardReply) => Promise<void> | void;
 }
 
 type Sender = Pick<ChannelAPI, "send"> & Required<Pick<ChannelAPI, "confirmSend">>;
@@ -54,10 +57,19 @@ export function createSender(options: SenderOptions): Sender {
   };
   return {
     async send(key, text, messageId, attempt) {
-      const known = sent.get(messageId);
-      if (known !== undefined) return known;
       const channelId = channelOf(key);
-      const chunks = await chunksOf(text, messageId);
+      const marker = parseCardMarker(text);
+      const visible = marker === undefined ? text : marker.text;
+      const remember = async (): Promise<void> => {
+        if (marker === undefined) return;
+        await options.rememberCard?.(channelId, { ticketId: marker.ticketId, pv: marker.pv });
+      };
+      const known = sent.get(messageId);
+      if (known !== undefined) {
+        await remember();
+        return known;
+      }
+      const chunks = await chunksOf(visible, messageId);
       try {
         const earlier = attempt?.earlierAttemptAt;
         // Inside the window the nonce dedupes. After it, a failed lookup must never lead to a blind post.
@@ -65,6 +77,7 @@ export function createSender(options: SenderOptions): Sender {
         const newest = await postMissing(options, channelId, chunks, landed);
         const result = rememberSent(replyTarget, sent, channelId, messageId, newest);
         await options.renderPlans().settle(messageId);
+        await remember();
         return result;
       } catch (error) {
         if (error instanceof DiscordGoneError) {
@@ -75,16 +88,18 @@ export function createSender(options: SenderOptions): Sender {
       }
     },
     async confirmSend(key, text, messageId, earlierAttemptAt) {
+      const channelId = channelOf(key);
+      const marker = parseCardMarker(text);
       const known = sent.get(messageId);
       if (known !== undefined) return known;
-      const channelId = channelOf(key);
-      const chunks = await chunksOf(text, messageId);
+      const chunks = await chunksOf(marker === undefined ? text : marker.text, messageId);
       if (chunks.length === 0) return undefined;
       const landed = await findLanded(channelId, chunks, earlierAttemptAt);
       if (landed.size !== chunks.length) return undefined;
       for (const post of landed.values()) botMessageIds.add(post.id);
       const result = rememberSent(replyTarget, sent, channelId, messageId, landed.get(chunks.length - 1));
       await options.renderPlans().settle(messageId);
+      if (marker !== undefined) await options.rememberCard?.(channelId, { ticketId: marker.ticketId, pv: marker.pv });
       return result;
     },
   };

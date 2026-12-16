@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createElement } from "react";
 import { after, test } from "node:test";
 import type { SurfaceComponent, SurfaceMessages, SurfaceValue } from "../src/state/types.ts";
+import { renderInterviewText } from "@pivot/core";
 import type * as InterviewModule from "../src/parts/interview.tsx";
 import { closeLoader, draw, load, tagged, walk } from "./tree.ts";
 
@@ -33,8 +34,8 @@ const content: SurfaceValue = {
     q7: {
       text: "어느 브랜치로 머지할까요?",
       options: [
-        { key: "a", label: "main", result: "즉시 배포" },
-        { key: "b", label: "release/0.4", result: "안정 버전 유지", recommended: true },
+        { number: 1, key: "a", label: "main", result: "즉시 배포" },
+        { number: 2, key: "b", label: "release/0.4", result: "안정 버전 유지", recommended: true },
       ],
     },
     "q7.2": { text: "릴리스 노트에 남길 한 줄은?", input: "long" },
@@ -93,6 +94,8 @@ test("cards show questions, options and decline, without a text field or submit"
   const root = render();
   for (const text of ["Merge 전 확인", "어느 브랜치로 머지할까요?", "main", "release/0.4", "추천", "릴리스 노트에 남길 한 줄은?", "선택 안함"]) assert.ok(root.textContent.includes(text), text);
   assert.equal(tagged(root, "interview-option").length, 3);
+  assert.ok(root.textContent.includes("1. main"), "the console shows the canonical choice number");
+  assert.ok(root.textContent.includes("2. release/0.4"));
   assert.equal(walk(root).filter((node) => node.tagName === "textarea" || node.tagName === "button" || node.tagName === "form").length, 0);
   assert.equal(walk(root).filter((node) => node.tagName === "input" && node.props.type !== "radio").length, 0);
 });
@@ -138,4 +141,13 @@ test("a surface outside the interview catalog falls back whole with the existing
   const root = render({ messages: unknown });
   assert.match(root.textContent, /구조화된 부분을 표시할 수 없습니다\./);
   assert.doesNotMatch(root.textContent, /Which\?/, "the unreadable surface is not half-drawn");
+});
+
+test("the console and the chat card show the same number for the same option key", () => {
+  const rendered = renderInterviewText({ messages: full } as never, { ticketId: "T1", seq: 7, ko: false });
+  assert.equal(rendered.map.get(1)?.key, "a");
+  assert.equal(rendered.map.get(2)?.key, "b");
+  const root = render();
+  assert.ok(root.textContent.includes(`${rendered.map.get(1)!.number}. main`));
+  assert.ok(root.textContent.includes(`${rendered.map.get(2)!.number}. release/0.4`));
 });

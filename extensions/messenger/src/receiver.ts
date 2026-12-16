@@ -1,4 +1,4 @@
-import type { ExtensionHandle, HealthEntry, HealthStatus, Receive, SourceContext, Trigger } from "@pivot/extension-api";
+import type { CardReply, ExtensionHandle, HealthEntry, HealthStatus, Receive, SourceContext, Trigger } from "@pivot/extension-api";
 import { channelOf, discordThreadKey, KEY_PREFIX } from "./keys.ts";
 import { readPagesAfter } from "./paging.ts";
 import { DiscordGoneError, type ConnectionState, type DiscordMessageEvent, type DiscordTransport, type TransportConnection } from "./transport.ts";
@@ -49,6 +49,8 @@ interface ReceiverDeps {
   readonly addressed: (channelId: string, messageId: string) => void;
   // One of Pivot's own messages came in live: the only place its nonce is seen when the send's answer was lost.
   readonly posted: (event: DiscordMessageEvent) => void;
+  // The owner-verified numbered card reply candidate for this event, when the channel has a known card generation.
+  readonly cardReply?: (event: DiscordMessageEvent) => Promise<CardReply | undefined> | CardReply | undefined;
 }
 
 interface Receiver {
@@ -178,7 +180,9 @@ export function createReceiver(deps: ReceiverDeps): Receiver {
         if (!laterThan(event.id, cursor.get(channelId))) return true;
         try {
           if (!(await inScope(channelId))) return true;
-          const trigger = await toTrigger(event);
+          const base = await toTrigger(event);
+          const cardReply = await deps.cardReply?.(event);
+          const trigger = cardReply === undefined ? base : { ...base, cardReply };
           await receive(trigger);
           if (trigger.addressed) await acknowledge(event);
         } catch (error) {
