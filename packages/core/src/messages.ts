@@ -26,8 +26,9 @@ export function appendPrompt(base: string, suffix: string | undefined): string {
 // root every Ticket's sits under). A release verification found the built-in Executor writing a file into the
 // work root because nothing in the text it reads named its own Ticket's directory; `agentChangeFor` appends this per
 // Ticket, since the work root is fixed at host startup but each Ticket's directory is only known once it is assigned.
-export function workDirText(workDir: string): string {
-  return `Your Ticket's work directory is ${workDir}. ${card("work-dir")}`;
+export function workDirText(workDir: string, ticketDir = workDir): string {
+  const own = ticketDir === workDir ? "" : ` Your Ticket's directory is ${ticketDir}.`;
+  return `Your Ticket's work directory is ${workDir}.${own} ${card("work-dir")}`;
 }
 
 // How Main answers a person: the reply tool in the thread when the source has a channel, plain text otherwise.

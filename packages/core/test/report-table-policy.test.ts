@@ -23,7 +23,7 @@ test("the advertised picture schema excludes tables and explains the Markdown pa
   assert.equal(compile(reportPictureSchema).validate(table).ok, false);
   const description = String(reportPictureSchema.description ?? "");
   assert.match(description, /Markdown.*(?:text|how)/i);
-  assert.equal(createHash("sha256").update(description).digest("hex"), "c0746320cae1624b11c0de7ab44dc026668083aba2737bfea45534a742772da7", "pin the model-facing picture guidance (529 characters, Pele replaces structure)");
+  assert.equal(createHash("sha256").update(description).digest("hex"), "f2d5998ff2ebb1a359948f40bc632eb13ef3eb42558a11235623350d03888aa3", "pin the model-facing picture guidance (663 characters, Pele replaces structure; appended the Ticket folder file rule)");
   assert.equal(compile(reportPictureSchema).validate({ type: "file", path: "evidence/clip.mp4", kind: "video" }).ok, true);
   assert.equal(compile(reportPictureSchema).validate({ type: "pele", source: "flowchart LR\nweb --> web" }).ok, true);
 });

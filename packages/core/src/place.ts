@@ -41,7 +41,7 @@ export async function startOf(runtime: Runtime, input: TicketInput, profile: Exe
 export function instructionsOf(runtime: Runtime, profile: ExecutorAgentProfile, start: Start, reportLanguage?: string): string {
   const role = withReportLanguage(profilePrompt(profile), reportLanguage);
   return appendPrompt(
-    appendPrompt(appendPrompt(appendPrompt(role, workDirText(start.cwd)), start.line), runtime.options.executorPromptSuffix),
+    appendPrompt(appendPrompt(appendPrompt(role, workDirText(start.cwd, profile.workDir)), start.line), runtime.options.executorPromptSuffix),
     start.context,
   );
 }

@@ -17,7 +17,7 @@ export type OpeningInput = { ticketId: string; source: TicketInput["source"]; tr
 export type OpeningTask = Task<OpeningInput, { phase: "open" }, null, object>;
 
 // What the read model needs, so a read-only caller can supply it without a running Pivot.
-export type ReadRuntime = Pick<Runtime, "harness" | "now">;
+export type ReadRuntime = Pick<Runtime, "harness" | "now"> & { readonly options?: Pick<PivotCoreOptions, "builtinExecutor"> };
 
 export interface Runtime {
   readonly harness: Harness;

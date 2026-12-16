@@ -70,6 +70,6 @@ export const reportPictureSchema = union(
   ],
   {
     description:
-      "Evidence drawn beside the summary, as data: {type:\"sequence\", actors, messages} for messages in time order, {type:\"chart\", variant:\"bar\"|\"line\", categories, series:[{name, values}]}, {type:\"chart\", variant:\"scatter\", series:[{name, points:[{x,y}]}]}, {type:\"pele\", source} for diagrams in Mermaid syntax rendered by Pele, {type:\"file\", path, kind:\"html\"|\"image\"|\"markdown\"|\"video\"}, or {type:\"tree\"|\"diff\"|\"code\", lines}. Pictures are data: never HTML or script. Write tables as Markdown in text or a body block, not as pictures.",
+      "Evidence drawn beside the summary, as data: {type:\"sequence\", actors, messages} for messages in time order, {type:\"chart\", variant:\"bar\"|\"line\", categories, series:[{name, values}]}, {type:\"chart\", variant:\"scatter\", series:[{name, points:[{x,y}]}]}, {type:\"pele\", source} for diagrams in Mermaid syntax rendered by Pele, {type:\"file\", path, kind:\"html\"|\"image\"|\"markdown\"|\"video\"}, or {type:\"tree\"|\"diff\"|\"code\", lines}. Pictures are data: never HTML or script. Write tables as Markdown in text or a body block, not as pictures. A file picture's path is relative to the Ticket's directory and must name an existing regular file inside it when the Report is sent.",
   },
 );

@@ -160,7 +160,10 @@ const TOOL_PINS: Record<string, string> = {
   // Keep the decision in the messenger summary and give the Console a separate, short ask.
   // 28 (#703): name the body block keys and the required state and text in the prompt itself, and say an ignored
   // identical Report was already accepted, so the model does not spend a call relearning the shape.
-  report: "d856c4fca2a0910f4924f072b45e6c5130053d398bcf214513b337a93a464738",
+  // 29: append the attachment folder rules: file pictures resolve relative to the Ticket's own directory, the file
+  // must exist there, and an existing stored Report keeps its text and pictures. The earlier text stays byte for byte;
+  // report.md grows from 4,551 to 5,034 UTF-8 bytes and 676 to 761 words.
+  report: "cef819ed875e69d527f1d2ea64e28c5d05ad1b2276ecc7ec19282edc17d97d9d",
   // #694: the Executor's own branch against the other open work, called just before a merge.
   check_overlap: "3992b4c99435f952b6e377dd0fdaf5c57806add45fe36fef0a2c2374e715fe01",
   // #306: Main's questions are records with ids; one call asks several, records an answer given in prose, or withdraws
@@ -272,7 +275,10 @@ const CARD_PINS: Record<string, string> = {
   workspace: "0c76266fbc3733b55757b01efc9348a99ddb142043c1602e55fe14bc07907e2c",
   workspaceFailed: "addb94514629223e68d1d1e9e8908631cba3a236b64461624452d0d9b9e8fc74",
   // 07: the line every Executor's instructions gain naming its own Ticket's directory.
-  workDir: "5ce4c17ccbf0f6b4933e946dbac4ae4235e98376c788f758776a95860895526e",
+  // 29: appended the attachment folder rule to the work-dir card and named the Ticket's directory beside a git
+  // worktree's work directory; the one-argument workDirText for a non-git Ticket changes only by the appended card text
+  // (740 UTF-8 bytes).
+  workDir: "90ba72c5ed21b7ab867d5fda0d4b1825b11154d45449016a956f1a6505394c67",
   // #140: Core owns the steer. The two reminder hashes live with the reply policy.
   loopSteer: "dd0ec5e41535aeca077e4533ad077c8ada8657aaa86f8803a81e199f19dd21c9",
   // #700: the built-in Executor's own steer card, for a run that repeats the same tool calls.
