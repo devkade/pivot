@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createFakeExecutor, type FakeExecutor } from "@pivot/extension-api/testing";
 import { cardMarker, type ThreadKey, type Trigger } from "@pivot/extension-api";
-import { SOURCE, observedTelemetry, say, scripted, startPivot, whenAssigned, withTimeout, type Scripted, type Started } from "./kit.ts";
+import { consoleTrigger, SOURCE, observedTelemetry, say, scripted, startPivot, whenAssigned, withTimeout, type Scripted, type Started } from "./kit.ts";
 import { crashAt, fell, shield, TEST_OPTIONS } from "./recovery-kit.ts";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 
@@ -230,6 +230,62 @@ test("a text question answers by number with direct text, and a choice number wi
     assert.equal((await world.pivot.core.receive(replyTrigger(world.ticketId, world.startThread, "choice-note", "2: tomorrow", 2))).delivery, "delivered");
     await withTimeout(world.telemetry.waitFor(async () => world.executor.delivered.some((entry) => String(entry.input).includes("Hold (key: b)") && String(entry.input).includes("tomorrow")), "the choice with comment delivery"), "the commented choice");
     assert.deepEqual((await world.pivot.core.read({ kind: "ticket", ticketId: world.ticketId }))?.questions, []);
+  } finally {
+    await world.stop();
+  }
+});
+
+test("a partial close keeps canonical card numbers: reply 3 picks the first remaining option, and a text question keeps its number", TEST_OPTIONS, async () => {
+  const world = await startQuestion();
+  const { pivot, executor, telemetry, ticketId, startThread } = world;
+  try {
+    const interview = {
+      questions: [
+        { text: "First choice?", kind: "choice" as const, options: [
+          { key: "a", label: "A", result: "alpha" },
+          { key: "b", label: "B", result: "beta" },
+        ] },
+        { text: "Second choice?", kind: "choice" as const, options: [
+          { key: "c", label: "FirstRemaining", result: "gamma" },
+          { key: "d", label: "SecondRemaining", result: "delta" },
+          { key: "e", label: "ThirdRemaining", result: "epsilon" },
+        ] },
+      ],
+    };
+    assert.equal((await pivot.core.report({ ticketId, state: "progress", text: "two choices", interview })).result, "accepted");
+    await withTimeout(pivot.probe.mainIdle(), "the two-question card relay");
+    assert.equal((await pivot.core.receive(consoleTrigger("close-first", "close first via console"), { deliverTo: ticketId, answers: ["q1"] })).delivery, "delivered");
+    await telemetry.waitFor(async () => (await pivot.core.read({ kind: "ticket", ticketId }))?.questions.length === 1, "only the second question open");
+
+    const reply = await pivot.core.receive(replyTrigger(ticketId, startThread, "partial-3", "3", 1));
+    assert.equal(reply.delivery, "delivered");
+    await executor.settle();
+    const delivered = executor.delivered.map((entry) => String(entry.input)).join("\n");
+    assert.ok(delivered.includes("FirstRemaining (key: c)"), delivered);
+    assert.ok(!delivered.includes("ThirdRemaining"), "number 3 is the displayed number of the first remaining option, not a local index");
+    assert.deepEqual((await pivot.core.read({ kind: "ticket", ticketId }))?.questions, []);
+
+    const textInterview = {
+      questions: [
+        { text: "Which mode?", kind: "choice" as const, options: [
+          { key: "x", label: "Fast", result: "quick" },
+          { key: "y", label: "Safe", result: "careful" },
+        ] },
+        { text: "What name?", kind: "text" as const },
+      ],
+    };
+    assert.equal((await pivot.core.report({ ticketId, state: "progress", text: "choice and name", interview: textInterview })).result, "accepted");
+    await withTimeout(pivot.probe.mainIdle(), "the choice and text card relay");
+    const open = (await pivot.core.read({ kind: "ticket", ticketId }))?.questions ?? [];
+    const first = open.find((question) => question.text === "Which mode?");
+    const second = open.find((question) => question.text === "What name?");
+    assert.ok(first && second);
+    assert.equal((await pivot.core.receive(consoleTrigger("close-mode", "close mode via console"), { deliverTo: ticketId, answers: [first.id] })).delivery, "delivered");
+    const textReply = await pivot.core.receive(replyTrigger(ticketId, startThread, "partial-text-3", "3: Ada", 2));
+    assert.equal(textReply.delivery, "delivered");
+    await executor.settle();
+    assert.ok(executor.delivered.some((entry) => String(entry.input).includes("Ada")), JSON.stringify(executor.delivered));
+    assert.deepEqual((await pivot.core.read({ kind: "ticket", ticketId }))?.questions, []);
   } finally {
     await world.stop();
   }

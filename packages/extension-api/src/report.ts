@@ -154,6 +154,8 @@ export interface ReportParts {
 
 /** One actionable choice, including the trade-offs a person needs to compare. */
 export interface InterviewOption extends ReportOption {
+  /** Canonical chat-card number the core assigned to this option; ignored on input and rewritten by `report`. */
+  readonly number?: number;
   readonly pros?: string;
   readonly cons?: string;
 }
@@ -164,6 +166,8 @@ export interface InterviewOption extends ReportOption {
  */
 export interface InterviewQuestion {
   readonly text: string;
+  /** Canonical chat-card number the core assigned to a text question; ignored on input and rewritten by `report`. */
+  readonly number?: number;
   /** `choice` needs options; `text` refuses them. Omitted: decided by whether options were sent. */
   readonly kind?: "choice" | "text";
   readonly options?: readonly InterviewOption[];
