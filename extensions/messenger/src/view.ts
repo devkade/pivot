@@ -16,7 +16,8 @@ export function textViews(catalogs: unknown) {
 
 /** Keep Markdown byte for byte outside prose, including reference definitions and both halves of a link. */
 export function messageText(text: string, catalogs: unknown): string {
-  if (!Array.isArray(catalogs) || !catalogs.length || !text.includes("{{")) return text;
+  if (!text.includes("{{")) return text;
+  // No catalog still reads Pivot's own fallback markers as their plain label; declared words stay as written.
   const { prose } = textViews(catalogs);
   const parser = parse({ extensions: [gfmAutolinkLiteral()] });
   const events = postprocess(parser.document().write(preprocess()(text, undefined, true)));

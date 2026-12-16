@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createFakeHostServices, runAgentContract } from "@pivot/extension-api/testing";
-import { viewRenderer } from "@pivot/extension-api/render";
+import { plainEmphasis, viewRenderer } from "@pivot/extension-api/render";
+import { REPORT_EMPHASIS, type EmphasisFact } from "@pivot/extension-api";
 import { pivotExtension } from "../src/index.ts";
 
 const create = () => pivotExtension.create({}, createFakeHostServices({ entryId: "emphasis" }));
@@ -49,8 +50,33 @@ test("the guidance teaches every level, evidence, ownership and action lead-ins 
   for (const name of [...core, ...korean]) assert.ok(names.has(name) && text.includes(name), name);
   for (const lead of leadIns) assert.ok(text.includes(lead), lead);
   assert.match(text, /Write every marker and lead-in in the reply's language/);
-  assert.match(text, /any other language uses English/);
-  for (const marker of text.matchAll(/\{\{([^}]+)\}\}/g)) assert.ok(names.has(marker[1]!), marker[1]);
+  assert.match(text, /in a language without words below write \{\{level: word\}\}/);
+  assert.match(text, /Pivot marks its state, observations, limits and decision itself/);
+  for (const marker of text.matchAll(/\{\{([^}]+)\}\}/g)) assert.ok(names.has(marker[1]!) || marker[1] === "level: word", marker[1]);
+});
+
+test("Pivot's own structured Report facts read the vocabulary's level and words", () => {
+  const { view } = create();
+  const terms = view!.catalogs[0]!.terms;
+  const facts: EmphasisFact[] = [...Object.values(REPORT_EMPHASIS.status), REPORT_EMPHASIS.observation, REPORT_EMPHASIS.verification, REPORT_EMPHASIS.limits, REPORT_EMPHASIS.decision];
+  for (const fact of facts) {
+    const term = terms.find((item) => item.level === fact.level && item.aliases?.[0] === fact.word.ko);
+    assert.ok(term, `${fact.word.ko} at ${fact.level}`);
+    assert.equal(term.key.replaceAll("_", " ").toLowerCase(), fact.word.en.toLowerCase(), fact.word.en);
+  }
+});
+
+test("a leveled marker writes any language's word, and falls back to the plain label without a catalog", () => {
+  const { view } = create();
+  const reader = viewRenderer(view!.catalogs, term => term.level);
+  assert.deepEqual(reader.prose("{{ok:完了}}{{attention:未検証}}{{work:実装}}").filter(Boolean), ["ok", "attention", "work"]);
+  assert.deepEqual(reader.prose("{{attention:미검증|검증 범위}}"), ["", "attention", ""]);
+  const lead = plainEmphasis("{{ok:완료|}} 오늘의 보고");
+  assert.equal(lead, "오늘의 보고");
+  assert.equal(plainEmphasis("**{{attention:미검증|검증 범위}}** · 남은 것은 서버 확인"), "**검증 범위** · 남은 것은 서버 확인");
+  const off = viewRenderer([], term => term.level);
+  assert.deepEqual(off.prose("{{attention:미검증|검증 범위}} {{ok:完了}} {{Done}}"), ["", "검증 범위", " {{ok:完了}} {{Done}}"]);
+  assert.deepEqual(reader.prose("{{attention:미검증|}} 남은 일").filter(Boolean), ["attention", " 남은 일"]);
 });
 
 test("an unknown word, a collided word and a decomposed spelling fall back or fold to the canonical meaning", () => {

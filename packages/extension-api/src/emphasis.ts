@@ -3,6 +3,7 @@
 
 /** The seven levels a view catalog declares. A marker's level is the canonical meaning; its word is presentation. */
 export const EMPHASIS_LEVELS = ["fail", "attention", "ok", "consequence", "work", "ownership", "context"] as const;
+/** One of the seven levels a catalog declares. */
 export type EmphasisLevel = (typeof EMPHASIS_LEVELS)[number];
 
 /** A structured Report fact: the level it is drawn at and the word each listed surface language writes for it. */
