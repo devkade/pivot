@@ -54,7 +54,7 @@ export interface InputRow {
 function serverActions(ctx: Context) {
   let inputRead = 0;
   function applyInputMode(row: InputRow) {
-    // A read started before a save must not roll the hints back.
+    // A read started before a save must not roll the input mode back.
     inputRead++;
     const mode = row.runningMode ?? (row.inEffect ? row.mode : undefined);
     if (mode !== undefined && mode !== ctx.state.inputMode) {

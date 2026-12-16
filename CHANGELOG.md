@@ -30,12 +30,13 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 - Executors can include the work completed, the point of decision, evidence, a recommendation and each option’s pros and cons in a versioned question. Pivot keeps this context on open questions and in Report history.
 
-- The Console composer and shortcut list show whether Enter and Option/Alt+Enter send as `steer` or `queue`, and update when the default changes.
+- The Console shortcut list shows whether Enter and Option/Alt+Enter send as `steer` or `queue`, and updates when the default changes.
 
 - Main can hand its own context or follow-up to a Ticket's Executor without waiting for a person's message: `deliver` with `mainNote` names the Ticket and reaches the Executor marked as Main's, never as the person's words, and the Ticket's history keeps it as Main's. A completed or dropped Ticket still reopens only for its own deliverable.
 
 ### Changed
 
+- The Console composer no longer shows the visible shortcut hint line under its field at desktop or phone widths. Esc, Enter, Option/Alt+Enter and Shift+Enter keep their shortcuts, and the searchable shortcut sheet still opens with Cmd/Ctrl+Shift+/ (`input-mode.e2e.test.ts`, `commands.e2e.test.ts`).
 - The console's desktop frame follows #402: the left sidebar runs the window's full height, so no status bar closes the window and nothing but each column's own 36 px first row sits above it. The connection, the Health board summary, the tailnet address, the theme and settings live in the sidebar's foot now, as the phone's left drawer already had them (`desktop.e2e.test.ts`, `status.e2e.test.ts`).
 - The tuning guide gives a measured background-compaction start for Main, `runtime.compaction.backgroundPercent: 30`. Main's compaction writes its durable Ticket snapshot with no model call, so an earlier start halves Main's model cost and its cold cache writes on the same data, and every summary carries the same live Tickets and `read_tickets` fallback.
 - The built-in Executor's runs have no turn limit by default, so a Ticket that needs more than 120 tool rounds finishes in one run instead of being cut off and restarted (2,137 of 6,848 rounds ended at the old limit). `executors.builtin.maxTurns` still sets a limit, continued up to three times before a failed Report. A run that sends the same tool calls for 8 rounds in a row is steered, then ended at 16, the way Main's loop stop already works.

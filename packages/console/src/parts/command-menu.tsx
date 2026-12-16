@@ -148,5 +148,5 @@ export function useCommandMenu(view: View, key: string, input: RefObject<HTMLTex
 
   const field = { role: "combobox", "aria-autocomplete": "list", "aria-expanded": listed, "aria-controls": listed ? listId : undefined, "aria-activedescendant": listed ? `${listId}-${active}` : undefined } as const;
   const rendered = options && <CommandMenu box={box} listId={listId} options={options} active={active} view={view} onHover={(index) => setMenu((now) => ({ ...now, active: index }))} onChoose={(command) => chooseIn(input.current, command, command.args === undefined)} />;
-  return { field, menu: rendered, onText: (text: string) => setMenu((now) => typedMenu(now, text)), onKey, escapeStops: escStop.stops };
+  return { field, menu: rendered, onText: (text: string) => setMenu((now) => typedMenu(now, text)), onKey };
 }
