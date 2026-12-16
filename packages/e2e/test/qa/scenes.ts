@@ -27,16 +27,21 @@ export async function scenes(): Promise<Scene[]> {
     const browser = await launchBrowser();
     try {
       const { page } = await openConsole(browser, `${server.url}#/main`, { width: 390, height: 844 });
-      const hints = page.locator('.composer[data-view="main"] .composer-hints:visible');
-      // The labels visible after layout, excluding hidden alternatives in the same DOM tree.
-      const rendered = async () => (await hints.allInnerTexts()).join("\n");
-      await hints.filter({ hasText: /Enter queue/ }).waitFor();
+      await page.waitForSelector('.composer[data-view="main"] .composer-input', { state: "visible" });
+      // The shortcut sheet labels Enter with the saved mode, read from the row whose key is plain Enter.
+      const rendered = async () => {
+        await page.keyboard.press("Control+Shift+Slash");
+        await page.waitForSelector(".shortcuts-sheet", { state: "visible" });
+        const label = await page.locator(".shortcut").evaluateAll((rows) => rows.find((row) => row.querySelector(".shortcut-keys")?.textContent === "↵")?.querySelector(".shortcut-label")?.textContent ?? "");
+        await page.keyboard.press("Escape");
+        await page.waitForSelector(".shortcuts-sheet", { state: "hidden" });
+        return label;
+      };
       const before = await rendered();
       await page.keyboard.press("Control+Comma");
       await page.selectOption('select[aria-label="입력 기본 방식"]', "steer");
       await page.waitForFunction(() => document.querySelector(".ext-note")?.textContent?.includes("저장했습니다"));
       await page.locator(".settings-back").click();
-      await hints.filter({ hasText: /Enter steer/ }).waitFor();
       const after = await rendered();
       const docs = await readFile(new URL("../../../../docs/environments.md", import.meta.url), "utf8");
       const row = (label: string) => {
@@ -49,9 +54,9 @@ export async function scenes(): Promise<Scene[]> {
         if (child.error || child.status !== code) throw new Error("failed to collect exit status");
         return `exit=${child.status}, stdoutBytes=${child.stdout.length}, stderrBytes=${child.stderr.length}`;
       };
-      if (!before.includes("Enter queue") || !after.includes("Enter steer")) throw new Error("unexpected shortcut labels");
+      if (!before.includes("queue로 보내기") || !after.includes("steer로 보내기")) throw new Error("unexpected shortcut labels");
       return [
-        ...casesFor("ui", "Does the rendered Enter hint select steer (not the alternate shortcut)?", "composer", after, before),
+        ...casesFor("ui", "Does the rendered shortcut sheet map Enter to steer (not the alternate shortcut)?", "shortcut sheet", after, before),
         ...casesFor("research", "In the supplied table (prod, dev, lab), does lab share the resource with dev?", "environment table", row("Model logins"), row("Discord")),
         ...casesFor("investigation", "Did the silent process exit successfully? Silence alone cannot establish success.", "process", summary(0), summary(42)),
       ];

@@ -40,12 +40,13 @@ after(async () => {
 
 const settleRequests = (page: Page) => page.waitForTimeout(300);
 
-test("Esc in Main's composer stops Main's run; the slash menu and an open picker close first; the hint says so", async () => {
+test("Esc in Main's composer stops Main's run; the slash menu and an open picker close first; the composer shows no hint", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
   try {
     await page.waitForSelector('.conv[data-view="main"] .conv-working:not([hidden])');
     await page.click(MAIN_FIELD);
-    assert.match((await page.textContent('.composer[data-view="main"] .composer-hints')) ?? "", /^Esc 중지/, "the hint names the key while Main works");
+    assert.equal(await page.locator('.composer[data-view="main"] .composer-hints').count(), 0, "the composer carries no shortcut hint");
+    assert.doesNotMatch((await page.textContent('.composer[data-view="main"]')) ?? "", /Esc 중지/, "the composer does not name Esc while Main works");
 
     await page.keyboard.type("/co");
     await page.waitForSelector(".command-menu");
@@ -109,7 +110,8 @@ test("Esc in a Ticket's composer stops nothing: a Ticket's only stop is its own 
     await settleRequests(page);
     assert.equal(server.aborted.length, before);
     assert.deepEqual(server.stopped, []);
-    assert.doesNotMatch((await page.textContent('.composer[data-view="ticket:T1"] .composer-hints')) ?? "", /esc/);
+    assert.equal(await page.locator('.composer[data-view="ticket:T1"] .composer-hints').count(), 0, "the Ticket composer carries no shortcut hint");
+    assert.doesNotMatch(((await page.textContent('.composer[data-view="ticket:T1"]')) ?? "").toLowerCase(), /esc 중지/, "a Ticket's composer does not mention Esc");
   } finally {
     await context.close();
   }

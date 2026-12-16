@@ -251,7 +251,8 @@ test("a follow-up from a Report's document handles that Report while another is 
     const outer = page.locator('.report-page[data-report-view="report:T2:4"] .composer');
     assert.equal(await outer.evaluate((form) => getComputedStyle(form).borderTopWidth), "0px");
     assert.equal(await outer.evaluate((form) => getComputedStyle(form.parentElement!).backgroundColor), "rgba(0, 0, 0, 0)");
-    assert.ok(await outer.locator(".composer-hints").isVisible());
+    assert.equal(await outer.locator(".composer-hints").count(), 0, "the report composer shows no shortcut hint");
+    assert.ok(await outer.locator(".composer-input").isVisible());
 
     // Main is busy with the message; while it waits, the person opens another Report.
     fixtureServer.say.hold();
