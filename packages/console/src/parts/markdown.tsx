@@ -506,9 +506,9 @@ interface Views {
   readonly emphasis: EmphasisViews | undefined;
 }
 
-/** Whether the current visual line already has visible content. */
+/** Whether the current visual line already has actual prose (not only emphasis markers). */
 interface LineState {
-  started: boolean;
+  hasProse: boolean;
 }
 
 /**
@@ -782,11 +782,11 @@ function firstVisible(tokens: readonly Token[] | undefined, views: Views): "mark
 /** What the text after a piece says about the current visual line: a newline starts one, visible text fills it. */
 function advanceLine(text: string, line: LineState): void {
   const rows = text.split(/\r\n|\r|\n/);
-  if (rows.length > 1) line.started = false;
-  if (/\S/u.test(rows.at(-1) ?? "")) line.started = true;
+  if (rows.length > 1) line.hasProse = false;
+  if (/\S/u.test(rows.at(-1) ?? "")) line.hasProse = true;
 }
 
-function inlinesOf(tokens: readonly Token[] | undefined, views: Views, line: LineState = { started: false }): ReactNode {
+function inlinesOf(tokens: readonly Token[] | undefined, views: Views, line: LineState = { hasProse: false }): ReactNode {
   return tokens?.map((token, index) => (
     // biome-ignore lint/suspicious/noArrayIndexKey: inline tokens are positional in the source.
     <Fragment key={index}>{inlineOf(token, views, line)}</Fragment>
@@ -821,10 +821,11 @@ function proseWithFiles(text: string, views: Views): ReactNode {
 }
 
 /**
- * Prose with every drawn emphasis marker starting a line as its first visible content. Existing line breaks are tokens
- * or preserved text; a marker mid-line opens a new one before itself, and a marker after another marker does the same.
+ * Prose with drawn emphasis markers: a marker before actual prose opens a line, while consecutive markers at a line's
+ * start stay together with their spacing (for example `{{Done}} {{Observed}}`). Existing line breaks are tokens or
+ * preserved text, and only text, code, links or other prose, never another marker, triggers a break before a marker.
  */
-function proseOf(text: string, views: Views, line: LineState = { started: false }): ReactNode {
+function proseOf(text: string, views: Views, line: LineState = { hasProse: false }): ReactNode {
   const emphasis = views.emphasis;
   if (emphasis === undefined || !text.includes("{{")) {
     advanceLine(text, line);
@@ -840,12 +841,14 @@ function proseOf(text: string, views: Views, line: LineState = { started: false 
     if (start > at) {
       const before = text.slice(at, start);
       advanceLine(before, line);
-      const shown = line.started ? before.replace(/[ \t]+$/u, "") : before.replace(/^[ \t]+/u, "");
+      const shown = line.hasProse ? before.replace(/[ \t]+$/u, "") : before;
       if (shown !== "") parts.push(<Fragment key={`text-${key++}`}>{proseWithFiles(shown, views)}</Fragment>);
     }
-    if (line.started) parts.push(<br key={`break-${key++}`} />);
+    if (line.hasProse) {
+      parts.push(<br key={`break-${key++}`} />);
+      line.hasProse = false;
+    }
     parts.push(<ProseText key={`marker-${key++}`} text={raw} />);
-    line.started = true;
     at = start + raw.length;
   }
   if (at < text.length) {
@@ -870,7 +873,7 @@ function inlineOf(token: Token, views: Views, line: LineState): ReactNode {
     }
     case "escape": {
       const text = (token as Tokens.Escape).text;
-      if (/\S/u.test(text)) line.started = true;
+      if (/\S/u.test(text)) line.hasProse = true;
       return text;
     }
     case "strong":
@@ -881,7 +884,7 @@ function inlineOf(token: Token, views: Views, line: LineState): ReactNode {
       // A code span that is exactly a Ticket file keeps its own text and becomes the link to that file; any other code
       // stays code, and a fenced block never reaches here.
       const text = (token as Tokens.Codespan).text;
-      if (/\S/u.test(text)) line.started = true;
+      if (/\S/u.test(text)) line.hasProse = true;
       const file = localFile(text.trim(), views);
       return file === undefined ? <code>{text}</code> : (
         <code className="file-link-code">
@@ -892,7 +895,7 @@ function inlineOf(token: Token, views: Views, line: LineState): ReactNode {
     case "del":
       return <del>{inlinesOf((token as Tokens.Del).tokens, views, line)}</del>;
     case "br":
-      line.started = false;
+      line.hasProse = false;
       return <br />;
     case "link": {
       const link = token as Tokens.Link;
@@ -901,8 +904,8 @@ function inlineOf(token: Token, views: Views, line: LineState): ReactNode {
       const file = SAFE_LINK.test(link.href) ? undefined : localFile(link.href.trim(), views);
       // A link is already a link: a path in its label is never rewritten into another one inside it, and an image in a
       // link's label draws without an anchor of its own inside that one. Markers inside a link stay literal source.
-      const label = inlinesOf(link.tokens, { ...views, linkify: false, imageLink: false, emphasis: undefined }, { started: false });
-      line.started = true;
+      const label = inlinesOf(link.tokens, { ...views, linkify: false, imageLink: false, emphasis: undefined }, { hasProse: false });
+      line.hasProse = true;
       return <ProseViews.Provider value={undefined}>{file !== undefined ? (
         <MarkdownFileLink path={link.href.trim()} file={file} files={views.files as MarkdownFilesValue} label={label} />
       ) : SAFE_LINK.test(link.href) ? (
@@ -915,16 +918,16 @@ function inlineOf(token: Token, views: Views, line: LineState): ReactNode {
     }
     case "image": {
       const image = token as Tokens.Image;
-      line.started = true;
+      line.hasProse = true;
       return views.images ? <MarkdownImage href={image.href} alt={image.text} title={image.title} link={views.imageLink} /> : image.text;
     }
     case "html": {
       const raw = (token as Tokens.HTML).raw;
-      if (/\S/u.test(raw)) line.started = true;
+      if (/\S/u.test(raw)) line.hasProse = true;
       return raw;
     }
     default: {
-      if (/\S/u.test(token.raw)) line.started = true;
+      if (/\S/u.test(token.raw)) line.hasProse = true;
       return token.raw;
     }
   }
