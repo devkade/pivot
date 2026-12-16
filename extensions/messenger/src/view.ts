@@ -46,6 +46,39 @@ function markerLedPrefixes(text: string, events: ReturnType<typeof postprocess>,
   return ranges.sort((a, b) => a[0] - b[0]);
 }
 
+const TABLE_DELIMITER = /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?[ \t]*$/u;
+
+/** Character ranges of Markdown table blocks (header, delimiter row and body rows) that must stay on their rows. */
+function tableLineRanges(text: string): readonly (readonly [number, number])[] {
+  const lines: { readonly start: number; readonly end: number; readonly text: string }[] = [];
+  let at = 0;
+  for (;;) {
+    const nl = text.indexOf("\n", at);
+    const to = nl < 0 ? text.length : nl;
+    const raw = text.slice(at, to);
+    const content = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+    lines.push({ start: at, end: at + content.length, text: content });
+    if (nl < 0) break;
+    at = nl + 1;
+  }
+  const ranges: [number, number][] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const delimiter = lines[i];
+    const header = lines[i - 1];
+    if (delimiter === undefined || header === undefined || !delimiter.text.includes("|") || !TABLE_DELIMITER.test(delimiter.text)) continue;
+    if (header.text.trim() === "" || !header.text.includes("|") || TABLE_DELIMITER.test(header.text)) continue;
+    let last = delimiter;
+    for (let row = i + 1; row < lines.length; row++) {
+      const candidate = lines[row];
+      if (candidate === undefined || candidate.text.trim() === "" || !candidate.text.includes("|")) break;
+      last = candidate;
+    }
+    ranges.push([header.start, last.end]);
+    i = lines.indexOf(last);
+  }
+  return ranges;
+}
+
 /** Keep Markdown byte for byte outside prose, including reference definitions and both halves of a link. */
 export function messageText(text: string, catalogs: unknown): string {
   if (!text.includes("{{")) return text;
@@ -55,6 +88,7 @@ export function messageText(text: string, catalogs: unknown): string {
   const parser = parse({ extensions: [gfmAutolinkLiteral()] });
   const events = postprocess(parser.document().write(preprocess()(text, undefined, true)));
   const prefixes = markerLedPrefixes(text, events, views);
+  const tables = tableLineRanges(text);
   const newline = text.includes("\r\n") ? "\r\n" : "\n";
   let protectedDepth = 0;
   let emphasisDepth = 0;
@@ -86,7 +120,7 @@ export function messageText(text: string, catalogs: unknown): string {
     if (rows.length > 1) lineProse = false;
     if (/\S/u.test(rows.at(-1) ?? "")) lineProse = true;
   }
-  function renderData(piece: string): void {
+  function renderData(piece: string, inTable: boolean): void {
     let at = 0;
     const appendText = (chunk: string): void => {
       if (chunk === "") return;
@@ -99,7 +133,7 @@ export function messageText(text: string, catalogs: unknown): string {
       if (body === undefined || !draws(body)) continue;
       const from = match.index ?? 0;
       if (from > at) appendText(piece.slice(at, from));
-      if (lineProse) {
+      if (lineProse && !inTable) {
         result = result.replace(/[ \t]+$/u, "");
         const opener = emphasisDepth > 0 ? /(\*{1,3}|_{1,3}|~~)$/u.exec(result)?.[1] : undefined;
         if (opener === undefined) result += newline;
@@ -121,7 +155,8 @@ export function messageText(text: string, catalogs: unknown): string {
     } else if (event === "enter" && (type === "codeText" || type === "codeFenced" || type === "codeIndented")) lineProse = true;
     if (protectedDepth || event !== "enter" || type !== "data") continue;
     copyGap(start, token.start.offset);
-    renderData(text.slice(token.start.offset, token.end.offset));
+    const inTable = tables.some(([from, to]) => token.start.offset >= from && token.start.offset <= to);
+    renderData(text.slice(token.start.offset, token.end.offset), inTable);
     start = token.end.offset;
   }
   copyGap(start, text.length);
