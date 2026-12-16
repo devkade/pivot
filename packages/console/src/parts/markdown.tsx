@@ -2,8 +2,9 @@
 // sanitizer: raw HTML is a token whose text React escapes, and every link and image is checked before it becomes one.
 // While an answer streams, only the open last block is lexed again; the blocks before it keep their raw text and their
 // element tree (the shape pi's web transcript uses).
-import { createContext, useCallback, useContext, Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, Fragment, memo, useEffect, useMemo, useRef, useState, type ContextType, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { EMPHASIS_MARKER, leadingEmphasisMarker } from "@pivot/extension-api/emphasis";
 import { Marked, type Token, type Tokens } from "marked";
 import cjkFriendly from "marked-cjk-friendly";
 import { highlight as sugarHighlight, type LanguageName } from "sugar-high";
@@ -492,6 +493,8 @@ function storeFor(key: string): StreamingBlocks {
   return store;
 }
 
+type EmphasisViews = NonNullable<ContextType<typeof ProseViews>>;
+
 /** What an inline tree is drawn with: whether images draw, whether prose links local files, and the files it reads. */
 interface Views {
   readonly images: boolean;
@@ -499,6 +502,13 @@ interface Views {
   readonly linkify: boolean;
   /** Whether an image wraps itself in the link to its own source; false inside a file link's control. */
   readonly imageLink: boolean;
+  /** The active live vocabulary; absent inside links, where markers stay literal source. */
+  readonly emphasis: EmphasisViews | undefined;
+}
+
+/** Whether the current visual line already has visible content. */
+interface LineState {
+  started: boolean;
 }
 
 /**
@@ -507,18 +517,19 @@ interface Views {
  */
 export function Markdown({ text, cacheKey = "", streaming = false }: { readonly text: string; readonly cacheKey?: string; readonly streaming?: boolean }) {
   const files = useContext(MarkdownFiles);
+  const emphasis = useContext(ProseViews);
   const blocks = storeFor(cacheKey).update(text, streaming);
   return blocks.map((block, index) => (
     // biome-ignore lint/suspicious/noArrayIndexKey: top-level blocks are positional, and only the last one grows.
-    <BlockView key={index} block={block} files={files} linkify={!streaming} />
+    <BlockView key={index} block={block} files={files} linkify={!streaming} emphasis={emphasis} />
   ));
 }
 
 const BlockView = memo(
-  function BlockView({ block, files, linkify }: { readonly block: Block; readonly files: MarkdownFilesValue | undefined; readonly linkify: boolean }) {
-    return blockOf(block.token, { images: true, files, linkify, imageLink: true });
+  function BlockView({ block, files, linkify, emphasis }: { readonly block: Block; readonly files: MarkdownFilesValue | undefined; readonly linkify: boolean; readonly emphasis: EmphasisViews | undefined }) {
+    return blockOf(block.token, { images: true, files, linkify, imageLink: true, emphasis });
   },
-  (before, after) => before.block.raw === after.block.raw && before.files === after.files && before.linkify === after.linkify,
+  (before, after) => before.block.raw === after.block.raw && before.files === after.files && before.linkify === after.linkify && before.emphasis === after.emphasis,
 );
 
 function blockOf(token: Token, views: Views): ReactNode {
@@ -538,7 +549,7 @@ function blockOf(token: Token, views: Views): ReactNode {
       const list = token as Tokens.List;
       const items = list.items.map((item, index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: list items are positional in the source.
-        <li key={index} className={item.task ? "task-item" : undefined}>
+        <li key={index} className={item.task ? "task-item" : firstVisible(item.tokens, views) === "marker" ? "marker-led list-none" : undefined}>
           {item.task ? <input type="checkbox" checked={Boolean(item.checked)} disabled readOnly /> : null}
           {item.tokens.map((child, at) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: a list item's blocks are positional in the source.
@@ -735,13 +746,50 @@ const SAFE_LINK = /^(https?:|mailto:)/i;
 /** Cell-sized text shares the safe link renderer without admitting images, block Markdown or embedded diagrams. */
 export function InlineMarkdown({ text }: { readonly text: string }) {
   const files = useContext(MarkdownFiles);
-  return inlinesOf(parser.Lexer.lexInline(text, parser.defaults), { images: false, files, linkify: true, imageLink: true });
+  const emphasis = useContext(ProseViews);
+  return inlinesOf(parser.Lexer.lexInline(text, parser.defaults), { images: false, files, linkify: true, imageLink: true, emphasis });
 }
 
-function inlinesOf(tokens: readonly Token[] | undefined, views: Views): ReactNode {
+/**
+ * Whether a text token's first visible content is a drawn emphasis marker; anything before it, even another marker's
+ * text, is content. Whitespace is not visible content.
+ */
+function firstVisible(tokens: readonly Token[] | undefined, views: Views): "marker" | "content" | "none" {
+  for (const token of tokens ?? []) {
+    if (token.type === "space" || token.type === "br") continue;
+    if (token.type === "list" || token.type === "blockquote" || token.type === "code" || token.type === "table" || token.type === "hr") return "content";
+    if (token.type === "text" || token.type === "strong" || token.type === "em" || token.type === "del" || token.type === "paragraph" || token.type === "heading") {
+      const nested = (token as { readonly tokens?: readonly Token[] }).tokens;
+      if (nested !== undefined) {
+        const inner = firstVisible(nested, views);
+        if (inner !== "none") return inner;
+        continue;
+      }
+      if (token.type === "text") {
+        const raw = (token as Tokens.Text).text;
+        if (!/\S/u.test(raw)) continue;
+        const leading = leadingEmphasisMarker(raw);
+        return leading !== undefined && views.emphasis?.draws(leading.body) === true ? "marker" : "content";
+      }
+      continue;
+    }
+    if (token.raw.trim() === "") continue;
+    return "content";
+  }
+  return "none";
+}
+
+/** What the text after a piece says about the current visual line: a newline starts one, visible text fills it. */
+function advanceLine(text: string, line: LineState): void {
+  const rows = text.split(/\r\n|\r|\n/);
+  if (rows.length > 1) line.started = false;
+  if (/\S/u.test(rows.at(-1) ?? "")) line.started = true;
+}
+
+function inlinesOf(tokens: readonly Token[] | undefined, views: Views, line: LineState = { started: false }): ReactNode {
   return tokens?.map((token, index) => (
     // biome-ignore lint/suspicious/noArrayIndexKey: inline tokens are positional in the source.
-    <Fragment key={index}>{inlineOf(token, views)}</Fragment>
+    <Fragment key={index}>{inlineOf(token, views, line)}</Fragment>
   ));
 }
 
@@ -757,7 +805,7 @@ function proseText(text: string): ReactNode {
  * Plain prose with every local file path in it drawn as a link. A path inside a code span, a fence or a link is never
  * here to begin with, because those are other tokens.
  */
-function proseOf(text: string, views: Views): ReactNode {
+function proseWithFiles(text: string, views: Views): ReactNode {
   const files = views.files;
   const matches = views.linkify && files !== undefined ? findMarkdownFiles(text, files) : [];
   if (matches.length === 0 || files === undefined) return proseText(text);
@@ -772,28 +820,68 @@ function proseOf(text: string, views: Views): ReactNode {
   return <>{pieces}</>;
 }
 
+/**
+ * Prose with every drawn emphasis marker starting a line as its first visible content. Existing line breaks are tokens
+ * or preserved text; a marker mid-line opens a new one before itself, and a marker after another marker does the same.
+ */
+function proseOf(text: string, views: Views, line: LineState = { started: false }): ReactNode {
+  const emphasis = views.emphasis;
+  if (emphasis === undefined || !text.includes("{{")) {
+    advanceLine(text, line);
+    return proseWithFiles(text, views);
+  }
+  const parts: ReactNode[] = [];
+  let at = 0;
+  let key = 0;
+  for (const match of text.matchAll(EMPHASIS_MARKER)) {
+    const [raw, body] = match;
+    if (body === undefined || !emphasis.draws(body)) continue;
+    const start = match.index ?? 0;
+    if (start > at) {
+      const before = text.slice(at, start);
+      advanceLine(before, line);
+      const shown = line.started ? before.replace(/[ \t]+$/u, "") : before.replace(/^[ \t]+/u, "");
+      if (shown !== "") parts.push(<Fragment key={`text-${key++}`}>{proseWithFiles(shown, views)}</Fragment>);
+    }
+    if (line.started) parts.push(<br key={`break-${key++}`} />);
+    parts.push(<ProseText key={`marker-${key++}`} text={raw} />);
+    line.started = true;
+    at = start + raw.length;
+  }
+  if (at < text.length) {
+    const rest = text.slice(at);
+    parts.push(<Fragment key={`text-${key++}`}>{proseWithFiles(rest, views)}</Fragment>);
+    advanceLine(rest, line);
+  }
+  return <>{parts}</>;
+}
+
 /** The Ticket file a code span or a link target names, when this body links local files at all. */
 function localFile(path: string, views: Views): ResolvedFile | undefined {
   if (!views.linkify || views.files === undefined || path === "") return undefined;
   return resolveFile(views.files, path);
 }
 
-function inlineOf(token: Token, views: Views): ReactNode {
+function inlineOf(token: Token, views: Views, line: LineState): ReactNode {
   switch (token.type) {
     case "text": {
       const text = token as Tokens.Text;
-      return text.tokens === undefined ? proseOf(text.text, views) : inlinesOf(text.tokens, views);
+      return text.tokens === undefined ? proseOf(text.text, views, line) : inlinesOf(text.tokens, views, line);
     }
-    case "escape":
-      return (token as Tokens.Escape).text;
+    case "escape": {
+      const text = (token as Tokens.Escape).text;
+      if (/\S/u.test(text)) line.started = true;
+      return text;
+    }
     case "strong":
-      return <strong>{inlinesOf((token as Tokens.Strong).tokens, views)}</strong>;
+      return <strong>{inlinesOf((token as Tokens.Strong).tokens, views, line)}</strong>;
     case "em":
-      return <em>{inlinesOf((token as Tokens.Em).tokens, views)}</em>;
+      return <em>{inlinesOf((token as Tokens.Em).tokens, views, line)}</em>;
     case "codespan": {
       // A code span that is exactly a Ticket file keeps its own text and becomes the link to that file; any other code
       // stays code, and a fenced block never reaches here.
       const text = (token as Tokens.Codespan).text;
+      if (/\S/u.test(text)) line.started = true;
       const file = localFile(text.trim(), views);
       return file === undefined ? <code>{text}</code> : (
         <code className="file-link-code">
@@ -802,8 +890,9 @@ function inlineOf(token: Token, views: Views): ReactNode {
       );
     }
     case "del":
-      return <del>{inlinesOf((token as Tokens.Del).tokens, views)}</del>;
+      return <del>{inlinesOf((token as Tokens.Del).tokens, views, line)}</del>;
     case "br":
+      line.started = false;
       return <br />;
     case "link": {
       const link = token as Tokens.Link;
@@ -811,8 +900,9 @@ function inlineOf(token: Token, views: Views): ReactNode {
       // scheme that is not http stays its label alone.
       const file = SAFE_LINK.test(link.href) ? undefined : localFile(link.href.trim(), views);
       // A link is already a link: a path in its label is never rewritten into another one inside it, and an image in a
-      // link's label draws without an anchor of its own inside that one.
-      const label = inlinesOf(link.tokens, { ...views, linkify: false, imageLink: false });
+      // link's label draws without an anchor of its own inside that one. Markers inside a link stay literal source.
+      const label = inlinesOf(link.tokens, { ...views, linkify: false, imageLink: false, emphasis: undefined }, { started: false });
+      line.started = true;
       return <ProseViews.Provider value={undefined}>{file !== undefined ? (
         <MarkdownFileLink path={link.href.trim()} file={file} files={views.files as MarkdownFilesValue} label={label} />
       ) : SAFE_LINK.test(link.href) ? (
@@ -825,11 +915,17 @@ function inlineOf(token: Token, views: Views): ReactNode {
     }
     case "image": {
       const image = token as Tokens.Image;
+      line.started = true;
       return views.images ? <MarkdownImage href={image.href} alt={image.text} title={image.title} link={views.imageLink} /> : image.text;
     }
-    case "html":
-      return (token as Tokens.HTML).raw;
-    default:
+    case "html": {
+      const raw = (token as Tokens.HTML).raw;
+      if (/\S/u.test(raw)) line.started = true;
+      return raw;
+    }
+    default: {
+      if (/\S/u.test(token.raw)) line.started = true;
       return token.raw;
+    }
   }
 }

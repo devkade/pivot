@@ -59,6 +59,9 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
   const status = failure?.key === key && failure.attempt === attempt ? failure.status : undefined;
   const read = useRef<string>(undefined);
   useEffect(() => {
+    void actions.refreshAccess();
+  }, [actions]);
+  useEffect(() => {
     if (missing || read.current === key) return;
     read.current = key;
     actions.reportRead(view);

@@ -94,6 +94,16 @@ export type RelayQuestion = {
   }[];
 };
 
+// A lead that opens a block keeps the block at the start of its own line: the status marker leads the line above it.
+const BLOCK_LEAD = /^(?: {4}| {0,3}(?:```|~~~|#{1,6}\s|[-*+]\s|\d+[.)]\s|>\s?|\|))/u;
+
+/** The status marker and lead, keeping a leading block construct at the start of its own line beneath the marker. */
+function statusLead(state: string, text: string, language: "ko" | "en"): string {
+  const prefix = statusEmphasisPrefix(state, text, language);
+  if (prefix === "") return text;
+  return BLOCK_LEAD.test(text) ? `${prefix.trimEnd()}\n${text}` : `${prefix}${text}`;
+}
+
 /**
  * The same ordered fields as Console. A question's answer widgets become numbered alternatives in chat. The questions
  * are the ones the Ticket holds after this Report (opened and escalated, once each by id), not the Report's own copy: a
@@ -101,7 +111,7 @@ export type RelayQuestion = {
  */
 export function reportText(input: Report, blocks: readonly ReportBlock[] | undefined, proof: string | null, ko: boolean, questions: readonly RelayQuestion[], cardText?: string): string {
   // The Report's state leads its text in this same system; the marker falls back to nothing when emphasis is off.
-  const lead = `${statusEmphasisPrefix(input.state, input.text, ko ? "ko" : "en")}${input.text}`;
+  const lead = statusLead(input.state, input.text, ko ? "ko" : "en");
   const lines = [lead, ...(blocks ?? []).map(blockText)];
   if (proof && !lines.some(text => text.endsWith(` · ${proof}`))) lines.push(proof);
   if (cardText !== undefined) lines.push(cardText);

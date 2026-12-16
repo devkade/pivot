@@ -212,16 +212,14 @@ async function openOnce(ctx: Context, view: View, holder: Holder): Promise<void>
   // continuation: a stream opened now would have no owner left to close it.
   if (holder.closed) return;
   // Catch-up advances the cursor past Ticket changes the live stream will never repeat.
-  if (view.kind === "main" && holder.stream) {
-    void refreshTickets(ctx);
-    // The replacement host can have different live catalogs even when the page build is unchanged.
-    void refreshAccess(ctx);
-  }
+  if (view.kind === "main" && holder.stream) void refreshTickets(ctx);
   const newest = sortedEntries(conversationIn(ctx.state, view)).at(-1)?.id;
   let initialActivity = true;
   holder.stream = ctx.client.follow(conversationParam(view), newest, {
     onOpen: () => {
       setConnected(ctx, true);
+      // The replacement host can have different live catalogs even when the page build is unchanged.
+      void refreshAccess(ctx);
       // Without a history cursor, changes between the initial list and subscription need a fresh list.
       if (holder.liveOnly) void refreshTickets(ctx);
     },

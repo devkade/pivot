@@ -76,7 +76,14 @@ export function viewRenderer<T>(catalogs: unknown, draw: (term: ViewTerm, conten
     }
     return [...parts, text.slice(start)];
   }
-  return { render, prose, hasLevel: (level: EmphasisLevel) => carriers.has(level) };
+  /** True when this catalog draws the marker body as a badge; a plain fallback or unknown word is not a marker. */
+  function draws(body: string): boolean {
+    const marker = parseEmphasisMarker(body);
+    if (marker === undefined) return false;
+    if (marker.kind === "level") return carriers.has(marker.level);
+    return markers.get(fold(marker.word)) != null;
+  }
+  return { render, prose, hasLevel: (level: EmphasisLevel) => carriers.has(level), draws };
 }
 
 /**

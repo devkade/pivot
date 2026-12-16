@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  emphasisMarker, parseEmphasisMarker, REPORT_EMPHASIS, reportEmphasisLanguage, statusEmphasis, statusEmphasisPrefix,
+  emphasisMarker, leadingEmphasisMarker, parseEmphasisMarker, REPORT_EMPHASIS, reportEmphasisLanguage, statusEmphasis, statusEmphasisPrefix,
 } from "../src/emphasis.ts";
 
 test("a marker body names a declared word, a leveled word in any language, or the same with its plain label", () => {
@@ -36,6 +36,9 @@ test("a status marker leads only a lead that does not already emphasize its own 
   assert.equal(statusEmphasisPrefix("ready", "text", "ko"), "{{ok:완료|}} ");
   assert.equal(statusEmphasisPrefix("dropped", "그만둠"), "{{attention:건너뜀|}} ");
   assert.equal(statusEmphasisPrefix("unknown-state", "text"), "");
+  assert.equal(statusEmphasisPrefix("ready", "이제 보고 {{완료}} 입니다."), "{{ok:완료|}} ", "a mid-line marker moves to its own line, so the status leads the Report");
+  assert.deepEqual(leadingEmphasisMarker("  {{ok:完了}} text"), { raw: "{{ok:完了}}", body: "ok:完了" });
+  assert.deepEqual(leadingEmphasisMarker("text {{ok:完了}}"), undefined);
   assert.equal(reportEmphasisLanguage("한국어 보고"), "ko");
   assert.equal(reportEmphasisLanguage("English report"), "en");
 });
