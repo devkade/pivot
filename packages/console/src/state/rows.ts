@@ -117,28 +117,44 @@ export interface Row {
   readonly reportHeartbeat?: boolean | undefined;
   readonly reportNote?: boolean | undefined;
   /**
-   * A "waiting on you" row (#306): every open record Main holds, oldest first. The transcript draws them with each
-   * Ticket's open questions the list holds (`waitingOnYou`), so the person reads one list of what needs them.
+   * One of Main's question records (#306), drawn as a first-class Question Report card rather than as raw prose.
+   * Asked opens it, closed updates its state in place; multiple questions keep their own id and card.
    */
-  readonly waiting?: readonly MainWaitingQuestion[];
+  readonly mainQuestion?: MainQuestion;
   /**
    * Main's decision ledger (#693), folded from the display-only snapshots it appends: pending requests and explicit
-   * approvals, each at its latest state, with its source, scope and resulting action. Drawn as a quiet row by default.
+   * approvals, each at its latest state, with its source, scope and resulting action. A record linked to a question
+   * rides that question's card and its expandable history; one with no question card sits in the folded ledger row.
    */
   readonly decisions?: readonly MainDecision[];
 }
 
-/** One of Main's open questions, as a waiting row carries it. */
-export interface MainWaitingQuestion {
-  readonly id: string;
-  readonly text: string;
-  readonly askedAt: number;
-  readonly blocking: boolean;
-  /** A choice question's options: the person answers by picking one. */
-  readonly options?: readonly { readonly key: string; readonly label: string; readonly recommended?: boolean }[];
+/** One option of a Main question, with the canonical number the chat card shows. */
+export interface MainQuestionOption {
+  readonly key: string;
+  readonly number?: number;
+  readonly label: string;
+  readonly result: string;
+  readonly recommended?: boolean;
+  readonly pros?: string;
+  readonly cons?: string;
 }
 
-/** One pending decision or explicit approval in Main's ledger, as the transcript's decisions row carries it (#693). */
+/** One of Main's questions as its Question Report card draws it. */
+export interface MainQuestion {
+  readonly id: string;
+  readonly text: string;
+  readonly kind?: "choice" | "text";
+  readonly options?: readonly MainQuestionOption[];
+  readonly input?: "short" | "long" | "number" | "date";
+  readonly blocking: boolean;
+  readonly askedAt: number;
+  readonly state: "open" | "answered" | "withdrawn";
+  readonly closedAt?: number;
+  readonly closedBy?: "answer" | "withdrawn";
+}
+
+/** One pending decision or explicit approval in Main's ledger, at its latest state (#693). */
 export interface MainDecision {
   readonly record: "pending" | "approval";
   readonly id: string;
@@ -147,10 +163,13 @@ export interface MainDecision {
   readonly scope: string;
   readonly resultingAction: string;
   readonly questionId?: string;
+  readonly decisionId?: string;
   readonly quote?: string;
   readonly standing?: boolean;
   readonly at: number;
 }
+
+type MutableQuestion = { -readonly [K in keyof MainQuestion]: MainQuestion[K] };
 
 const decisionScopeText = (scope: { readonly kind: string; readonly target: string; readonly into?: string }): string =>
   `${scope.kind} ${scope.target}${scope.into === undefined ? "" : ` into ${scope.into}`}`;
@@ -160,19 +179,6 @@ const decisionSourceText = (source: NonNullable<Entry["decision"]>["source"]): s
   if (source.kind === "message") return `message ${source.triggerRef}${source.threadKey === undefined ? "" : ` (${source.threadKey})`}`;
   if (source.kind === "ticket") return `ticket ${source.ticketId}${source.reportSeq === undefined ? "" : ` report ${source.reportSeq}`}`;
   return "Main";
-};
-
-const pendingStateLabel = (state: string): string =>
-  ({ pending: "대기", answered: "답변됨, 승인 아님", approved: "승인됨", denied: "거부됨", withdrawn: "철회됨", revoked: "취소됨" })[state] ?? state;
-
-const approvalStateLabel = (state: string): string => ({ active: "유효", used: "사용됨", revoked: "취소됨" })[state] ?? state;
-
-const decisionLine = (item: MainDecision): string => {
-  const state = item.record === "pending" ? pendingStateLabel(item.state) : approvalStateLabel(item.state);
-  const standing = item.standing === true ? " · 상시" : "";
-  const link = item.questionId === undefined ? "" : ` · 질문 ${item.questionId}`;
-  const quote = item.quote === undefined ? "" : ` · 인용 "${item.quote}"`;
-  return `${item.record === "pending" ? "결정" : "승인"} ${item.id} · ${state}${standing} · 범위 ${item.scope} · 결과 ${item.resultingAction} · 출처 ${item.source}${link}${quote}`;
 };
 
 export interface Rows {
@@ -413,11 +419,12 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
   // Every accepted Report already drawn, by its Ticket and its place in that Ticket's count. A Report read again under a
   // second entry is drawn once wherever the two reads fall, so no card's count names a Report the page drew in another.
   const drawn = new Set<string>();
-  // Main's question records (#306), folded as they come: an `asked` entry opens one and a `closed` entry takes it out,
-  // so the waiting row holds exactly what the core still lists open, however far back the page's history reaches.
-  const asking = new Map<string, MainWaitingQuestion>();
-  // Main's decision ledger snapshots (#693), latest per record: each update replaces the same record's state.
-  const ledger = new Map<string, MainDecision>();
+  // Main's question records (#306): an `asked` entry opens a Question Report card in place and a `closed` entry updates
+  // that same card's state, so multiple questions keep their own id, order and card.
+  const questions = new Map<string, { readonly mapKey: string; readonly question: MutableQuestion; readonly row: Row }>();
+  // Main's decision ledger snapshots (#693), latest per record: each update replaces the same record's state. They are
+  // attached to the question card that links them (or drawn in one expandable ledger row when none does).
+  const ledger = new Map<string, { readonly tag: string | undefined; readonly decision: MainDecision }>();
   let previous: Entry | undefined;
   const flush = (): void => {
     const row = run[0] === undefined ? undefined : rowOfRun(run, pairing, roleOf(run[0]));
@@ -434,24 +441,28 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
     reports = [];
   };
   for (const entry of entries) {
-    // One of Main's questions is not a row of its own: it opens, or closes, its record in the waiting row below.
+    // Main's ledger snapshots update the record they name; they never draw a prose row of their own.
     if (entry.kind === "decision") {
       flush();
       flushReports();
       const record = entry.decision;
       if (record !== undefined) {
-        ledger.set(`${record.record}:${record.id}`, {
+        const linked = record.questionId ?? (record.source.kind === "question" ? record.source.questionId : undefined);
+        const tag = entry.tag;
+        const decision: MainDecision = {
           record: record.record,
           id: record.id,
           state: record.state,
           source: decisionSourceText(record.source),
           scope: decisionScopeText(record.scope),
           resultingAction: record.resultingAction,
-          ...(record.questionId === undefined ? {} : { questionId: record.questionId }),
+          ...(linked === undefined ? {} : { questionId: linked }),
+          ...(record.decisionId === undefined ? {} : { decisionId: record.decisionId }),
           ...(record.quote === undefined ? {} : { quote: record.quote }),
           ...(record.standing === true ? { standing: true } : {}),
           at: record.at,
-        });
+        };
+        ledger.set(`${tag ?? ""}\0${record.record}:${record.id}`, { tag, decision });
       }
       continue;
     }
@@ -459,20 +470,44 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
       flush();
       flushReports();
       const record = entry.question;
-      if (record !== undefined && record.event === "asked") {
-        const askedAt = record.askedAt ?? entry.at;
-        if (!asking.has(record.id)) {
-          asking.set(record.id, {
-            id: record.id,
-            text: record.text ?? "",
-            askedAt,
-            blocking: record.blocking === true,
-            ...(record.options === undefined
-              ? {}
-              : { options: record.options.map((option) => ({ key: option.key, label: option.label, ...(option.recommended === true ? { recommended: true } : {}) })) }),
-          });
+      if (record !== undefined) {
+        const mapKey = `${entry.tag ?? ""}\0${record.id}`;
+        if (record.event === "asked") {
+          if (!questions.has(mapKey)) {
+            const askedAt = record.askedAt ?? entry.at;
+            const question: MutableQuestion = {
+              id: record.id,
+              text: record.text ?? "",
+              ...(record.kind === undefined ? {} : { kind: record.kind }),
+              ...(record.options === undefined ? {} : {
+                options: record.options.map((option) => ({
+                  key: option.key,
+                  label: option.label,
+                  result: option.result,
+                  ...(option.number === undefined ? {} : { number: option.number }),
+                  ...(option.recommended === true ? { recommended: true } : {}),
+                  ...(option.pros === undefined ? {} : { pros: option.pros }),
+                  ...(option.cons === undefined ? {} : { cons: option.cons }),
+                })),
+              }),
+              ...(record.input === undefined ? {} : { input: record.input }),
+              blocking: record.blocking === true,
+              askedAt,
+              state: "open",
+            };
+            const row: Row = { kind: "question", id: entry.id, key: keyOf(entry), at: askedAt, role: roleOf(entry), tag: entry.tag, mainQuestion: question };
+            rows.push(row);
+            questions.set(mapKey, { mapKey, question, row });
+          }
+        } else {
+          const existing = questions.get(mapKey);
+          if (existing !== undefined) {
+            existing.question.state = record.by === "withdrawn" ? "withdrawn" : "answered";
+            existing.question.closedAt = record.at ?? entry.at;
+            existing.question.closedBy = record.by === "withdrawn" ? "withdrawn" : "answer";
+          }
         }
-      } else if (record !== undefined) asking.delete(record.id);
+      }
       continue;
     }
     if (STEP_KINDS.has(entry.kind)) {
@@ -513,26 +548,42 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
   }
   flush();
   flushReports();
-  const finished = finish(rows);
-  // The waiting list comes last, under everything the transcript holds: it is what waits now, not what was said. It is
-  // a row of its own only when Main has a question open; Main's view draws the list itself even without one, because a
-  // Ticket's questions wait too (`transcript.tsx` joins them in).
-  const waiting = [...asking.values()].sort((a, b) => a.askedAt - b.askedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  if (waiting.length > 0) {
-    finished.rows.push({ kind: "waiting", id: "waiting", key: "waiting", at: waiting.at(-1)?.askedAt ?? 0, waiting });
+  // Attach each ledger record to its question card when one is in the transcript (an approval follows its decision to a
+  // linked question), and keep records that name no question in one folded ledger row.
+  const attached = new Map<string, MainDecision[]>();
+  const orphan: MainDecision[] = [];
+  const order = (a: MainDecision, b: MainDecision): number =>
+    a.record === b.record ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : a.record === "pending" ? -1 : 1;
+  for (const { tag, decision } of ledger.values()) {
+    let questionId = decision.questionId;
+    if (questionId === undefined && decision.record === "approval" && decision.decisionId !== undefined) {
+      questionId = ledger.get(`${tag ?? ""}\0pending:${decision.decisionId}`)?.decision.questionId;
+    }
+    const question = questionId === undefined ? undefined : questions.get(`${tag ?? ""}\0${questionId}`);
+    if (question === undefined) {
+      orphan.push(decision);
+      continue;
+    }
+    const list = attached.get(question.mapKey) ?? [];
+    list.push(questionId === decision.questionId ? decision : { ...decision, questionId });
+    attached.set(question.mapKey, list);
   }
-  const decisions = [...ledger.values()].sort((a, b) => (a.record === b.record ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : a.record === "pending" ? -1 : 1));
-  if (decisions.length > 0) {
-    finished.rows.push({
+  for (const question of questions.values()) {
+    const list = attached.get(question.mapKey);
+    if (list === undefined) continue;
+    (question.row as { decisions?: readonly MainDecision[] }).decisions = [...list].sort(order);
+  }
+  if (orphan.length > 0) {
+    const decisions = [...orphan].sort(order);
+    rows.push({
       kind: "decisions",
       id: "decisions",
       key: "decisions",
       at: decisions.reduce((latest, item) => Math.max(latest, item.at), 0),
-      text: decisions.map(decisionLine).join("\n"),
       decisions,
     });
   }
-  return finished;
+  return finish(rows);
 }
 
 /** Gives every row a key that is unique across the conversations the All view mixes (the tag says which conversation

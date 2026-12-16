@@ -173,7 +173,7 @@ export interface EntryQuestion {
   readonly id: string;
   readonly text?: string;
   readonly kind?: "choice" | "text";
-  readonly options?: readonly { readonly key: string; readonly label: string; readonly result: string; readonly recommended?: boolean; readonly pros?: string; readonly cons?: string }[];
+  readonly options?: readonly { readonly key: string; readonly number?: number; readonly label: string; readonly result: string; readonly recommended?: boolean; readonly pros?: string; readonly cons?: string }[];
   readonly input?: "short" | "long" | "number" | "date";
   readonly blocking?: boolean;
   readonly askedAt?: number;
