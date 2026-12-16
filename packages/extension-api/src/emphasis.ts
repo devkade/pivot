@@ -111,14 +111,20 @@ export const reportEmphasisLanguage = (text: string): "ko" | "en" => (HANGUL.tes
 export function statusEmphasisPrefix(state: string, text: string, language: "ko" | "en" = reportEmphasisLanguage(text)): string {
   const fact = statusEmphasis(state);
   if (!fact) return "";
-  // Only the lead's first visible content can be that status: a marker later on its line opens its own line
-  // under the emphasis layout, so it no longer leads the Report.
-  const leading = leadingEmphasisMarker(text.split("\n")[0] ?? "");
-  const marker = leading === undefined ? undefined : parseEmphasisMarker(leading.body);
-  if (marker?.kind === "level" && marker.level === fact.level) return "";
-  if (marker?.kind === "word") {
-    const word = marker.word.normalize("NFC").toLowerCase();
-    if (word === fact.word.ko || word === fact.word.en.toLowerCase()) return "";
+  // Only the lead's leading marker group can carry that status: a marker after actual prose opens its own line
+  // under the emphasis layout, so it no longer leads the Report. Consecutive markers at the start stay together.
+  let rest = text.split("\n")[0] ?? "";
+  for (;;) {
+    const leading = leadingEmphasisMarker(rest);
+    if (leading === undefined) break;
+    const marker = parseEmphasisMarker(leading.body);
+    if (marker?.kind === "level" && marker.level === fact.level) return "";
+    if (marker?.kind === "word") {
+      const word = marker.word.normalize("NFC").toLowerCase();
+      if (word === fact.word.ko || word === fact.word.en.toLowerCase()) return "";
+    }
+    const whitespace = /^[ \t]*/u.exec(rest)?.[0].length ?? 0;
+    rest = rest.slice(whitespace + leading.raw.length).replace(/^[ \t]+/u, "");
   }
   return `${emphasisMarker(fact, language, "")} `;
 }

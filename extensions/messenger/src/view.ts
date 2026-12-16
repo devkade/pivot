@@ -58,11 +58,11 @@ export function messageText(text: string, catalogs: unknown): string {
   const newline = text.includes("\r\n") ? "\r\n" : "\n";
   let protectedDepth = 0;
   let emphasisDepth = 0;
-  let lineStarted = false;
+  let lineProse = false;
   let start = 0;
   let result = "";
   function noteGap(gap: string): void {
-    if (gap.includes("\n") || gap.includes("\r")) lineStarted = false;
+    if (gap.includes("\n") || gap.includes("\r")) lineProse = false;
   }
   function copyGap(from: number, to: number): void {
     let at = from;
@@ -83,8 +83,8 @@ export function messageText(text: string, catalogs: unknown): string {
   }
   function advance(output: string): void {
     const rows = output.split(/\r\n|\r|\n/);
-    if (rows.length > 1) lineStarted = false;
-    if (/\S/u.test(rows.at(-1) ?? "")) lineStarted = true;
+    if (rows.length > 1) lineProse = false;
+    if (/\S/u.test(rows.at(-1) ?? "")) lineProse = true;
   }
   function renderData(piece: string): void {
     let at = 0;
@@ -99,14 +99,14 @@ export function messageText(text: string, catalogs: unknown): string {
       if (body === undefined || !draws(body)) continue;
       const from = match.index ?? 0;
       if (from > at) appendText(piece.slice(at, from));
-      if (lineStarted) {
+      if (lineProse) {
         result = result.replace(/[ \t]+$/u, "");
         const opener = emphasisDepth > 0 ? /(\*{1,3}|_{1,3}|~~)$/u.exec(result)?.[1] : undefined;
         if (opener === undefined) result += newline;
         else result = `${result.slice(0, -opener.length).replace(/[ \t]+$/u, "")}${newline}${opener}`;
+        lineProse = false;
       }
       result += prose(raw).join("");
-      lineStarted = true;
       at = from + raw.length;
     }
     if (at < piece.length) appendText(piece.slice(at));
@@ -115,10 +115,10 @@ export function messageText(text: string, catalogs: unknown): string {
     const type: string = token.type;
     if (type === "link" || type === "image" || type === "literalAutolink") {
       protectedDepth += event === "enter" ? 1 : -1;
-      if (event === "enter" && protectedDepth === 1) lineStarted = true;
+      if (event === "enter" && protectedDepth === 1) lineProse = true;
     } else if (type === "strong" || type === "emphasis" || type === "strikethrough") {
       emphasisDepth += event === "enter" ? 1 : -1;
-    } else if (event === "enter" && (type === "codeText" || type === "codeFenced" || type === "codeIndented")) lineStarted = true;
+    } else if (event === "enter" && (type === "codeText" || type === "codeFenced" || type === "codeIndented")) lineProse = true;
     if (protectedDepth || event !== "enter" || type !== "data") continue;
     copyGap(start, token.start.offset);
     renderData(text.slice(token.start.offset, token.end.offset));
