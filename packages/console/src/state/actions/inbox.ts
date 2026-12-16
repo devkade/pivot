@@ -10,6 +10,7 @@ import { installInbox, installMark, markStamp, message, setError } from "./conte
 import { announce } from "./connection.ts";
 import { closeTab, focusMain, open, replaceReadProgressTabs } from "./frame.ts";
 import { isResult, sameReport } from "../inbox.ts";
+import { INBOX_MAIN_SEEN_KEY } from "./saved.ts";
 import { viewKey } from "../store.ts";
 import { isOrdinaryProgress, reportEntry, reportRefOf, ticketOf } from "./selectors.ts";
 
@@ -74,7 +75,37 @@ function showReportInMain(ctx: Context, ticketId: string, report: { readonly rec
 
 export function inboxActions(ctx: Context) {
   const { state } = ctx;
+  const markMainQuestionRead = (questionId: string): void => {
+    if (state.inboxMainSeen.has(questionId)) return;
+    state.inboxMainSeen.add(questionId);
+    try {
+      ctx.storage.setItem(INBOX_MAIN_SEEN_KEY, JSON.stringify([...state.inboxMainSeen].slice(-200)));
+    } catch {
+      // Storage is a convenience here: the question card stays answerable even if this browser cannot keep the mark.
+    }
+    ctx.store.emit("inbox-marks");
+  };
   return {
+    /**
+     * A Main Question Report arrival: open Main, scroll its Question Report card into view and mark the arrival read. The
+     * card owns the answer controls, so there is one card per question in Main and no duplicate to answer.
+     */
+    openMainQuestion(questionId: string): void {
+      state.reportFocus = undefined;
+      state.mainQuestionFocus = questionId;
+      markMainQuestionRead(questionId);
+      focusMain(ctx);
+      ctx.store.emit("report-focus");
+      if (state.status !== "") announce(ctx, "");
+    },
+
+    /** Main drew the focused Main question card: the scroll-and-highlight focus has been used. */
+    mainQuestionShown(questionId: string): void {
+      if (state.mainQuestionFocus !== questionId) return;
+      state.mainQuestionFocus = undefined;
+      ctx.store.emit("report-focus");
+    },
+
     /**
      * A Report row: the Report opens as its own document, a body tab named by its place in the Ticket's count. A row
      * from before the count names no document, so it shows Main, where the core admitted the Report.

@@ -8,6 +8,8 @@ import type { View } from "../types.ts";
 export const THEME_KEY = "pivot.theme";
 export const FINISHED_OPEN_KEY = "pivot.sidebar.finishedOpen";
 export const INBOX_GROUPS_COLLAPSED_KEY = "pivot.inbox.groupsCollapsed";
+/** The storage key holding Main question ids opened from the Inbox. */
+export const INBOX_MAIN_SEEN_KEY = "pivot.inbox.mainSeen";
 export const HANDLED_OPEN_KEY = "pivot.inbox.handledOpen";
 export const TABS_KEY = "pivot.tabs";
 export const MAIN_HIDDEN_KEY = "pivot.main.hidden";
@@ -74,6 +76,19 @@ function readWidth(storage: Pick<Storage, "getItem">, key: string): number | und
   return Number.isFinite(width) ? width : undefined;
 }
 
+/** Main question ids opened from the Inbox; unreadable storage reads as none read, as a fresh list would. */
+function readMainSeen(storage: Pick<Storage, "getItem">): readonly string[] | undefined {
+  const raw = storage.getItem(INBOX_MAIN_SEEN_KEY);
+  if (raw === null) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return undefined;
+    return parsed.filter((id): id is string => typeof id === "string").slice(-200);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The two tab areas as they were left. A stored layout is read as it stands; older keys (`pivot.tabs` and Main's
  * sidebar) are migrated once by `parseTabLayout`, and never deleted or written again by this page.
@@ -103,11 +118,13 @@ export interface SavedLocation {
 export function savedChoices(storage: Pick<Storage, "getItem">, location?: SavedLocation): SavedChoices {
   const theme = storage.getItem(THEME_KEY);
   const parsed = readLayout(storage, location);
+  const mainSeen = readMainSeen(storage);
   return {
     theme: theme === "light" || theme === "dark" ? theme : "system",
     finishedOpen: storage.getItem(FINISHED_OPEN_KEY) === "1",
     handledOpen: storage.getItem(HANDLED_OPEN_KEY) === "1",
     inboxGroupsCollapsed: storage.getItem(INBOX_GROUPS_COLLAPSED_KEY) === "1",
+    ...(mainSeen === undefined ? {} : { inboxMainSeen: mainSeen }),
     layout: parsed.layout,
     layoutWritable: parsed.writable,
     layoutRecovery: parsed.recovery,

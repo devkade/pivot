@@ -6,8 +6,12 @@
 
 import { reportBody, reportState, shortModel, thinkingLabel } from "./model.ts";
 import { isResult } from "./inbox.ts";
+import { foldMainQuestions, mainQuestionKey, type MainDecision, type MainQuestion } from "./main-questions.ts";
 import { editedPath, toolSummary } from "./tools.ts";
 import type { Entry, Picture, SurfaceMessages, SurfaceUnreadable, Usage } from "./types.ts";
+
+/** Main's question card and decision ledger shapes, shared by the transcript and the Inbox. */
+export type { FoldedMainQuestion, MainDecision, MainQuestion, MainQuestionOption } from "./main-questions.ts";
 
 const STEP_KINDS = new Set(["tool_call", "tool_result", "thinking"]);
 
@@ -128,58 +132,6 @@ export interface Row {
    */
   readonly decisions?: readonly MainDecision[];
 }
-
-/** One option of a Main question, with the canonical number the chat card shows. */
-export interface MainQuestionOption {
-  readonly key: string;
-  readonly number?: number;
-  readonly label: string;
-  readonly result: string;
-  readonly recommended?: boolean;
-  readonly pros?: string;
-  readonly cons?: string;
-}
-
-/** One of Main's questions as its Question Report card draws it. */
-export interface MainQuestion {
-  readonly id: string;
-  readonly text: string;
-  readonly kind?: "choice" | "text";
-  readonly options?: readonly MainQuestionOption[];
-  readonly input?: "short" | "long" | "number" | "date";
-  readonly blocking: boolean;
-  readonly askedAt: number;
-  readonly state: "open" | "answered" | "withdrawn";
-  readonly closedAt?: number;
-  readonly closedBy?: "answer" | "withdrawn";
-}
-
-/** One pending decision or explicit approval in Main's ledger, at its latest state (#693). */
-export interface MainDecision {
-  readonly record: "pending" | "approval";
-  readonly id: string;
-  readonly state: string;
-  readonly source: string;
-  readonly scope: string;
-  readonly resultingAction: string;
-  readonly questionId?: string;
-  readonly decisionId?: string;
-  readonly quote?: string;
-  readonly standing?: boolean;
-  readonly at: number;
-}
-
-type MutableQuestion = { -readonly [K in keyof MainQuestion]: MainQuestion[K] };
-
-const decisionScopeText = (scope: { readonly kind: string; readonly target: string; readonly into?: string }): string =>
-  `${scope.kind} ${scope.target}${scope.into === undefined ? "" : ` into ${scope.into}`}`;
-
-const decisionSourceText = (source: NonNullable<Entry["decision"]>["source"]): string => {
-  if (source.kind === "question") return `question ${source.questionId}`;
-  if (source.kind === "message") return `message ${source.triggerRef}${source.threadKey === undefined ? "" : ` (${source.threadKey})`}`;
-  if (source.kind === "ticket") return `ticket ${source.ticketId}${source.reportSeq === undefined ? "" : ` report ${source.reportSeq}`}`;
-  return "Main";
-};
 
 export interface Rows {
   readonly rows: Row[];
@@ -419,12 +371,10 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
   // Every accepted Report already drawn, by its Ticket and its place in that Ticket's count. A Report read again under a
   // second entry is drawn once wherever the two reads fall, so no card's count names a Report the page drew in another.
   const drawn = new Set<string>();
-  // Main's question records (#306): an `asked` entry opens a Question Report card in place and a `closed` entry updates
-  // that same card's state, so multiple questions keep their own id, order and card.
-  const questions = new Map<string, { readonly mapKey: string; readonly question: MutableQuestion; readonly row: Row }>();
-  // Main's decision ledger snapshots (#693), latest per record: each update replaces the same record's state. They are
-  // attached to the question card that links them (or drawn in one expandable ledger row when none does).
-  const ledger = new Map<string, { readonly tag: string | undefined; readonly decision: MainDecision }>();
+  // Main's question records (#306): an `asked` entry opens a Question Report card in place; closed entries and the
+  // decision/approval ledger are folded once up front so both the transcript and the Inbox read the same records.
+  const foldedQuestions = foldMainQuestions(entries);
+  const drawnQuestions = new Set<string>();
   let previous: Entry | undefined;
   const flush = (): void => {
     const row = run[0] === undefined ? undefined : rowOfRun(run, pairing, roleOf(run[0]));
@@ -441,70 +391,33 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
     reports = [];
   };
   for (const entry of entries) {
-    // Main's ledger snapshots update the record they name; they never draw a prose row of their own.
+    // Main's decision ledger snapshots are folded into their question cards or the orphan ledger row above; they never
+    // draw a prose row of their own.
     if (entry.kind === "decision") {
       flush();
       flushReports();
-      const record = entry.decision;
-      if (record !== undefined) {
-        const linked = record.questionId ?? (record.source.kind === "question" ? record.source.questionId : undefined);
-        const tag = entry.tag;
-        const decision: MainDecision = {
-          record: record.record,
-          id: record.id,
-          state: record.state,
-          source: decisionSourceText(record.source),
-          scope: decisionScopeText(record.scope),
-          resultingAction: record.resultingAction,
-          ...(linked === undefined ? {} : { questionId: linked }),
-          ...(record.decisionId === undefined ? {} : { decisionId: record.decisionId }),
-          ...(record.quote === undefined ? {} : { quote: record.quote }),
-          ...(record.standing === true ? { standing: true } : {}),
-          at: record.at,
-        };
-        ledger.set(`${tag ?? ""}\0${record.record}:${record.id}`, { tag, decision });
-      }
       continue;
     }
     if (entry.kind === "question") {
       flush();
       flushReports();
       const record = entry.question;
-      if (record !== undefined) {
-        const mapKey = `${entry.tag ?? ""}\0${record.id}`;
-        if (record.event === "asked") {
-          if (!questions.has(mapKey)) {
-            const askedAt = record.askedAt ?? entry.at;
-            const question: MutableQuestion = {
-              id: record.id,
-              text: record.text ?? "",
-              ...(record.kind === undefined ? {} : { kind: record.kind }),
-              ...(record.options === undefined ? {} : {
-                options: record.options.map((option) => ({
-                  key: option.key,
-                  label: option.label,
-                  result: option.result,
-                  ...(option.number === undefined ? {} : { number: option.number }),
-                  ...(option.recommended === true ? { recommended: true } : {}),
-                  ...(option.pros === undefined ? {} : { pros: option.pros }),
-                  ...(option.cons === undefined ? {} : { cons: option.cons }),
-                })),
-              }),
-              ...(record.input === undefined ? {} : { input: record.input }),
-              blocking: record.blocking === true,
-              askedAt,
-              state: "open",
-            };
-            const row: Row = { kind: "question", id: entry.id, key: keyOf(entry), at: askedAt, role: roleOf(entry), tag: entry.tag, mainQuestion: question };
-            rows.push(row);
-            questions.set(mapKey, { mapKey, question, row });
-          }
-        } else {
-          const existing = questions.get(mapKey);
-          if (existing !== undefined) {
-            existing.question.state = record.by === "withdrawn" ? "withdrawn" : "answered";
-            existing.question.closedAt = record.at ?? entry.at;
-            existing.question.closedBy = record.by === "withdrawn" ? "withdrawn" : "answer";
+      if (record !== undefined && record.event === "asked") {
+        const mapKey = mainQuestionKey(entry.tag, record.id);
+        if (!drawnQuestions.has(mapKey)) {
+          drawnQuestions.add(mapKey);
+          const folded = foldedQuestions.byKey.get(mapKey);
+          if (folded !== undefined) {
+            rows.push({
+              kind: "question",
+              id: entry.id,
+              key: keyOf(entry),
+              at: folded.question.askedAt,
+              role: roleOf(entry),
+              tag: entry.tag,
+              mainQuestion: folded.question,
+              ...(folded.decisions.length === 0 ? {} : { decisions: folded.decisions }),
+            });
           }
         }
       }
@@ -548,33 +461,8 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
   }
   flush();
   flushReports();
-  // Attach each ledger record to its question card when one is in the transcript (an approval follows its decision to a
-  // linked question), and keep records that name no question in one folded ledger row.
-  const attached = new Map<string, MainDecision[]>();
-  const orphan: MainDecision[] = [];
-  const order = (a: MainDecision, b: MainDecision): number =>
-    a.record === b.record ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : a.record === "pending" ? -1 : 1;
-  for (const { tag, decision } of ledger.values()) {
-    let questionId = decision.questionId;
-    if (questionId === undefined && decision.record === "approval" && decision.decisionId !== undefined) {
-      questionId = ledger.get(`${tag ?? ""}\0pending:${decision.decisionId}`)?.decision.questionId;
-    }
-    const question = questionId === undefined ? undefined : questions.get(`${tag ?? ""}\0${questionId}`);
-    if (question === undefined) {
-      orphan.push(decision);
-      continue;
-    }
-    const list = attached.get(question.mapKey) ?? [];
-    list.push(questionId === decision.questionId ? decision : { ...decision, questionId });
-    attached.set(question.mapKey, list);
-  }
-  for (const question of questions.values()) {
-    const list = attached.get(question.mapKey);
-    if (list === undefined) continue;
-    (question.row as { decisions?: readonly MainDecision[] }).decisions = [...list].sort(order);
-  }
-  if (orphan.length > 0) {
-    const decisions = [...orphan].sort(order);
+  if (foldedQuestions.orphanDecisions.length > 0) {
+    const decisions = foldedQuestions.orphanDecisions;
     rows.push({
       kind: "decisions",
       id: "decisions",

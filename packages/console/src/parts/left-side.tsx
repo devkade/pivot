@@ -6,7 +6,9 @@
 
 import { cx } from "../lib/cx.ts";
 import { useMedia, useStore } from "../lib/hooks.ts";
-import { inboxSections } from "../state/inbox.ts";
+import { entriesOfView } from "../state/actions/index.ts";
+import { inboxMainQuestions, inboxSections } from "../state/inbox.ts";
+import { MAIN } from "../state/store.ts";
 import { Connection, Health, Tailnet } from "./header.tsx";
 import { Icon } from "./icons.tsx";
 import { LeftPanes } from "./left-panes.tsx";
@@ -26,10 +28,10 @@ export function LeftSide({
   readonly statusInFoot?: boolean;
 }) {
   const Brand = heading;
-  const { state, actions } = useStore("frame", "view", "tabs", "tickets", "inbox-marks", "query", "theme");
+  const { state, actions } = useStore("frame", "view", "tabs", "tickets", "inbox-marks", "query", "theme", ["conversation", "main"]);
   const dark = useMedia("(prefers-color-scheme: dark)");
-  const sections = inboxSections(state.tickets, state.inbox);
-  const pending = sections.stop.length + sections.decide.length + sections.report.length;
+  const sections = inboxSections(state.tickets, state.inbox, inboxMainQuestions(entriesOfView(state, MAIN), state.inboxMainSeen));
+  const pending = sections.stop.length + sections.decide.length + sections.report.length + sections.main.length;
   const mainTab = state.view.kind === "main";
   const themeLabel = state.theme === "system" ? `테마: 시스템 (${dark ? "다크" : "라이트"}) · 누르면 라이트` : state.theme === "light" ? "테마: 라이트 · 누르면 다크" : "테마: 다크 · 누르면 시스템";
   return (

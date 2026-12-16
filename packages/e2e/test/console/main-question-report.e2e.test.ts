@@ -141,6 +141,64 @@ for (const [name, viewport] of [["1440", WIDE], ["390", NARROW]] as const) {
   });
 }
 
+for (const [name, viewport] of [["1440", WIDE], ["390", NARROW]] as const) {
+  test(`${name}: Main's Question Report arrives in the Inbox, opens its card in Main, and answering removes the unread arrival`, async () => {
+    const fixture = await startConsole({ tickets: [], entries: { main: SCENARIO } });
+    const { context, page } = await openConsole(browser, `${fixture.url}#/new`, viewport);
+    try {
+      if (viewport.width === NARROW.width) await page.click(".drawer-left-toggle");
+      const sidebar = page.locator(".sidebar .inbox-rows");
+      await sidebar.waitFor();
+      const bands = (await sidebar.locator(".inbox-band").allTextContents()).join("|");
+      assert.match(bands, /새 도착1안 읽음 1/, "the open Main question is one unread new arrival");
+      const row = sidebar.locator('.inbox-main-question[data-inbox-main-question="m3"]');
+      await row.waitFor();
+      assert.equal(await row.getAttribute("data-unread"), "1");
+      assert.match((await row.textContent()) ?? "", /리뷰어는 누구로 할까요\?/);
+      assert.match((await row.textContent()) ?? "", /질문/);
+      assert.equal(await sidebar.locator(".inbox-main-question").count(), 1, "answered and withdrawn questions do not enter the Inbox");
+      await shot(page, `after-inbox-${name}`);
+
+      await row.locator(".inbox-open").click();
+      const conv = page.locator('.conv[data-view="main"]');
+      const card = conv.locator('.main-question[data-main-question="m3"]');
+      await card.waitFor();
+      assert.equal(await conv.locator(".main-question").count(), 3, "Main draws one card per question record, never a duplicate");
+      assert.equal(await conv.locator('.main-question[data-main-question="m3"]').count(), 1);
+      assert.equal(await card.getAttribute("data-question-state"), "open");
+      assert.equal(await conv.locator(".decisions").count(), 0);
+      if (viewport.width === NARROW.width) await page.click(".drawer-left-toggle");
+      await page.waitForFunction(() => {
+        const entry = document.querySelector('.sidebar .inbox-main-question[data-inbox-main-question="m3"]');
+        return entry !== null && entry.getAttribute("data-unread") !== "1";
+      });
+      assert.equal(await sidebar.locator(".inbox-unread-total").count(), 0, "opening the card clears the arrival's unread state");
+      assert.match((await sidebar.locator('.inbox-main-question[data-inbox-main-question="m3"]').textContent()) ?? "", /읽음/);
+      if (viewport.width === NARROW.width) await page.click(".drawer-left-toggle");
+
+      await card.locator(".main-question-option").first().click();
+      await card.locator(".main-question-sent").waitFor();
+      assert.deepEqual(
+        fixture.sent.filter((each) => each.route === "say").map((each) => (each.body as { text: string }).text),
+        ["m3: 선택: 직접"],
+      );
+      fixture.push("main", [{ id: "qc3", at: AT + 5_000, kind: "question", text: "", question: { event: "closed", id: "m3", at: AT + 5_000, by: "answer" } }]);
+      await page.waitForFunction(() => document.querySelector('.conv[data-view="main"] .main-question[data-main-question="m3"]')?.getAttribute("data-question-state") === "answered");
+      assert.equal(await conv.locator(".main-question").count(), 3, "answering updates the one card without adding another");
+      assert.equal(await card.locator(".main-question-controls").count(), 0);
+      assert.match((await card.textContent()) ?? "", /답변함/);
+      if (viewport.width === NARROW.width) await page.click(".drawer-left-toggle");
+      await page.waitForFunction(() => document.querySelectorAll('.sidebar .inbox-main-question[data-inbox-main-question="m3"]').length === 0);
+      assert.equal(await page.locator(".sidebar .inbox-unread-total").count(), 0, "answering removes the unread arrival");
+      assert.equal(await page.locator(".sidebar .inbox-main-question").count(), 0);
+      await shot(page, `after-inbox-${name}-answered`);
+    } finally {
+      await context.close();
+      await fixture.close();
+    }
+  });
+}
+
 test("older stored question and decision entries load cleanly: cards and one folded ledger, never raw prose", async () => {
   const oldEntries: readonly FakeEntry[] = [
     { id: "a1", at: AT - 40_000, kind: "assistant", text: "예전 기록을 불러왔습니다." },

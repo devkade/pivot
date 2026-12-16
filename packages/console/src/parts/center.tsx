@@ -5,7 +5,7 @@
 import { CONVERSATION_CLASS } from "../lib/classes.ts";
 import { useStore } from "../lib/hooks.ts";
 import { entriesOfView } from "../state/actions/index.ts";
-import { inboxSections, questionView, reportTitle } from "../state/inbox.ts";
+import { inboxMainQuestions, inboxSections, questionView, reportTitle } from "../state/inbox.ts";
 import { MAIN, viewKey } from "../state/store.ts";
 import type { AreaId } from "../state/tab-areas.ts";
 import type { View } from "../state/types.ts";
@@ -70,11 +70,21 @@ function MainBody() {
 /** The next decision and result, with enough context to act before opening them. Its own rows open in the centre. */
 function NewTab({ area }: { readonly area: AreaId }) {
   const { state, actions } = useStore("tickets", "inbox-marks", ["conversation", "main"]);
-  const sections = inboxSections(state.tickets, state.inbox);
+  const mainQuestions = inboxMainQuestions(entriesOfView(state, MAIN), state.inboxMainSeen);
+  const sections = inboxSections(state.tickets, state.inbox, mainQuestions);
   const asking = [...sections.stop, ...sections.decide];
-  const done = sections.report;
+  const done = [
+    ...sections.main.map((row) => ({ kind: "main" as const, key: row.id, at: row.receivedAt, row })),
+    ...sections.report.map((row) => ({ kind: "ticket" as const, key: row.ticket.ticketId, at: row.receivedAt, row })),
+  ].sort((a, b) => b.at - a.at || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   const first = done[0];
   const question = asking[0];
+  const firstTitle = first === undefined
+    ? "새로 도착한 결과가 없습니다"
+    : first.kind === "main" ? first.row.question.text || "질문 보고" : reportTitle(first.row.text) || first.row.ticket.title || "결과 보고";
+  const firstMeta = first === undefined ? null : first.kind === "main"
+    ? <><span className="line-clamp-1 text-xs text-mute">Main · 질문 보고</span><span className="text-xs">질문 열고 답변하기 →</span></>
+    : <><span className="line-clamp-1 text-xs text-mute">{first.row.ticket.displayId ?? first.row.ticket.ticketId} · {first.row.ticket.title}</span><span className="text-xs">결과와 근거 확인하기 →</span></>;
   return (
     <div className="new-tab body-empty grid min-h-full flex-1 auto-rows-max content-center-safe justify-center gap-3 overflow-y-auto px-6 py-8 [grid-template-columns:min(440px,100%)]" data-area={area}>
       <h2 className="m-0 mb-1 text-lg font-semibold text-ink">지금 확인할 것</h2>
@@ -101,13 +111,17 @@ function NewTab({ area }: { readonly area: AreaId }) {
         aria-label="새 도착 보고 열기"
         aria-describedby="new-tab-result-title"
         disabled={first === undefined}
-        onClick={() => first !== undefined && actions.openReport(first.ticket.ticketId, { receivedAt: first.receivedAt, ...(first.seq === undefined ? {} : { seq: first.seq }) })}
+        onClick={() => {
+          if (first === undefined) return;
+          if (first.kind === "main") actions.openMainQuestion(first.row.question.id);
+          else actions.openReport(first.row.ticket.ticketId, { receivedAt: first.row.receivedAt, ...(first.row.seq === undefined ? {} : { seq: first.row.seq }) });
+        }}
       >
         <Icon name="report" size={16} />
         <span className="flex min-w-0 flex-1 flex-col gap-1 [overflow-wrap:anywhere]">
           <span className="text-xs text-mute">새 도착 · {done.length}건</span>
-          <strong id="new-tab-result-title" className="line-clamp-3 font-medium">{first === undefined ? "새로 도착한 결과가 없습니다" : reportTitle(first.text) || first.ticket.title || "결과 보고"}</strong>
-          {first === undefined ? null : <><span className="line-clamp-1 text-xs text-mute">{first.ticket.displayId ?? first.ticket.ticketId} · {first.ticket.title}</span><span className="text-xs">결과와 근거 확인하기 →</span></>}
+          <strong id="new-tab-result-title" className="line-clamp-3 font-medium">{firstTitle}</strong>
+          {firstMeta}
         </span>
       </button>
       <button type="button" className={NEW_ACTION} onClick={() => actions.openMain()}>
