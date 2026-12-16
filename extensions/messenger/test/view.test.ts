@@ -71,6 +71,10 @@ test("each drawn marker opens a line as first visible content, list dashes step 
     "앞 문장 {{구현}} {{직접 확인}} 뒤 문장",
     "- 일반 {{통과}} 항목",
     "`{{완료}}` [{{완료}}](https://example.org) **굵게 {{완료}}**",
+    "",
+    "| 항목 | 결과 |",
+    "| --- | --- |",
+    "| {{완료}} 표 | 셀 {{통과}} 뒤 |",
   ].join("\n");
   await channel.send(discordThreadKey(CHANNEL_ID), text, "lines");
   assert.equal(transport.messagesIn(CHANNEL_ID)[0]?.content, [
@@ -82,8 +86,14 @@ test("each drawn marker opens a line as first visible content, list dashes step 
     "앞 문장\n[구현] [직접 확인] 뒤 문장",
     "- 일반\n[통과] 항목",
     "`{{완료}}` [{{완료}}](https://example.org) **굵게\n[완료]**",
+    "",
+    "| 항목 | 결과 |",
+    "| --- | --- |",
+    "| [완료] 표 | 셀 [통과] 뒤 |",
   ].join("\n"));
   assert.equal(messageText("{{구현}}\n{{직접 확인}} 줄\n앞 {{완료}} 뒤", [words]), "[구현]\n[직접 확인] 줄\n앞\n[완료] 뒤");
+  assert.equal(messageText("| {{구현}} {{직접 확인}} 설명 | {{완료}} |\r\n| --- | --- |\r\n| a | b |", [words]),
+    "| [구현] [직접 확인] 설명 | [완료] |\r\n| --- | --- |\r\n| a | b |", "table rows stay one physical line in Discord");
 });
 
 test("an unrelated board renders ordered metrics and falls back whole on a dangling reference", () => {
