@@ -127,18 +127,19 @@ export function lowerInterviewSurface(input: {
   const state: Record<string, SurfaceValue> = {};
   const components: SurfaceComponent[] = [];
   const children: string[] = [];
+  let number = 0;
 
   for (const [index, question] of input.interview.questions.entries()) {
     const open = input.questions[index];
     if (open === undefined) throw invalid("does not match its open questions");
     const { id, blocking } = open;
     const kind = kindOf(question);
-    content.set(id, {
-      text: question.text,
-      ...(question.options === undefined
-        ? {}
-        : {
-            options: question.options.map((option) => ({
+    const numberedOptions =
+      kind === "choice" && question.options !== undefined
+        ? question.options.map((option) => {
+            number += 1;
+            return {
+              number,
               key: option.key,
               label: option.label,
               result: option.result,
@@ -146,8 +147,14 @@ export function lowerInterviewSurface(input: {
               ...(option.cons === undefined ? {} : { cons: option.cons }),
               ...(option.recommended === undefined ? {} : { recommended: option.recommended }),
               ...(option.preview === undefined ? {} : { preview: option.preview as unknown as SurfaceValue }),
-            })),
-          }),
+            };
+          })
+        : undefined;
+    if (kind !== "choice") number += 1;
+    content.set(id, {
+      text: question.text,
+      ...(kind === "choice" ? {} : { number }),
+      ...(numberedOptions === undefined ? {} : { options: numberedOptions }),
       ...(question.input === undefined ? {} : { input: question.input }),
     });
     draft[id] = kind === "choice" ? [] : "";
@@ -215,6 +222,262 @@ export function lowerInterviewSurface(input: {
   const surface = checkSurface({ messages }, "interview");
   if (surface === undefined) throw invalid("cannot be stored in the interview catalog");
   return surface;
+}
+
+
+/** One number printed on a chat card: a choice option, or a text question's direct-answer slot. */
+export interface InterviewNumberTarget {
+  readonly number: number;
+  readonly questionId: string;
+  readonly key?: string;
+  readonly label: string;
+  readonly result?: string;
+}
+
+/** One numbered chat card and the map from each number back to its question and option key. */
+export interface RenderedInterviewText {
+  readonly text: string;
+  readonly map: ReadonlyMap<number, InterviewNumberTarget>;
+  readonly numbers: readonly InterviewNumberTarget[];
+  readonly ticketId?: string;
+  readonly pv?: number;
+}
+
+/** Ticket facts a card renderer may use; all are optional for a stored surface's own facts. */
+export interface InterviewTextTicket {
+  readonly ticketId?: string;
+  readonly seq?: number;
+  readonly reportLanguage?: string;
+  readonly ko?: boolean;
+  /** The open question ids, when the card should show only the ones still waiting. */
+  readonly open?: readonly string[];
+  /** A Ticket view's open questions; only their ids are read. */
+  readonly questions?: readonly { readonly id: string }[];
+}
+
+/** The card question shape shared by a stored surface and a Ticket's open question records. */
+export interface InterviewCardQuestion {
+  readonly id?: string;
+  readonly text: string;
+  readonly kind?: "choice" | "text";
+  readonly number?: number;
+  readonly options?: readonly {
+    readonly number?: number;
+    readonly key?: string;
+    readonly label: string;
+    readonly result: string;
+    readonly recommended?: boolean;
+    readonly pros?: string;
+    readonly cons?: string;
+  }[];
+  readonly input?: "short" | "long" | "number" | "date";
+}
+
+/**
+ * Render numbered chat text from questions: choice options are numbered in their displayed order (across the whole
+ * card), and a text question gets one number for a direct `N: answer` reply. Returns the same text and number map a
+ * channel card uses, so the two surfaces cannot drift apart.
+ */
+export function renderInterviewCard(
+  questions: readonly InterviewCardQuestion[],
+  options: { readonly title?: string; readonly ko?: boolean; readonly ticketId?: string; readonly pv?: number } = {},
+): RenderedInterviewText {
+  const ko = options.ko ?? /[가-힣]/.test((options.title ?? "") + questions.map((question) => question.text).join(" "));
+  const lines: string[] = [];
+  const map = new Map<number, InterviewNumberTarget>();
+  if (options.title !== undefined && options.title.trim() !== "") lines.push(options.title);
+  let number = 0;
+  for (const question of questions) {
+    const kind = question.kind ?? (question.options === undefined ? "text" : "choice");
+    if (kind === "choice" && question.options !== undefined && question.options.length > 0) {
+      lines.push(question.text);
+      for (const option of question.options) {
+        const targetNumber = typeof option.number === "number" && Number.isSafeInteger(option.number) && option.number > 0 ? option.number : number + 1;
+        number = Math.max(number, targetNumber);
+        const target: InterviewNumberTarget = {
+          number: targetNumber,
+          questionId: question.id ?? "",
+          ...(option.key === undefined ? {} : { key: option.key }),
+          label: option.label,
+          result: option.result,
+        };
+        map.set(targetNumber, target);
+        lines.push(`${targetNumber}. ${option.label}${option.recommended === true ? " ★" : ""} · ${option.result}`);
+        if (option.pros !== undefined) lines.push(`${ko ? "장점" : "Pros"} · ${option.pros}`);
+        if (option.cons !== undefined) lines.push(`${ko ? "단점" : "Cons"} · ${option.cons}`);
+      }
+    } else {
+      const targetNumber = typeof question.number === "number" && Number.isSafeInteger(question.number) && question.number > 0 ? question.number : number + 1;
+      number = Math.max(number, targetNumber);
+      const target: InterviewNumberTarget = { number: targetNumber, questionId: question.id ?? "", label: question.text };
+      map.set(targetNumber, target);
+      lines.push(`${targetNumber}. ${question.text}`);
+    }
+  }
+  if (map.size > 0) lines.push(ko ? "번호나 의견으로 답해 주세요. 선택 안함도 가능합니다." : "Reply with a number, no selection or a comment.");
+  return {
+    text: lines.join("\n"),
+    map,
+    numbers: [...map.values()],
+    ...(options.ticketId === undefined ? {} : { ticketId: options.ticketId }),
+    ...(options.pv === undefined ? {} : { pv: options.pv }),
+  };
+}
+
+type SurfaceQuestion = InterviewCardQuestion & { readonly id: string };
+
+function surfaceCard(surface: ReportSurface): { title?: string; questions: SurfaceQuestion[]; ticketId?: string; pv?: number } {
+  const messages = Array.isArray((surface as { messages?: unknown }).messages) ? (surface as { messages: unknown[] }).messages : [];
+  let surfaceId: string | undefined;
+  let title: string | undefined;
+  const questions = new Map<string, SurfaceQuestion>();
+  let order: string[] = [];
+  for (const message of messages) {
+    if (!isRecord(message)) continue;
+    if (isRecord(message.createSurface)) {
+      const created = message.createSurface;
+      if (typeof created.surfaceId === "string") surfaceId = created.surfaceId;
+      continue;
+    }
+    if (isRecord(message.updateComponents)) {
+      const components = message.updateComponents.components;
+      if (!Array.isArray(components)) continue;
+      const root = components.find((component) => isRecord(component) && component.component === "Interview");
+      if (root !== undefined && isRecord(root) && Array.isArray(root.children)) {
+        order = root.children.filter((child): child is string => typeof child === "string" && child !== "submit");
+      }
+      continue;
+    }
+    if (isRecord(message.updateDataModel)) {
+      const value = message.updateDataModel.value;
+      if (!isRecord(value) || !isRecord(value.content)) continue;
+      if (typeof value.content.title === "string") title = value.content.title;
+      const content = value.content.questions;
+      if (!isRecord(content)) continue;
+      for (const [id, raw] of Object.entries(content)) {
+        if (!isRecord(raw) || typeof raw.text !== "string") continue;
+        const options = Array.isArray(raw.options)
+          ? raw.options.flatMap((option) => {
+              if (!isRecord(option) || typeof option.label !== "string" || typeof option.result !== "string") return [];
+              return [{
+                ...(typeof option.number === "number" && Number.isSafeInteger(option.number) && option.number > 0 ? { number: option.number } : {}),
+                ...(typeof option.key === "string" ? { key: option.key } : {}),
+                label: option.label,
+                result: option.result,
+                ...(typeof option.recommended === "boolean" ? { recommended: option.recommended } : {}),
+                ...(typeof option.pros === "string" ? { pros: option.pros } : {}),
+                ...(typeof option.cons === "string" ? { cons: option.cons } : {}),
+              }];
+            })
+          : undefined;
+        questions.set(id, {
+          id,
+          text: raw.text,
+          ...(raw.kind === "choice" || raw.kind === "text" ? { kind: raw.kind } : {}),
+          ...(typeof raw.number === "number" && Number.isSafeInteger(raw.number) && raw.number > 0 ? { number: raw.number } : {}),
+          ...(options === undefined ? {} : { options }),
+          ...(typeof raw.input === "string" ? { input: raw.input as InterviewCardQuestion["input"] } : {}),
+        });
+      }
+    }
+  }
+  const ids = order.length > 0 ? order : [...questions.keys()];
+  let ticketId: string | undefined;
+  let pv: number | undefined;
+  if (surfaceId !== undefined) {
+    const parts = surfaceId.split(":");
+    if (parts.length >= 3 && parts[0] === "interview") {
+      ticketId = parts.slice(1, -1).join(":");
+      const seq = Number(parts.at(-1));
+      if (Number.isSafeInteger(seq) && seq > 0) pv = seq;
+    }
+  }
+  return {
+    ...(title === undefined ? {} : { title }),
+    questions: ids.flatMap((id) => {
+      const question = questions.get(id);
+      return question === undefined ? [] : [question];
+    }),
+    ...(ticketId === undefined ? {} : { ticketId }),
+    ...(pv === undefined ? {} : { pv }),
+  };
+}
+
+/**
+ * The pure chat-text renderer for one Interview surface: numbered question body and choices plus the map from every
+ * number to (question id, option key). A ticket may narrow the card to its still-open questions. The report relay and
+ * the console read the same numbering, and the messenger never invents its own.
+ */
+export function renderInterviewText(surface: ReportSurface, ticket: InterviewTextTicket = {}): RenderedInterviewText {
+  const card = surfaceCard(surface);
+  const ids = ticket.open !== undefined
+    ? new Set(ticket.open)
+    : ticket.questions !== undefined ? new Set(ticket.questions.map((question) => question.id)) : undefined;
+  const questions = ids === undefined ? card.questions : card.questions.filter((question) => ids.has(question.id));
+  const ticketId = ticket.ticketId ?? card.ticketId;
+  const pv = ticket.seq ?? card.pv;
+  return renderInterviewCard(questions, {
+    ...(card.title === undefined ? {} : { title: card.title }),
+    ...(ticket.ko === undefined ? (ticket.reportLanguage === undefined ? {} : { ko: ticket.reportLanguage === "ko" }) : { ko: ticket.ko }),
+    ...(ticketId === undefined ? {} : { ticketId }),
+    ...(pv === undefined ? {} : { pv }),
+  });
+}
+
+/** The same renderer for a Ticket's open questions (a stale-card notice, or a blocked relay repeating them). */
+export function renderOpenQuestionsText(
+  questions: readonly InterviewCardQuestion[],
+  options: { readonly title?: string; readonly ko?: boolean } = {},
+): RenderedInterviewText {
+  return renderInterviewCard(questions, options);
+}
+
+/** Strict grammar of a numbered chat reply: numbers with spaces/commas, or `number: direct text`. */
+export const INTERVIEW_REPLY_NUMBERS = /^(\d+)([ ,]+\d+)*$/;
+/** Strict grammar of a numbered direct reply: `number: text`. */
+export const INTERVIEW_REPLY_DIRECT = /^(\d+):\s*(.+)$/;
+
+/** What a raw chat message asks for when it matches the strict numbered-reply grammar; otherwise undefined. */
+export function parseInterviewReply(text: string): { readonly numbers: readonly number[]; readonly comment?: string } | undefined {
+  const value = text.trim();
+  if (value === "") return undefined;
+  if (INTERVIEW_REPLY_NUMBERS.test(value)) {
+    const numbers = [...value.matchAll(/\d+/g)].map((match) => Number(match[0]));
+    return { numbers };
+  }
+  const direct = INTERVIEW_REPLY_DIRECT.exec(value);
+  if (direct !== null) {
+    const comment = direct[2];
+    if (comment !== undefined) return { numbers: [Number(direct[1])], comment };
+  }
+  return undefined;
+}
+
+/** Resolve the numbered reply text against one open question, using the card's numbering. */
+export function resolveInterviewReply(
+  question: InterviewCardQuestion,
+  text: string,
+): { readonly questionId: string; readonly answerText: string; readonly keys: readonly string[] } | undefined {
+  const id = question.id;
+  if (id === undefined || id === "") return undefined;
+  const parsed = parseInterviewReply(text);
+  if (parsed === undefined) return undefined;
+  const kind = question.kind ?? (question.options === undefined ? "text" : "choice");
+  const choices = question.options;
+  if (kind === "choice" && choices !== undefined && choices.length > 0) {
+    const options: NonNullable<InterviewCardQuestion["options"]>[number][] = [];
+    for (const number of new Set(parsed.numbers)) {
+      const option = choices[number - 1];
+      if (option === undefined) return undefined;
+      options.push(option);
+    }
+    const keys = options.map((option) => option.key).filter((key): key is string => key !== undefined);
+    const labels = options.map((option) => `${option.label}${option.key === undefined ? "" : ` (key: ${option.key})`}`).join(", ");
+    const answerText = parsed.comment === undefined ? `선택: ${labels}` : `선택: ${labels} / 추가 의견: ${parsed.comment}`;
+    return { questionId: id, answerText, keys };
+  }
+  if (parsed.comment === undefined || parsed.numbers.length !== 1 || parsed.numbers[0] !== 1) return undefined;
+  return { questionId: id, answerText: parsed.comment, keys: [] };
 }
 
 /** A stored Interview surface if it still reads as one, else `undefined`. */

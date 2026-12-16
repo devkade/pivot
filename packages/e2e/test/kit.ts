@@ -31,7 +31,7 @@ export function openedIn(last: { readonly role: string; readonly text: string })
   return match ? { thread: match[1]! } : undefined;
 }
 export function parseReport(text: string): { ticketId: string; thread: string; body: string } | undefined {
-  const match = /^\[report ticket (\S+)\] state: \w+; reply in thread (\S+)\n([^\n]*)/.exec(text);
+  const match = /^\[report ticket (\S+)\] state: \w+; reply in thread (\S+)\n(?:reportRef=\S+ threadKey=\S+\n)?([^\n]*)/.exec(text);
   // Current headers show T-number aliases. ticketIdFrom also accepts legacy slug-id headers;
   // aliases remain aliases, so callers must not compare them with storage ids.
   return match ? { ticketId: ticketIdFrom(match[1]!), thread: match[2]!, body: match[3]! } : undefined;

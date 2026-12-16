@@ -74,11 +74,11 @@ test("an interview lowers to one v1.0 surface with a question per item and one s
       q7: {
         text: "어느 브랜치로 머지할까요?",
         options: [
-          { key: "a", label: "main", result: "즉시 배포" },
-          { key: "b", label: "release/0.4", result: "안정 버전 유지", recommended: true, preview: { type: "tree", lines: ["preview line"] } },
+          { number: 1, key: "a", label: "main", result: "즉시 배포" },
+          { number: 2, key: "b", label: "release/0.4", result: "안정 버전 유지", recommended: true, preview: { type: "tree", lines: ["preview line"] } },
         ],
       },
-      "q7.2": { text: "릴리스 노트에 남길 한 줄은?", input: "long" },
+      "q7.2": { text: "릴리스 노트에 남길 한 줄은?", number: 3, input: "long" },
     },
   });
   assert.deepEqual(value.draft, { q7: [], "q7.2": "" });

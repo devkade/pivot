@@ -125,7 +125,12 @@ export function mainRouter(messages: readonly Msg[]): AssistantMessage {
   if (opened) return call("reply", { threadKey: opened.thread, text: START_LINE });
   if (last.role === "toolResult") return say("");
   const report = parseReport(last.text);
-  if (report) return call("reply", { threadKey: report.thread, text: report.body });
+  if (report) {
+    const relay = RELAY.exec(last.text);
+    return relay
+      ? call("reply", { reportRef: relay[1]!, threadKey: relay[2]! })
+      : call("reply", { threadKey: report.thread, text: report.body });
+  }
   const fault = parseFault(last.text);
   if (fault) return call("reply", { threadKey: fault.thread, text: faultReplyFor(fault.shown) });
   const trigger = last.role === "user" ? parseTrigger(last.text) : undefined;
@@ -154,6 +159,8 @@ export function followMainRouter(messages: readonly Msg[]): AssistantMessage {
   }
   const report = last.role === "user" ? parseReport(last.text) : undefined;
   if (report) {
+    const relay = RELAY.exec(last.text);
+    if (relay) return call("reply", { reportRef: relay[1]!, threadKey: relay[2]! });
     const latest = /latest message from (\S+)/.exec(last.text);
     return call("reply", { threadKey: latest?.[1] ?? report.thread, text: report.body });
   }
@@ -180,6 +187,13 @@ export const ANSWER_TEXT = `ANSWER: write ${WORLD.file} containing ${WORLD.conte
 const ANSWER_ASK = /ANSWER: write (\S+) containing (\S+)/;
 export const isAnswerMessage = (content: string): boolean => content.startsWith("ANSWER:");
 export const questionFor = (text: string): string => `question: ${text}`;
+const RELAY = /^reportRef=(\S+) threadKey=(\S+)$/m;
+/** The core-rendered numbered card Main relays verbatim for a question Report. */
+export const askedCardText = (kind: "ask" | "block"): string => {
+  const body = kind === "ask" ? ASK_PROGRESS : BLOCKED_TEXT;
+  const question = kind === "ask" ? ASK_QUESTION : BLOCKED_TEXT;
+  return `${body}\n\n1. ${question}\nReply with a number, no selection or a comment.`;
+};
 // The question lines of a Report relay (an item the Report opened or escalated) and of a candidate card.
 export const RELAY_QUESTION = /^question (\S+) \((?:blocking|non-blocking)\): (.*)$/gm;
 const CARD_QUESTION = /^ {2}question: (\S+) \(/;
@@ -191,6 +205,8 @@ export function attentionMainRouter(messages: readonly Msg[]): AssistantMessage 
   if (last.role === "user") {
     const report = parseReport(last.text);
     if (report) {
+      const relay = RELAY.exec(last.text);
+      if (relay) return call("reply", { reportRef: relay[1]!, threadKey: relay[2]! });
       const opened = new RegExp(RELAY_QUESTION.source, "m").exec(last.text);
       return call("reply", { threadKey: report.thread, text: opened ? questionFor(opened[2]!) : report.body });
     }

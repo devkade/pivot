@@ -6,6 +6,7 @@ import type { ExtensionHandle } from "../handle.ts";
 import type { TriggerAPI } from "../trigger-api.ts";
 import { splitText, textLength, type TextLimit } from "../text.ts";
 import { threadKey, type ThreadKey } from "../thread.ts";
+import { parseCardMarker } from "../report.ts";
 import type { Author, Receive, ReplyTarget, Trigger } from "../trigger.ts";
 import type { SurfaceContractAdapter } from "./surface-driver.ts";
 
@@ -337,7 +338,10 @@ function build(platform: Platform): FakeMessenger {
       const known = sentIds.get(messageId);
       if (known !== undefined) return { status: "sent", post: known };
       // What the platform carries: a longer text goes out as several messages, in order, each within the declared limit.
-      const pieces = splitText(text, platform.textLimit);
+      // Like the Discord messenger, the test messenger strips a numbered card's machine marker before posting.
+      const marker = parseCardMarker(text);
+      const visible = marker === undefined ? text : marker.text;
+      const pieces = splitText(visible, platform.textLimit);
       if (attempt?.earlierAttemptAt !== undefined) {
         const post = confirmSend(platform, sentIds, thread, messageId, attempt.earlierAttemptAt);
         if (post !== undefined) return { status: "sent", post };
@@ -357,7 +361,7 @@ function build(platform: Platform): FakeMessenger {
         }
         last = postBot(thread, piece, messageId, index === pieces.length - 1);
       }
-      platform.sent.push({ threadKey: thread, text, messageId });
+      platform.sent.push({ threadKey: thread, text: visible, messageId });
       if (last === undefined) return "sent";
       const post = postEvidence(last);
       sentIds.set(messageId, post);

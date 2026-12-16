@@ -4,9 +4,11 @@ import {
   entryId,
   type AgentAPI,
   type ChannelAPI,
+  type CardReply,
   type ChannelPost,
   type CheckResult,
   type HealthEntry,
+  type ExtensionStore,
   type HostServices,
   type ThreadKey,
   type Trigger,
@@ -58,6 +60,9 @@ export interface DiscordMessengerConfig {
   readonly guildId: string;
   // The home channel: Watchdog notices go here, and a first start seeds it.
   readonly channelId: string;
+  // The Discord user id of the person allowed to answer numbered question cards directly. Optional: without it a
+  // channel owner id reported by Discord can still authorize, else numbered replies remain ordinary messages.
+  readonly ownerId?: string;
   // More channels watched exactly like the home channel: each top-level message can open a Ticket's thread.
   readonly extraChannelIds?: readonly string[];
   // Watched channels where no mention is needed, whatever `requireMention` says.
@@ -125,6 +130,55 @@ export function createDiscordMessenger(
   // The newest message addressed to Pivot per channel: what Pivot's next post there replies to (used once). Memory only; after a
   // restart the first post is a plain message until the next one arrives.
   const replyTarget = new Map<string, string>();
+  // The last numbered question card sent per channel (ticket id + card generation), persisted in the extension store so a
+  // restart between the card and the owner's numeric reply still resolves the same card.
+  const cards = new Map<string, CardReply>();
+  let cardsStore: ExtensionStore | undefined;
+  async function loadCards(store: ExtensionStore): Promise<void> {
+    cardsStore = store;
+    try {
+      const saved = await store.read("cards");
+      if (saved === undefined) return;
+      for (const [channelId, value] of Object.entries(saved)) {
+        if (typeof value !== "object" || value === null || Array.isArray(value)) continue;
+        const entry = value as { ticketId?: unknown; pv?: unknown };
+        if (typeof entry.ticketId !== "string" || entry.ticketId === "" || typeof entry.pv !== "number" || !Number.isSafeInteger(entry.pv) || entry.pv < 1) continue;
+        cards.set(channelId, { ticketId: entry.ticketId, pv: entry.pv });
+      }
+    } catch {
+      // A corrupt or unavailable store leaves the card memory empty; numeric replies fall back to ordinary messages.
+    }
+  }
+  async function rememberCard(channelId: string, card: CardReply): Promise<void> {
+    cards.delete(channelId);
+    cards.set(channelId, { ticketId: card.ticketId, pv: card.pv });
+    while (cards.size > 200) {
+      const oldest = cards.keys().next().value;
+      if (oldest === undefined) break;
+      cards.delete(oldest);
+    }
+    if (cardsStore === undefined) return;
+    try {
+      await cardsStore.commit("cards", () => ({ ...Object.fromEntries(cards) }));
+    } catch {
+      // Persisting the card index is best effort; the in-memory card still lets this process answer correctly.
+    }
+  }
+  const ownerCache = new Map<string, string | null>();
+  async function ownerOf(channelId: string): Promise<string | undefined> {
+    if (config.ownerId !== undefined) return config.ownerId;
+    if (ownerCache.has(channelId)) return ownerCache.get(channelId) ?? undefined;
+    let found: string | undefined;
+    try {
+      const info = await transport.getChannel(channelId);
+      const parent = info.parentId === undefined ? undefined : await transport.getChannel(info.parentId);
+      found = [info.ownerId, parent?.ownerId].find((id): id is string => typeof id === "string" && id !== "" && id !== botUserId);
+    } catch {
+      return undefined;
+    }
+    ownerCache.set(channelId, found ?? null);
+    return found;
+  }
   let botUserId: string | undefined;
 
   function isOpened(channelId: string): boolean {
@@ -201,11 +255,18 @@ export function createDiscordMessenger(
     posted: (event) => {
       if (event.nonce !== undefined) postedNonces.set(event.id, event.nonce);
     },
+    cardReply: async (event) => {
+      if (event.author.bot === true) return undefined;
+      const owner = await ownerOf(event.channelId);
+      if (owner === undefined || event.author.id !== owner) return undefined;
+      const card = cards.get(event.channelId);
+      return card === undefined ? undefined : { ...card };
+    },
   });
 
   // The entry's durable store is only handed to `start`, so the plans start in memory and move to the store there.
   let plans: RenderPlans = renderPlans(undefined);
-  const sender = createSender({ viewCatalogs: config.viewCatalogs, renderPlans: () => plans, transport, now, nonceWindowMs: config.nonceWindowMs, botUserId: () => botUserId, botMessageIds, postedNonces, replyTarget });
+  const sender = createSender({ viewCatalogs: config.viewCatalogs, renderPlans: () => plans, transport, now, nonceWindowMs: config.nonceWindowMs, botUserId: () => botUserId, botMessageIds, postedNonces, replyTarget, rememberCard });
 
   const extension: DiscordMessenger = {
     name: DISCORD_EXTENSION_NAME,
@@ -213,7 +274,8 @@ export function createDiscordMessenger(
     // What the platform carries, not what a piece is cut to: DISCORD_CHUNK_LIMIT is the messenger's private budget.
     textLimit: DISCORD_TEXT_LIMIT,
 
-    start: (receive, context) => {
+    start: async (receive, context) => {
+      await loadCards(context.store);
       plans = renderPlans(context.store);
       return receiver.start(receive, context);
     },
@@ -306,6 +368,7 @@ export function messengerFromSettings(
       viewCatalogs: services.viewCatalogs,
       guildId: settings.guildId,
       channelId: settings.channelId,
+      ...(settings.ownerId === undefined ? {} : { ownerId: settings.ownerId }),
       ...(settings.extraChannelIds !== undefined ? { extraChannelIds: settings.extraChannelIds } : {}),
       ...(settings.freeResponseChannelIds !== undefined ? { freeResponseChannelIds: settings.freeResponseChannelIds } : {}),
       ...(settings.catchUpMaxPerThread !== undefined ? { catchUp: { maxPerThread: settings.catchUpMaxPerThread } } : {}),

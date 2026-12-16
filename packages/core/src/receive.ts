@@ -7,13 +7,14 @@ import { attachmentDrafts, imageNotes, preparedAttachments, storeAttachments } f
 import { attachableOf, candidateLines, candidatesIn, referencesOf, type Candidate, type Found } from "./candidates.ts";
 import { clearHeader as resetHeaderOf, resetEntry, triggerClearRequestId, triggerClearResult } from "./clear.ts";
 import { CTX } from "./ctx.ts";
-import { deliver, deliverLanded } from "./deliver.ts";
-import { DecisionsDoc, InboxMarksDoc, MainQuestionsDoc, type DispositionState, type ReplyState, ThreadDoc, threadChannelOf, TicketStateDoc, type TicketStateValue, TriggerDoc, type TriggerState } from "./docs.ts";
+import { deliver, deliverLanded, planCardReply, type CardReplyPlan } from "./deliver.ts";
+import { DecisionsDoc, InboxMarksDoc, MainQuestionsDoc, OutboxDoc, ReceiptDoc, type DispositionState, type ReplyState, ThreadDoc, threadChannelOf, TicketStateDoc, type TicketStateValue, TriggerDoc, type TriggerState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { automaticWhenBusy, modeFor, whenBusyOf } from "./input-mode.ts";
-import { threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
+import { replyMessageId, threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { answerLine, clearedText, executorsLine, handoverNoticeText, mainQuestionLines, replyLine } from "./messages.ts";
 import { pickOpenQuestions, closePickedQuestions, namedQuestionIds } from "./main-questions.ts";
+import { deliverReceipt } from "./outbox.ts";
 import { reply as sendReply } from "./reply.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { upsertCursor } from "./source-cursors.ts";
@@ -49,6 +50,17 @@ function validImages(images: Trigger["images"]): boolean {
   );
 }
 
+function validCardReply(reply: Trigger["cardReply"]): boolean {
+  return (
+    reply === undefined ||
+    (typeof reply === "object" &&
+      reply !== null &&
+      nonEmpty(reply.ticketId) &&
+      Number.isSafeInteger(reply.pv) &&
+      reply.pv > 0)
+  );
+}
+
 function validate(trigger: Trigger): void {
   const ok =
     typeof trigger === "object" &&
@@ -64,7 +76,8 @@ function validate(trigger: Trigger): void {
     Number.isFinite(trigger.receivedAt) &&
     (trigger.mayStart === undefined || typeof trigger.mayStart === "boolean") &&
     validImages(trigger.images) &&
-    (trigger.replyTo === undefined || validReply(trigger.replyTo));
+    (trigger.replyTo === undefined || validReply(trigger.replyTo)) &&
+    validCardReply(trigger.cardReply);
   if (!ok) throw new CoreError("invalid_input", "receive: the Trigger is malformed");
 }
 
@@ -91,7 +104,11 @@ function recordTrigger(doc: TriggerState, trigger: Trigger, references: string[]
   doc.receivedAt = trigger.receivedAt;
   doc.addressed = trigger.addressed;
   if (trigger.mayStart !== undefined) doc.mayStart = trigger.mayStart;
-  doc.raw = JSON.parse(JSON.stringify(trigger.raw)) as JsonObject;
+  const raw = JSON.parse(JSON.stringify(trigger.raw)) as JsonObject;
+  // Kept in raw JSON (no new document field) so a retry after a crash between the routing commit and the delivery can
+  // resolve the same numbered card again without adding a schema version.
+  if (trigger.cardReply !== undefined) raw.pivotCardReply = { ticketId: trigger.cardReply.ticketId, pv: trigger.cardReply.pv };
+  doc.raw = raw;
   doc.references = references;
   if (images.length > 0) doc.images = images.map((image) => ({ ...image }));
   if (trigger.replyTo !== undefined) doc.replyTo = replyStateOf(trigger.replyTo);
@@ -285,6 +302,9 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
       if (options[FROM_WATCHDOG] !== true) recordAdmission(input.whenBusy);
       // The submission Main's relay was admitted as, when this message went to Main (#695): where it was placed.
       let mainSubmission: number | undefined;
+      // A verified owner's numbered card reply: resolved before the routing commit's writes, and consumed after it.
+      let cardPlan: CardReplyPlan | undefined;
+      let staleNoticeId: string | undefined;
       await rt.failpoint("receive.before-commit");
       const triggerApi = rt.trigger(trigger.source.entry);
       const channel = rt.channel(trigger.source.entry);
@@ -311,8 +331,22 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
         const doc = await tx.doc(TriggerDoc, key, null);
         if (doc.received) {
           const stored = doc.disposition ?? { kind: "filtered" as const };
-          const recorded = deliverTo === undefined ? undefined : (doc.delivered ?? []).find((entry) => entry.ticketId === deliverTo)?.result;
-          return { result: "duplicate", disposition: toDisposition(stored as DispositionState), ...(recorded === undefined ? {} : { delivery: recorded }) };
+          const targetTicket = deliverTo ?? (stored.kind === "ticket" ? stored.ticketId : undefined);
+          const recordedEntry = targetTicket === undefined ? undefined : (doc.delivered ?? []).find((entry) => entry.ticketId === targetTicket);
+          if (deliverTo === undefined && stored.kind === "ticket" && recordedEntry === undefined) {
+            const raw = doc.raw?.pivotCardReply;
+            if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+              const { ticketId: rawTicketId, pv: rawPv } = raw as Record<string, unknown>;
+              if (typeof rawTicketId === "string" && rawTicketId !== "" && typeof rawPv === "number" && Number.isSafeInteger(rawPv) && rawPv > 0) {
+                cardPlan = await planCardReply(tx, { ...trigger, cardReply: { ticketId: rawTicketId, pv: rawPv } });
+              }
+            }
+          }
+          return {
+            result: "duplicate",
+            disposition: toDisposition(stored as DispositionState),
+            ...(recordedEntry === undefined ? {} : { delivery: recordedEntry.result }),
+          };
         }
 
         return rt.telemetry.startSpan({ name: "pivot.route", attributes: { addressed: trigger.addressed, triggerId: trigger.triggerId } }, async (route) => {
@@ -353,6 +387,32 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
             }
             candidates = await candidatesIn(tx, found);
           }
+          // A numbered reply from the verified channel owner is resolved here, with every read before the first write:
+          // it either closes and delivers through the existing answer path, becomes a stale-card notice, or falls
+          // through as an ordinary message (non-grammar, no open question, ambiguous numbering, unauthorized).
+          if (deliverTo === undefined && !filtered && resetHeader === undefined && options[FROM_WATCHDOG] !== true && trigger.cardReply !== undefined) {
+            cardPlan = await planCardReply(tx, trigger);
+          }
+          let queueStale: (() => void) | undefined;
+          if (cardPlan?.kind === "stale") {
+            const stalePlan = cardPlan;
+            const messageId = replyMessageId(`card-stale:${key}`);
+            staleNoticeId = messageId;
+            const receipt = await tx.doc(ReceiptDoc, messageId, null);
+            const outbox = await tx.doc(OutboxDoc);
+            queueStale = () => {
+              if (receipt.threadKey !== "") return;
+              const now = rt.now();
+              receipt.threadKey = trigger.threadKeys[0]!;
+              receipt.text = stalePlan.notice;
+              receipt.key = `card-stale:${key}`;
+              receipt.status = "pending";
+              receipt.attempts = 0;
+              receipt.createdAt = now;
+              receipt.updatedAt = now;
+              if (!outbox.pending.includes(messageId)) outbox.pending.push(messageId);
+            };
+          }
 
           for (const [position, threadKey] of trigger.threadKeys.entries()) {
             const thread = threads[position]!;
@@ -382,6 +442,23 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
             route.setAttributes({ disposition: "cleared" });
             await rt.root.admit(tx, { type: "write", requestId: triggerClearRequestId(key), entry: resetEntry(resetHeader, rt.now()) });
             return { result: "accepted", disposition: { kind: "cleared" } };
+          }
+
+          if (cardPlan?.kind === "stale") {
+            // The card in chat is not the card open now: close nothing, tell the person the current open numbers once,
+            // and keep the notice in the outbox in this commit so a crash retries it like any other send.
+            doc.disposition = { kind: "filtered" };
+            queueStale?.();
+            route.setAttributes({ disposition: "filtered" });
+            return { result: "accepted", disposition: { kind: "filtered", reason: "unaddressed" } };
+          }
+
+          if (cardPlan?.kind === "answer") {
+            // Reuse the direct answer path: the delivery after this commit closes the question it names in the same
+            // transaction as the Executor hand-over. No Main turn is admitted.
+            doc.disposition = { kind: "ticket", ticketId: cardPlan.ticketId };
+            route.setAttributes({ disposition: "ticket", candidates: 0 });
+            return { result: "accepted", disposition: { kind: "ticket", ticketId: cardPlan.ticketId }, inputMode };
           }
 
           if (deliverTo !== undefined) {
@@ -454,9 +531,18 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
         const cleared = await triggerClearResult(rt, key);
         if (cleared !== undefined) await confirmCleared(rt, trigger, key, cleared);
       }
+      if (staleNoticeId !== undefined) {
+        try {
+          await deliverReceipt(rt, staleNoticeId);
+        } catch (error) {
+          rt.reportExtension(error);
+        }
+      }
       const handoverTicketId = result.disposition.kind === "ticket" ? result.disposition.ticketId : undefined;
-      // Only the Ticket `deliverTo` named: a repeat whose recorded Disposition names another Ticket is a plain duplicate.
-      if (handoverTicketId !== undefined && deliverTo === handoverTicketId) {
+      const cardAnswer = cardPlan?.kind === "answer" ? cardPlan : undefined;
+      // Only the Ticket `deliverTo` named, or the Ticket a numbered card reply resolved: a repeat whose recorded
+      // Disposition names another Ticket is a plain duplicate.
+      if (handoverTicketId !== undefined && (deliverTo === handoverTicketId || cardAnswer !== undefined)) {
         await rt.failpoint("receive.after-handover-commit");
         try {
           // Also on a duplicate: the Disposition is stored by one commit and the hand-over runs after it, so a crash in
@@ -466,7 +552,9 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
             ticketId: handoverTicketId,
             source: trigger.source,
             triggerId: trigger.triggerId,
-            ...(options.answers === undefined ? {} : { answers: options.answers }),
+            ...(cardAnswer !== undefined
+              ? { answers: cardAnswer.questionIds, answerText: cardAnswer.answerText, cardPv: cardAnswer.pv }
+              : options.answers === undefined ? {} : { answers: options.answers }),
             inputMode,
           });
           finalResult = { ...finalResult, delivery: handed.result };
@@ -479,7 +567,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           finalResult = { ...finalResult, delivery: landed };
         }
         try {
-          await submitNotice(rt, trigger, key, handoverTicketId, options.noticeReason ?? HANDOVER_REASON);
+          await submitNotice(rt, trigger, key, handoverTicketId, options.noticeReason ?? (cardAnswer === undefined ? HANDOVER_REASON : "a numbered answer in its thread"));
         } catch (error) {
           // The hand-over already landed: a notice Main could not take must not be reported to the Source as a refusal,
           // which would say nothing was delivered when something was.

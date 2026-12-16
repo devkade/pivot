@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { isStartLine, askMessage, loadContext, type Loaded } from "../recovery/assertions.ts";
 import { BOT_ID, CHANNEL_ID, PERSON_ID } from "../recovery/discord-persistent.ts";
 import type { ChildResult } from "../recovery/events.ts";
-import { ANSWER_TEXT, ASK_QUESTION, BLOCKED_TEXT, HELLO, isAnswerMessage, questionFor, resultFor, SOURCE, WORLD } from "../recovery/scenarios.ts";
+import { ANSWER_TEXT, askedCardText, HELLO, isAnswerMessage, resultFor, SOURCE, WORLD } from "../recovery/scenarios.ts";
 import { readFollowEvents, type FollowEvent } from "../follow/events.ts";
 import { readAttentionEvents, type AttentionEvent, type AttentionResult } from "./events.ts";
 
@@ -48,7 +48,7 @@ function answerTurns(ctx: AttentionContext): number {
 }
 
 const waitingStatus = (kind: Kind): string => (kind === "ask" ? "attention" : "blocked");
-const askedText = (kind: Kind): string => questionFor(kind === "ask" ? ASK_QUESTION : BLOCKED_TEXT);
+const askedText = (kind: Kind): string => askedCardText(kind);
 
 // The statuses the child read, in order, with repeats folded. Each scenario allows exactly these moves; the waiting status
 // and completed are each entered at most once.
