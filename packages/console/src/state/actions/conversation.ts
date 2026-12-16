@@ -132,7 +132,7 @@ let echoCount = 0;
  * stored draft is the one source every mounted composer reloads on `sent` (a shell swap may have replaced the one
  * that sent it), so the sent text leaves it, and only if nothing was typed since. A slash command runs instead.
  */
-async function send(ctx: Context, view: View, text: string, options: { readonly mode?: MessageChoice } = {}): Promise<boolean> {
+async function send(ctx: Context, view: View, text: string, options: { readonly mode?: MessageChoice; readonly reply?: boolean } = {}): Promise<boolean> {
   const { state, store, storage } = ctx;
   const key = viewKey(view);
   const body = text.trim();
@@ -172,8 +172,8 @@ async function send(ctx: Context, view: View, text: string, options: { readonly 
   store.emit("conversation", key);
   if (key !== viewKey(destination)) store.emit("conversation", viewKey(destination));
   // The Report this message answers is fixed here too: opening another one while Main is busy must not move the reply.
-  // A Report's own document answers that Report.
-  const reply = toExecutor ? undefined : view.kind === "report" ? (reportRef === undefined ? undefined : { ticketId: view.ticketId, report: reportRef }) : state.replyTarget;
+  // A Report's own document answers that Report; a Main question card answers its record, never an older armed Report.
+  const reply = toExecutor ? undefined : options.reply === false ? undefined : view.kind === "report" ? (reportRef === undefined ? undefined : { ticketId: view.ticketId, report: reportRef }) : state.replyTarget;
   const retryKey = `pivot.deliver.retry.${key}`;
   // Bridge a tab closing during the POST without opening history for an unwatched send.
   const release = toExecutor && ctx.follows.has(key) ? followOne(ctx, destination) : undefined;
@@ -332,7 +332,7 @@ async function stopTicket(ctx: Context, view: View & { kind: "ticket" }): Promis
 export function conversationActions(ctx: Context) {
   const { state, store } = ctx;
   return {
-    send: (view: View, text: string, options?: { readonly mode?: MessageChoice }) => send(ctx, view, text, options),
+    send: (view: View, text: string, options?: { readonly mode?: MessageChoice; readonly reply?: boolean }) => send(ctx, view, text, options),
     loadOlder: (view: View) => loadOlder(ctx, view),
     readMainBack: (found: () => boolean, wanted: () => boolean) => readMainBack(ctx, found, wanted),
     stopMain: () => stopMain(ctx),
