@@ -55,8 +55,8 @@ export function reportEntryOf(entry: EntryRecord) {
   return { id: String(entry.id), at: report.receivedAt ?? entry.model?.[0]?.timestamp ?? 0, report };
 }
 
-/** One stored entry as rendered lines, oldest first. Bookkeeping entries render to nothing. */
-function renderEntry(entry: EntryRecord): ConversationEntry[] {
+/** One stored entry as rendered lines, oldest first, the way the console and `read_entry` draw it. Bookkeeping entries render to nothing. */
+export function renderEntry(entry: EntryRecord): ConversationEntry[] {
   const message = entry.model?.[0];
   const at = (message as { timestamp?: number } | undefined)?.timestamp ?? 0;
   const id = String(entry.id);

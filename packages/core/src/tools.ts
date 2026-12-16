@@ -27,6 +27,7 @@ import type { createTicketTasks } from "./ticket-task.ts";
 import { formatEntryWindow, formatHealth, formatPage, formatTicket } from "./view-text.ts";
 import { readPrompt } from "./prompt-files.ts";
 import { ENTRY_WINDOW_MAX, readEntryWindow } from "./entries.ts";
+import { formatRecall, recall, RECALL_LIMIT_MAX, RECALL_QUERY_MAX } from "./recall.ts";
 import { questionContextSchema } from "./question-context.ts";
 import { checkInterviewInput, interviewInputSchema, interviewQuestionSchema } from "./interview-surface.ts";
 import { askMainQuestions, closeMainQuestions } from "./main-questions.ts";
@@ -481,6 +482,28 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     },
   });
 
+  // #498: recall earlier decisions and discussions by meaning from Main's own durable history, including entries a
+  // compaction or `/clear` left out of context. Every hit is an EntryId to verify with read_entry; it never grants
+  // authority and never changes the decision ledger.
+  const recallTool = defineTool({
+    name: "recall",
+    description: readPrompt("tools/recall.md"),
+    parameters: obj({
+      query: str({ maxLength: RECALL_QUERY_MAX, description: "Words describing the earlier decision, topic or message to recall, never a Ticket id alone" }),
+      limit: opt(int({ minimum: 1, maximum: RECALL_LIMIT_MAX, description: `How many candidates to show, 1 to ${RECALL_LIMIT_MAX}; default 5` })),
+    }),
+    replay: "safe",
+    async execute(args) {
+      try {
+        const runtime = runtimeOf();
+        const result = await recall(runtime, { query: args.query, ...(args.limit === undefined ? {} : { limit: args.limit }) });
+        return text(formatRecall(result, runtime.timeZone));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  });
+
   // #306: Main's questions to the person are records with ids, not prose. One call opens one or more of them (each a
   // record of its own), records the answer a person gave in prose, or withdraws one Main no longer needs. Main-only: a
   // Ticket's Executor asks through its Report's interview.
@@ -862,7 +885,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
   return {
     main: defineExtension({
       name: CORE_EXTENSION_NAMES.main,
-      tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketsTool, readHealthTool, readEntryTool, askTool, readWaitingTool, decideTool, readDecisionsTool, shellJobOpenTool],
+      tools: [createTicketTool, deliverTool, replyTool, stopTool, readTicketsTool, readHealthTool, readEntryTool, recallTool, askTool, readWaitingTool, decideTool, readDecisionsTool, shellJobOpenTool],
       sections: toolSections("main"),
       tasks: [tasks.Ticket, tasks.Job, tasks.Opening], hooks: [createCompactionNoticeHook(runtimeOf), createRequestLabelHook(runtimeOf), toolErrorHook(), relayOverflowHook()],
     }),

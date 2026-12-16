@@ -60,7 +60,11 @@ const PINNED = {
   // #693: two appended bullets, every earlier line byte for byte: a pending decision is recorded with decide request
   // linked to its question (never an approval), an explicit scoped approval is recorded from the person's message with
   // a verbatim quote and checked before use, and the ledger is read with read_decisions, never rebuilt from memory.
-  main: "e45f01d1d17f34eb9ff9111d46d7f2528fd499867ec67cd8859134e90ff2d27c",
+  // #498: one appended bullet, every earlier line byte for byte: recall finds earlier decisions and discussion by
+  // meaning from Main's own durable history after compaction or /clear, confirms each candidate with read_entry, and
+  // never grants authority; an approval is checked in read_decisions and used only with decide. Main measures 14,808
+  // characters.
+  main: "1fc817d0aa64c594037657e3044926533147cc4dc40702ebe9b33140e27e50a5",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   // Keep Main-only substantive-note guidance without encouraging routine updates, retaining the original core text and the existing note limits.
@@ -128,6 +132,9 @@ const TOOL_PINS: Record<string, string> = {
   // One entry of Main's own conversation, read by the id a reply line names, with the neighbours on request; the wording
   // says what the neighbours are (one short line each) and the answer's own bound.
   read_entry: "913526a796c604ba8745a846c2358a030643abb275b7bce9b47e6e7a2833cf2c",
+  // #498: recall earlier decisions and discussion by meaning from Main's own durable history, with verification paths
+  // and the rule that a historical hit is never current approval or authority.
+  recall: "72c01fd4e36fdeeced47f74aa8a8b36b0a016f0e8b8da1af17120ae2080829b0",
   // 16: a Report may carry a picture beside the summary (diagram, chart, table, mermaid, file), as data.
   // 17: a Report may carry `parts` (how, changed, picture, commands, next, differences); `next` is display-only.
   // 18: a Report may carry `interview` (title, one to eight choice/text questions) instead of `question`.
