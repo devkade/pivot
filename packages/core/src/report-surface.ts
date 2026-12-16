@@ -135,7 +135,9 @@ function bodyComponents(body: readonly ReportBlock[]): BodyComponents {
   const components: SurfaceComponent[] = [];
   const observationRaws: string[] = [];
   const promoted: string[] = [];
-  const authored = body.some(isAuthoredBlock);
+  // Authored markers exist only on a Report that came through the new completion submission boundary. Plain and
+  // legacy Reports have none, so their Markdown is never parsed as generated preview/observation content.
+  const hasAuthored = body.some(isAuthoredBlock);
   let lastGeneratedMarkdown: string | undefined;
   for (const [at, block] of body.entries()) {
     const id = `block-${at}`;
@@ -143,33 +145,38 @@ function bodyComponents(body: readonly ReportBlock[]): BodyComponents {
     // A completion Report's rendered body mixes Core-generated blocks (unmarked) with the writer's (marked). The last
     // generated markdown block is Core's limits/decision pair; it is held back until after the detailed progress so it
     // never interrupts summary → visual → details.
-    if (authored && !isAuthoredBlock(block) && block.kind === "markdown") lastGeneratedMarkdown = id;
-    if (isPromotedVisualLead(block) || (authored && at === 0 && block.kind === "picture")) promoted.push(id);
+    if (hasAuthored && !isAuthoredBlock(block) && block.kind === "markdown") lastGeneratedMarkdown = id;
+    if (isPromotedVisualLead(block) || (hasAuthored && at === 0 && block.kind === "picture")) promoted.push(id);
     switch (block.kind) {
       case "markdown": {
         const base = { kind: "markdown", text: block.text } as const;
-        const comparison = comparisonOf(block.text);
-        if (comparison !== undefined) {
-          values.push({ ...base, comparison });
-          components.push({
-            id, component: "BeforeAfter",
-            beforeLabel: { "@path": `${path}/comparison/beforeLabel` },
-            before: { "@path": `${path}/comparison/before` },
-            afterLabel: { "@path": `${path}/comparison/afterLabel` },
-            after: { "@path": `${path}/comparison/after` },
-          });
-          break;
-        }
-        const observation = observationOf(block.text);
-        if (observation !== undefined) {
-          observationRaws.push(observation.raw);
-          values.push({ ...base, observation });
-          components.push({
-            id, component: "Observation",
-            claim: { "@path": `${path}/observation/claim` },
-            raw: { "@path": `${path}/observation/raw` },
-          });
-          break;
+        // Generated completion blocks carry no authored marker; the writer's blocks do. Only generated blocks are
+        // recognized by the structural preview/observation parsers, so a plain Report's matching Markdown stays Prose.
+        const generated = hasAuthored && !isAuthoredBlock(block);
+        if (generated) {
+          const comparison = comparisonOf(block.text);
+          if (comparison !== undefined) {
+            values.push({ ...base, comparison });
+            components.push({
+              id, component: "BeforeAfter",
+              beforeLabel: { "@path": `${path}/comparison/beforeLabel` },
+              before: { "@path": `${path}/comparison/before` },
+              afterLabel: { "@path": `${path}/comparison/afterLabel` },
+              after: { "@path": `${path}/comparison/after` },
+            });
+            break;
+          }
+          const observation = observationOf(block.text);
+          if (observation !== undefined) {
+            observationRaws.push(observation.raw);
+            values.push({ ...base, observation });
+            components.push({
+              id, component: "Observation",
+              claim: { "@path": `${path}/observation/claim` },
+              raw: { "@path": `${path}/observation/raw` },
+            });
+            break;
+          }
         }
         if (visualEvidenceUnavailable(block)) {
           values.push({ ...base, visualEvidence: "unavailable" });

@@ -201,20 +201,31 @@ export function comparisonOf(text: string): { readonly beforeLabel: string; read
 }
 
 /**
- * Remove the observations already folded in the body from the global evidence string, leaving any other evidence
- * verbatim. A separator beside a removed observation goes with it; untouched content is never trimmed or rewritten.
+ * Remove generated observations already folded in the body from the global evidence string, but only when the raw is a
+ * standalone blank-line-delimited unit equal to the observation. Annotated evidence quoting the same lines is left
+ * verbatim; untouched content is never trimmed or rewritten.
  */
 export function dedupeObservationEvidence(evidence: string | null, raws: readonly string[]): string | null {
   if (evidence === null) return null;
   let left = evidence;
   for (const raw of raws) {
     if (raw === "") continue;
-    const at = left.indexOf(raw);
-    if (at < 0) continue;
-    let start = at;
-    let end = at + raw.length;
-    if (left.slice(end, end + 2) === "\n\n") end += 2;
-    else if (start >= 2 && left.slice(start - 2, start) === "\n\n") start -= 2;
+    let from = 0;
+    let found: { readonly start: number; readonly end: number } | undefined;
+    for (;;) {
+      const at = left.indexOf(raw, from);
+      if (at < 0) break;
+      const end = at + raw.length;
+      const beforeOk = at === 0 || left.slice(at - 2, at) === "\n\n";
+      const afterOk = end === left.length || left.slice(end, end + 2) === "\n\n";
+      if (beforeOk && afterOk) { found = { start: at, end }; break; }
+      from = at + 1;
+    }
+    if (found === undefined) continue;
+    let start = found.start;
+    let end = found.end;
+    if (end < left.length) end += 2;
+    else if (start > 0) start -= 2;
     left = left.slice(0, start) + left.slice(end);
   }
   return left.trim() === "" ? null : left;
