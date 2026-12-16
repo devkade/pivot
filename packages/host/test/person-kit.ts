@@ -55,7 +55,7 @@ function eventLog(): EventLog {
   };
 }
 
-const REPORT = /^\[report ticket (\S+)\] state: \w+; reply in thread (\S+)\n([^\n]*)/;
+const REPORT = /^\[report ticket (\S+)\] state: \w+; reply in thread (\S+)\n(?:reportRef=\S+ threadKey=\S+\n)?([^\n]*)/;
 
 export interface Populated {
   readonly log: EventLog;

@@ -93,7 +93,7 @@ export const relayNames = (text: string, ticketId: string): boolean => canonical
 // A news report is a `progress` Report with NOTE_MARK after the state, so the parser takes it when it is there and every
 // other state's line is unchanged.
 export function parseReport(text: string): { ticketId: string; thread: string; body: string } | undefined {
-  const match = /^\[report ticket (\S+)\] state: \w+(?: \(a note from the executor, not a heartbeat\))?; reply in thread (\S+)\n([^\n]*)/.exec(text);
+  const match = /^\[report ticket (\S+)\] state: \w+(?: \(a note from the executor, not a heartbeat\))?; reply in thread (\S+)\n(?:reportRef=\S+ threadKey=\S+\n)?([^\n]*)/.exec(text);
   return match ? { ticketId: canonicalTestId(ticketIdFrom(match[1]!)), thread: match[2]!, body: match[3]! } : undefined;
 }
 

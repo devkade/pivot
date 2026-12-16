@@ -59,7 +59,7 @@ function repoWorld(root: string) {
   return { shared, remote, seed };
 }
 
-const REPORT = /^\[report ticket (\S+)\] state: \w+; reply in thread (\S+)\n([^\n]*)/;
+const REPORT = /^\[report ticket (\S+)\] state: \w+; reply in thread (\S+)\n(?:reportRef=\S+ threadKey=\S+\n)?([^\n]*)/;
 const OPENED = /^(?:ticket \S+ created; its thread is (\S+);|\[ticket \S+ created from \S+; its thread is (\S+)\])/;
 
 test("two scripted Tickets changing one file warn at create_ticket and again before the merge, and a disjoint Ticket warns about neither", { timeout: 60_000 }, async () => {

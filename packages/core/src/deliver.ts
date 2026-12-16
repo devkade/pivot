@@ -1,8 +1,9 @@
 import type { ConversationId, SubmissionId, TaskId, Tx } from "@earendil-works/pi-durable";
-import type { ExecutorInput } from "@pivot/extension-api";
+import { cardMarker, type ExecutorInput, type Trigger } from "@pivot/extension-api";
 import type { DeliverInput, DeliverResult } from "./api.ts";
 import { MAX_IDS, applyAnswers, applyDelivery, openQuestions } from "./attention.ts";
 import { attachableOf } from "./candidates.ts";
+import { parseInterviewReply, renderOpenQuestionsText, resolveInterviewReply } from "./interview-surface.ts";
 import { triggerFromState } from "./trigger-state.ts";
 import { CTX } from "./ctx.ts";
 import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc, type DeliveryLedgerEntry, type TriggerState, threadChannelOf } from "./docs.ts";
@@ -21,6 +22,77 @@ import { checkpointOf, endedOf, findTicketIn, inputOf, isEnded, laneIn } from ".
 const RESUME_WAIT_MS = 30_000;
 
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value !== "";
+
+/** How a verified owner's numbered chat reply resolves against the card that is open now. */
+export type CardReplyPlan =
+  | {
+      readonly kind: "answer";
+      readonly ticketId: string;
+      readonly questionIds: readonly string[];
+      readonly answerText: string;
+      readonly pv: number;
+    }
+  | { readonly kind: "stale"; readonly ticketId: string; readonly notice: string; readonly pv: number };
+
+/**
+ * Resolve a Source's verified card-reply candidate without writing anything. Strict grammar, one open question at a
+ * time, and the card generation (`pv`) are core rules:
+ * - no grammar match or no open question: ordinary message (`undefined`);
+ * - generation differs from the card open now: `stale`, closing nothing and naming the current open card;
+ * - more than one open question (ambiguous numbering): ordinary message (`undefined`).
+ */
+export async function planCardReply(tx: Tx, trigger: Trigger): Promise<CardReplyPlan | undefined> {
+  const reply = trigger.cardReply;
+  if (reply === undefined) return undefined;
+  if (parseInterviewReply(trigger.text) === undefined) return undefined;
+  const record = await findTicketIn(tx, reply.ticketId);
+  if (!record || isEnded(record)) return undefined;
+  const state = await tx.doc(TicketStateDoc, record.id as TaskId);
+  if (state.result !== null || state.stopping === true) return undefined;
+  const open = openQuestions(state);
+  if (open.length === 0) return undefined;
+  const current = Math.max(...open.map((item) => item.surfaceSeq ?? item.seq));
+  if (reply.pv !== current) {
+    const ordered = [...open].sort((a, b) => a.seq - b.seq);
+    const cards = renderOpenQuestionsText(
+      ordered.map((item) => ({
+        id: item.id,
+        text: item.text,
+        ...(item.kind === undefined ? {} : { kind: item.kind }),
+        ...(item.options === undefined ? {} : { options: item.options }),
+      })),
+      { ko: true },
+    );
+    const summary = cards.text.replace(/\s+/g, " ").trim();
+    const marker = /^[^\s[\]:]+$/.test(reply.ticketId) ? `\n${cardMarker(reply.ticketId, current)}` : "";
+    return {
+      kind: "stale",
+      ticketId: reply.ticketId,
+      pv: current,
+      notice: `그 카드는 바뀌었습니다 — 지금 열려 있는 질문: ${summary}${marker}`,
+    };
+  }
+  if (open.length !== 1) return undefined;
+  const question = open[0]!;
+  const resolved = resolveInterviewReply(
+    {
+      id: question.id,
+      text: question.text,
+      ...(question.kind === undefined ? {} : { kind: question.kind }),
+      ...(question.options === undefined ? {} : { options: question.options }),
+    },
+    trigger.text,
+  );
+  if (resolved === undefined) return undefined;
+  return { kind: "answer", ticketId: reply.ticketId, questionIds: [resolved.questionId], answerText: resolved.answerText, pv: current };
+}
+
+type InternalDeliverInput = DeliverInput & {
+  /** The resolved answer text (the numbered reply resolved to a choice key and optional comment). */
+  readonly answerText?: string;
+  /** The card generation the deterministic reply answered; verified again in the delivery commit. */
+  readonly cardPv?: number;
+};
 
 type Step =
   | { readonly kind: "wait"; readonly taskId: number }
@@ -317,7 +389,7 @@ export async function settled(rt: Runtime, taskId: number, verb: "deliver" | "re
   }
 }
 
-export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult> {
+export function deliver(rt: Runtime, input: InternalDeliverInput): Promise<DeliverResult> {
   validate(input);
   const { ticketId } = input;
   const note = input.note;
@@ -410,6 +482,12 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
                 `deliver: ticket ${ticketId} has no open question ${missing}; deliver without answers if the message is an ordinary follow-up`,
               );
             }
+            if (input.cardPv !== undefined && input.answers.some((id) => {
+              const item = open.find((candidate) => candidate.id === id);
+              return item !== undefined && (item.surfaceSeq ?? item.seq) !== input.cardPv;
+            })) {
+              throw new CoreError("invalid_input", "deliver: the question card changed; answer the card that is open now");
+            }
           }
           if (state && state.result !== null) return { kind: "wait", taskId: latest.id };
 
@@ -439,7 +517,8 @@ export function deliver(rt: Runtime, input: DeliverInput): Promise<DeliverResult
             } else if (input.answers !== undefined) {
               const closed = applyAnswers(state, input.answers, now);
               answered = closed.map((item) => item.id);
-              entryText = answerText(quoted!, closed, extra);
+              const quotedAnswer = quoted !== undefined && input.answerText !== undefined ? { ...quoted, text: input.answerText } : quoted;
+              entryText = answerText(quotedAnswer!, closed, extra);
             } else {
               applyDelivery(state);
               const waiting = openQuestions(state);

@@ -31,7 +31,7 @@ const say = (text: string) => fauxAssistantMessage([fauxText(text)]);
 const call = (name: string, args: Parameters<typeof fauxToolCall>[1]) => fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" });
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const REPORT = /^\[report ticket (\S+)\] state: \w+; reply in thread (\S+)\n([^\n]*)/;
+const REPORT = /^\[report ticket (\S+)\] state: \w+; reply in thread (\S+)\n(?:reportRef=\S+ threadKey=\S+\n)?([^\n]*)/;
 const OPENED = /^(?:ticket \S+ created; its thread is (\S+);|\[ticket \S+ created from \S+; its thread is (\S+)\])/;
 
 // Main and the two Executor conversations, scripted to the shape the core's tools expect.
