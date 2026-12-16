@@ -67,7 +67,7 @@ test("an explicit unavailable lead is promoted after the conclusion, with no fab
   assert.equal(blocks[1]?.visualEvidence, "unavailable");
 });
 
-test("a completion Report lowers the visual lead and Core's limits/decision pair before the generated details", () => {
+test("a completion Report lowers summary → visual lead → detailed progress, with limits/decisions after the details", () => {
   const authored = prepareReportVisual({
     completion: {},
     body: checkReportBody([
@@ -87,8 +87,13 @@ test("a completion Report lowers the visual lead and Core's limits/decision pair
   const surface = lowerReportSurface({ ticketId: "T1", seq: 5, text: "결론입니다.", evidence: "pnpm bench\n30 -> 60 fps", body: rendered, parts: undefined, picture: undefined });
   assert.deepEqual(
     componentsOf(surface).map((component) => component.component),
-    ["Report", "Lead", "Picture", "Prose", "BeforeAfter", "Prose", "Observation", "Prose", "Prose"],
-    "the picture leads, then the generated limits/decision pair, then the rest",
+    ["Report", "Lead", "Picture", "BeforeAfter", "Prose", "Observation", "Prose", "Prose", "Prose"],
+    "the picture leads, then the detailed progress, with the generated limits/decision pair last",
+  );
+  assert.deepEqual(
+    componentsOf(surface)[0]?.children,
+    ["lead", "block-0", "block-1", "block-2", "block-3", "block-5", "block-6", "block-4"],
+    "the generated limits/decision block waits until after all detail blocks",
   );
   const blocks = contentOf(surface).blocks as readonly Record<string, unknown>[];
   assert.equal(blocks[4]?.text, "**Limits** · 합성 수치입니다.\n\n**Decision** · 이 규칙을 씁니다.");

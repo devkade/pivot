@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import type { Browser, Page } from "playwright-core";
+import type { Browser, Locator, Page } from "playwright-core";
 import { reportOf } from "@pivot/core";
 import { completionBlocks, checkReportBody, lowerReportSurface, prepareReportVisual } from "@pivot/core/testing";
 import type { ReportBlock, ReportCompletion } from "@pivot/extension-api";
@@ -76,20 +76,21 @@ const visualSurface = lowerReportSurface({
 });
 
 const unavailableReason = "실패가 화면이 그려지기 전에 났고 브라우저를 실행할 수 없어 캡처할 시각 자료가 없습니다.";
-const failedInput = prepareReportVisual({
-  completion: {
-    version: "completion/1", kind: "failed", issue: "개발 서버가 시작하지 않았습니다.", cause: "포트가 이미 사용 중이었습니다.",
-    observations: [{ claim: "개발 서버가 종료 코드 1로 끝났습니다.", source: "pnpm dev", output: "EADDRINUSE: port 5173" }],
-    decision: "사용 중인 프로세스를 정리한 뒤 다시 실행합니다.", limits: "수정 후 재실행은 하지 않았습니다.",
-  } satisfies ReportCompletion,
+const failedCompletion = {
+  version: "completion/1", kind: "failed", issue: "개발 서버가 시작하지 않았습니다.", cause: "포트가 이미 사용 중이었습니다.",
+  observations: [{ claim: "개발 서버가 종료 코드 1로 끝났습니다.", source: "pnpm dev", output: "EADDRINUSE: port 5173" }],
+  decision: "사용 중인 프로세스를 정리한 뒤 다시 실행합니다.", limits: "수정 후 재실행은 하지 않았습니다.",
+} satisfies ReportCompletion;
+const failedAuthored = prepareReportVisual({
+  completion: failedCompletion,
   body: [
     { kind: "markdown", text: unavailableReason, visualEvidence: "unavailable" } as unknown as ReportBlock,
     { kind: "markdown", text: "복구 조건: 포트를 비우고 `pnpm dev`가 정상적으로 뜨면 다시 보고합니다." },
   ],
-});
+}).body ?? [];
 const unavailableSurface = lowerReportSurface({
   ticketId: "T1", seq: 2, text: "개발 서버가 뜨지 않아 실패로 보고합니다.", evidence: "pnpm dev\nEADDRINUSE: port 5173",
-  body: failedInput.body, parts: undefined, picture: undefined,
+  body: [...completionBlocks(failedCompletion, true), ...failedAuthored], parts: undefined, picture: undefined,
 });
 
 const legacyPicture = { type: "sequence", actors: ["person", "executor"], messages: [{ from: "person", to: "executor", label: "fix it" }, { from: "executor", to: "person", label: "done" }] } as const;
@@ -105,6 +106,42 @@ const entries = [
   served("m-r2", 2, "Report: explicit unavailable", { state: "failed", text: "개발 서버가 뜨지 않아 실패로 보고합니다.", evidence: "pnpm dev\nEADDRINUSE: port 5173", surface: unavailableSurface }),
   served("m-r3", 3, "Report: legacy", { text: "기존 형식의 보고입니다. 구조화된 본문 없이 요약과 그림과 근거를 그립니다.", evidence: "legacy evidence line", picture: legacyPicture }),
 ];
+
+
+const ORDER_MARKERS = [
+  "완료 보고의 첫 화면에 결론·근거·판단을 보이도록 바꿨습니다",
+  "처리량 비교",
+  "before=12 req/s",
+  "문제",
+  "그래프는",
+  "합성 측정값이며",
+  "full check log line",
+] as const;
+
+function expectOrder(text: string, markers: readonly string[], where: string): void {
+  const positions = markers.map((marker) => text.indexOf(marker));
+  for (let index = 0; index < positions.length; index++) {
+    assert.ok(positions[index]! >= 0, `${where}: ${markers[index]} is drawn`);
+  }
+  for (let index = 1; index < positions.length; index++) {
+    assert.ok(positions[index - 1]! < positions[index]!, `${where}: ${markers[index - 1]} comes before ${markers[index]}`);
+  }
+}
+
+/** Summary is the first surface child and the visual lead is its immediate next sibling, with no metadata between. */
+async function expectLeadChildren(surface: Locator, where: string, summary: string, visualSelector: string): Promise<void> {
+  const children = surface.locator(":scope > div");
+  assert.ok((await children.count()) >= 2, `${where}: summary and a visual lead are drawn`);
+  assert.match((await children.nth(0).textContent()) ?? "", new RegExp(summary), `${where}: the first content is the concise summary`);
+  assert.equal(await children.nth(1).locator(visualSelector).count(), 1, `${where}: the visual lead immediately follows the summary`);
+}
+
+async function expectSurfaceOrder(surface: Locator, where: string): Promise<void> {
+  await expectLeadChildren(surface, where, "완료 보고의 첫 화면에 결론·근거·판단을 보이도록 바꿨습니다", ".report-picture[data-picture='chart']");
+  const children = surface.locator(":scope > div");
+  assert.equal(await children.nth(2).locator("[data-report-comparison]").count(), 1, `${where}: the comparison visualization follows before detailed progress`);
+  expectOrder((await surface.textContent()) ?? "", ORDER_MARKERS, where);
+}
 
 const viewports: readonly { viewport: Viewport; name: string }[] = [
   { viewport: { width: 1440, height: 900 }, name: "1440" },
@@ -123,12 +160,13 @@ for (const { viewport, name } of viewports) {
       try {
         const page = report.page;
         await page.waitForSelector(".report-page .report-surface");
+        const surface = page.locator(".report-page .report-surface");
         const root = page.locator(".report-page .report-body");
         const text = (await root.textContent()) ?? "";
         assert.match(text, /완료 보고의 첫 화면에 결론·근거·판단을 보이도록 바꿨습니다/);
         assert.match(text, /그래프는/);
         assert.match(text, /결정: 첫 화면 규칙/);
-        assert.ok(text.indexOf("합성 측정값이며") < text.indexOf("before=12 req/s"), "limits and the decision follow the visual lead before the comparison detail");
+        await expectSurfaceOrder(surface, "the standalone Report document");
         assert.equal(await page.locator(".report-page .report-picture[data-picture='chart']").count(), 1, "the lead chart is drawn");
         const comparison = page.locator(".report-page [data-report-comparison]");
         assert.equal(await comparison.count(), 1);
@@ -181,6 +219,9 @@ for (const { viewport, name } of viewports) {
         assert.match((await note.textContent()) ?? "", new RegExp(unavailableReason));
         assert.equal(await page.locator(".report-page .report-picture").count(), 0, "no picture is fabricated for unavailable evidence");
         assert.match((await page.locator(".report-page .report-body").textContent()) ?? "", /복구 조건/);
+        const unavailableSurface = page.locator(".report-page .report-surface");
+        await expectLeadChildren(unavailableSurface, "the unavailable document", "개발 서버가 뜨지 않아 실패로 보고합니다", "[data-report-unavailable]");
+        expectOrder((await unavailableSurface.textContent()) ?? "", ["개발 서버가 뜨지 않아 실패로 보고합니다", unavailableReason, "개발 서버가 시작하지 않았습니다", "개발 서버가 종료 코드 1로 끝났습니다", "복구 조건", "수정 후 재실행은 하지 않았습니다"], "the unavailable document");
         await expectLook(page, viewport.width, "the unavailable report document");
         await shot(page, `visual-first-after-unavailable-${name}`);
       } finally {
@@ -204,11 +245,14 @@ for (const { viewport, name } of viewports) {
         const page = ticket.page;
         await page.waitForSelector(`${TICKET} .report-surface`);
         const ticketRoot = page.locator(TICKET);
+        const ticketSurface = ticketRoot.locator(".row.report").filter({ hasText: "완료 보고의 첫 화면" }).locator(".report-surface").first();
+        await expectSurfaceOrder(ticketSurface, "the Ticket card");
         assert.equal(await ticketRoot.locator(".report-picture[data-picture='chart']").count(), 1, "the Ticket card draws the lead chart");
         assert.equal(await ticketRoot.locator("[data-report-comparison]").count(), 1, "the Ticket card draws the comparison");
         assert.equal(await ticketRoot.locator("[data-report-unavailable]").count(), 1, "the Ticket card keeps the honest unavailable note");
         assert.match((await ticketRoot.textContent()) ?? "", /기존 형식의 보고입니다/, "the legacy Report still shows beside the new ones");
         await expectLook(page, viewport.width, "the Ticket card");
+        await page.locator(`${TICKET} .conv-scroller`).evaluate((element) => { element.scrollTop = 0; });
         await shot(page, `visual-first-after-ticket-${name}`);
       } finally {
         await ticket.context.close();
@@ -223,6 +267,8 @@ for (const { viewport, name } of viewports) {
         const group = page.locator(".conv[data-view='main'] .report-group").first();
         if ((await group.locator(".report-item").count()) === 0) await group.locator(".report-group-head").click();
         await group.locator(".report-item").first().waitFor();
+        const mainSurface = group.locator(".report-item").filter({ hasText: "완료 보고의 첫 화면" }).locator(".report-surface").first();
+        await expectSurfaceOrder(mainSurface, "Main's Report card");
         assert.equal(await group.locator(".report-picture[data-picture='chart']").count(), 1, "Main's Report card draws the lead chart");
         assert.equal(await group.locator("[data-report-comparison]").count(), 1);
         await expectLook(page, viewport.width, "Main's Report card");

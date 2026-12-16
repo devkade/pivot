@@ -252,7 +252,7 @@
 .prose .raw-html { white-space: pre-wrap; }
 .prose .tablewrap { margin: 12px 0; overflow-x: auto; border: 1px solid var(--hair); border-radius: var(--radius-sm); }
 .prose table { width: 100%; border-collapse: collapse; font-size: var(--fs-2); line-height: 1.5; }
-.prose th, .prose td { padding: 6px 10px; border-bottom: 1px solid var(--hair); text-align: left; vertical-align: top; }
+.prose th, .prose td { padding: 8px 12px; border-bottom: 1px solid var(--hair); text-align: left; vertical-align: top; }
 .prose th { background: var(--block); font-weight: 600; white-space: nowrap; }
 /* Keep Markdown tables as tables: narrow columns scroll rather than crushing prose and paths into a few letters. */
 .report-page .markdown-table :is(th, td) { min-width: 18ch; overflow-wrap: anywhere; }
@@ -272,7 +272,7 @@
 /* Only structured table pictures reflow; chart data and Markdown tables keep their scrollers. */
 .picture-table { container: report-table / inline-size; }
 .picture-table table { width: 100%; border-collapse: collapse; font-size: var(--fs-2); line-height: 1.5; }
-.picture-table th, .picture-table td { padding: 6px 10px; border-bottom: 1px solid var(--hair); text-align: left; vertical-align: top; }
+.picture-table th, .picture-table td { padding: 8px 12px; border-bottom: 1px solid var(--hair); text-align: left; vertical-align: top; }
 .picture-table th { background: var(--block); font-weight: 600; white-space: nowrap; }
 .picture-table tr:last-child td { border-bottom: 0; }
 .picture-table .table-cell-label { display: none; }
