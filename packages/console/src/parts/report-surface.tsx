@@ -3,11 +3,11 @@
 // evidence. Nothing here is HTML: pictures are data, and the one file read goes through the host's confined route
 // (parts/picture.tsx). The frame and its whole-surface fallback are shared with every other Pivot catalog in
 // parts/surface.tsx.
-import type { ReactNode } from "react";
 import { cx } from "../lib/cx.ts";
 import { REPORT_TEXT_CLASS, SUMMARY_CLASS } from "../lib/classes.ts";
 import { Markdown } from "./markdown.tsx";
 import { type ReadFile, ReportPicture } from "./picture.tsx";
+import { BeforeAfterBlock, ChangedBlock, CommandsBlock, EvidenceBlock, ObservationBlock, Section, UnavailableBlock } from "./report-blocks.tsx";
 import { asStrings, asText, isRecord, resolve, SurfaceFrame, valueAt, type ComponentProps, type Surface, type SurfaceRegistry } from "./surface.tsx";
 import type { Entry, Picture, SurfaceComponent, SurfaceMessages, SurfaceUnreadable } from "../state/types.ts";
 
@@ -20,76 +20,8 @@ interface ReportContext {
   readonly markdownKey: string;
 }
 
-/** One numbered part of the document (v29p's `.report-section`): the number counts within the Report's surface. */
-function Section({ title, children }: { readonly title: string; readonly children: ReactNode }) {
-  return (
-    <section className="surface-section report-section mt-4 flex flex-col gap-2 [counter-increment:report-section]">
-      <h4 className="m-0 flex items-center gap-2 font-mono text-xs font-normal text-faint before:grid before:h-4 before:min-w-4 before:place-items-center before:rounded-full before:bg-block before:px-1 before:text-mute before:content-[counter(report-section)]">{title}</h4>
-      {children}
-    </section>
-  );
-}
-
-/** A diff/tree line's tone, the same marks the picture renderer uses. */
-function lineTone(line: string): string {
-  if (line.startsWith("+")) return "add";
-  if (line.startsWith("-")) return "del";
-  if (line.startsWith("~")) return "mod";
-  if (line.startsWith("?")) return "hold";
-  return "";
-}
-
 function textOf(surface: Surface, component: SurfaceComponent, prop: string): string {
   return asText(resolve(surface, component[prop]));
-}
-
-function Changed({ surface, component }: ComponentProps<ReportContext>) {
-  const lines = asStrings(resolve(surface, component.lines));
-  const files = asStrings(resolve(surface, component.files));
-  return (
-    <Section title="바뀐 것">
-      <pre className="picture-lines m-0 overflow-x-auto rounded-sm border border-hair bg-page px-3 py-2">
-        {lines.map((line, index) => {
-          const tone = lineTone(line);
-          return (
-            // biome-ignore lint/suspicious/noArrayIndexKey: a picture's lines are positional in the source.
-            <span key={index} className={tone === "" ? "picture-line" : `picture-line ${tone}`}>{line}</span>
-          );
-        })}
-      </pre>
-      {files.length === 0 ? null : (
-        <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs text-mute">
-          {files.map((file) => <code key={file} className="rounded-sm bg-block px-1">{file}</code>)}
-        </div>
-      )}
-    </Section>
-  );
-}
-
-function Commands({ surface, component }: ComponentProps<ReportContext>) {
-  const items = resolve(surface, component.items);
-  if (!Array.isArray(items)) return null;
-  return (
-    <Section title="검증">
-      <div className="flex flex-col gap-2">
-        {items.map((item, index) => {
-          if (!isRecord(item)) return null;
-          const command = asText(item.command);
-          const output = asStrings(item.output);
-          return (
-            // biome-ignore lint/suspicious/noArrayIndexKey: commands are positional in the source.
-            <pre key={index} className="picture-lines m-0 overflow-x-auto rounded-sm border border-hair bg-page px-3 py-2">
-              <span className="picture-line cmd">{`$ ${command}`}</span>
-              {output.map((line, at) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: a command's output is positional in the source.
-                <span key={at} className="picture-line">{line}</span>
-              ))}
-            </pre>
-          );
-        })}
-      </div>
-    </Section>
-  );
 }
 
 function Next({ surface, component, context }: ComponentProps<ReportContext>) {
@@ -164,7 +96,12 @@ export const REPORT_REGISTRY: SurfaceRegistry<ReportContext> = {
       return <div className="prose"><Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} /></div>;
     },
   },
-  Changed: { props: ["lines", "files"], draw: Changed },
+  Changed: {
+    props: ["lines", "files"],
+    draw({ surface, component }) {
+      return <ChangedBlock lines={asStrings(resolve(surface, component.lines))} files={asStrings(resolve(surface, component.files))} />;
+    },
+  },
   Picture: {
     props: ["picture"],
     draw({ surface, component, context }) {
@@ -174,16 +111,44 @@ export const REPORT_REGISTRY: SurfaceRegistry<ReportContext> = {
       return <ReportPicture picture={picture as unknown as Picture} ticketId={context.ticketId} readFile={context.readFile} />;
     },
   },
-  Commands: { props: ["items"], draw: Commands },
+  Commands: {
+    props: ["items"],
+    draw({ surface, component }) {
+      const items = resolve(surface, component.items);
+      if (!Array.isArray(items)) return null;
+      const commands = items.flatMap((item) => (isRecord(item) ? [{ command: asText(item.command), output: asStrings(item.output) }] : []));
+      return <CommandsBlock items={commands} />;
+    },
+  },
+  BeforeAfter: {
+    props: ["before", "after", "beforeLabel", "afterLabel"],
+    draw({ surface, component }) {
+      return (
+        <BeforeAfterBlock
+          beforeLabel={textOf(surface, component, "beforeLabel")}
+          before={textOf(surface, component, "before")}
+          afterLabel={textOf(surface, component, "afterLabel")}
+          after={textOf(surface, component, "after")}
+        />
+      );
+    },
+  },
+  Observation: {
+    props: ["claim", "raw"],
+    draw({ surface, component }) {
+      return <ObservationBlock claim={textOf(surface, component, "claim")} raw={textOf(surface, component, "raw")} />;
+    },
+  },
+  Unavailable: {
+    props: ["text"],
+    draw({ surface, component, context }) {
+      return <UnavailableBlock text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} />;
+    },
+  },
   Evidence: {
     props: ["text"],
     draw({ surface, component }) {
-      return (
-        <details className="report-evidence">
-          <summary className={SUMMARY_CLASS}>근거</summary>
-          <pre className="m-0 max-h-40 overflow-auto whitespace-pre-wrap rounded-sm bg-paper px-3 py-2 font-mono text-xs leading-[1.6] [word-break:break-word]">{textOf(surface, component, "text")}</pre>
-        </details>
-      );
+      return <EvidenceBlock text={textOf(surface, component, "text")} />;
     },
   },
   Next: { props: ["question", "options"], draw: Next },

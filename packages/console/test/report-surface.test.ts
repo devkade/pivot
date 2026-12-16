@@ -92,7 +92,8 @@ test("a surface draws the lead and every part in the stored order", () => {
   }
   assert.equal(tagged(root, "tablewrap").length, 1, "the picture keeps its table scroller");
   assert.match(root.textContent, /preview line/, "an option's preview picture is drawn inside its card");
-  assert.equal(tagged(root, "picture-line").length, 5, "two changed lines, the command and its output, and the preview line");
+  assert.equal(tagged(root, "picture-line").length, 4, "two changed lines, the command's folded output, and the preview line");
+  assert.equal(tagged(root, "report-fold").length, 1, "command output starts folded");
 });
 
 test("a surface with an unknown component falls back to the whole summary", () => {

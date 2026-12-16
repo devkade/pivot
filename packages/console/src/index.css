@@ -378,8 +378,8 @@
 .structure-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
 .structure-column { display: flex; flex-direction: column; gap: 8px; }
 .structure-box { padding: 6px 8px; border: 1px solid var(--soft); border-radius: var(--radius-sm); background: var(--page); font-size: var(--fs-2); }
-.chart-title { margin-bottom: 6px; font-size: var(--fs-2); font-weight: 600; }
-.chart-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 4px; font-size: 12px; color: var(--mute); }
+.chart-title { margin-bottom: 8px; font-size: var(--fs-2); font-weight: 600; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 4px; font-size: var(--fs-2); color: var(--mute); }
 .chart-key { display: inline-flex; align-items: center; gap: 4px; }
 .chart-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
 .picture-svg { display: block; }
