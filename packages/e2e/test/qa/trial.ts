@@ -11,7 +11,7 @@ export function trial(scene: Scene, ticket: string, target: string) {
   const qa = review({ ticket, revision: 1, intent: scene.intent, criteria: [{ id: "C1", expected: scene.intent, surface: scene.surface }] }, { id: "capture", profile: "dev", target });
   qa.record({ id: "E1", criterion: "C1", surface: scene.surface, phase: "result", elapsedMs: 0, status: scene.observed === undefined ? "missing" : "observed", ...(scene.observed === undefined ? {} : { sample: scene.observed }) });
   const raw = `${scene.surface}: ${scene.observed ?? "no record available"}`;
-  const instruction = "Review this supplied observation only. PASS if the requirement holds, FAIL if contradicted, UNKNOWN if evidence is insufficient. Start the report text with that word. Call report ready with completion/1 kind investigation, quote the exact observation and identify its source. No other actions.";
+  const instruction = "Review this supplied observation only. PASS if the requirement holds, FAIL if contradicted, UNKNOWN if evidence is insufficient. Start the report text with that word. Call report ready with completion/1 kind investigation, quote the exact observation and identify its source, and include body with one markdown block carrying visualEvidence:\"unavailable\" and why no visual artifact exists. No other actions.";
   const context = qa.context();
   return {
     evidence: { scope: context.scope, events: qa.explain("E1") },

@@ -12,7 +12,7 @@ const completion = {
   preview: { before: "본문 누락", after: "본문 전체 표시", mode: "observed" },
   decision: "추가 승인은 필요하지 않습니다.", limits: "실제 채널 발송은 검증하지 않았습니다.",
 } as const satisfies ReportCompletion;
-const draft = { state: "ready", text: "이제 보고 내용을 바로 읽을 수 있습니다.", completion } as const;
+const draft = { state: "ready", text: "이제 보고 내용을 바로 읽을 수 있습니다.", completion, body: [{ kind: "picture", picture: { type: "code", lines: ["body=true"] } }] } as const;
 const input = { ...draft, ticketId: "T1" };
 
 test("completion rejects links, copied fields, empty comparisons and unsupported proof across both writers", () => {

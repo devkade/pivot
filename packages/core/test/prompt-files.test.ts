@@ -163,7 +163,8 @@ const TOOL_PINS: Record<string, string> = {
   // 29: append the attachment folder rules: file pictures resolve relative to the Ticket's own directory, the file
   // must exist there, and an existing stored Report keeps its text and pictures. The earlier text stays byte for byte;
   // report.md grows from 4,551 to 5,034 UTF-8 bytes and 676 to 761 words.
-  report: "cef819ed875e69d527f1d2ea64e28c5d05ad1b2276ecc7ec19282edc17d97d9d",
+  // 30: visual-first completion Reports lead body with meaningful visual evidence or explicit visualEvidence unavailable; guidance names the rule and the console folds.
+  report: "0b64e505a9eeba6dbba91b72167325cf7a165360ffd83ab94744216538efa7f0",
   // #694: the Executor's own branch against the other open work, called just before a merge.
   check_overlap: "3992b4c99435f952b6e377dd0fdaf5c57806add45fe36fef0a2c2374e715fe01",
   // #306: Main's questions are records with ids; one call asks several, records an answer given in prose, or withdraws

@@ -65,7 +65,7 @@ test("an isolated Ticket relays the review observation through completion/1", { 
     return call("report", { state: "ready", text: "The pending view shows both orders.", completion: {
       version: "completion/1", kind: "investigation", issue: "Check the filtered order list.", cause: "The filter selects pending orders.",
       decision: "Retain the current selection.", limits: "Only the sample list was inspected.", observations: observations.map(o => ({ ...o })),
-    } });
+    }, body: [{ kind: "markdown", text: "This contract check reads supplied review observations; no truthful visual artifact exists for a verdict.", visualEvidence: "unavailable" }] });
   });
   try {
     await withPivot({ main, exec, env: workDirEnv, builtin: { agentHome: join(dir, "home"), workRoot: join(dir, "work"), reportContract: "completion/1" } }, async ({ core, messenger, probe }) => {
