@@ -92,6 +92,10 @@ export interface FakeTicket {
   readonly assignments?: number;
   /** The directory the Ticket's Executor works in, as `TicketView.workingDir`; a file picture reads inside it. */
   readonly workingDir?: string;
+  /** The Ticket's own directory, as `TicketView.ticketDir`: the boundary for a Report file picture. */
+  readonly ticketDir?: string;
+  /** The Ticket's git worktree inside `ticketDir`, as `TicketView.worktreeDir`; legacy worktree-relative paths resolve there. */
+  readonly worktreeDir?: string;
   readonly outcome?: { readonly state: "ready" | "dropped"; readonly text: string; readonly evidence?: string; readonly endedAt: number };
   /** The entry that started it: the console's own source ("user") unless a messenger's is named. */
   readonly source?: string;

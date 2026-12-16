@@ -22,9 +22,13 @@ function coreAt(workingDir: string): ConsoleCore {
 }
 
 async function withServer(workingDir: string, body: (server: HostServer) => Promise<void>): Promise<void> {
+  await withCore(coreAt(workingDir), workingDir, body);
+}
+
+async function withCore(core: ConsoleCore, ticketFileRoot: string, body: (server: HostServer) => Promise<void>): Promise<void> {
   const server = await startHostServer({
-    core: () => coreAt(workingDir),
-    ticketFileRoot: workingDir,
+    core: () => core,
+    ticketFileRoot,
     models: noModels,
     identity: { instance: "test", home: "~", defaultHome: true },
     door: { kind: "loopback", port: 0 },
@@ -34,6 +38,12 @@ async function withServer(workingDir: string, body: (server: HostServer) => Prom
   } finally {
     await server.close();
   }
+}
+
+function coreFor(views: Readonly<Record<string, unknown>>): ConsoleCore {
+  return {
+    read: async (query: { kind: string; ticketId?: string }) => (query.kind === "ticket" && query.ticketId !== undefined ? views[query.ticketId] : undefined),
+  } as unknown as ConsoleCore;
 }
 
 const filePath = (path: string): string => `/api/tickets/T1/file?path=${encodeURIComponent(path)}`;
@@ -183,6 +193,67 @@ test("a path that climbs out, is absolute, or follows a symlink outside the fold
       const escaped = await call(filePath("escape.txt"));
       assert.equal(escaped.status, 403);
       assert.match(messageOf(escaped), /leave/);
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a git Ticket reads its own directory and worktree, never its parent files or another Ticket", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pivot-git-file-"));
+  const ticketDir = join(root, "T1");
+  const worktree = join(ticketDir, "pivot");
+  const reverseDir = join(root, "T2");
+  const reverseWorktree = join(reverseDir, "pivot");
+  await mkdir(join(ticketDir, "shots"), { recursive: true });
+  await mkdir(join(worktree, ".scratch"), { recursive: true });
+  await mkdir(join(reverseDir, "pivot", ".scratch"), { recursive: true });
+  await mkdir(join(root, "T3"), { recursive: true });
+  await writeFile(join(ticketDir, "shots", "shot.png"), "ticket root bytes");
+  await writeFile(join(worktree, ".scratch", "legacy.png"), "worktree bytes");
+  await writeFile(join(ticketDir, "same.txt"), "ticket root wins");
+  await writeFile(join(worktree, "same.txt"), "worktree loses");
+  await writeFile(join(reverseDir, "pivot", ".scratch", "reverse.png"), "reverse bytes");
+  await writeFile(join(root, "parent-secret.png"), "parent secret");
+  await writeFile(join(root, "T3", "secret.png"), "other ticket secret");
+  await symlink(join(root, "parent-secret.png"), join(ticketDir, "escape.png"));
+  await symlink(join(root, "T3", "secret.png"), join(ticketDir, "sibling.png"));
+  await symlink(join(worktree, ".scratch", "legacy.png"), join(ticketDir, "inside-link.png"));
+  await symlink(join(root, "parent-secret.png"), join(worktree, "worktree-escape.txt"));
+  const views = {
+    T1: { ticketId: "T1", workingDir: worktree, ticketDir, worktreeDir: worktree },
+    T2: { ticketId: "T2", workingDir: reverseDir, ticketDir: reverseDir, worktreeDir: reverseWorktree },
+  };
+  try {
+    await withCore(coreFor(views), root, async (server) => {
+      const call = (ticketId: string, path: string): Promise<Answer> => send(server.port, `/api/tickets/${ticketId}/file?path=${encodeURIComponent(path)}`, { headers: loopback(server) });
+      const shot = await call("T1", "shots/shot.png");
+      assert.equal(shot.status, 200);
+      assert.equal(Buffer.from(bodyOf(shot).data ?? "", "base64").toString(), "ticket root bytes");
+      const legacy = await call("T1", ".scratch/legacy.png");
+      assert.equal(legacy.status, 200);
+      assert.equal(Buffer.from(bodyOf(legacy).data ?? "", "base64").toString(), "worktree bytes");
+      const reverse = await call("T2", ".scratch/reverse.png");
+      assert.equal(reverse.status, 200);
+      assert.equal(Buffer.from(bodyOf(reverse).data ?? "", "base64").toString(), "reverse bytes");
+      assert.equal(bodyOf(await call("T1", "same.txt")).text, "ticket root wins", "the canonical Ticket directory wins a path collision");
+      const link = await call("T1", "inside-link.png");
+      assert.equal(link.status, 200, "a symlink to a file inside the Ticket directory resolves");
+      assert.equal(Buffer.from(bodyOf(link).data ?? "", "base64").toString(), "worktree bytes");
+      const missing = await call("T1", "shots/missing.png");
+      assert.equal(missing.status, 404);
+      assert.match(messageOf(missing), /no file shots\/missing\.png/);
+      for (const path of ["../parent-secret.png", "../T3/secret.png", join(root, "parent-secret.png")]) {
+        const refused = await call("T1", path);
+        assert.equal(refused.status, 400, path);
+        assert.match(messageOf(refused), /inside|relative/, path);
+      }
+      for (const path of ["escape.png", "sibling.png", "worktree-escape.txt"]) {
+        const refused = await call("T1", path);
+        assert.equal(refused.status, 403, path);
+        assert.match(messageOf(refused), /leave the Ticket's folder/, path);
+      }
+      assert.equal((await call("T3", "secret.png")).status, 404, "another Ticket's view is not reachable from T1");
     });
   } finally {
     await rm(root, { recursive: true, force: true });
