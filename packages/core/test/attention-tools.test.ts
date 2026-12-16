@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { statusEmphasisPrefix } from "@pivot/extension-api";
 import fc from "fast-check";
 import { CoreError } from "../src/errors.ts";
 import {
@@ -41,7 +42,11 @@ test("MX1/MX4: a mixed round of Reports runs in call order, relays in order, and
     const relays = main.relays();
     assert.deepEqual(
       relays.map((relay) => relay.body),
-      ["cannot go on without the range", "still working on the rest", "a later progress"],
+      [
+        `${statusEmphasisPrefix("blocked", "cannot go on without the range", "en")}cannot go on without the range`,
+        "still working on the rest",
+        "a later progress",
+      ],
       "relays arrive in call order",
     );
     assert.deepEqual(
@@ -70,7 +75,7 @@ test("MX1b: progress with a question, then a plain progress in one round: attent
     assert.deepEqual(
       main.relays().map((relay) => [relay.body, relay.lines.questions.length]),
       [
-        ["did the easy part", 1],
+        [`${statusEmphasisPrefix("progress", "did the easy part", "en")}did the easy part`, 1],
         ["and more", 0],
       ],
     );
@@ -130,7 +135,7 @@ test("MX5: a run that ends after a progress Report with a question is waiting fo
     assert.equal(await statusOf(pivot, ticketId), "attention", "the Ticket waits on the person, visibly");
     assert.deepEqual(
       main.relays().map((relay) => [relay.body, relay.lines.questions.length]),
-      [["did the easy part", 1]],
+      [[`${statusEmphasisPrefix("progress", "did the easy part", "en")}did the easy part`, 1]],
       "the question is relayed once, and no failed Report follows it",
     );
   });
