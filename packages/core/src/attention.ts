@@ -109,7 +109,7 @@ export function applyReport(state: TicketStateValue, input: Report, seq: number,
     }
   }
 
-  if (input.completion && input.state === "ready" && work.open.length) throw invalid("report: answer or explicitly withdraw open questions before ready");
+  if (input.body !== undefined && input.state === "ready" && work.open.length) throw invalid("report: answer or explicitly withdraw open questions before ready");
   let changed = withdrawn.length > 0;
   const ending = endingOf(input.state) !== undefined;
   if (ending) {

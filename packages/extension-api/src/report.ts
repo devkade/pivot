@@ -118,12 +118,13 @@ export interface ReportOption extends ReportChoice {
 }
 
 /**
- * One block of a new Report's body. A body is blocks in the order they should be read, so prose and the picture that
- * explains it sit next to each other, and a Report may show as many pictures as its evidence needs.
+ * One block inside a section's visuals or folded proof: prose (including an ordinary table), a picture, the files a code
+ * Report changed, command output, or display-only choices. A section's visuals are these blocks in reading order.
  */
 export type ReportBlock =
-  // Prose, as Markdown: the explanation, an ordinary table, a link.
-  | { readonly kind: "markdown"; readonly text: string }
+  // Prose, as Markdown: the explanation, an ordinary table, a link. `visualEvidence:"unavailable"` is the explicit
+  // honest note that no truthful visual exists, never a visual itself.
+  | { readonly kind: "markdown"; readonly text: string; readonly visualEvidence?: "unavailable" }
   // One structured picture. Any number of blocks may be pictures.
   | { readonly kind: "picture"; readonly picture: ReportPicture }
   // The files a code Report changed, drawn with its paths and change lines.
@@ -198,35 +199,16 @@ export type QuestionContext = {
   readonly recommendation: string;
 };
 
-/** Each observation links a conclusion to its original input and literal result. */
-export interface ReportObservation {
-  readonly claim: string;
-  readonly source: string;
-  readonly output: string;
-}
-
-/** A plan names earlier steps by their one-based row numbers or external prerequisites. */
-export interface ReportStep {
-  readonly step: string;
-  readonly branch: string;
-  readonly scope: string;
-  readonly dependsOn: string;
-  readonly doneWhen: string;
-}
-
-/** Inline findings shared by the tool and extension writers. Core checks state-specific requirements. */
-export interface ReportCompletion {
-  readonly version: "completion/1";
-  readonly kind: "implementation" | "design" | "research" | "investigation" | "operations" | "failed" | "dropped";
-  readonly issue: string;
-  readonly cause: string;
-  readonly observations: readonly ReportObservation[];
-  readonly decision: string;
-  readonly limits: string;
-  readonly preview?: { readonly before: string; readonly after: string; readonly mode: "observed" | "proposed" };
-  readonly options?: readonly (ReportChoice & { readonly pros: string; readonly cons: string })[];
-  readonly recommendation?: string;
-  readonly steps?: readonly ReportStep[];
+/**
+ * One section of a new Report's body: a short title, one to three lines saying what the reader should take from the
+ * visuals below it, those visuals (screenshots, a Markdown table or prose, a changed block, command output), and an
+ * optional folded proof of the raw evidence. Sections are read in the order the writer sends them.
+ */
+export interface ReportSection {
+  readonly title: string;
+  readonly summary: string;
+  readonly visuals?: readonly ReportBlock[];
+  readonly proof?: ReportBlock;
 }
 
 /** Work facts reported by the writer, kept apart from independently measured checks. */
@@ -238,7 +220,6 @@ export type ReportWork = {
 };
 
 export interface Report {
-  readonly completion?: ReportCompletion;
   readonly work?: ReportWork;
   /** Optional during migration. With context, each choice needs pros and cons. */
   readonly context?: QuestionContext;
@@ -254,10 +235,10 @@ export interface Report {
    */
   readonly parts?: ReportParts;
   /**
-   * The Report's body, in the order a person reads it: prose and pictures interleaved, and as many pictures as the
-   * evidence needs. This is the form new Reports use.
+   * The Report's body: sections in the order a person reads them. Each section is a title, one to three lines on what
+   * its visuals show, those visuals, and an optional folded proof. This is the form new Reports use.
    */
-  readonly body?: readonly ReportBlock[];
+  readonly body?: readonly ReportSection[];
   // Evidence the console draws beside the summary. Kept as an older
   // Executor's way to carry one picture; new Executors put it in `parts.picture`.
   readonly picture?: ReportPicture;

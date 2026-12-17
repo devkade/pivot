@@ -1,5 +1,5 @@
-// Visual-first Report blocks in the page's renderer: the completion preview and observations draw as compact folded
-// components, long changes and command output start folded with verbatim content one disclosure away, and an explicit
+// Section Reports in the page's renderer: each section draws its title, its summary and its visuals in order, its proof
+// folds with verbatim content one disclosure away, long changes and command output start folded, and an explicit
 // unavailable note never draws a picture.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -12,8 +12,6 @@ const part = await load<typeof ReportSurfaceModule>("parts/report-surface.tsx");
 after(closeLoader);
 
 const chart = { type: "chart", variant: "bar", categories: ["before", "after"], series: [{ name: "fps", values: [30, 60] }] } as const;
-const preview = "**기존**\n\n```text\n30 fps\n```\n\n**적용 후 · 실측**\n\n```text\n60 fps\n```";
-const observation = "**측정값이 두 배가 되었습니다.**\n\n```text\nbench-tool\nmeasured-output-unique\n```";
 const longLines = Array.from({ length: 10 }, (_, index) => `+ changed line ${index + 1}`);
 
 function render(body: Parameters<typeof checkReportBody>[0], evidence: string | null = null, text = "결론입니다.") {
@@ -21,62 +19,71 @@ function render(body: Parameters<typeof checkReportBody>[0], evidence: string | 
   return draw(createElement(part.ReportSurface, { messages: surface.messages, markdownKey: "test" }));
 }
 
-test("completion preview, observation, commands and long changes render compactly with folded verbatim detail", () => {
+const section = (over: Record<string, unknown> = {}) => ({
+  title: "처리량",
+  summary: "이 그래프는 처리량이 두 배가 되었음을 보여 줍니다.",
+  visuals: [{ kind: "picture" as const, picture: chart }],
+  ...over,
+});
+
+test("a section body draws each title, summary and visual in the writer's order with its proof folded", () => {
   const root = render([
-    { kind: "picture", picture: chart, authored: true },
-    { kind: "markdown", text: preview },
-    { kind: "markdown", text: observation },
-    { kind: "markdown", text: "What the measurement means.", authored: true },
-    { kind: "commands", items: [{ command: "pnpm bench", output: ["measured-output-unique", "60 fps"] }], authored: true },
-    { kind: "changed", lines: longLines, files: ["src/loop.ts", "src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts"], authored: true },
-  ], "bench-tool\nmeasured-output-unique\n\nsupplemental evidence line");
+    section({ visuals: [{ kind: "picture", picture: chart }, { kind: "markdown", text: "What the measurement means." }] }),
+    {
+      title: "검증",
+      summary: "명령 하나가 통과했고 그 출력을 근거로 접어 두었습니다.",
+      visuals: [{ kind: "commands", items: [{ command: "pnpm bench", output: ["measured-output-unique", "60 fps"] }] }],
+      proof: { kind: "markdown", text: "bench-tool: measured-output-unique" },
+    },
+    {
+      title: "바뀐 것",
+      summary: "파일 다섯 개에 열 줄이 바뀌어서 이 블록을 접어 둡니다.",
+      visuals: [{ kind: "changed", lines: longLines, files: ["src/loop.ts", "src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts"] }],
+    },
+  ], "supplemental evidence line");
 
   const text = root.textContent;
   assert.match(text, /결론입니다/);
-  assert.ok(text.indexOf("결론입니다") < text.indexOf("30 fps"), "the visual lead comes before the comparison");
+  assert.ok(text.indexOf("결론입니다") < text.indexOf("처리량"), "the lead comes before the first section");
+  assert.ok(text.indexOf("처리량") < text.indexOf("이 그래프는 처리량이 두 배가 되었음을"), "a section's title comes before its summary");
+  assert.ok(text.indexOf("이 그래프는 처리량이 두 배가 되었음을") < text.indexOf("What the measurement means."), "the summary comes before its visuals");
+  assert.ok(text.indexOf("What the measurement means.") < text.indexOf("검증"), "sections keep the writer's order");
+  assert.equal(tagged(root, "report-section").length, 3, "one numbered section per body section");
   assert.equal(tagged(root, "report-picture").length, 1, "the chart picture still draws");
-  const comparison = tagged(root, "report-comparison")[0];
-  assert.ok(comparison !== undefined);
-  for (const value of ["기존", "30 fps", "적용 후 · 실측", "60 fps"]) assert.match(comparison.textContent, new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-  const observationNode = tagged(root, "report-observation")[0];
-  assert.ok(observationNode !== undefined);
-  assert.match(observationNode.textContent, /측정값이 두 배가 되었습니다/);
-  const observationFold = walk(observationNode).find((node) => node.tagName === "details");
-  assert.ok(observationFold !== undefined && observationFold.open === false, "the raw observation starts collapsed");
-  assert.match(observationFold.textContent, /bench-tool\nmeasured-output-unique/, "the verbatim observation is still in its fold");
 
   const commandFold = walk(root).find((node) => node.tagName === "details" && node.getAttribute("data-report-fold") === "command");
   assert.ok(commandFold !== undefined && commandFold.open === false, "command output starts collapsed");
   assert.match(commandFold.textContent, /\$ pnpm bench/);
   assert.match(commandFold.textContent, /measured-output-unique/);
+  const proofFold = walk(root).find((node) => node.tagName === "details" && node.getAttribute("data-report-fold") === "proof");
+  assert.ok(proofFold !== undefined && proofFold.open === false, "the section's proof starts folded");
+  assert.match(proofFold.textContent, /근거/);
+  assert.match(proofFold.textContent, /bench-tool: measured-output-unique/);
   const changeFold = walk(root).find((node) => node.tagName === "details" && node.getAttribute("data-report-fold") === "changed");
   assert.ok(changeFold !== undefined && changeFold.open === false, "a long change starts collapsed");
   assert.match(changeFold.textContent, /changed line 10/);
   assert.match(changeFold.textContent, /src\/d\.ts/);
 
   const evidence = tagged(root, "report-evidence")[0];
-  assert.ok(evidence !== undefined);
+  assert.ok(evidence !== undefined, "the writer's evidence folds last");
   assert.match(evidence.textContent, /supplemental evidence line/);
-  assert.doesNotMatch(evidence.textContent, /measured-output-unique/, "the observation's duplicate raw is not repeated in the evidence fold");
   assert.doesNotMatch(text, /구조화된 부분을 표시할 수 없습니다/);
 });
 
-test("short changes stay visible and an observation-only report has no empty evidence fold", () => {
+test("short changes stay visible and a section body with no evidence has no empty evidence fold", () => {
   const root = render([
-    { kind: "changed", lines: ["+ one line"], files: ["src/one.ts"], authored: true },
-    { kind: "markdown", text: observation },
-  ], "bench-tool\nmeasured-output-unique");
+    section({ title: "바뀐 것", summary: "파일 하나에 한 줄만 바뀌어 접지 않고 보여 줍니다.", visuals: [{ kind: "changed", lines: ["+ one line"], files: ["src/one.ts"] }] }),
+  ]);
   assert.equal(walk(root).some((node) => node.tagName === "details" && node.getAttribute("data-report-fold") === "changed"), false, "a short change is not folded");
   assert.match(root.textContent, /one line/);
-  assert.equal(tagged(root, "report-evidence").length, 0, "all evidence folded in the body leaves no duplicate evidence fold");
-  assert.equal(tagged(root, "report-observation").length, 1);
+  assert.equal(tagged(root, "report-evidence").length, 0);
 });
 
 test("explicit unavailable evidence shows an honest note and no picture", () => {
   const reason = "브라우저를 실행할 수 없는 환경이라 캡처가 없습니다.";
   const root = render([
-    { kind: "markdown", text: reason, visualEvidence: "unavailable", lead: true, authored: true },
-    { kind: "markdown", text: "설정 한 줄만 바뀌었습니다.", authored: true },
+    { title: "변경", summary: "설정 한 줄만 바뀌어 그려 볼 화면이 없다는 것을 이 절에 적었습니다.", visuals: [{ kind: "markdown", text: reason, visualEvidence: "unavailable" }] },
+    { title: "다음", summary: "설정 한 줄만 바뀌었고 추가 승인은 필요하지 않습니다." },
   ]);
   const note = tagged(root, "report-unavailable")[0];
   assert.ok(note !== undefined, "the unavailable note is drawn");
@@ -86,22 +93,16 @@ test("explicit unavailable evidence shows an honest note and no picture", () => 
   assert.equal(tagged(root, "report-picture").length, 0, "no picture is fabricated for honest unavailability");
 });
 
-test("an observation keeps its claim visible even when raw detail is collapsed, and summaries are named controls", () => {
-  const root = render([{ kind: "markdown", text: "Authored detail.", authored: true }, { kind: "markdown", text: observation }], null);
-  const observationNode = tagged(root, "report-observation")[0];
-  assert.ok(observationNode !== undefined);
-  const summary = walk(observationNode).find((node) => node.tagName === "summary");
-  assert.ok(summary?.textContent.includes("관찰 원문 보기"));
-  const claim = walk(observationNode).find((node) => node.tagName === "strong");
-  assert.equal(claim?.textContent, "측정값이 두 배가 되었습니다.");
-});
-
-test("a plain Report with observation-shaped Markdown keeps its evidence verbatim and draws no observation fold", () => {
-  const plainText = "**Bench output**\n\n```text\npnpm bench\n30 -> 60 fps\n```";
-  const evidence = "Context line\n\npnpm bench\n30 -> 60 fps\n\nTrailing note";
-  const root = render([{ kind: "markdown", text: plainText }], evidence, "Plain report.");
-  assert.equal(tagged(root, "report-observation").length, 0, "no generated observation is inferred from a plain Report");
-  const evidenceFold = tagged(root, "report-evidence")[0];
-  assert.ok(evidenceFold !== undefined);
-  assert.match(evidenceFold.textContent, /Context line\n\npnpm bench\n30 -> 60 fps\n\nTrailing note/, "the evidence keeps the quoted lines verbatim");
+test("a section whose summary carries emphasis markers draws the badges inside its summary", () => {
+  const root = render([
+    section({
+      title: "남은 것",
+      summary: "{{attention:미검증|검증 범위}} 실제 채널 발송은 검증하지 않았습니다.\n\n{{attention:결정 필요|다음 판단}} 추가 승인은 필요하지 않습니다.",
+      visuals: [{ kind: "markdown", text: "| 확인 | 결과 |\n| --- | --- |\n| 채널 | 미검증 |" }],
+    }),
+  ]);
+  const summary = tagged(root, "report-section")[0];
+  assert.ok(summary !== undefined);
+  assert.match(summary.textContent ?? "", /실제 채널 발송은 검증하지 않았습니다/);
+  assert.doesNotMatch(summary.textContent ?? "", /\{\{attention:/, "markers are drawn, not printed");
 });

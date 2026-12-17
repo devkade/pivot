@@ -399,7 +399,7 @@ test("QS10: a blocked Report that escalates without repeating the question relay
     // A later person message arrives in another thread, so the newest message is not where the question was asked.
     const elsewhere = await messenger.emit({ text: "also check the numbers", inThread: threadKey("fake:thread:other"), addressed: false });
     await core.deliver({ ticketId, source: SOURCE, triggerId: elsewhere.triggerId });
-    const body = [{ kind: "markdown" as const, text: "The export is ready except for the format." }];
+    const body = [{ title: "남은 것", summary: "The export is ready except for the format." }];
     assert.equal((await core.report({ ticketId, state: "blocked", text: "stuck until the format is chosen", body })).result, "accepted");
     await waitUntil(() => messenger.sent.length >= 1, "the blocked Report relayed");
     await pivot.probe.mainIdle();
@@ -423,7 +423,7 @@ test("QS11: a blocked Report that repeats the question it escalates relays it on
     const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
     await whenAssigned(pivot, telemetry, ticketId);
     assert.equal((await core.report({ ticketId, state: "progress", text: "asked", question: "Ship it?" })).result, "accepted");
-    const body = [{ kind: "markdown" as const, text: "Waiting on that answer." }];
+    const body = [{ title: "남은 것", summary: "Waiting on that answer." }];
     assert.equal((await core.report({ ticketId, state: "blocked", text: "blocked now", question: "Ship it?", body })).result, "accepted");
     await waitUntil(() => messenger.sent.length >= 1, "the blocked Report relayed");
     await pivot.probe.mainIdle();
@@ -448,7 +448,7 @@ test("QS12: a blocked Report that repeats an open choice question as plain text 
     await whenAssigned(pivot, telemetry, ticketId);
     assert.equal((await core.report({ ticketId, state: "progress", text: "asked", interview: { questions: [{ text: "Which export format?", options }] } })).result, "accepted");
     // The blocked Report repeats the open question by its text, not as a new interview: the Ticket still offers its choices.
-    const body = [{ kind: "markdown" as const, text: "Waiting on the format." }];
+    const body = [{ title: "남은 것", summary: "Waiting on the format." }];
     assert.equal((await core.report({ ticketId, state: "blocked", text: "blocked now", question: "Which export format?", body })).result, "accepted");
     await waitUntil(() => messenger.sent.length >= 1, "the blocked Report relayed");
     await pivot.probe.mainIdle();
@@ -479,7 +479,7 @@ test("QS13: revising an already-blocking choice question relays the revised choi
     const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "work" });
     await whenAssigned(pivot, telemetry, ticketId);
     assert.equal((await core.report({ ticketId, state: "blocked", text: "blocked", interview: { questions: [{ text: "Which export format?", options: first }] } })).result, "accepted");
-    const body = [{ kind: "markdown" as const, text: "The trade-offs changed." }];
+    const body = [{ title: "남은 것", summary: "The trade-offs changed." }];
     assert.equal((await core.report({ ticketId, state: "progress", text: "revised", interview: { questions: [{ text: "Which export format?", options: revised }] }, body })).result, "accepted");
     await waitUntil(() => messenger.sent.length >= 1, "the revised Report relayed");
     await pivot.probe.mainIdle();

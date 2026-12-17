@@ -1,6 +1,6 @@
 // A refused Report call costs a model turn, so each refusal names the shape or the wait it needs, the tool result says
-// when the next progress report is allowed, an identical Report is cheap and clear, and completion/1 refusals name the
-// field that is missing. Issue #703.
+// when the next progress report is allowed, an identical Report is cheap and clear, and section refusals name the field
+// that is missing. Issue #703.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
@@ -28,13 +28,22 @@ const refusal = (error: unknown): string => {
 };
 
 const evidence = "tests 2 pass 2 fail 0";
+const table = "| 확인 | 결과 |\n| --- | --- |\n| 단위 | 2 통과 |";
 const validBody = [
-  { kind: "markdown", text: "Prose follows the lead." },
-  { kind: "changed", lines: ["+ a.ts"], files: ["a.ts"] },
-  { kind: "commands", items: [{ command: "node --test", output: ["pass 2"] }] },
-  { kind: "next", question: "Ship it?", options: [{ key: "a", label: "Ship", result: "merges" }, { key: "b", label: "Hold", result: "waits" }] },
+  { title: "확인한 것", summary: "단위 테스트 두 개가 통과했습니다.", visuals: [{ kind: "markdown", text: table }, { kind: "changed", lines: ["+ a.ts"], files: ["a.ts"] }] },
+  {
+    title: "검증",
+    summary: "테스트 명령이 무엇을 출력했는지 이 블록이 보여 줍니다.",
+    visuals: [{ kind: "commands", items: [{ command: "node --test", output: ["pass 2"] }] }],
+    proof: { kind: "markdown", text: "record: pass 2" },
+  },
+  {
+    title: "다음",
+    summary: "다음 단계로 갈지 정하는 선택지가 둘 있습니다.",
+    visuals: [{ kind: "next", question: "Ship it?", options: [{ key: "a", label: "Ship", result: "merges" }, { key: "b", label: "Hold", result: "waits" }] }],
+  },
 ];
-const wrongBody = [{ kind: "changed", step: "run tests", lines: ["+ a.ts"], files: ["a.ts"] }];
+const wrongBody = [{ title: "확인한 것", summary: "단위 테스트 두 개가 통과했습니다.", step: "run tests", visuals: [{ kind: "changed", lines: ["+ a.ts"], files: ["a.ts"] }] }];
 
 // Every tool result the Ticket's Executor conversation recorded, oldest first.
 async function toolResults(core: { entries(query: { conversation: { ticketId: string }; limit?: number }): Promise<{ items: readonly { kind: string; tool?: string; text: string; isError?: boolean }[] }> }, ticketId: string) {
@@ -49,7 +58,7 @@ interface Step {
   readonly say?: string;
 }
 
-// One scripted Executor run on the built-in Executor with the completion/1 contract, on a controllable clock.
+// One scripted Executor run on the built-in Executor with the sections/1 contract, on a controllable clock.
 async function scriptedRun(title: string, steps: readonly Step[], options: { readonly clock?: { t: number } } = {}) {
   const clock = options.clock ?? { t: 1_700_000_000_000 };
   let index = 0;
@@ -63,7 +72,7 @@ async function scriptedRun(title: string, steps: readonly Step[], options: { rea
   const results = await withPivot({
     main: scripted(() => say("ok")),
     exec,
-    builtin: { agentHome: "/tmp/pivot-refusal-home", workRoot: "/tmp/pivot-refusal-work", reportContract: "completion/1" },
+    builtin: { agentHome: "/tmp/pivot-refusal-home", workRoot: "/tmp/pivot-refusal-work", reportContract: "sections/1" },
     telemetry,
     now: () => clock.t,
   }, async (pivot) => {
@@ -86,52 +95,46 @@ test("the report and progress tool descriptions advertise the shapes and the int
   const report = readPrompt("tools/report.md");
   const progress = readPrompt("tools/progress.md");
   const bodyDescription = reportTool.parameters.properties?.body?.description ?? "";
-  const completionDescription = reportTool.parameters.properties?.completion?.description ?? "";
   for (const text of [bodyDescription, report]) {
     assert.match(text, /\{kind:"markdown", text\}/, "the markdown block keys are advertised");
     assert.match(text, /\{kind:"changed", lines, files\}/, "the changed block keys are advertised");
     assert.match(text, /\{kind:"commands", items:\[\{command, output\}\]\}/, "the commands block keys are advertised");
     assert.match(text, /\{kind:"next", question, options:\[\{key, label, result, recommended\?\}\]\}/, "the next block keys are advertised");
+    assert.match(text, /visualEvidence:"unavailable"/, "the honest unavailable visual is advertised before the first call");
+    assert.match(text, /first visual is meaningful evidence|first section holds/, "the first-section visual rule is advertised");
   }
-  for (const text of [completionDescription, report]) {
-    assert.match(text, /version:"completion\/1"/, "the completion version is advertised");
-    assert.match(text, /observations:\[\{claim, source, output\}\]/, "the observation keys are advertised");
-    assert.match(text, /preview\?:\{before, after, mode:"observed"\|"proposed"\}/, "the preview keys are advertised");
-    assert.match(text, /steps\?:\[\{step, branch, scope, dependsOn, doneWhen\}\]/, "the plan row keys are advertised");
-  }
-  for (const text of [bodyDescription, report]) {
-    assert.match(text, /visualEvidence:"unavailable"/, "the honest unavailable lead is advertised before the first call");
-    assert.match(text, /body\[0\]/, "the first-block lead rule is advertised");
-  }
+  assert.match(bodyDescription, /title, summary, visuals\?:\[block\], proof\?:block/, "the section keys are advertised on the tool");
+  assert.match(report, /\{title, summary, visuals\?, proof\?\}/, "the section keys are advertised in the prompt");
+  assert.doesNotMatch(report, /completion\/1/, "the retired completion contract is no longer advertised");
   assert.match(reportTool.parameters.properties?.text?.description ?? "", /required on every Report/, "text is named required before the call");
   assert.match(progress, /next progress allowed in N s/, "the progress prompt tells the model the result carries the interval");
 });
 
 test("a schema refusal returns the offending field with the allowed shapes, not just the field", () => {
   assert.throws(
-    () => reportTool.prepareArguments?.({ state: "progress", text: "results", evidence, body: wrongBody }),
+    () => reportTool.prepareArguments?.({ state: "progress", text: "results", evidence, body: [{ kind: "markdown", text: "Prose." }] }),
     (error: unknown) => {
       const message = refusal(error);
-      assert.match(message, /body\.0\.step unknown field/);
-      assert.match(message, /allowed body blocks: \{kind:"markdown", text\} \| \{kind:"markdown", text, visualEvidence:"unavailable"\} \| \{kind:"picture", picture\} \| \{kind:"changed", lines, files\} \| \{kind:"commands", items:\[\{command, output\}\]\} \| \{kind:"next", question, options:\[\{key, label, result, recommended\?\}\]\}/);
+      assert.match(message, /body is a list of sections, not blocks/);
+      assert.match(message, /allowed blocks: \{kind:"markdown", text\} \| \{kind:"markdown", text, visualEvidence:"unavailable"\} \| \{kind:"picture", picture\} \| \{kind:"changed", lines, files\} \| \{kind:"commands", items:\[\{command, output\}\]\} \| \{kind:"next", question, options:\[\{key, label, result, recommended\?\}\]\}/);
       return true;
     },
   );
   assert.throws(
-    () => reportTool.prepareArguments?.({ state: "progress", body: [{ kind: "markdown", text: "body without text" }] }),
+    () => reportTool.prepareArguments?.({ state: "progress", body: validBody }),
     (error: unknown) => {
       const message = refusal(error);
       assert.match(message, /text missing/);
-      assert.match(message, /report fields: state, text, evidence, body, parts, picture, question, context, completion, work, interview, blocking, withdraw; state and text are required on every Report/);
+      assert.match(message, /report fields: state, text, evidence, body, parts, picture, question, context, work, interview, blocking, withdraw; state and text are required on every Report/);
       return true;
     },
   );
   assert.throws(
-    () => reportTool.prepareArguments?.({ state: "progress", text: "results", evidence, completion: { version: "completion/1", kind: "implementation", issue: "x", cause: "y", limits: "z", decision: "d", observations: [{ claim: "c", source: "s" }] } }),
+    () => reportTool.prepareArguments?.({ state: "progress", text: "results", evidence, completion: { version: "completion/1" } }),
     (error: unknown) => {
       const message = refusal(error);
-      assert.match(message, /completion\.observations\.0\.output missing/);
-      assert.match(message, /completion is \{version:"completion\/1"/);
+      assert.match(message, /completion\/1 is no longer accepted; a ready, failed or dropped Report is its text and a body of sections/);
+      assert.match(message, /first section holding a visual/);
       return true;
     },
   );
@@ -156,7 +159,7 @@ test("a scripted model recovers from a body refusal and never sends a second wro
   assert.equal(results.length, 2);
   assert.equal(results[0]!.isError, true);
   assert.match(results[0]!.text, /body\.0\.step unknown field/);
-  assert.match(results[0]!.text, /allowed body blocks: \{kind:"markdown", text\}.*\{kind:"changed", lines, files\}/);
+  assert.match(results[0]!.text, /allowed blocks: \{kind:"markdown", text\}.*\{kind:"changed", lines, files\}/);
   assert.ok(results[1]!.text.startsWith("report accepted"), results[1]!.text);
 });
 
@@ -194,43 +197,36 @@ test("a progress report inside the interval is judged identical before it is ref
   assert.match(results[2]!.text, /^progress report ignored: identical to the last progress report; nothing was recorded or relayed; do not send it again; next progress allowed in 178 s/);
 });
 
-const completion = {
-  version: "completion/1", kind: "implementation", issue: "보고 원문이 전달되지 않았습니다.", cause: "카드에 요약만 들어갔습니다.",
-  observations: [{ claim: "전체 본문이 한 번 도착했습니다.", source: "messenger.sent", output: "messages=1, body=true" }],
-  preview: { before: "본문 누락", after: "본문 전체 표시", mode: "observed" },
-  decision: "추가 승인은 필요하지 않습니다.", limits: "실제 채널 발송은 검증하지 않았습니다.",
-} as const;
-
-test("completion/1 refusals name exactly the field or shape that is missing, and the valid Report is still accepted", OPTIONS, async () => {
-  const visual = [{ kind: "picture", picture: { type: "code", lines: ["body=true"] } }] as const;
-  const { results } = await scriptedRun("completion refusals", [
-    { name: "report", args: { state: "ready", text: "보고 내용을 이제 바로 읽을 수 있습니다." } },
-    { name: "report", args: { state: "ready", text: "보고 내용을 이제 바로 읽을 수 있습니다.", completion: { ...completion, observations: [{ claim: "전체 본문이 한 번 도착했습니다.", source: "messenger.sent" }] } } },
-    { name: "report", args: { state: "ready", text: "보고 내용을 이제 바로 읽을 수 있습니다.", completion: { ...completion, preview: undefined } } },
-    { name: "report", args: { state: "ready", text: "보고 내용을 이제 바로 읽을 수 있습니다.", completion: { ...completion, kind: "design", preview: { ...completion.preview, mode: "proposed" } } } },
-    { name: "report", args: { state: "ready", text: "보고 내용을 이제 바로 읽을 수 있습니다.", completion } },
-    { name: "report", args: { state: "ready", text: "보고 내용을 이제 바로 읽을 수 있습니다.", completion, body: visual } },
+test("section refusals name exactly the field or shape that is missing, and the valid Report is still accepted", OPTIONS, async () => {
+  const visual = { kind: "picture", picture: { type: "code", lines: ["body=true"] } };
+  const ready = { state: "ready", text: "보고 내용을 이제 바로 읽을 수 있습니다." };
+  const { results } = await scriptedRun("section refusals", [
+    { name: "report", args: { ...ready } },
+    { name: "report", args: { ...ready, body: [{ kind: "markdown", text: "Prose." }] } },
+    { name: "report", args: { ...ready, body: [{ title: "남은 것", summary: "추가 승인 없이 다음 단계로 갈 수 있습니다." }] } },
+    { name: "report", args: { ...ready, body: [{ title: "확인한 것", summary: "", visuals: [visual] }] } },
+    { name: "report", args: { ...ready, body: [{ title: "확인한 것", summary: "본문이 실제로 도착했음을 이 그림이 보여 줍니다." }] } },
+    { name: "report", args: { ...ready, body: [{ title: "확인한 것", summary: "본문이 실제로 도착했음을 이 그림이 보여 줍니다.", visuals: [visual] }] } },
   ]);
   assert.equal(results.length, 6);
-  assert.match(results[0]!.text, /completion\/1 required on ready, failed and dropped; send completion: \{version:"completion\/1", kind:"implementation"\|"design"/);
-  assert.match(results[1]!.text, /completion\.observations\.0\.output missing/);
-  assert.match(results[1]!.text, /observations:\[\{claim, source, output\}\]/);
-  assert.match(results[2]!.text, /completion\.preview is missing for kind implementation: send preview:\{before, after, mode:"observed"\}/);
-  assert.match(results[3]!.text, /completion\.kind design needs completion\.options:\[\{key, label, result, pros, cons, recommended\?\}\] and completion\.steps:\[\{step, branch, scope, dependsOn, doneWhen\}\]/);
-  assert.match(results[4]!.text, /body is required and must lead with meaningful visual evidence/);
+  assert.match(results[0]!.text, /needs body, a list of sections: body:\[\{title, summary, visuals\?:\[block\], proof\?:block\}\]/);
+  assert.match(results[0]!.text, /The first section holds a visual/);
+  assert.match(results[1]!.text, /body is a list of sections, not blocks/);
+  assert.match(results[2]!.text, /body\.0\.visuals is required and must lead with meaningful visual evidence/);
+  assert.match(results[3]!.text, /body\.0\.summary/, "an empty summary names its field");
+  assert.match(results[4]!.text, /body\.0\.visuals is required and must lead with meaningful visual evidence/);
   assert.match(results[4]!.text, /visualEvidence:"unavailable"/);
   assert.ok(results[5]!.text.startsWith("report accepted"), results[5]!.text);
 });
 
-test("a failed completion with explicit unavailable evidence is accepted without fabricating a picture", OPTIONS, async () => {
-  const failed = {
-    version: "completion/1", kind: "failed", issue: "개발 서버가 시작하지 않았습니다.", cause: "포트가 이미 사용 중이었습니다.",
-    observations: [{ claim: "개발 서버가 종료 코드 1로 끝났습니다.", source: "pnpm dev", output: "EADDRINUSE: port 5173" }],
-    decision: "사용 중인 프로세스를 정리한 뒤 다시 실행합니다.", limits: "수정 후 재실행은 하지 않았습니다.",
-  } as const;
-  const body = [{ kind: "markdown", text: "실패가 화면이 그려지기 전에 났고 브라우저를 실행할 수 없어 캡처할 시각 자료가 없습니다.", visualEvidence: "unavailable" }];
+test("a failed Report with an explicit unavailable first visual is accepted without fabricating a picture", OPTIONS, async () => {
+  const body = [{
+    title: "실패와 복구",
+    summary: "개발 서버가 화면을 그리기 전에 종료 코드 1로 끝났고 브라우저를 실행할 수 없어 캡처가 없습니다.",
+    visuals: [{ kind: "markdown", text: "실패가 화면이 그려지기 전에 났고 브라우저를 실행할 수 없어 캡처할 시각 자료가 없습니다.", visualEvidence: "unavailable" }],
+  }];
   const { results } = await scriptedRun("failed unavailable", [
-    { name: "report", args: { state: "failed", text: "개발 서버가 뜨지 않아 실패로 보고합니다.", completion: failed, body } },
+    { name: "report", args: { state: "failed", text: "개발 서버가 뜨지 않아 실패로 보고합니다.", body } },
   ]);
   assert.equal(results.length, 1);
   assert.ok(results[0]!.text.startsWith("report accepted"), results[0]!.text);

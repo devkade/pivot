@@ -8,7 +8,7 @@ import { cx } from "../lib/cx.ts";
 import { REPORT_TEXT_CLASS, SUMMARY_CLASS } from "../lib/classes.ts";
 import { Markdown } from "./markdown.tsx";
 import { type ReadFile, ReportPicture } from "./picture.tsx";
-import { BeforeAfterBlock, ChangedBlock, CommandsBlock, EvidenceBlock, ObservationBlock, Section, UnavailableBlock } from "./report-blocks.tsx";
+import { BeforeAfterBlock, ChangedBlock, CommandsBlock, EvidenceBlock, ObservationBlock, ProofBlock, Section, UnavailableBlock } from "./report-blocks.tsx";
 import { asStrings, asText, isRecord, resolve, SurfaceFrame, valueAt, type ComponentProps, type Surface, type SurfaceRegistry } from "./surface.tsx";
 import type { Entry, Picture, SurfaceComponent, SurfaceMessages, SurfaceUnreadable } from "../state/types.ts";
 
@@ -23,12 +23,12 @@ function textOf(surface: Surface, component: SurfaceComponent, prop: string): st
   return asText(resolve(surface, component[prop]));
 }
 
-function Next({ surface, component, context }: ComponentProps<ReportContext>) {
+function Next({ surface, component, context, nested }: ComponentProps<ReportContext>) {
   const question = textOf(surface, component, "question");
   const options = resolve(surface, component.options);
   if (!Array.isArray(options)) return null;
-  return (
-    <Section title="다음">
+  const body = (
+    <>
       <p className="m-0 text-sm text-ink">{question}</p>
       <div className="flex flex-col gap-1">
         {options.map((option, index) => {
@@ -50,8 +50,9 @@ function Next({ surface, component, context }: ComponentProps<ReportContext>) {
           );
         })}
       </div>
-    </Section>
+    </>
   );
+  return nested === true ? body : <Section title="다음">{body}</Section>;
 }
 
 /** Draws each component of the shared report catalog; `report-catalog.test.ts` compares the component list. */
@@ -91,9 +92,29 @@ export const REPORT_REGISTRY: SurfaceRegistry<ReportContext> = {
       return <div className="prose"><Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} /></div>;
     },
   },
+  // One section of a section body: its title, its summary and the children that draw its visuals and folded proof.
+  Section: {
+    draw({ surface, component, context, render }) {
+      const children = resolve(surface, component.children);
+      if (!Array.isArray(children)) return null;
+      return (
+        <Section title={textOf(surface, component, "title")} summary={textOf(surface, component, "summary")} cacheKey={`${context.markdownKey}:${component.id}`}>
+          {children.map((child) => (typeof child === "string" ? <div key={child}>{render(child, true)}</div> : null))}
+        </Section>
+      );
+    },
+  },
+  // A section's optional folded raw evidence: the proof block draws inside the fold.
+  Proof: {
+    draw({ surface, component, render }) {
+      const children = resolve(surface, component.children);
+      if (!Array.isArray(children)) return null;
+      return <ProofBlock>{children.map((child) => (typeof child === "string" ? <div key={child}>{render(child, true)}</div> : null))}</ProofBlock>;
+    },
+  },
   Changed: {
-    draw({ surface, component }) {
-      return <ChangedBlock lines={asStrings(resolve(surface, component.lines))} files={asStrings(resolve(surface, component.files))} />;
+    draw({ surface, component, nested }) {
+      return <ChangedBlock bare={nested === true} lines={asStrings(resolve(surface, component.lines))} files={asStrings(resolve(surface, component.files))} />;
     },
   },
   Picture: {
@@ -105,11 +126,11 @@ export const REPORT_REGISTRY: SurfaceRegistry<ReportContext> = {
     },
   },
   Commands: {
-    draw({ surface, component }) {
+    draw({ surface, component, nested }) {
       const items = resolve(surface, component.items);
       if (!Array.isArray(items)) return null;
       const commands = items.flatMap((item) => (isRecord(item) ? [{ command: asText(item.command), output: asStrings(item.output) }] : []));
-      return <CommandsBlock items={commands} />;
+      return <CommandsBlock bare={nested === true} items={commands} />;
     },
   },
   BeforeAfter: {

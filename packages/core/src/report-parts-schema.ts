@@ -21,21 +21,25 @@ const changedFiles = arr(str(file), { maxItems: 100 });
 
 const changed = obj({ lines: changedLines, files: changedFiles });
 
-// The core marks a non-picture visual lead so the console lowers it directly after the conclusion; a model never needs
-// to write it, and `visualEvidence:"unavailable"` is the explicit honest alternative to a picture.
-const lead = opt(lit(true));
-// The submission boundary marks every block the writer authored so lowering can tell them from Core's completion
-// preview, findings and limits without parsing their wording.
-const authored = opt(lit(true));
+// `visualEvidence:"unavailable"` is the explicit honest alternative to a visual: the reason no truthful visual exists.
 const visualUnavailable = opt(lit("unavailable"));
 
 /**
- * The keys of each body block kind in one line. The advertised schema, the Report prompt and every generated refusal
+ * The keys of one section of a body in one line. The advertised schema, the Report prompt and every generated refusal
  * carry it, so the shape is learnable before the first call and from the first failure instead of only from the
+ * offending field.
+ */
+export const REPORT_SECTION_SHAPES =
+  'body:[{title, summary, visuals?:[block], proof?:block}] with 1–12 sections and 1–4 visuals each; a section missing its title or summary names the field';
+/**
+ * The keys of each visual or proof block kind in one line. The advertised schema, the Report prompt and every generated
+ * refusal carry it, so the shape is learnable before the first call and from the first failure instead of only from the
  * offending field.
  */
 export const REPORT_BODY_SHAPES =
   '{kind:"markdown", text} | {kind:"markdown", text, visualEvidence:"unavailable"} | {kind:"picture", picture} | {kind:"changed", lines, files} | {kind:"commands", items:[{command, output}]} | {kind:"next", question, options:[{key, label, result, recommended?}]}';
+/** The one-line refusal a Report that still sends the retired fixed completion field gets, naming its replacement. */
+export const COMPLETION_RETIRED = `completion/1 is no longer accepted; a ready, failed or dropped Report is its text and a body of sections: ${REPORT_SECTION_SHAPES}, with the first section holding a visual`;
 /** The keys of the older parts form in one line, carried by its schema description and its refusals. */
 export const REPORT_PARTS_SHAPES =
   '{how, changed:{lines, files}, picture, commands:[{command, output}], next:{question, options:[{key, label, result, recommended?, preview?}]}, differences}';
@@ -82,20 +86,36 @@ export const reportPartsSchema = obj(
 // them, so a Report is argued in its own order rather than the console's.
 export const reportBlockSchema = union(
   [
-    obj({ kind: lit("markdown"), text: str(text), visualEvidence: visualUnavailable, lead, authored }),
-    obj({ kind: lit("picture"), picture: reportPictureSchema, authored }),
-    obj({ kind: lit("changed"), lines: changedLines, files: changedFiles, lead, authored }),
-    obj({ kind: lit("commands"), items: arr(command, { minItems: 1, maxItems: 20 }), lead, authored }),
-    obj({ kind: lit("next"), question: str({ minLength: 1, maxLength: 2_000 }), options: arr(choice, { minItems: 2, maxItems: 5 }), authored }),
+    obj({ kind: lit("markdown"), text: str(text), visualEvidence: visualUnavailable }),
+    obj({ kind: lit("picture"), picture: reportPictureSchema }),
+    obj({ kind: lit("changed"), lines: changedLines, files: changedFiles }),
+    obj({ kind: lit("commands"), items: arr(command, { minItems: 1, maxItems: 20 }) }),
+    obj({ kind: lit("next"), question: str({ minLength: 1, maxLength: 2_000 }), options: arr(choice, { minItems: 2, maxItems: 5 }) }),
   ],
   {
     description:
-      "One block of the Report's body, in reading order: {kind:\"markdown\", text} for prose (including ordinary tables), {kind:\"markdown\", text, visualEvidence:\"unavailable\"} to say plainly why no truthful visual exists, {kind:\"picture\", picture} for one structured picture, {kind:\"changed\", lines, files}, {kind:\"commands\", items:[{command, output}]}, or {kind:\"next\", question, options:[{key, label, result, recommended?}]} for display-only choices.",
+      "One visual block of a section, in reading order: {kind:\"markdown\", text} for prose or an ordinary table, {kind:\"markdown\", text, visualEvidence:\"unavailable\"} to say plainly why no truthful visual exists, {kind:\"picture\", picture}, {kind:\"changed\", lines, files}, {kind:\"commands\", items:[{command, output}]}, or {kind:\"next\", question, options:[{key, label, result, recommended?}]} for display-only choices.",
   },
 );
 
-export const reportBodySchema = arr(reportBlockSchema, {
+// One section of a body: a short title, what the reader should take from the visuals, and those visuals.
+export const reportSectionSchema = obj(
+  {
+    title: str({ minLength: 1, maxLength: 80 }),
+    summary: str({ minLength: 1, maxLength: 600 }),
+    visuals: opt(arr(reportBlockSchema, { minItems: 1, maxItems: 4 })),
+    proof: opt(reportBlockSchema),
+  },
+  {
+    description:
+      'One section of the Report body: {title, summary, visuals?, proof?}. title is a short heading (at most 80 characters); summary is one to three lines on what the visuals below show (at most 600 characters); visuals is 1–4 blocks (a picture, a Markdown table or prose, a changed block, command output); proof is an optional folded raw-evidence block (commands with verbatim output).',
+  },
+);
+
+/** A Report's body: sections in the order a person reads them. The first section holds the visual evidence. */
+export const reportBodySchema = arr(reportSectionSchema, {
   minItems: 1,
-  maxItems: 24,
-  description: `The Report's body, read top to bottom, as blocks: ${REPORT_BODY_SHAPES}. A completion/1 Report leads body with meaningful visual evidence directly after the concise text summary: body[0] is a picture block (screenshot/file, chart, Pele diagram, sequence, diff/tree/code), a focused changed diff, commands with observed output, or a Markdown table; detailed progress follows that lead, while limits/decisions and the evidence fold wait until after the details. When no truthful visual exists, body[0] is a markdown block with visualEvidence:"unavailable" and the concrete reason in text. Prose, pictures, changes, commands and next choices follow in the order they should appear, with as many pictures as the claims need. Send body or parts, never both. Keep text the standalone conclusion a messenger reader sees; evidence stays the folded proof.`,
+  maxItems: 12,
+  description: `The Report's body, read top to bottom, as sections: ${REPORT_SECTION_SHAPES}. A ready, failed or dropped Report leads with a section whose first visual is meaningful evidence (a picture, a Markdown table, a changed block, or commands with observed output); when no truthful visual exists, that first visual is {kind:"markdown", text:"why no visual is available", visualEvidence:"unavailable"}. Each section's summary says what its visuals show. Send body or parts, never both. Keep text the standalone conclusion a messenger reader sees; evidence stays the folded proof. Allowed blocks: ${REPORT_BODY_SHAPES}.`,
 });
+

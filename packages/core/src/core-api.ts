@@ -5,7 +5,6 @@ import { abortMain } from "./abort-main.ts";
 import { setAgent } from "./agent-settings.ts";
 import type { ConsoleCore, ReadQuery } from "./api.ts";
 import { clearMain } from "./clear.ts";
-import { checkCompletion } from "./completion.ts";
 import { withdraw } from "./withdraw.ts";
 import { createTicket } from "./create-ticket.ts";
 import { deliver } from "./deliver.ts";
@@ -20,7 +19,6 @@ import { read } from "./read.ts";
 import { receive } from "./receive.ts";
 import { reply } from "./reply.ts";
 import { report } from "./report.ts";
-import { prepareReportVisual } from "./report-visual.ts";
 import { lookupReport } from "./report-lookup.ts";
 import { retry } from "./retry.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -86,12 +84,8 @@ function entryPoints(runtime: Runtime, guarded: Guard, admit: Guard): ConsoleCor
     createTicket: (request) => admit(() => createTicket(runtime, request)),
     deliver: (request) => admit(async () => deliver(runtime, { ...request, ticketId: await resolveTicketId(runtime.harness, request?.ticketId) })),
     reply: (request) => guarded(() => reply(runtime, request)),
-    // A new completion Report is checked for its completion fields first, then its visual-first lead; both refusals
-    // name the exact fix before any Ticket state changes. Older Reports without completion pass through unchanged.
-    report: (request) => guarded(() => {
-      if (request?.completion !== undefined) checkCompletion(request);
-      return report(runtime, prepareReportVisual(request));
-    }),
+    // Every field of a Report is checked inside `report` before any Ticket state changes; the refusal names the fix.
+    report: (request) => guarded(() => report(runtime, request)),
     progress: (request) => guarded(() => progress(runtime, request)),
     stop: (request) => guarded(async () => stop(runtime, { ...request, ticketId: await resolveTicketId(runtime.harness, request?.ticketId) })),
     retry: (request) => admit(async () => retry(runtime, { ...request, ticketId: await resolveTicketId(runtime.harness, request?.ticketId) })),

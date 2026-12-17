@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checkReportBody, lowerReportSurface } from "../src/report-surface.ts";
-import type { ReportBlock } from "@pivot/extension-api";
+import type { ReportBlock, ReportSection } from "@pivot/extension-api";
 import { reportTemplateExamples } from "./report-template-kit.ts";
 
-const kindsOf = (body: readonly ReportBlock[], kind: ReportBlock["kind"]): readonly ReportBlock[] => body.filter((block) => block.kind === kind);
-const picturesOf = (body: readonly ReportBlock[]) => kindsOf(body, "picture").flatMap((block) => (block.kind === "picture" ? [block.picture] : []));
-const markdownOf = (body: readonly ReportBlock[]) => kindsOf(body, "markdown").flatMap((block) => (block.kind === "markdown" ? [block.text] : []));
+const blocksOf = (body: readonly ReportSection[]): readonly ReportBlock[] => body.flatMap((section) => [...(section.visuals ?? []), ...(section.proof === undefined ? [] : [section.proof])]);
+const kindsOf = (body: readonly ReportSection[], kind: ReportBlock["kind"]): readonly ReportBlock[] => blocksOf(body).filter((block) => block.kind === kind);
+const picturesOf = (body: readonly ReportSection[]) => kindsOf(body, "picture").flatMap((block) => (block.kind === "picture" ? [block.picture] : []));
+const markdownOf = (body: readonly ReportSection[]) => kindsOf(body, "markdown").flatMap((block) => (block.kind === "markdown" ? [block.text] : []));
 
 for (const [kind, example] of Object.entries(reportTemplateExamples)) {
   test(`${kind} template example validates and lowers through the real Report path`, () => {
@@ -40,9 +41,10 @@ for (const [kind, example] of Object.entries(reportTemplateExamples)) {
     assert.equal(components[1]?.component, "Lead");
     assert.equal(components.filter((component) => component.component === "Picture").length, picturesOf(body).length, "every picture block draws");
     assert.equal(components.filter((component) => component.component === "Prose").length, markdownOf(body).length);
+    assert.equal(components.filter((component) => component.component === "Section").length, body.length, "each section draws as one numbered section");
     const data = surface.messages.find((message) => "updateDataModel" in message);
     assert.ok(data && "updateDataModel" in data);
-    assert.deepEqual(data.updateDataModel.value, { content: { lead: example.text, blocks: body, evidence: example.evidence } });
+    assert.deepEqual(data.updateDataModel.value, { content: { lead: example.text, sections: body, evidence: example.evidence } });
     const tableRows = markdownOf(body).join("\n").split("\n").filter((line) => line.startsWith("|"));
     for (const row of tableRows) {
       const cells = row.split("|").slice(1, -1).map((cell) => cell.trim());

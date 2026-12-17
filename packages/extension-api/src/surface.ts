@@ -51,6 +51,10 @@ const REPORT_CATALOG_CONTRACT: SurfaceCatalogContract = {
     Lead: ["text"],
     // A body's prose block: Markdown, drawn in the author's order rather than under a fixed section title.
     Prose: ["text"],
+    // One section of a body: a short title, its summary and the children that draw its visuals and folded proof.
+    Section: ["title", "summary", "children"],
+    // A section's optional folded raw evidence; the children draw the proof block inside the fold.
+    Proof: ["children"],
     How: ["text"],
     Changed: ["lines", "files"],
     Picture: ["picture"],

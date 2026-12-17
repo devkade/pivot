@@ -367,7 +367,7 @@ export function composeFromConfig(input: ComposeInput): Composed {
     executors: executorEntries,
     ...(config.defaultExecutor === undefined ? {} : { defaultExecutor: config.defaultExecutor }),
     builtinExecutor: {
-      reportContract: "completion/1",
+      reportContract: "sections/1",
       workRoot: ticketWorkRoot(input.agentDir),
       agentHome: agentHomeOf(input.agentDir),
       ...(config.builtin?.maxTurns === undefined ? {} : { maxTurns: config.builtin.maxTurns }),

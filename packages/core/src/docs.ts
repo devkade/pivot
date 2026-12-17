@@ -1,6 +1,6 @@
 import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
 import type { JsonObject } from "@earendil-works/pi-durable";
-import type { ReportHistory } from "./completion.ts";
+import type { ReportHistory } from "./report-checks.ts";
 import type { EntryId, InterviewOption, QuestionContext, ReportState, ReportWork } from "@pivot/extension-api";
 import type { InboxHow, InboxReportRef } from "./api.ts";
 

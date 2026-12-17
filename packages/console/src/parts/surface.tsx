@@ -66,8 +66,11 @@ export interface ComponentProps<T> {
   readonly surface: Surface;
   readonly component: SurfaceComponent;
   readonly context: T;
-  /** Draws a child by component id, through this surface's registry. */
-  readonly render: (id: string) => ReactNode;
+  /** Draws a child by component id, through this surface's registry. `nested` tells the child it sits inside a parent
+   * component that already names it, so it draws its content without a second heading. */
+  readonly render: (id: string, nested?: boolean) => ReactNode;
+  /** True when this component was drawn by a parent that already names it. */
+  readonly nested?: boolean;
 }
 
 /** One catalog component's draw function. The catalog contract in `@pivot/extension-api/surface` owns its props. */
@@ -261,11 +264,11 @@ export function SurfaceFrame<T>(props: {
     return props.fallback;
   }
   const surface = reading.surface;
-  const render = (id: string): ReactNode => {
+  const render = (id: string, nested?: boolean): ReactNode => {
     const component = surface.components.get(id);
     if (component === undefined) return null;
     const entry = props.registry[component.component];
-    return entry === undefined ? null : entry.draw({ surface, component, context: props.context, render });
+    return entry === undefined ? null : entry.draw({ surface, component, context: props.context, render, ...(nested === true ? { nested: true } : {}) });
   };
   return render("root");
 }

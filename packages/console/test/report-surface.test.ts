@@ -210,3 +210,75 @@ test("a missing surface falls back to the summary and evidence with a note", () 
   assert.match(root.textContent, /fallback evidence/);
   assert.match(root.textContent, /구조화된 부분을 표시할 수 없습니다/);
 });
+
+// A completion surface stored before sections: the core's comparison and observation components are still in the
+// catalog and still draw, with the same data the old core wrote.
+const storedCompletion = surface(
+  [
+    { id: "root", component: "Report", children: ["lead", "block-0", "block-1", "evidence"] },
+    { id: "lead", component: "Lead", text: { "@path": "/content/lead" } },
+    { id: "block-0", component: "BeforeAfter", beforeLabel: { "@path": "/content/blocks/0/comparison/beforeLabel" }, before: { "@path": "/content/blocks/0/comparison/before" }, afterLabel: { "@path": "/content/blocks/0/comparison/afterLabel" }, after: { "@path": "/content/blocks/0/comparison/after" } },
+    { id: "block-1", component: "Observation", claim: { "@path": "/content/blocks/1/observation/claim" }, raw: { "@path": "/content/blocks/1/observation/raw" } },
+    { id: "evidence", component: "Evidence", text: { "@path": "/content/evidence" } },
+  ],
+  {
+    lead: "처리량이 두 배가 되었습니다.",
+    blocks: [
+      { kind: "markdown", text: "**기존**\n\n```text\n30 fps\n```\n\n**적용 후 · 실측**\n\n```text\n60 fps\n```", comparison: { beforeLabel: "기존", before: "30 fps", afterLabel: "적용 후 · 실측", after: "60 fps" } },
+      { kind: "markdown", text: "**측정값이 두 배가 되었습니다.**\n\n```text\npnpm bench\n30 -> 60 fps\n```", observation: { claim: "측정값이 두 배가 되었습니다.", raw: "pnpm bench\n30 -> 60 fps" } },
+    ],
+    evidence: "supplemental evidence",
+  },
+);
+
+// A section body lowers to one Section component per section, its visuals as children and its proof inside Proof.
+const sectionSurface = surface(
+  [
+    { id: "root", component: "Report", children: ["lead", "section-0", "section-1"] },
+    { id: "lead", component: "Lead", text: { "@path": "/content/lead" } },
+    { id: "section-0-v0", component: "Prose", text: { "@path": "/content/sections/0/visuals/0/text" } },
+    { id: "section-0-proof-block", component: "Prose", text: { "@path": "/content/sections/0/proof/text" } },
+    { id: "section-0-proof", component: "Proof", children: ["section-0-proof-block"] },
+    { id: "section-0", component: "Section", title: { "@path": "/content/sections/0/title" }, summary: { "@path": "/content/sections/0/summary" }, children: ["section-0-v0", "section-0-proof"] },
+    { id: "section-1", component: "Section", title: { "@path": "/content/sections/1/title" }, summary: { "@path": "/content/sections/1/summary" }, children: [] },
+  ],
+  {
+    lead: "결론입니다.",
+    sections: [
+      { title: "첫 절", summary: "이 절의 시각이 무엇을 보여 주는지 적었습니다.", visuals: [{ kind: "markdown", text: "첫 시각의 글입니다." }], proof: { kind: "markdown", text: "증거 원문입니다." } },
+      { title: "남은 것", summary: "남은 것이 없다고 이 절에 적었습니다.", visuals: [] },
+    ],
+  },
+);
+
+test("an old stored completion surface still draws its comparison and observation", () => {
+  const root = render(storedCompletion);
+  const text = root.textContent;
+  assert.match(text, /처리량이 두 배가 되었습니다/);
+  const comparison = tagged(root, "report-comparison")[0];
+  assert.ok(comparison !== undefined, "the stored comparison draws");
+  for (const value of ["기존", "30 fps", "적용 후 · 실측", "60 fps"]) assert.match(comparison.textContent, new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  const observation = tagged(root, "report-observation")[0];
+  assert.ok(observation !== undefined, "the stored observation draws");
+  assert.match(observation.textContent, /측정값이 두 배가 되었습니다/);
+  const fold = walk(observation).find((node) => node.tagName === "details");
+  assert.ok(fold !== undefined && fold.open === false, "the raw observation starts folded");
+  assert.match(fold.textContent, /pnpm bench\n30 -> 60 fps/);
+  assert.match(tagged(root, "report-evidence")[0]?.textContent ?? "", /supplemental evidence/);
+  assert.doesNotMatch(text, /구조화된 부분을 표시할 수 없습니다/, "the stored surface reads, it does not fall back");
+});
+
+test("a section body draws each Section's title, summary and children in order with its proof folded", () => {
+  const root = render(sectionSurface);
+  const text = root.textContent;
+  assert.ok(text.indexOf("결론입니다.") < text.indexOf("첫 절"));
+  assert.ok(text.indexOf("첫 절") < text.indexOf("이 절의 시각이 무엇을 보여 주는지"));
+  assert.ok(text.indexOf("이 절의 시각이 무엇을 보여 주는지") < text.indexOf("첫 시각의 글입니다."));
+  assert.ok(text.indexOf("첫 시각의 글입니다.") < text.indexOf("남은 것"), "sections keep their order");
+  assert.equal(tagged(root, "report-section").length, 2, "one numbered section per body section");
+  assert.equal(tagged(root, "report-section")[1]?.textContent.includes("첫 시각의 글입니다."), false, "a section draws only its own children");
+  const proof = walk(root).find((node) => node.tagName === "details" && node.getAttribute("data-report-fold") === "proof");
+  assert.ok(proof !== undefined && proof.open === false, "the section's proof starts folded");
+  assert.match(proof.textContent, /증거 원문입니다/);
+  assert.doesNotMatch(text, /구조화된 부분을 표시할 수 없습니다/);
+});

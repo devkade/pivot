@@ -1,5 +1,3 @@
-import type { ReportCompletion } from "@pivot/extension-api";
-
 // Inputs come from the test owner, never from the candidate or its reviewer.
 export interface Requirement {
   readonly ticket: string;
@@ -34,6 +32,12 @@ export interface Event {
 }
 
 export type Verdict = "pass" | "fail" | "unknown" | "not_run";
+/** One reviewer observation: the criterion, the record it reads and the literal output seen. */
+export interface ReviewObservation {
+  readonly claim: string;
+  readonly source: string;
+  readonly output: string;
+}
 export interface Judgment {
   readonly criterion: string;
   readonly verdict: Verdict;
@@ -86,7 +90,7 @@ export function review(spec: Requirement, run: Run) {
   function judge(input: { readonly scope: string; readonly findings: readonly Judgment[] }) {
     check(input.scope === scope, "stale review");
     const seen = new Set<string>();
-    const observations: ReportCompletion["observations"][number][] = [];
+    const observations: ReviewObservation[] = [];
     const results = input.findings.map(finding => {
       const criterion = criteria.get(finding.criterion);
       check(criterion && !seen.has(criterion.id), "unknown or duplicate finding");
