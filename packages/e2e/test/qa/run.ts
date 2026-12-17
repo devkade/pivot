@@ -78,7 +78,7 @@ async function measure(scene: Scene, arm: Arm) {
   const dir = await mkdtemp(join(out, "instance-"));
   try {
     await independentCheck();
-    const sent = await withPivot({ main: session("main"), exec: session("executor"), env: workDirEnv, builtin: { agentHome: join(dir, "home"), workRoot: join(dir, "work"), reportContract: "completion/1" } }, async ({ core, probe, messenger }) => {
+    const sent = await withPivot({ main: session("main"), exec: session("executor"), env: workDirEnv, builtin: { agentHome: join(dir, "home"), workRoot: join(dir, "work"), reportContract: "sections/1" } }, async ({ core, probe, messenger }) => {
       const trigger = await messenger.emit({ text: scene.intent, addressed: false });
       ticketId = (await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, title: "Review the observation", brief })).ticketId;
       timeout.throwIfAborted();

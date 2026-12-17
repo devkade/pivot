@@ -1,14 +1,14 @@
-// Visual-first Reports in the built page against the real host: a completion Report leads with its conclusion and
-// visual evidence, folds raw observations, command output and long changes, keeps complete evidence reachable, and an
-// explicit unavailable note draws no picture. The core lowering is the real one; the host serves the stored entries.
+// Section Reports in the built page against the real host: a Report's sections draw their title, summary and visuals in
+// the writer's order with proof folded, long changes and command output fold by default, the evidence fold stays last,
+// an explicit unavailable note draws no picture, and a completion surface stored before sections still draws.
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { Browser, Locator, Page } from "playwright-core";
 import { reportOf } from "@pivot/core";
-import { completionBlocks, checkReportBody, lowerReportSurface, prepareReportVisual } from "@pivot/core/testing";
-import type { ReportBlock, ReportCompletion } from "@pivot/extension-api";
+import { checkReportBody, lowerReportSurface } from "@pivot/core/testing";
+import { SURFACE_CATALOGS } from "@pivot/extension-api";
 import { DESKTOP_RULES, measureLook, PHONE_RULES } from "./look.ts";
 import { launchBrowser, MAIN_IN_RIGHT, openConsole, startConsole, type Viewport } from "./page.ts";
 
@@ -36,19 +36,6 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: join(DIR, `${name}.png`), animations: "disabled", scale: "css" });
 }
 
-const completion: ReportCompletion = {
-  version: "completion/1",
-  kind: "implementation",
-  issue: "보고 첫 화면이 결론과 긴 원문 사이에 묻혔습니다.",
-  cause: "완료 보고가 코드 블록과 원문 관찰을 먼저 펼쳐 보여 주었습니다.",
-  observations: [
-    { claim: "시각 자료를 먼저 두면 결론과 근거가 같은 화면에 보입니다.", source: "pnpm bench", output: "measured-output-unique: before=12 after=24" },
-  ],
-  preview: { before: "before=12 req/s", after: "after=24 req/s", mode: "observed" },
-  decision: "첫 화면 규칙을 완료 보고 제출 계약에 넣습니다.",
-  limits: "합성 측정값이며 실제 운영 트래픽은 재지 않았습니다.",
-};
-
 const chart = {
   type: "chart", variant: "bar", title: "처리량 비교", xLabel: "빌드", yLabel: "req/s",
   categories: ["이전", "이후"],
@@ -57,43 +44,86 @@ const chart = {
 
 const longLines = Array.from({ length: 10 }, (_, index) => `+ visual line ${index + 1}`);
 
-const authored: readonly ReportBlock[] = checkReportBody([
-  { kind: "picture", picture: chart },
-  { kind: "markdown", text: "그래프는 **두 배**가 된 처리량을 보여 줍니다." },
-  { kind: "commands", items: [{ command: "pnpm run check:static", output: ["typecheck ok", "lint ok", "measured-output-unique"] }] },
-  { kind: "changed", lines: longLines, files: ["src/report-surface.ts", "src/report-visual.ts", "src/report-blocks.tsx", "src/tools.ts", "src/core-api.ts"] },
-  { kind: "markdown", text: "결정: 첫 화면 규칙을 제출 계약에 넣습니다." },
+const sections = checkReportBody([
+  {
+    title: "결론과 근거",
+    summary: "그래프는 처리량이 **두 배**가 되었음을 보여 주고, 그 아래 한 줄이 읽는 법을 적습니다.",
+    visuals: [
+      { kind: "picture", picture: chart },
+      { kind: "markdown", text: "그래프는 **두 배**가 된 처리량을 보여 줍니다." },
+    ],
+    proof: { kind: "commands", items: [{ command: "pnpm run check:static", output: ["typecheck ok", "lint ok", "measured-output-unique"] }] },
+  },
+  {
+    title: "바뀐 것",
+    summary: "다섯 파일의 열 줄이 바뀌어서 이 변경 블록은 접힌 채로 시작합니다.",
+    visuals: [{ kind: "changed", lines: longLines, files: ["src/report-surface.ts", "src/report-visual.ts", "src/report-blocks.tsx", "src/tools.ts", "src/core-api.ts"] }],
+  },
+  {
+    title: "남은 판단",
+    summary: "결정: 첫 화면 규칙을 제출 계약에 넣습니다. 합성 측정값이며 실제 운영 트래픽은 재지 않았습니다.",
+  },
 ]);
-
-// Exactly what report.ts assembles for a completion Report with a picture lead: the picture is promoted before the
-// completion's own blocks, and the observation raw is also present in evidence for the global fold.
-const preparedAuthored = prepareReportVisual({ completion, body: authored }).body ?? authored;
-const rendered = [preparedAuthored[0]!, ...completionBlocks(completion, true), ...preparedAuthored.slice(1)];
 const visualSurface = lowerReportSurface({
   ticketId: "T1", seq: 1, text: "완료 보고의 첫 화면에 결론·근거·판단을 보이도록 바꿨습니다.\nchecks: pass",
-  evidence: "pnpm bench\nmeasured-output-unique: before=12 after=24\n\nfull check log line",
-  body: rendered, parts: undefined, picture: undefined,
+  evidence: "measured-output-unique: before=12 after=24\n\nfull check log line",
+  body: sections, parts: undefined, picture: undefined,
 });
 
 const unavailableReason = "실패가 화면이 그려지기 전에 났고 브라우저를 실행할 수 없어 캡처할 시각 자료가 없습니다.";
-const failedCompletion = {
-  version: "completion/1", kind: "failed", issue: "개발 서버가 시작하지 않았습니다.", cause: "포트가 이미 사용 중이었습니다.",
-  observations: [{ claim: "개발 서버가 종료 코드 1로 끝났습니다.", source: "pnpm dev", output: "EADDRINUSE: port 5173" }],
-  decision: "사용 중인 프로세스를 정리한 뒤 다시 실행합니다.", limits: "수정 후 재실행은 하지 않았습니다.",
-} satisfies ReportCompletion;
-const failedAuthored = prepareReportVisual({
-  completion: failedCompletion,
-  body: [
-    { kind: "markdown", text: unavailableReason, visualEvidence: "unavailable" } as unknown as ReportBlock,
-    { kind: "markdown", text: "복구 조건: 포트를 비우고 `pnpm dev`가 정상적으로 뜨면 다시 보고합니다." },
-  ],
-}).body ?? [];
+const failedSections = checkReportBody([
+  {
+    title: "실패와 복구",
+    summary: "개발 서버가 화면을 그리기 전에 종료 코드 1로 끝났고, 포트를 비우면 다시 실행합니다.",
+    visuals: [{ kind: "markdown", text: unavailableReason, visualEvidence: "unavailable" }],
+  },
+  { title: "복구 조건", summary: "포트를 비우고 `pnpm dev`가 정상적으로 뜨면 다시 보고합니다." },
+]);
 const unavailableSurface = lowerReportSurface({
   ticketId: "T1", seq: 2, text: "개발 서버가 뜨지 않아 실패로 보고합니다.", evidence: "pnpm dev\nEADDRINUSE: port 5173",
-  body: [...completionBlocks(failedCompletion, true), ...failedAuthored], parts: undefined, picture: undefined,
+  body: failedSections, parts: undefined, picture: undefined,
 });
 
 const legacyPicture = { type: "sequence", actors: ["person", "executor"], messages: [{ from: "person", to: "executor", label: "fix it" }, { from: "executor", to: "person", label: "done" }] } as const;
+
+// A completion surface stored before sections existed: the core's BeforeAfter and Observation components keep drawing.
+const storedCompletionSurface = {
+  messages: [
+    { version: "1.0", createSurface: { surfaceId: "report:T1:4", catalogId: SURFACE_CATALOGS.report } },
+    {
+      version: "1.0",
+      updateComponents: {
+        surfaceId: "report:T1:4",
+        components: [
+          { id: "root", component: "Report", children: ["lead", "block-0", "block-1", "block-2", "evidence"] },
+          { id: "lead", component: "Lead", text: { "@path": "/content/lead" } },
+          { id: "block-0", component: "BeforeAfter", beforeLabel: { "@path": "/content/blocks/0/comparison/beforeLabel" }, before: { "@path": "/content/blocks/0/comparison/before" }, afterLabel: { "@path": "/content/blocks/0/comparison/afterLabel" }, after: { "@path": "/content/blocks/0/comparison/after" } },
+          { id: "block-1", component: "Observation", claim: { "@path": "/content/blocks/1/observation/claim" }, raw: { "@path": "/content/blocks/1/observation/raw" } },
+          { id: "block-2", component: "Prose", text: { "@path": "/content/blocks/2/text" } },
+          { id: "evidence", component: "Evidence", text: { "@path": "/content/evidence" } },
+        ],
+      },
+    },
+    {
+      version: "1.0",
+      updateDataModel: {
+        surfaceId: "report:T1:4",
+        path: "/",
+        value: {
+          content: {
+            lead: "기존에 저장된 완료 보고입니다.",
+            blocks: [
+              { kind: "markdown", text: "**기존**\n\n```text\nbefore=12 req/s\n```\n\n**적용 후 · 실측**\n\n```text\nafter=24 req/s\n```", comparison: { beforeLabel: "기존", before: "before=12 req/s", afterLabel: "적용 후 · 실측", after: "after=24 req/s" } },
+              { kind: "markdown", text: "**측정값이 두 배가 되었습니다.**\n\n```text\npnpm bench\nmeasured-output-unique: before=12 after=24\n```", observation: { claim: "측정값이 두 배가 되었습니다.", raw: "pnpm bench\nmeasured-output-unique: before=12 after=24" } },
+              { kind: "markdown", text: "**검증 범위** · 실제 운영 트래픽은 재지 않았습니다." },
+            ],
+            evidence: "stored full check log line",
+          },
+        },
+      },
+    },
+  ],
+};
 
 /** The entry shape the console host serves, passed through the core's own stored-entry reader. */
 const served = (id: string, seq: number, text: string, data: Record<string, unknown>) => ({
@@ -102,19 +132,21 @@ const served = (id: string, seq: number, text: string, data: Record<string, unkn
 });
 
 const entries = [
-  served("m-r1", 1, "Report: visual-first", { text: "완료 보고의 첫 화면에 결론·근거·판단을 보이도록 바꿨습니다.", evidence: "pnpm bench\nmeasured-output-unique: before=12 after=24\n\nfull check log line", surface: visualSurface }),
+  served("m-r1", 1, "Report: sections", { text: "완료 보고의 첫 화면에 결론·근거·판단을 보이도록 바꿨습니다.", evidence: "measured-output-unique: before=12 after=24\n\nfull check log line", surface: visualSurface }),
   served("m-r2", 2, "Report: explicit unavailable", { state: "failed", text: "개발 서버가 뜨지 않아 실패로 보고합니다.", evidence: "pnpm dev\nEADDRINUSE: port 5173", surface: unavailableSurface }),
   served("m-r3", 3, "Report: legacy", { text: "기존 형식의 보고입니다. 구조화된 본문 없이 요약과 그림과 근거를 그립니다.", evidence: "legacy evidence line", picture: legacyPicture }),
+  served("m-r4", 4, "Report: stored completion", { text: "기존에 저장된 완료 보고입니다.", evidence: "stored full check log line", surface: storedCompletionSurface }),
 ];
 
 
 const ORDER_MARKERS = [
   "완료 보고의 첫 화면에 결론·근거·판단을 보이도록 바꿨습니다",
-  "처리량 비교",
-  "before=12 req/s",
-  "문제",
-  "그래프는",
-  "합성 측정값이며",
+  "결론과 근거",
+  "그래프는 처리량이 두 배가 되었음을 보여 주고",
+  "그래프는 두 배가 된 처리량을",
+  "바뀐 것",
+  "남은 판단",
+  "measured-output-unique: before=12 after=24",
   "full check log line",
 ] as const;
 
@@ -128,18 +160,11 @@ function expectOrder(text: string, markers: readonly string[], where: string): v
   }
 }
 
-/** Summary is the first surface child and the visual lead is its immediate next sibling, with no metadata between. */
-async function expectLeadChildren(surface: Locator, where: string, summary: string, visualSelector: string): Promise<void> {
-  const children = surface.locator(":scope > div");
-  assert.ok((await children.count()) >= 2, `${where}: summary and a visual lead are drawn`);
-  assert.match((await children.nth(0).textContent()) ?? "", new RegExp(summary), `${where}: the first content is the concise summary`);
-  assert.equal(await children.nth(1).locator(visualSelector).count(), 1, `${where}: the visual lead immediately follows the summary`);
-}
-
 async function expectSurfaceOrder(surface: Locator, where: string): Promise<void> {
-  await expectLeadChildren(surface, where, "완료 보고의 첫 화면에 결론·근거·판단을 보이도록 바꿨습니다", ".report-picture[data-picture='chart']");
   const children = surface.locator(":scope > div");
-  assert.equal(await children.nth(2).locator("[data-report-comparison]").count(), 1, `${where}: the comparison visualization follows before detailed progress`);
+  assert.ok((await children.count()) >= 2, `${where}: summary and the first section are drawn`);
+  assert.match((await children.nth(0).textContent()) ?? "", /완료 보고의 첫 화면에 결론·근거·판단을 보이도록 바꿨습니다/, `${where}: the first content is the concise summary`);
+  assert.equal(await children.nth(1).locator(".report-section").count(), 1, `${where}: the first section follows the summary directly`);
   expectOrder((await surface.textContent()) ?? "", ORDER_MARKERS, where);
 }
 
@@ -149,45 +174,34 @@ const viewports: readonly { viewport: Viewport; name: string }[] = [
 ];
 
 for (const { viewport, name } of viewports) {
-  test(`${viewport.width} wide: a visual-first Report reads on the first screen and folds detail in Main, Ticket and its document`, async () => {
+  test(`${viewport.width} wide: a section Report reads on the first screen and folds detail in Main, Ticket and its document`, async () => {
     const server = await startConsole({
-      tickets: [{ ticketId: "T1", title: "Visual-first Report", status: "working", updatedAt: AT + 3_000 }],
+      tickets: [{ ticketId: "T1", title: "Section Report", status: "working", updatedAt: AT + 3_000 }],
       entries: { main: [{ id: "m.0", at: AT - 10_000, kind: "assistant", text: "Ticket T1으로 진행합니다." }, ...entries], T1: entries.map((entry, index) => ({ ...entry, id: `t-r${index + 1}` })) },
     });
     try {
-      // 1. The standalone Report document: conclusion, visual evidence, findings and decision; detail folds by default.
+      // 1. The standalone Report document: sections in order with folded proof, changes and commands.
       const report = await openConsole(browser, `${server.url}#/report/T1/1`, viewport);
       try {
         const page = report.page;
         await page.waitForSelector(".report-page .report-surface");
         const surface = page.locator(".report-page .report-surface");
-        const root = page.locator(".report-page .report-body");
-        const text = (await root.textContent()) ?? "";
-        assert.match(text, /완료 보고의 첫 화면에 결론·근거·판단을 보이도록 바꿨습니다/);
-        assert.match(text, /그래프는/);
-        assert.match(text, /결정: 첫 화면 규칙/);
         await expectSurfaceOrder(surface, "the standalone Report document");
-        assert.equal(await page.locator(".report-page .report-picture[data-picture='chart']").count(), 1, "the lead chart is drawn");
-        const comparison = page.locator(".report-page [data-report-comparison]");
-        assert.equal(await comparison.count(), 1);
-        assert.match((await comparison.textContent()) ?? "", /before=12 req\/s[\s\S]*after=24 req\/s/);
+        assert.equal(await page.locator(".report-page .report-section").count(), 3, "one numbered section per body section");
+        assert.equal(await page.locator(".report-page .report-picture[data-picture='chart']").count(), 1, "the chart picture is drawn");
+        assert.match((await page.locator(".report-page .report-section").first().textContent()) ?? "", /결론과 근거[\s\S]*그래프는 처리량이[\s\S]*그래프는 두 배가 된 처리량을/);
 
-        await expectLook(page, viewport.width, "the visual-first report document");
-        await shot(page, `visual-first-after-report-${name}`);
+        await expectLook(page, viewport.width, "the section report document");
+        await shot(page, `report-section-after-report-${name}`);
 
-        const observation = page.locator(".report-page [data-report-observation]");
-        assert.equal(await observation.count(), 1);
-        const observationFold = observation.locator("details");
-        assert.equal(await observationFold.evaluate((element) => (element as HTMLDetailsElement).open), false, "the raw observation starts folded");
-        assert.match((await observation.textContent()) ?? "", /measured-output-unique: before=12 after=24/);
-        await observation.locator("summary").click();
-        assert.equal(await observationFold.evaluate((element) => (element as HTMLDetailsElement).open), true, "clicking the summary opens the raw observation");
-        await observation.locator("summary").click();
-        assert.equal(await observationFold.evaluate((element) => (element as HTMLDetailsElement).open), false, "a second click closes it");
-
-        const command = page.locator(".report-page details[data-report-fold='command']").first();
+        const proof = page.locator(".report-page details[data-report-fold='proof']").first();
+        assert.equal(await page.locator(".report-page details[data-report-fold='proof']").count(), 1, "the proof fold is drawn for the section that carries one");
+        assert.equal(await proof.evaluate((element) => (element as HTMLDetailsElement).open), false, "the section's proof starts folded");
+        await proof.locator(":scope > summary").click();
+        assert.equal(await proof.evaluate((element) => (element as HTMLDetailsElement).open), true, "opening the proof reveals its commands");
+        const command = proof.locator("details[data-report-fold='command']").first();
         assert.equal(await command.evaluate((element) => (element as HTMLDetailsElement).open), false, "command output starts folded");
-        await command.locator("summary").click();
+        await command.locator(":scope > summary").click();
         assert.equal(await command.evaluate((element) => (element as HTMLDetailsElement).open), true);
         assert.match((await command.textContent()) ?? "", /typecheck ok[\s\S]*lint ok/);
 
@@ -198,10 +212,9 @@ for (const { viewport, name } of viewports) {
         assert.match((await change.textContent()) ?? "", /visual line 10[\s\S]*src\/core-api\.ts/);
 
         const evidence = page.locator(".report-page .report-evidence");
-        assert.equal(await evidence.count(), 1, "only non-observation evidence remains in the global fold");
+        assert.equal(await evidence.count(), 1, "the writer's evidence folds last");
         const evidenceText = (await evidence.textContent()) ?? "";
         assert.match(evidenceText, /full check log line/);
-        assert.doesNotMatch(evidenceText, /measured-output-unique/, "observation raw is not duplicated in evidence");
         assert.equal(await evidence.evaluate((element) => (element as HTMLDetailsElement).open), false, "evidence starts folded");
         await evidence.locator("summary").click();
         assert.equal(await evidence.evaluate((element) => (element as HTMLDetailsElement).open), true);
@@ -220,15 +233,14 @@ for (const { viewport, name } of viewports) {
         assert.equal(await page.locator(".report-page .report-picture").count(), 0, "no picture is fabricated for unavailable evidence");
         assert.match((await page.locator(".report-page .report-body").textContent()) ?? "", /복구 조건/);
         const unavailableSurface = page.locator(".report-page .report-surface");
-        await expectLeadChildren(unavailableSurface, "the unavailable document", "개발 서버가 뜨지 않아 실패로 보고합니다", "[data-report-unavailable]");
-        expectOrder((await unavailableSurface.textContent()) ?? "", ["개발 서버가 뜨지 않아 실패로 보고합니다", unavailableReason, "개발 서버가 시작하지 않았습니다", "개발 서버가 종료 코드 1로 끝났습니다", "복구 조건", "수정 후 재실행은 하지 않았습니다"], "the unavailable document");
+        expectOrder((await unavailableSurface.textContent()) ?? "", ["개발 서버가 뜨지 않아 실패로 보고합니다", unavailableReason, "복구 조건", "포트를 비우고"], "the unavailable document");
         await expectLook(page, viewport.width, "the unavailable report document");
-        await shot(page, `visual-first-after-unavailable-${name}`);
+        await shot(page, `report-section-after-unavailable-${name}`);
       } finally {
         await unavailable.context.close();
       }
 
-      // 3. A legacy Report keeps its summary, picture and folded evidence; mixed history still renders.
+      // 3. A legacy Report keeps its summary, picture and folded evidence.
       const legacy = await openConsole(browser, `${server.url}#/report/T1/3`, viewport);
       try {
         const page = legacy.page;
@@ -239,7 +251,28 @@ for (const { viewport, name } of viewports) {
         await legacy.context.close();
       }
 
-      // 4. The Ticket card draws the same surface inline next to the legacy Report.
+      // 4. A completion surface stored before sections still draws its comparison and observation folds.
+      const stored = await openConsole(browser, `${server.url}#/report/T1/4`, viewport);
+      try {
+        const page = stored.page;
+        await page.waitForSelector(".report-page .report-surface");
+        const comparison = page.locator(".report-page [data-report-comparison]");
+        assert.equal(await comparison.count(), 1, "the stored comparison draws");
+        assert.match((await comparison.textContent()) ?? "", /before=12 req\/s[\s\S]*after=24 req\/s/);
+        const observation = page.locator(".report-page [data-report-observation]");
+        assert.equal(await observation.count(), 1, "the stored observation draws");
+        assert.match((await observation.textContent()) ?? "", /측정값이 두 배가 되었습니다/);
+        const fold = observation.locator("details");
+        assert.equal(await fold.evaluate((element) => (element as HTMLDetailsElement).open), false, "the raw observation starts folded");
+        assert.match((await page.locator(".report-page .report-body").textContent()) ?? "", /검증 범위/);
+        assert.doesNotMatch((await page.locator(".report-page .report-surface").textContent()) ?? "", /구조화된 부분을 표시할 수 없습니다/, "the stored surface reads, it does not fall back");
+        await expectLook(page, viewport.width, "the stored completion document");
+        await shot(page, `report-stored-completion-${name}`);
+      } finally {
+        await stored.context.close();
+      }
+
+      // 5. The Ticket card draws the same surface beside the legacy and stored Reports.
       const ticket = await openConsole(browser, `${server.url}#/ticket/T1`, viewport);
       try {
         const page = ticket.page;
@@ -247,18 +280,18 @@ for (const { viewport, name } of viewports) {
         const ticketRoot = page.locator(TICKET);
         const ticketSurface = ticketRoot.locator(".row.report").filter({ hasText: "완료 보고의 첫 화면" }).locator(".report-surface").first();
         await expectSurfaceOrder(ticketSurface, "the Ticket card");
-        assert.equal(await ticketRoot.locator(".report-picture[data-picture='chart']").count(), 1, "the Ticket card draws the lead chart");
-        assert.equal(await ticketRoot.locator("[data-report-comparison]").count(), 1, "the Ticket card draws the comparison");
+        assert.equal(await ticketRoot.locator(".report-picture[data-picture='chart']").count(), 1, "the Ticket card draws the chart");
+        assert.equal(await ticketRoot.locator("[data-report-comparison]").count(), 1, "the Ticket card draws the stored comparison");
         assert.equal(await ticketRoot.locator("[data-report-unavailable]").count(), 1, "the Ticket card keeps the honest unavailable note");
         assert.match((await ticketRoot.textContent()) ?? "", /기존 형식의 보고입니다/, "the legacy Report still shows beside the new ones");
         await expectLook(page, viewport.width, "the Ticket card");
         await page.locator(`${TICKET} .conv-scroller`).evaluate((element) => { element.scrollTop = 0; });
-        await shot(page, `visual-first-after-ticket-${name}`);
+        await shot(page, `report-section-after-ticket-${name}`);
       } finally {
         await ticket.context.close();
       }
 
-      // 5. Main's card shows the Report the Executor sent, with the same visual lead.
+      // 6. Main's card shows the Report the Executor sent, with the same sections.
       const main = await openConsole(browser, `${server.url}#/main`, viewport, { storage: MAIN_IN_RIGHT });
       try {
         const page = main.page;
@@ -269,10 +302,9 @@ for (const { viewport, name } of viewports) {
         await group.locator(".report-item").first().waitFor();
         const mainSurface = group.locator(".report-item").filter({ hasText: "완료 보고의 첫 화면" }).locator(".report-surface").first();
         await expectSurfaceOrder(mainSurface, "Main's Report card");
-        assert.equal(await group.locator(".report-picture[data-picture='chart']").count(), 1, "Main's Report card draws the lead chart");
-        assert.equal(await group.locator("[data-report-comparison]").count(), 1);
+        assert.equal(await group.locator(".report-picture[data-picture='chart']").count(), 1, "Main's Report card draws the chart");
         await expectLook(page, viewport.width, "Main's Report card");
-        await shot(page, `visual-first-after-main-${name}`);
+        await shot(page, `report-section-after-main-${name}`);
       } finally {
         await main.context.close();
       }

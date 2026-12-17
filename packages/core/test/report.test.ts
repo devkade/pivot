@@ -340,7 +340,7 @@ test("a Report with explicit parts is refused when its surface cannot fit, then 
   });
 });
 
-test("a Report may carry an ordered body with several pictures, and never parts as well", { timeout: 30_000 }, async () => {
+test("a Report may carry an ordered body of sections, and never parts as well", { timeout: 30_000 }, async () => {
   const main = scripted(() => say("ok"));
   const telemetry = observedTelemetry();
   // Each Report is past the progress interval: this test is about the body, not about the heartbeat rate.
@@ -352,10 +352,16 @@ test("a Report may carry an ordered body with several pictures, and never parts 
     await whenAssigned(pivot, telemetry, ticketId);
     const graph = { type: "pele", source: "flowchart LR\nperson -->|asks| core" } as const;
     const body = [
-      { kind: "markdown", text: "The person asks the core." },
-      { kind: "picture", picture: graph },
-      { kind: "picture", picture: { type: "code", lines: ["$ pnpm test", "1 pass"] } },
-      { kind: "markdown", text: "Both pictures are body, in this order." },
+      {
+        title: "흐름",
+        summary: "사람이 묻고 core가 답하는 흐름을 그림 두 개가 보여 줍니다.",
+        visuals: [
+          { kind: "markdown" as const, text: "The person asks the core." },
+          { kind: "picture" as const, picture: graph },
+          { kind: "picture" as const, picture: { type: "code" as const, lines: ["$ pnpm test", "1 pass"] } },
+        ],
+      },
+      { title: "설명", summary: "두 그림이 이 차례대로 본문에 놓였다는 것을 적었습니다.", visuals: [{ kind: "markdown" as const, text: "Both pictures are body, in this order." }] },
     ] as const;
     for (const extra of [{ parts: { how: "x" } }, { picture: graph }]) {
       await assert.rejects(
@@ -369,12 +375,11 @@ test("a Report may carry an ordered body with several pictures, and never parts 
     for (const blocks of [
       [],
       [{ kind: "markdown", text: "" }],
-      [{ kind: "markdown", text: "x".repeat(4_001) }],
-      [{ kind: "changed", lines: [], files: [] }],
-      [{ kind: "summary", text: "not a block kind" }],
-      Array.from({ length: 25 }, () => ({ kind: "markdown", text: "x" })),
-      Array.from({ length: 23 }, () => ({ kind: "markdown", text: "y".repeat(4_000) })),
-      [{ kind: "next", question: "q", options: [{ key: "a", label: "A", result: "a", preview: graph }] }],
+      [{ title: "확인한 것", summary: "" }],
+      [{ title: "확인한 것", summary: "그림 하나가 무엇을 보여 주는지 정리했습니다.", visuals: [{ kind: "changed", lines: [], files: [] }] }],
+      [{ title: "확인한 것", summary: "그림 하나가 무엇을 보여 주는지 정리했습니다.", visuals: [{ kind: "summary", text: "not a block kind" }] }],
+      Array.from({ length: 13 }, (_, at) => ({ title: `섹션 ${at}`, summary: "그림 하나가 무엇을 보여 주는지 정리했습니다." })),
+      [{ title: "확인한 것", summary: "그림 하나가 무엇을 보여 주는지 정리했습니다.", visuals: [{ kind: "next", question: "q", options: [{ key: "a", label: "A", result: "a", preview: graph }] }] }],
     ]) {
       await assert.rejects(
         core.report({ ticketId, state: "progress", text: "bad body", body: blocks } as never),
@@ -383,7 +388,7 @@ test("a Report may carry an ordered body with several pictures, and never parts 
       );
     }
     await assert.rejects(
-      core.report({ ticketId, state: "progress", text: "old columns", body: [{ kind: "picture", picture: { type: "structure", columns: [["api"], ["db"]] } }] } as never),
+      core.report({ ticketId, state: "progress", text: "old columns", body: [{ title: "그림", summary: "그림 하나가 무엇을 보여 주는지 정리했습니다.", visuals: [{ kind: "picture", picture: { type: "structure", columns: [["api"], ["db"]] } }] }] } as never),
       (error: unknown) => error instanceof CoreError && error.code === "invalid_input" && /pele/.test(error.message),
       "a new Report sends a graph, and is told so when it sends the old columns",
     );
@@ -394,11 +399,12 @@ test("a Report may carry an ordered body with several pictures, and never parts 
     assert.ok(update !== undefined && "updateComponents" in update);
     assert.deepEqual(
       update.updateComponents.components.map((component) => component.component),
-      ["Report", "Lead", "Prose", "Picture", "Picture", "Prose"],
-      "two pictures and two prose blocks in the order the Executor wrote them",
+      ["Report", "Lead", "Prose", "Picture", "Picture", "Section", "Prose", "Section"],
+      "every visual of each section in the order the Executor wrote them",
     );
+    assert.deepEqual(update.updateComponents.components[0]?.children, ["lead", "section-0", "section-1"]);
     await withTimeout(main.whenCalls(1), "the one relayed body Report");
     assert.equal(main.calls.length, 1, "the refused Reports were never relayed");
-    assert.match(main.calls[0]!.text, /The person asks the core\.[\s\S]*person -->\|asks\| core[\s\S]*1 pass[\s\S]*Both pictures are body, in this order\./);
+    assert.match(main.calls[0]!.text, /## 흐름[\s\S]*The person asks the core\.[\s\S]*person -->\|asks\| core[\s\S]*1 pass[\s\S]*## 설명[\s\S]*Both pictures are body, in this order\./);
   });
 });

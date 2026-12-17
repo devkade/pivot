@@ -1,5 +1,5 @@
 import type { JsonObject, TaskId } from "@earendil-works/pi-durable";
-import { cardMarker, type InterviewInput, type Report, type ReportBlock, type ReportParts, type ReportPicture, type ReportState } from "@pivot/extension-api";
+import { cardMarker, type InterviewInput, type Report, type ReportParts, type ReportPicture, type ReportSection, type ReportState } from "@pivot/extension-api";
 import type { ReportResult, TicketStage } from "./api.ts";
 import { applyReport, checkReportFields, endingOf, type ReportEffect, sameReport, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
@@ -11,11 +11,12 @@ import { automaticWhenBusy } from "./input-mode.ts";
 import { answerHow } from "./messages.ts";
 import { runDoneCheck } from "./done-check.ts";
 import { checkInterviewInput, lowerInterviewSurface, renderInterviewText, renderOpenQuestionsText } from "./interview-surface.ts";
-import { checkCompletion } from "./completion.ts";
-import { present, remember, reportText } from "./report-presentation.ts";
+import { checkWork } from "./report-checks.ts";
+import { present, relayBlocks, remember, reportText, type ReportAssembly } from "./report-presentation.ts";
 import { reportKorean } from "./report-emphasis.ts";
 import { checkQuestionContext } from "./question-context.ts";
 import { checkReportPicture } from "./report-picture.ts";
+import { COMPLETION_RETIRED } from "./report-parts-schema.ts";
 import { checkReportBody, checkReportParts, surfaceJson, tryLowerReportSurface } from "./report-surface.ts";
 import { recordProgress } from "./progress-latch.ts";
 import { checkProgressRate, nextProgressAt } from "./progress-rate.ts";
@@ -58,7 +59,7 @@ type ReportInput = Report;
 function reportFilePictures(input: {
   readonly picture: ReportPicture | undefined;
   readonly parts: ReportParts | undefined;
-  readonly body: readonly ReportBlock[] | undefined;
+  readonly body: readonly ReportSection[] | undefined;
   readonly interview: InterviewInput | undefined;
 }): readonly Extract<ReportPicture, { readonly type: "file" }>[] {
   const files: Extract<ReportPicture, { readonly type: "file" }>[] = [];
@@ -68,7 +69,10 @@ function reportFilePictures(input: {
   add(input.picture);
   add(input.parts?.picture);
   for (const option of input.parts?.next?.options ?? []) add(option.preview);
-  for (const block of input.body ?? []) if (block.kind === "picture") add(block.picture);
+  for (const section of input.body ?? []) {
+    for (const block of section.visuals ?? []) if (block.kind === "picture") add(block.picture);
+    if (section.proof?.kind === "picture") add(section.proof.picture);
+  }
   for (const question of input.interview?.questions ?? []) for (const option of question.options ?? []) add(option.preview);
   return files;
 }
@@ -99,11 +103,13 @@ async function checkReportFilePictures(rt: Runtime, ticketId: string, files: rea
 }
 
 /** Evidence is literal text. Only Markdown surfaces can draw a diagram fence. */
-function reportProse(text: string, parts: ReportParts | undefined, body: readonly ReportBlock[] | undefined): readonly string[] {
+function reportProse(text: string, parts: ReportParts | undefined, body: readonly ReportSection[] | undefined): readonly string[] {
   const prose = [text];
   if (parts?.how !== undefined) prose.push(parts.how);
   if (parts?.differences !== undefined) prose.push(parts.differences);
-  for (const block of body ?? []) if (block.kind === "markdown") prose.push(block.text);
+  const blocks = (body ?? []).flatMap((section) => [...(section.visuals ?? []), ...(section.proof === undefined ? [] : [section.proof])]);
+  for (const block of blocks) if (block.kind === "markdown") prose.push(block.text);
+  for (const section of body ?? []) prose.push(section.summary);
   return prose;
 }
 
@@ -114,15 +120,18 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   if (typeof input.text !== "string") throw new CoreError("invalid_input", "report: text is required (the summary a person reads)");
   if (input.evidence !== undefined && typeof input.evidence !== "string") throw new CoreError("invalid_input", "report: evidence must be a string");
   checkReportFields(input);
-  const supplemental = input.evidence;
-  input = checkCompletion(input);
+  // The fixed completion field is gone: a Report that still sends it is told the shape that replaces it.
+  if ((input as { readonly completion?: unknown }).completion !== undefined) {
+    throw new CoreError("invalid_input", `report: ${COMPLETION_RETIRED}`);
+  }
+  checkWork(input.work);
   const normalized = input.picture === undefined ? undefined : checkReportPicture(input.picture);
   const parts = input.parts === undefined ? undefined : checkReportParts(input.parts, normalized);
-  // A Report says its body once: the ordered blocks of a new Report, or the older fixed-order parts that carry one
+  // A Report says its body once: the ordered sections of a new Report, or the older fixed-order parts that carry one
   // picture, never both, because the console would have to guess which order a person reads.
-  const body = input.body === undefined ? undefined : checkReportBody(input.body);
+  const body = input.body === undefined ? undefined : checkReportBody(input.body, { visualLead: endingOf(input.state) !== undefined });
   if (body !== undefined && (parts !== undefined || normalized !== undefined)) {
-    throw new CoreError("invalid_input", "report: send body or parts, never both; a Report's body is the blocks in the order it is read");
+    throw new CoreError("invalid_input", "report: send body or parts, never both; a Report's body is the sections in the order it is read");
   }
   // The page draws a closed `mermaid` fence in a Report's prose as a diagram too, so a fence nothing could draw is
   // refused for the same reason a picture's source is: the reader would otherwise get the same note and the same text.
@@ -140,9 +149,18 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   const picture = normalized === undefined ? undefined : (normalized as unknown as JsonObject);
   const ending = endingOf(input.state);
 
-  function lower(seq: number, evidence: string | null, rendered = body) {
+  function lower(seq: number, evidence: string | null, rendered: ReportAssembly | undefined = assembly) {
     if (parts === undefined && rendered === undefined && interview === undefined) return undefined;
-    const surface = tryLowerReportSurface({ ticketId: input.ticketId, seq, text: input.text, evidence, parts, body: rendered, picture: normalized });
+    const surface = tryLowerReportSurface({
+      ticketId: input.ticketId,
+      seq,
+      text: input.text,
+      evidence,
+      parts,
+      blocks: rendered?.blocks,
+      body: rendered?.sections,
+      picture: normalized,
+    });
     if (surface === undefined && (parts !== undefined || rendered !== undefined)) {
       throw new CoreError("invalid_input", "report: the body or parts do not fit a stored surface (64 KiB and 2,000 nodes); shorten the summary, evidence or picture");
     }
@@ -150,12 +168,18 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   }
 
   // Check the submitted surface before running a command. The final sequence and measured evidence can change its size.
-  const preview = input.completion ? await rt.harness.commit(async tx => {
-    const record = await findTicketIn(tx, input.ticketId);
-    if (!record) throw new CoreError("unknown_ticket", `report: no Ticket ${input.ticketId}`);
-    return present(input, inputOf(record), {}, body, true);
-  }, CTX) : body;
-  const doneCheck = input.state === "ready" ? await runDoneCheck(rt, input.ticketId, (seq) => lower(seq, input.evidence ?? null, preview)) : undefined;
+  const builtinContract = rt.options.builtinExecutor?.reportContract === "sections/1";
+  let structured = false;
+  const assembly = body !== undefined || input.context !== undefined || input.parts !== undefined || input.picture !== undefined || builtinContract
+    ? await rt.harness.commit(async tx => {
+        const record = await findTicketIn(tx, input.ticketId);
+        if (!record) throw new CoreError("unknown_ticket", `report: no Ticket ${input.ticketId}`);
+        const ticket = inputOf(record);
+        structured = builtinContract && (ticket.executor ?? rt.options.defaultExecutor ?? "builtin") === "builtin";
+        return present(input, ticket, {}, body, structured);
+      }, CTX)
+    : undefined;
+  const doneCheck = input.state === "ready" ? await runDoneCheck(rt, input.ticketId, (seq) => lower(seq, input.evidence ?? null, assembly)) : undefined;
   if (doneCheck?.kind === "refused") return { result: "refused", stage: "open", check: doneCheck.check };
   const gateLine = doneCheck?.kind === "accepted" ? doneCheck.line : undefined;
   const evidence = gateLine === undefined ? (input.evidence ?? null) : input.evidence ? `${input.evidence}\n\n${gateLine}` : gateLine;
@@ -203,9 +227,8 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     // contract: if they cannot be stored as a surface, the call is refused before the Ticket state changes so the
     // Executor can shorten the content in the same call (design #4.5).
     const ticket = inputOf(record);
-    const structured = rt.options.builtinExecutor?.reportContract === "completion/1" && (ticket.executor ?? rt.options.defaultExecutor ?? "builtin") === "builtin";
     const history = state.reportHistory ?? {};
-    const rendered = preview && input.completion ? preview : present(checked, ticket, history, body, structured);
+    const rendered = present(checked, ticket, history, body, structured);
     const lowered = lower(seq, evidence, rendered);
     state.reportHistory = remember(history, input, seq);
     const surface = lowered === undefined ? undefined : surfaceJson(lowered);
@@ -311,7 +334,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
           ]
         : [];
     const displayId = await shownIn(tx, input.ticketId);
-    const proof = input.completion ? [supplemental, gateLine].filter(Boolean).join("\n\n") : evidence;
+    const proof = evidence;
     const relayKo = reportKorean(ticket.reportLanguage, input.text);
     const openNow = state.attention?.open ?? [];
     const currentGeneration = openNow.length === 0 ? undefined : Math.max(...openNow.map((item) => item.surfaceSeq ?? item.seq));
@@ -327,8 +350,9 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
         : relayQuestions.length > 0
           ? renderOpenQuestionsText(relayQuestions, { ko: relayKo }).text
           : undefined;
+    const relayedBlocks = rendered === undefined ? [] : relayBlocks(rendered);
     const textBase = input.state !== "idle" && (rendered !== undefined || cardText !== undefined)
-      ? reportText(checked, rendered ?? [], proof, relayKo, relayQuestions, cardText)
+      ? reportText(checked, relayedBlocks, proof, relayKo, relayQuestions, cardText)
       : undefined;
     const exact = textBase;
     // The machine marker rides only the relay the messenger is asked to post; Main's own copy of the card is clean.

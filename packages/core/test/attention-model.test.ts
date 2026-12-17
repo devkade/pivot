@@ -351,4 +351,10 @@ test("PM5: sameReport compares every field", () => {
   const plain = { state: "progress", text: "t", evidence: null, receivedAt: 1 };
   assert.equal(sameReport(plain, report({ state: "progress", text: "t" })), true, "a record written before S5 has no new fields");
   assert.equal(sameReport(plain, report({ state: "progress", text: "t", question: "q?" })), false);
+  // The body is compared as the sections it is: a changed summary or visual is a different Report.
+  const body = [{ title: "확인한 것", summary: "그림 하나가 무엇을 보여 주는지 정리했습니다.", visuals: [{ kind: "markdown" as const, text: "| a | b |\n| --- | --- |\n| 1 | 2 |" }] }];
+  const withBody = { state: "progress", text: "t", evidence: null, receivedAt: 1, body: body as unknown as never };
+  assert.equal(sameReport(withBody, report({ state: "progress", text: "t", body })), true);
+  assert.equal(sameReport(withBody, report({ state: "progress", text: "t", body: [{ ...body[0]!, summary: "다른 그림이라는 것을 이 문장으로 적었습니다." }] })), false, "a changed section summary is a different body");
+  assert.equal(sameReport(withBody, report({ state: "progress", text: "t", body: [...body, { title: "남은 것", summary: "추가 승인 없이 다음 단계로 갈 수 있습니다." }] })), false, "an added section is a different body");
 });

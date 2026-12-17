@@ -95,7 +95,7 @@ test("unknown context versions leave the original question answerable", () => {
   assert.deepEqual(reportOf({ ...data, context: { ...context, version: "question/9" } }), legacy);
 });
 
-test("a decision Report keeps the authored blocks within its 24-block budget when Core adds context blocks", { timeout: 30_000 }, async () => {
+test("a decision Report draws Core's context blocks after the lead and the authored sections after them", { timeout: 30_000 }, async () => {
   const telemetry = observedTelemetry();
   const main = scripted(() => say("ok"));
   await withPivot({ main, executor: createFakeExecutor(), telemetry }, async (pivot) => {
@@ -103,24 +103,26 @@ test("a decision Report keeps the authored blocks within its 24-block budget whe
     const trigger = await messenger.emit({ text: "export", addressed: false });
     const { ticketId } = await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: "export orders" });
     await whenAssigned(pivot, telemetry, ticketId);
-    const body = Array.from({ length: 24 }, (_, index) => ({ kind: "markdown" as const, text: `Block ${index + 1}.` }));
+    const section = (at: number) => ({ title: `섹션 ${at}`, summary: `구역 ${at}에 대한 요약을 이 문장으로 적었습니다.`, visuals: [{ kind: "markdown" as const, text: `Block ${at}.` }] });
+    const body = Array.from({ length: 12 }, (_, index) => section(index + 1));
     const result = await core.report({ state: "progress", ticketId, text: "어떤 형식으로 내보낼까요?", body, question: text, context });
-    assert.equal(result.result, "accepted", "24 authored blocks plus Core's own context blocks fit");
+    assert.equal(result.result, "accepted", "12 authored sections plus Core's own context blocks fit");
     await assert.rejects(
-      core.report({ state: "progress", ticketId, text: "too many", body: [...body, { kind: "markdown", text: "Block 25." }], context }),
-      /at most 24 items/,
-      "the authored budget itself is unchanged",
+      core.report({ state: "progress", ticketId, text: "too many", body: [...body, section(13)], context }),
+      /at most 12 items/,
+      "the authored section budget itself is unchanged",
     );
     const entry = (await core.entries({ conversation: "main" })).items.find(item => item.report?.ticketId === ticketId && item.report?.seq === 1);
     const update = entry?.report?.surface?.messages.find(message => "updateComponents" in message);
     assert.ok(update !== undefined && "updateComponents" in update, "the Report keeps its stored surface");
     const children = (update.updateComponents.components[0]?.children ?? []) as readonly unknown[];
-    // Three context blocks come before the 24 authored ones, after the lead.
-    assert.equal(children.length, 1 + 3 + 24, "the surface draws the context blocks and every authored block");
+    // Three context blocks come after the lead and before the 12 authored sections.
+    assert.deepEqual(children, ["lead", "block-0", "block-1", "block-2", ...body.map((_, at) => `section-${at}`)], "the surface draws the context blocks and every authored section");
     const data = entry?.report?.surface?.messages.find(message => "updateDataModel" in message);
     assert.ok(data !== undefined && "updateDataModel" in data);
-    const content = data.updateDataModel.value as { content?: { blocks?: { text?: string }[] } };
-    assert.deepEqual(content.content?.blocks?.slice(-24).map(block => block.text), body.map(block => block.text));
+    const content = data.updateDataModel.value as { content?: { blocks?: { text?: string }[]; sections?: { title?: string }[] } };
+    assert.equal(content.content?.blocks?.length, 3, "Core's context blocks stay the three prose blocks it draws");
+    assert.deepEqual(content.content?.sections?.map(section => section.title), body.map(section => section.title));
     await withTimeout(main.whenCalls(1), "the decision relay");
   });
 });

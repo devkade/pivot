@@ -164,7 +164,9 @@ const TOOL_PINS: Record<string, string> = {
   // must exist there, and an existing stored Report keeps its text and pictures. The earlier text stays byte for byte;
   // report.md grows from 4,551 to 5,034 UTF-8 bytes and 676 to 761 words.
   // 30: visual-first completion Reports lead body with meaningful visual evidence or explicit visualEvidence unavailable, and keep summary → visual → detailed progress order.
-  report: "4f8a4060931278b1e9d5fc0ad93ca08fbc0dbd2d65e5509cbbc891d8fbe68e94",
+  // 31: the fixed completion/1 contract is gone; a ready Report is its text and a body of sections {title, summary,
+  // visuals?, proof?}, with the first section holding the Report's first visual. The description measures 5,960 characters.
+  report: "51658fd305b33daaad6eedab41358a066d73e57789952b86b9b78b3d812f07ed",
   // #694: the Executor's own branch against the other open work, called just before a merge.
   check_overlap: "3992b4c99435f952b6e377dd0fdaf5c57806add45fe36fef0a2c2374e715fe01",
   // #306: Main's questions are records with ids; one call asks several, records an answer given in prose, or withdraws

@@ -1,7 +1,7 @@
 // Assemble the accepted Report once for the Console and text-only channels.
-import type { Report, ReportBlock, ReportPicture } from "@pivot/extension-api";
-import { completionBlocks, type ReportHistory } from "./completion.ts";
+import type { Report, ReportBlock, ReportPicture, ReportSection } from "@pivot/extension-api";
 import { renderInterviewCard } from "./interview-surface.ts";
+import type { ReportHistory } from "./report-checks.ts";
 import { viewReader } from "./surface-schema.ts";
 import type { TicketInput } from "./ticket-types.ts";
 import { reportKorean, statusEmphasisPrefix } from "./report-emphasis.ts";
@@ -42,13 +42,27 @@ export function remember(history: ReportHistory, input: Report, seq: number): Re
   return { recent: [...(history.recent ?? []), `#${seq} · ${excerpt(line(input.text))}`].slice(-6), ...(work ? { work } : {}) };
 }
 
-/** Merge Core facts with the writer's fields, preserving the order of additional blocks. */
-export function present(input: Report, ticket: TicketInput, history: ReportHistory, body: readonly ReportBlock[] | undefined, structured: boolean): readonly ReportBlock[] | undefined {
-  if (input.parts || input.picture || (!input.completion && !input.context && !structured)) return body;
+/**
+ * What one Report draws, in two lists: the prose Core adds itself (the question context and the work line) and the
+ * writer's sections in the order they were sent. Absent means a plain Report that draws from its own fields.
+ */
+export type ReportAssembly = {
+  readonly blocks: readonly ReportBlock[];
+  readonly sections: readonly ReportSection[];
+};
+
+/**
+ * Merge Core facts with the writer's sections, keeping the sections in the writer's own order. A section Report carries
+ * the work line and its own sections; a question Report carries its question/1 context; a plain Report under the
+ * built-in contract keeps its state line and observed evidence, as a progress Report always did.
+ */
+export function present(input: Report, ticket: TicketInput, history: ReportHistory, sections: readonly ReportSection[] | undefined, structured: boolean): ReportAssembly | undefined {
+  if (input.parts || input.picture) return undefined;
+  const context = input.context;
+  if (context === undefined && sections === undefined && !structured) return undefined;
   const ko = reportKorean(ticket.reportLanguage, input.text);
   const blocks: ReportBlock[] = [];
   const add = (text: string) => blocks.push({ kind: "markdown", text });
-  const context = input.context;
   if (context) {
     const work = input.work ?? history.work;
     const unknown = ko ? "미확인" : "unknown";
@@ -64,21 +78,26 @@ export function present(input: Report, ticket: TicketInput, history: ReportHisto
       `${ko ? "기록 기준" : "Last reported"} · ${work?.branch ?? ticket.workspace?.branch ?? unknown} · PR ${work?.pullRequest ?? unknown} · CI ${work?.ci ?? unknown} · ${ko ? "병합" : "Merge"} ${work?.merge ?? unknown}`,
     ].join("\n\n"));
     add(`**${ko ? "결정이 필요한 이유" : "Issue"}** · ${context.issue}\n\n**${ko ? "관찰" : "Evidence"}** · ${context.evidence}\n\n**${ko ? "권고" : "Recommendation"}** · ${context.recommendation}`);
-  } else if (!input.completion) {
+  } else if (sections === undefined) {
     const label = ko ? ({ progress: "진행", idle: "대기", blocked: "차단", failed: "실패", dropped: "중단", ready: "완료" } as const)[input.state] : input.state;
     add(`${history.recent?.at(-1) ?? (ko ? "시작" : "Start")} → **${label}**`);
     if (input.evidence) add(`**${ko ? "관찰" : "Evidence"}** · ${input.evidence}`);
   }
   if (input.work && !context) add(`${input.work.branch} · PR ${input.work.pullRequest} · CI ${input.work.ci} · ${input.work.merge}`);
-  if (input.completion) {
-    const primary = body?.[0]?.kind === "picture";
-    if (primary && body[0]) blocks.push(body[0]);
-    blocks.push(...completionBlocks(input.completion, ko), ...(body?.slice(primary ? 1 : 0) ?? []));
-  } else blocks.push(...(body ?? []));
-  // The authored body was checked against its 24-block, 64 KiB input budget before it arrived, and the context and
-  // completion blocks are Core's own. The assembled list is bounded by the stored surface limits the caller applies, not
-  // by the input budget, so a full body is not refused for the blocks Core added.
-  return blocks;
+  return { blocks, sections: sections ?? [] };
+}
+
+/** The assembled Report as ordered blocks for text-only channels: Core's prose, then each section and its visuals. */
+export function relayBlocks(assembly: ReportAssembly | undefined): readonly ReportBlock[] {
+  if (assembly === undefined) return [];
+  return [
+    ...assembly.blocks,
+    ...assembly.sections.flatMap((section): ReportBlock[] => [
+      { kind: "markdown", text: `## ${section.title}\n\n${section.summary}` },
+      ...(section.visuals ?? []),
+      ...(section.proof === undefined ? [] : [section.proof]),
+    ]),
+  ];
 }
 
 /** A question the relay names: one this Report opened, or an open one it escalated, as the Ticket holds it. */
@@ -109,10 +128,10 @@ function statusLead(state: string, text: string, language: "ko" | "en"): string 
  * are the ones the Ticket holds after this Report (opened and escalated, once each by id), not the Report's own copy: a
  * blocked Report that repeats an open question by its text still offers the choices the Ticket has for it.
  */
-export function reportText(input: Report, blocks: readonly ReportBlock[] | undefined, proof: string | null, ko: boolean, questions: readonly RelayQuestion[], cardText?: string): string {
+export function reportText(input: Report, blocks: readonly ReportBlock[], proof: string | null, ko: boolean, questions: readonly RelayQuestion[], cardText?: string): string {
   // The Report's state leads its text in this same system; the marker falls back to nothing when emphasis is off.
   const lead = statusLead(input.state, input.text, ko ? "ko" : "en");
-  const lines = [lead, ...(blocks ?? []).map(blockText)];
+  const lines = [lead, ...blocks.map(blockText)];
   if (proof && !lines.some(text => text.endsWith(` · ${proof}`))) lines.push(proof);
   if (cardText !== undefined) lines.push(cardText);
   else if (questions.length > 0) {
@@ -129,7 +148,7 @@ export function reportText(input: Report, blocks: readonly ReportBlock[] | undef
       })) }),
     })), { ...(input.interview?.title === undefined ? {} : { title: input.interview.title }), ko }).text);
   }
-  return relayView(lines, blocks ?? []);
+  return relayView(lines, blocks);
 }
 
 const readView = viewReader({ id: 100, text: 65_536, body: 65_536 });

@@ -36,16 +36,16 @@ import { DONE_WHEN_MAX_CHARS, doneCheckRefusalText } from "./done-check.ts";
 import { checkReportPicture, refuseOldPicturePreviews, refuseOldPictureShape } from "./report-picture.ts";
 import { isRecord } from "./type-guards.ts";
 import { reportPictureSchema } from "./report-picture-schema.ts";
-import { REPORT_BODY_SHAPES, REPORT_PARTS_SHAPES, reportBodySchema, reportPartsSchema } from "./report-parts-schema.ts";
-import { bodyShapeHint, checkReportBody, checkReportParts, schemaPath } from "./report-surface.ts";
+import { COMPLETION_RETIRED, REPORT_BODY_SHAPES, REPORT_PARTS_SHAPES, REPORT_SECTION_SHAPES, reportBodySchema, reportPartsSchema } from "./report-parts-schema.ts";
+import { bodyShapeHint, checkReportBody, checkReportParts, refuseOldReportBody, schemaPath } from "./report-surface.ts";
 import { toolSections } from "./tool-sections.ts";
-import { checkObservation, COMPLETION_SHAPE, completionSchema, workSchema } from "./completion.ts";
+import { checkObservation, workSchema } from "./report-checks.ts";
 import { findTicketIn, findTicketRead, inputOf } from "./ticket-lookup.ts";
 import { briefOverlap, overlapCheck } from "./file-overlap.ts";
 import { cardThreadsOf, type ReportRelay, wrongThread } from "./reply-threads.ts";
 
 async function requiresReport(runtime: Runtime, ticketId: string): Promise<boolean> {
-  if (runtime.options.builtinExecutor?.reportContract !== "completion/1") return false;
+  if (runtime.options.builtinExecutor?.reportContract !== "sections/1") return false;
   return runtime.harness.commit(async tx => {
     const record = await findTicketIn(tx, ticketId);
     return !!record && (inputOf(record).executor ?? runtime.options.defaultExecutor ?? "builtin") === "builtin";
@@ -63,7 +63,6 @@ const reportParameters = obj({
   picture: opt(reportPictureSchema),
   question: opt(str({ description: "One short decision for a person. Supply context separately and summarize it in Report text. Work that does not need the answer continues" })),
   context: opt(questionContextSchema),
-  completion: opt(completionSchema),
   work: opt(workSchema),
   interview: opt(interviewInputSchema),
   blocking: opt(bool({ description: "With question: nothing more can happen until it is answered (implied by state blocked)" })),
@@ -86,7 +85,7 @@ function reportArgsRefusal(errors: readonly { readonly path: string; readonly me
   for (const error of errors) {
     const path = schemaPath(error.path);
     if (path === "body" || path.startsWith("body.")) hints.add(bodyShapeHint());
-    else if (path === "completion" || path.startsWith("completion.")) hints.add(`completion is ${COMPLETION_SHAPE}`);
+    else if (path === "completion" || path.startsWith("completion.")) hints.add(COMPLETION_RETIRED);
     else if (path === "parts" || path.startsWith("parts.")) hints.add(`parts is ${REPORT_PARTS_SHAPES}`);
     else if (path === "context" || path.startsWith("context.")) hints.add('context (question/1) is {version:"question/1", goal, progress, issue, evidence, recommendation}');
     else if (path === "interview" || path.startsWith("interview.")) hints.add('interview is {title?, questions:[{text, kind?:"choice"|"text", options?:[{key, label, result, recommended?, pros?, cons?}], input?:"short"|"long"|"number"|"date", blocking?, required?}]}');
@@ -681,7 +680,8 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       // error, in every slot a picture can sit in.
       if (isRecord(args)) {
         refuseOldPictureShape(args.picture);
-        if (Array.isArray(args.body)) for (const block of args.body) if (isRecord(block)) refuseOldPictureShape(block.picture);
+        if (args.completion !== undefined) throw new CoreError("invalid_input", `report: ${COMPLETION_RETIRED}`);
+        refuseOldReportBody(args.body);
         if (isRecord(args.parts)) {
           refuseOldPictureShape(args.parts.picture);
           if (isRecord(args.parts.next)) refuseOldPicturePreviews(args.parts.next.options);
@@ -704,17 +704,17 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         // The schema types the chart union loosely; this check gives the core the exact blocks and parts the API expects
         // and refuses the same semantic mistakes at the tool boundary, where the model can see the reason.
         const picture = args.picture === undefined ? undefined : checkReportPicture(args.picture);
-        const body = args.body === undefined ? undefined : checkReportBody(args.body);
+        const body = args.body === undefined ? undefined : checkReportBody(args.body, { visualLead: ["ready", "failed", "dropped"].includes(args.state) });
         const parts = args.parts === undefined ? undefined : checkReportParts(args.parts, picture);
         const interview = args.interview === undefined ? undefined : checkInterviewInput(args.interview);
         if (await requiresReport(runtime, ticketId)) {
-          if (args.parts || args.picture) throw new CoreError("invalid_input", `report: use ordered body blocks for new Reports: body blocks are ${REPORT_BODY_SHAPES}; parts and picture are refused on completion/1`);
+          if (args.parts || args.picture) throw new CoreError("invalid_input", `report: use ordered sections for new Reports: body is ${REPORT_SECTION_SHAPES}; parts and picture are refused on sections/1`);
           if (args.state === "progress" && !args.context && !args.withdraw?.length) {
             if (args.evidence === undefined) throw new CoreError("invalid_input", "report: a progress Report without a question needs evidence with the verbatim observed output or a quoted record, not an assertion or link");
             checkObservation("evidence", args.evidence);
           }
-          if (["ready", "failed", "dropped"].includes(args.state) && !args.completion) {
-            throw new CoreError("invalid_input", `report: completion/1 required on ready, failed and dropped; send completion: ${COMPLETION_SHAPE}. kind failed or dropped needs state failed or dropped, every other kind needs state ready; implementation and design also need preview, and design needs options, recommendation and steps.`);
+          if (["ready", "failed", "dropped"].includes(args.state) && body === undefined) {
+            throw new CoreError("invalid_input", `report: a ready, failed or dropped Report needs body, a list of sections: ${REPORT_SECTION_SHAPES}. The first section holds a visual (a picture, a Markdown table, a changed block, or commands with observed output), or {kind:"markdown", text:"why", visualEvidence:"unavailable"}. Allowed blocks: ${REPORT_BODY_SHAPES}`);
           }
           if ((args.state === "blocked" || args.question || interview) && !args.context) {
             throw new CoreError("invalid_input", "report: question/1 context required for a question, interview or blocked Report; send context: {version:\"question/1\", goal, progress, issue, evidence, recommendation} with goal, progress, issue, evidence and recommendation each its own detail, not just the question");
@@ -723,7 +723,6 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         }
         const result = await runtime.api.report({
           ticketId,
-          ...(args.completion ? { completion: args.completion } : {}),
           ...(args.work ? { work: args.work } : {}),
           state: args.state,
           text: args.text,

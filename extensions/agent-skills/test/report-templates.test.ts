@@ -11,12 +11,12 @@ import { describeSkills, loadSkills, pivotExtension } from "../src/index.ts";
 
 // Read on demand before a final ready Report. A pin moves with the wording it pins, in the same commit as the change.
 const PINS = {
-  "SKILL.md": "f1acb321ae990f4ae868c79ed34371cf0591d03567ca73ec520991d62e85f178",
-  "code.md": "289b4274dd96cf22c33219355e10740e6c721b38712b127f33010c7cad11db94",
-  "research.md": "5ebc718454b74dc3875da6c0c51cfbfb5632570d7f5ab86befdc5aed2144f804",
-  "prototype.md": "a3ef4d7a72b7d165debd24ebe2727f9644d9e1264260e04cb19138e962a3258e",
-  "plan.md": "93305d776dccefefb0aa0e066e66a218988698ebda83f24851ea61b9e2ecdf68",
-  "ops.md": "fa2a494e55498972c48565888a44b309864c60608b1d5c85eda402bc41a0c2be",
+  "SKILL.md": "43ee9ecaa88906f58cf6c8545be4108fec46bf702cefb388ae8715084243363b",
+  "code.md": "3dccee7c0d06148667cbc59b839f2c7d3655f78cb90ef1f28032ed65bf089bff",
+  "research.md": "1099452215fec920a687aa30ece4cf305374dedd49742a9bc75d6eccbf6a074d",
+  "prototype.md": "633fd09f36e1721004b1579e640bf279fa2057e54a7d9418e2ad323aec1720fd",
+  "plan.md": "45f3dc92b8ef54d53c2c299d771ce6c3f4f037bf00f55fb47702fa2ff27095a2",
+  "ops.md": "1616c96b7d2c65829784e2e19690061c0dbee90c401bfe0e33be9ef7f78eb0df",
 };
 
 test("bundled Report skill and templates are pinned, complete assets", async () => {

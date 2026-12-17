@@ -63,8 +63,8 @@ export interface DoneChecks {
 
 // What the built-in Executor needs; the host derives every value. Nothing here is a default of the core.
 export interface BuiltinExecutorOptions {
-  /** The packaged host requires structured reports. Older embedders can transition independently. */
-  readonly reportContract?: "completion/1";
+  /** The packaged host requires section Reports from its built-in Executor. Older embedders can transition independently. */
+  readonly reportContract?: "sections/1";
   // Each Ticket works in <workRoot>/<ticketId>.
   readonly workRoot: string;
   // HOME of every Executor shell.

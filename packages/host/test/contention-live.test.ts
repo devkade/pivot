@@ -25,7 +25,7 @@ test("event loop delay and SQLite commit duration are recorded against a real ho
       telemetry: telemetry.context,
       // The same wrapping main.ts puts around the one SQLite storage, and a real built-in Executor so the core opens.
       openStorage: async () => observeStorage(await openSqliteStorage(join(dir, "pivot.sqlite")), telemetry.context),
-      builtinExecutor: { workRoot: join(dir, "work"), agentHome: join(dir, "home"), reportContract: "completion/1" },
+      builtinExecutor: { workRoot: join(dir, "work"), agentHome: join(dir, "home"), reportContract: "sections/1" },
       extensions: [],
       messengers: [],
     });

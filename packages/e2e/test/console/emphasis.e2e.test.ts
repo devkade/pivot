@@ -7,8 +7,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { Browser, Locator, Page } from "playwright-core";
 import { reportOf } from "@pivot/core";
-import { completionBlocks, lowerReportSurface } from "@pivot/core/testing";
-import type { ReportCompletion } from "@pivot/extension-api";
+import { checkReportBody, lowerReportSurface } from "@pivot/core/testing";
 import { DESKTOP, launchBrowser, openConsole, PHONE, startConsole, type Viewport } from "./page.ts";
 
 const AT = 1_790_000_000_000;
@@ -41,22 +40,18 @@ const explicit = [
   "`{{완료}}` [{{완료}}](https://example.org) {{없는 말}}",
 ].join("\n");
 
-const completion: ReportCompletion = {
-  version: "completion/1",
-  kind: "implementation",
-  issue: "보고서 상태 표시가 문장과 섞였습니다.",
-  cause: "강조 표지를 문장 가운데 두었습니다.",
-  observations: [{ claim: "테스트가 통과했습니다.", source: "node --test", output: "117 pass" }],
-  preview: { before: "이전 화면", after: "이후 화면", mode: "observed" },
-  decision: "같은 줄 첫머리 규칙을 유지합니다.",
-  limits: "실제 배포 환경은 확인하지 않았습니다.",
-};
+// The writer marks its own Report facts now: Pivot adds no emphasis beyond the Report's state, so the markers a
+// section's summary carries are the writer's own and each one starts its own line.
 const reportSurface = lowerReportSurface({
   ticketId: "T1",
   seq: 1,
   text: "보고 내용을 정리했습니다.",
   evidence: "117 pass",
-  body: completionBlocks(completion, true),
+  body: checkReportBody([{
+    title: "변경",
+    summary: "{{ok:직접 확인|}} 이전 화면과 이후 화면을 모두 확인했습니다.\n\n{{attention:미검증|검증 범위}} 실제 배포 환경은 확인하지 않았습니다.\n\n{{attention:결정 필요|다음 판단}} 같은 줄 첫머리 규칙을 유지합니다.",
+    visuals: [{ kind: "markdown", text: "| 확인 | 결과 |\n| --- | --- |\n| 이전 화면 | 기록됨 |" }],
+  }]),
   parts: undefined,
   picture: undefined,
 });
@@ -180,7 +175,7 @@ for (const { viewport, name } of viewports) {
         assert.equal(await row.locator("table").count(), 1, "the table stays a table");
         const report = page.locator(".conv[data-view='main'] .report-surface").first();
         await expectMarkersStartLines(report, ["직접 확인", "미검증", "결정 필요"], "Main Report surface");
-        const order = ["이전 화면", "이후 화면", "문제", "직접 확인", "미검증", "결정 필요"];
+        const order = ["직접 확인", "이전 화면", "이후 화면", "미검증", "결정 필요"];
         const reportText = (await report.textContent()) ?? "";
         let last = -1;
         for (const part of order) {

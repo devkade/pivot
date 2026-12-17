@@ -6,12 +6,23 @@ import { SUMMARY_CLASS } from "../lib/classes.ts";
 import { Markdown } from "./markdown.tsx";
 
 /** One numbered part of the document (v29p's `.report-section`): the number counts within the Report's surface. */
-export function Section({ title, children }: { readonly title: string; readonly children: ReactNode }) {
+export function Section({ title, summary, cacheKey, children }: { readonly title: string; readonly summary?: string; readonly cacheKey?: string; readonly children: ReactNode }) {
   return (
     <section className="surface-section report-section mt-4 flex flex-col gap-2 [counter-increment:report-section]">
       <h4 className="m-0 flex items-center gap-2 font-mono text-xs font-normal text-faint before:grid before:h-4 before:min-w-4 before:place-items-center before:rounded-full before:bg-block before:px-1 before:text-mute before:content-[counter(report-section)]">{title}</h4>
+      {summary === undefined ? null : <div className="prose"><Markdown text={summary} cacheKey={cacheKey} /></div>}
       {children}
     </section>
+  );
+}
+
+/** A section's optional folded raw evidence: the proof block stays one disclosure away inside its own fold. */
+export function ProofBlock({ children }: { readonly children: ReactNode }) {
+  return (
+    <details className="report-fold" data-report-fold="proof">
+      <summary className={SUMMARY_CLASS}>근거</summary>
+      <div className="mt-1 flex flex-col gap-2">{children}</div>
+    </details>
   );
 }
 
@@ -34,8 +45,9 @@ export function isLongChange(lines: readonly string[], files: readonly string[])
 
 const FOLD_PRE = "m-0 max-h-56 overflow-auto whitespace-pre-wrap rounded-sm border border-hair bg-page px-3 py-2 font-mono text-xs leading-[1.6] [word-break:break-word]";
 
-/** A change block: short content stays visible, a long one starts folded with every line and path reachable. */
-export function ChangedBlock({ lines, files }: { readonly lines: readonly string[]; readonly files: readonly string[] }) {
+/** A change block: short content stays visible, a long one starts folded with every line and path reachable. Inside a
+ * section Report the section's own heading names it, so `bare` draws the content without a second numbered heading. */
+export function ChangedBlock({ lines, files, bare = false }: { readonly lines: readonly string[]; readonly files: readonly string[]; readonly bare?: boolean }) {
   const pre = (
     <pre className="picture-lines m-0 overflow-x-auto rounded-sm border border-hair bg-page px-3 py-2">
       {lines.map((line, index) => {
@@ -52,48 +64,45 @@ export function ChangedBlock({ lines, files }: { readonly lines: readonly string
       {files.map((file) => <code key={file} className="rounded-sm bg-block px-1">{file}</code>)}
     </div>
   );
-  return (
-    <Section title="바뀐 것">
-      {isLongChange(lines, files) ? (
-        <details className="report-fold" data-report-fold="changed">
-          <summary className={cx(SUMMARY_CLASS, "gap-2")}>
-            <span>변경 내용 보기</span>
-            <span className="ml-auto font-mono text-xs text-faint">{`${lines.length}줄${files.length === 0 ? "" : ` · 파일 ${files.length}개`}`}</span>
-          </summary>
-          <div className="mt-1 flex flex-col gap-2">{pre}{fileList}</div>
-        </details>
-      ) : (
-        <>{pre}{fileList}</>
-      )}
-    </Section>
+  const body = isLongChange(lines, files) ? (
+    <details className="report-fold" data-report-fold="changed">
+      <summary className={cx(SUMMARY_CLASS, "gap-2")}>
+        <span>변경 내용 보기</span>
+        <span className="ml-auto font-mono text-xs text-faint">{`${lines.length}줄${files.length === 0 ? "" : ` · 파일 ${files.length}개`}`}</span>
+      </summary>
+      <div className="mt-1 flex flex-col gap-2">{pre}{fileList}</div>
+    </details>
+  ) : (
+    <>{pre}{fileList}</>
   );
+  return bare ? body : <Section title="바뀐 것">{body}</Section>;
 }
 
-/** Commands and their observed output, each command folded behind its `$ command` summary. */
-export function CommandsBlock({ items }: { readonly items: readonly { readonly command: string; readonly output: readonly string[] }[] }) {
-  return (
-    <Section title="검증">
-      <div className="flex flex-col gap-2">
-        {items.map((item, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: commands are positional in the source.
-          <details key={index} className="report-fold" data-report-fold="command">
-            <summary className={cx(SUMMARY_CLASS, "min-w-0 gap-2")}>
-              <code className="min-w-0 truncate rounded-sm bg-block px-1 font-mono text-xs text-ink" title={item.command}>{`$ ${item.command}`}</code>
-              <span className="ml-auto flex-none font-mono text-xs text-faint">{`${item.output.length}줄`}</span>
-            </summary>
-            <pre className={cx(FOLD_PRE, "mt-1")}>
-              {item.output.length === 0
-                ? <span className="picture-line">출력 없음</span>
-                : item.output.map((line, at) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: a command's output is positional in the source.
-                    <span key={at} className="picture-line">{line}</span>
-                  ))}
-            </pre>
-          </details>
-        ))}
-      </div>
-    </Section>
+/** Commands and their observed output, each command folded behind its `$ command` summary. Inside a section Report the
+ * section's own heading names it, so `bare` draws the command folds without a second numbered heading. */
+export function CommandsBlock({ items, bare = false }: { readonly items: readonly { readonly command: string; readonly output: readonly string[] }[]; readonly bare?: boolean }) {
+  const body = (
+    <div className="flex flex-col gap-2">
+      {items.map((item, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: commands are positional in the source.
+        <details key={index} className="report-fold" data-report-fold="command">
+          <summary className={cx(SUMMARY_CLASS, "min-w-0 gap-2")}>
+            <code className="min-w-0 truncate rounded-sm bg-block px-1 font-mono text-xs text-ink" title={item.command}>{`$ ${item.command}`}</code>
+            <span className="ml-auto flex-none font-mono text-xs text-faint">{`${item.output.length}줄`}</span>
+          </summary>
+          <pre className={cx(FOLD_PRE, "mt-1")}>
+            {item.output.length === 0
+              ? <span className="picture-line">출력 없음</span>
+              : item.output.map((line, at) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: a command's output is positional in the source.
+                  <span key={at} className="picture-line">{line}</span>
+                ))}
+          </pre>
+        </details>
+      ))}
+    </div>
   );
+  return bare ? body : <Section title="검증">{body}</Section>;
 }
 
 /** The global evidence fold; its content is the complete remaining verbatim proof. */

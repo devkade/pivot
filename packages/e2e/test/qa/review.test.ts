@@ -51,7 +51,7 @@ test("a count alone cannot prove text, and an earlier phase cannot prove deliver
   assert.equal(verdict, "unknown");
 });
 
-test("an isolated Ticket relays the review observation through completion/1", { timeout: 30_000 }, async () => {
+test("an isolated Ticket relays the review observation through a section Report", { timeout: 30_000 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), "qa-"));
   const main = scripted(last => {
     const match = /reportRef=(\S+) threadKey=(\S+)/.exec(last.text);
@@ -62,13 +62,26 @@ test("an isolated Ticket relays the review observation through completion/1", { 
     const qa = review(spec, run);
     qa.record(sample);
     const { observations } = qa.judge({ scope: qa.context().scope, findings: [finding] });
-    return call("report", { state: "ready", text: "The pending view shows both orders.", completion: {
-      version: "completion/1", kind: "investigation", issue: "Check the filtered order list.", cause: "The filter selects pending orders.",
-      decision: "Retain the current selection.", limits: "Only the sample list was inspected.", observations: observations.map(o => ({ ...o })),
-    }, body: [{ kind: "markdown", text: "This contract check reads supplied review observations; no truthful visual artifact exists for a verdict.", visualEvidence: "unavailable" }] });
+    return call("report", {
+      state: "ready",
+      text: "The pending view shows both orders.",
+      body: [
+        {
+          title: "확인한 관찰",
+          summary: "이 계약 검사는 주어진 검토 관찰만 읽으며 판정을 보여 줄 시각 자료가 없습니다.",
+          visuals: [{ kind: "markdown", text: "This contract check reads supplied review observations; no truthful visual artifact exists for a verdict.", visualEvidence: "unavailable" }],
+        },
+        {
+          title: "관찰 원문",
+          summary: observations.map(o => o.claim).join(" "),
+          visuals: [{ kind: "markdown", text: observations.map(o => `${o.source}: ${o.output}`).join("\n\n") }],
+        },
+        { title: "남은 것", summary: "Only the sample list was inspected; retain the current selection." },
+      ],
+    });
   });
   try {
-    await withPivot({ main, exec, env: workDirEnv, builtin: { agentHome: join(dir, "home"), workRoot: join(dir, "work"), reportContract: "completion/1" } }, async ({ core, messenger, probe }) => {
+    await withPivot({ main, exec, env: workDirEnv, builtin: { agentHome: join(dir, "home"), workRoot: join(dir, "work"), reportContract: "sections/1" } }, async ({ core, messenger, probe }) => {
       const trigger = await messenger.emit({ text: spec.intent, addressed: false });
       await core.createTicket({ source: SOURCE, triggerId: trigger.triggerId, brief: spec.intent });
       await withTimeout(main.whenCalls(2), "report delivery");

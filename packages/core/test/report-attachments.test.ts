@@ -18,7 +18,7 @@ const invalid = (pattern: RegExp) => (error: unknown): boolean => {
   assert.match(error.message, pattern);
   return true;
 };
-const fileBody = (path: string) => [{ kind: "picture" as const, picture: { type: "file" as const, path, kind: "image" as const } }];
+const fileBody = (path: string) => [{ title: "화면", summary: "이 화면은 첨부한 그림이 무엇을 보여 주는지 적었습니다.", visuals: [{ kind: "picture" as const, picture: { type: "file" as const, path, kind: "image" as const } }] }];
 
 test("a new Report accepts an existing attachment inside the Ticket folder and refuses a missing or escaping path", OPTIONS, async () => {
   const dir = await mkdtemp(join(tmpdir(), "pivot-report-files-"));

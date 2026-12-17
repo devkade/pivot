@@ -158,13 +158,13 @@ test("invalid ready reports never measure or cache a check", OPTIONS, async () =
   const { runner, calls } = scripted([passed]);
   const { pivot, ticketId } = await startedTicket({ doneChecks: runner }, "check");
   const ready = { ticketId, state: "ready", text: "done" } as const;
-  const body = [{ kind: "markdown", text: "details" }] as const;
+  const body = [{ title: "확인한 것", summary: "측정한 명령의 출력이 이 절에서 보입니다.", visuals: [{ kind: "markdown", text: "| 확인 | 결과 |\n| --- | --- |\n| 검사 | 통과 |" }] }] as const;
   const diagnostic = "```mermaid\nbad input\n```";
   try {
     for (const invalid of [
       { body, parts: { how: "duplicate" } },
       { text: diagnostic },
-      { body: [{ kind: "markdown", text: diagnostic }] as const },
+      { body: [{ title: "확인한 것", summary: "측정한 명령의 출력이 이 절에서 보입니다.", visuals: [{ kind: "markdown", text: diagnostic }] }] as const },
       { parts: { how: diagnostic } },
       { picture: { type: "pele", source: "bad input" } as const },
       { body, evidence: "x".repeat(65536) },

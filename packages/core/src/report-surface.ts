@@ -5,16 +5,18 @@ import {
   type ReportBlock,
   type ReportParts,
   type ReportPicture,
-  type ReportSurface,
+  type ReportSection,
   type StoredReportPicture,
+  type ReportSurface,
   type SurfaceComponent,
   type SurfaceMessage,
   type SurfaceValue,
 } from "@pivot/extension-api";
 import { CoreError } from "./errors.ts";
+import { checkObservation, detail, normalized } from "./report-checks.ts";
 import { checkReportPicture, refuseOldPicturePreviews, refuseOldPictureShape } from "./report-picture.ts";
-import { REPORT_BODY_SHAPES, REPORT_PARTS_SHAPES, reportBodySchema, reportPartsSchema } from "./report-parts-schema.ts";
-import { comparisonOf, dedupeObservationEvidence, isAuthoredBlock, isPromotedVisualLead, observationOf, visualEvidenceUnavailable } from "./report-visual.ts";
+import { REPORT_BODY_SHAPES, REPORT_PARTS_SHAPES, REPORT_SECTION_SHAPES, reportBodySchema, reportPartsSchema } from "./report-parts-schema.ts";
+import { blockProblem, visualEvidenceUnavailable, visualLeadProblem } from "./report-visual.ts";
 import { inspectSurface, SURFACE_ID, SURFACE_LIMITS } from "./surface-schema.ts";
 import { isRecord } from "./type-guards.ts";
 
@@ -32,9 +34,9 @@ export function schemaPath(pointer: string): string {
     .map((segment) => segment.replace(/~1/g, "/").replace(/~0/g, "~"))
     .join(".");
 }
-/** The offending field and the shapes a body block may have, so the next call can be built from the refusal. */
+/** The offending field, the section shape and the allowed block shapes, so the next call can be built from the refusal. */
 export function bodyShapeHint(): string {
-  return `allowed body blocks: ${REPORT_BODY_SHAPES}`;
+  return `${REPORT_SECTION_SHAPES}; allowed blocks: ${REPORT_BODY_SHAPES}`;
 }
 
 // A Report's surface travels in the Durable entry; a large one would bloat every history page that reads it. The parts
@@ -80,31 +82,94 @@ function checkNextChoices(options: readonly { readonly key: string; readonly lab
 }
 
 /**
- * The body as a model wrote it, or a thrown `invalid_input`. A body is the blocks in the order a person reads them, so
- * the core validates each block and keeps that order; how much a Report may carry is the surface's caps, checked when it
- * lowers.
+ * The body as a model wrote it, or a thrown `invalid_input`. A body is a list of sections in the order a person reads
+ * them: each names what its visuals show, and a ready, failed or dropped Report's first section holds its first visual.
+ * How much a Report may carry is the surface's caps, checked when it lowers.
  */
-export function checkReportBody(value: unknown): readonly ReportBlock[] {
+export function checkReportBody(value: unknown, options: { readonly visualLead?: boolean } = {}): readonly ReportSection[] {
+  if (Array.isArray(value)) refuseOldReportBody(value);
   const parsed = bodyValidator.validate(value);
   if (!parsed.ok) {
-    if (Array.isArray(value)) refuseOldPictures(value);
     const first = parsed.errors[0];
-    throw invalid(`body ${first === undefined ? "is not a list of blocks" : `${schemaPath(first.path)} ${first.message}`}; ${bodyShapeHint()}`);
+    throw invalid(`${first === undefined ? "body is not a list of sections" : `body.${schemaPath(first.path)} ${first.message}`}; ${bodyShapeHint()}`);
   }
-  const body = parsed.value as ReportBlock[];
+  const body = parsed.value as ReportSection[];
   if (Buffer.byteLength(JSON.stringify(body), "utf8") > MAX_PARTS_BYTES) throw invalid("body is larger than 64 KiB");
-  return body.map((block, at): ReportBlock => {
-    if (block.kind === "picture") return { ...block, picture: checkReportPicture(block.picture) } as ReportBlock;
-    if (block.kind === "changed" && block.lines.length === 0 && block.files.length === 0) throw invalid(`body ${at} is a changed block with no lines or files`);
-    if (block.kind === "next") checkNextChoices(block.options, `body ${at} next`);
-    return block;
+  const seen = new Set<string>();
+  const titles = new Set<string>();
+  const sections = body.map((section, at): ReportSection => {
+    const where = `body.${at}`;
+    const title = section.title.trim();
+    if (title === "" || !/[\p{L}\p{N}]/u.test(title)) throw invalid(`${where}.title needs a short nonblank title`);
+    if (titles.has(normalized(section.title))) throw invalid(`${where}.title repeats another section's title; each section needs its own title`);
+    titles.add(normalized(section.title));
+    seen.add(normalized(section.title));
+    detail(`${where}.summary`, section.summary, seen);
+    const visuals = section.visuals?.map((block, index) => checkReportBlock(block, `${where}.visuals[${index}]`));
+    const proof = section.proof === undefined ? undefined : checkProof(section.proof, `${where}.proof`);
+    return {
+      title: section.title,
+      summary: section.summary,
+      ...(visuals === undefined ? {} : { visuals }),
+      ...(proof === undefined ? {} : { proof }),
+    };
   });
+  // A ready, failed or dropped Report's first visual evidence sits in its first section, or that first section says
+  // plainly why none exists. A question or interim Report may carry summary-only sections.
+  if (options.visualLead !== false) {
+    const lead = visualLeadProblem(sections);
+    if (lead !== undefined) throw invalid(lead);
+  }
+  return sections;
 }
 
-// A stale Executor's picture shape is refused with its replacement before the block's schema complains about an unknown
-// key, so the model sees the fix rather than a union error.
-function refuseOldPictures(blocks: readonly unknown[]): void {
-  for (const block of blocks) if (isRecord(block)) refuseOldPictureShape(block.picture);
+function checkReportBlock(block: ReportBlock, where: string): ReportBlock {
+  const checked: ReportBlock = block.kind === "picture" ? ({ ...block, picture: checkReportPicture(block.picture) } as ReportBlock) : block;
+  if (checked.kind === "changed" && checked.lines.length === 0 && checked.files.length === 0) throw invalid(`${where} is a changed block with no lines or files`);
+  if (checked.kind === "next") checkNextChoices(checked.options, `${where} next`);
+  if (checked.kind === "commands") {
+    for (const [at, item] of checked.items.entries()) {
+      if (item.command.trim() === "") throw invalid(`${where}.items[${at}] needs the command that was run`);
+      const output = item.output.join("\n");
+      if (output.trim() === "") throw invalid(`${where}.items[${at}] needs verbatim observed output, not only the command that was run`);
+      checkObservation(`${where}.items[${at}].output`, output);
+    }
+  }
+  const problem = blockProblem(checked, where);
+  if (problem !== undefined) throw invalid(problem);
+  return checked;
+}
+
+/** The folded raw evidence a section may carry: observed output or a quoted record, never display-only choices. */
+function checkProof(block: ReportBlock, where: string): ReportBlock {
+  if (block.kind === "next") {
+    throw invalid(`${where} is display-only choices; proof is the folded raw evidence: a commands block with verbatim output, prose or a changed block`);
+  }
+  if (block.kind === "markdown") checkObservation(`${where}.text`, block.text);
+  return checkReportBlock(block, where);
+}
+
+/**
+ * Refuse a body that is not sections: an older block array is named as the shape it is, and a stale Executor's picture
+ * shape is refused with its replacement before the section schema complains about an unknown key.
+ */
+export function refuseOldReportBody(value: unknown): void {
+  if (!Array.isArray(value)) return;
+  for (const section of value) {
+    if (!isRecord(section)) continue;
+    if (section.kind !== undefined && section.title === undefined) {
+      throw invalid(`body is a list of sections, not blocks: ${bodyShapeHint()}; one section is {title, summary, visuals?:[block], proof?:block}`);
+    }
+    const blocks = [
+      ...(Array.isArray(section.visuals) ? section.visuals : []),
+      ...(section.proof === undefined ? [] : [section.proof]),
+    ];
+    for (const block of blocks) {
+      if (!isRecord(block)) continue;
+      refuseOldPictureShape(block.picture);
+      if (block.kind === "next") refuseOldPicturePreviews(block.options);
+    }
+  }
 }
 
 type ReportLoweringInput = {
@@ -113,94 +178,41 @@ type ReportLoweringInput = {
   readonly text: string;
   readonly evidence: string | null;
   readonly parts: ReportParts | undefined;
-  // The blocks of a new Report's body, already checked. Absent on the older parts form and on a plain Report.
-  readonly body?: readonly ReportBlock[] | undefined;
+  // The sections of a new Report's body, already checked. Absent on the older parts form and on a plain Report.
+  readonly body?: readonly ReportSection[] | undefined;
+  // Core's own prose (the question context and the work line), drawn after the lead and before the writer's sections.
+  readonly blocks?: readonly ReportBlock[] | undefined;
   // New input is checked before lowering; stored replay alone may still carry a table or the old columns.
   readonly picture: StoredReportPicture | undefined;
   /** The kind of a stored source picture the core refused, bounded: lowered so the page names it instead of dropping it. */
   readonly pictureUnreadable?: string;
 };
 
-type BodyComponents = {
-  readonly values: SurfaceValue[];
-  readonly components: SurfaceComponent[];
-  readonly observationRaws: string[];
-  readonly promoted: string[];
-  readonly decision?: string;
-};
-
-/** The blocks as the surface's data: one value per block, in order, with the components that draw it. */
-function bodyComponents(body: readonly ReportBlock[]): BodyComponents {
-  const values: SurfaceValue[] = [];
-  const components: SurfaceComponent[] = [];
-  const observationRaws: string[] = [];
-  const promoted: string[] = [];
-  // Authored markers exist only on a Report that came through the new completion submission boundary. Plain and
-  // legacy Reports have none, so their Markdown is never parsed as generated preview/observation content.
-  const hasAuthored = body.some(isAuthoredBlock);
-  let lastGeneratedMarkdown: string | undefined;
-  for (const [at, block] of body.entries()) {
-    const id = `block-${at}`;
-    const path = `/content/blocks/${at}`;
-    // A completion Report's rendered body mixes Core-generated blocks (unmarked) with the writer's (marked). The last
-    // generated markdown block is Core's limits/decision pair; it is held back until after the detailed progress so it
-    // never interrupts summary → visual → details.
-    if (hasAuthored && !isAuthoredBlock(block) && block.kind === "markdown") lastGeneratedMarkdown = id;
-    if (isPromotedVisualLead(block) || (hasAuthored && at === 0 && block.kind === "picture")) promoted.push(id);
-    switch (block.kind) {
-      case "markdown": {
-        const base = { kind: "markdown", text: block.text } as const;
-        // Generated completion blocks carry no authored marker; the writer's blocks do. Only generated blocks are
-        // recognized by the structural preview/observation parsers, so a plain Report's matching Markdown stays Prose.
-        const generated = hasAuthored && !isAuthoredBlock(block);
-        if (generated) {
-          const comparison = comparisonOf(block.text);
-          if (comparison !== undefined) {
-            values.push({ ...base, comparison });
-            components.push({
-              id, component: "BeforeAfter",
-              beforeLabel: { "@path": `${path}/comparison/beforeLabel` },
-              before: { "@path": `${path}/comparison/before` },
-              afterLabel: { "@path": `${path}/comparison/afterLabel` },
-              after: { "@path": `${path}/comparison/after` },
-            });
-            break;
-          }
-          const observation = observationOf(block.text);
-          if (observation !== undefined) {
-            observationRaws.push(observation.raw);
-            values.push({ ...base, observation });
-            components.push({
-              id, component: "Observation",
-              claim: { "@path": `${path}/observation/claim` },
-              raw: { "@path": `${path}/observation/raw` },
-            });
-            break;
-          }
-        }
-        if (visualEvidenceUnavailable(block)) {
-          values.push({ ...base, visualEvidence: "unavailable" });
-          components.push({ id, component: "Unavailable", text: { "@path": `${path}/text` } });
-          break;
-        }
-        values.push(base);
-        components.push({ id, component: "Prose", text: { "@path": `${path}/text` } });
-        break;
+/** The surface value and component one block draws, bound under `path`. */
+function lowerBlock(block: ReportBlock, id: string, path: string): { readonly component: SurfaceComponent; readonly value: SurfaceValue } {
+  switch (block.kind) {
+    case "markdown": {
+      const base = { kind: "markdown", text: block.text } as const;
+      if (visualEvidenceUnavailable(block)) {
+        return { value: { ...base, visualEvidence: "unavailable" }, component: { id, component: "Unavailable", text: { "@path": `${path}/text` } } };
       }
-      case "picture":
-        values.push({ kind: "picture", picture: block.picture as unknown as SurfaceValue });
-        components.push({ id, component: "Picture", picture: { "@path": `${path}/picture` } });
-        break;
-      case "changed":
-        values.push({ kind: "changed", lines: [...block.lines], files: [...block.files] });
-        components.push({ id, component: "Changed", lines: { "@path": `${path}/lines` }, files: { "@path": `${path}/files` } });
-        break;
-      case "commands":
-        values.push({ kind: "commands", items: block.items.map((item) => ({ command: item.command, output: [...item.output] })) });
-        components.push({ id, component: "Commands", items: { "@path": `${path}/items` } });
-        break;
-      case "next":
-        values.push({
+      return { value: base, component: { id, component: "Prose", text: { "@path": `${path}/text` } } };
+    }
+    case "picture":
+      return { value: { kind: "picture", picture: block.picture as unknown as SurfaceValue }, component: { id, component: "Picture", picture: { "@path": `${path}/picture` } } };
+    case "changed":
+      return {
+        value: { kind: "changed", lines: [...block.lines], files: [...block.files] },
+        component: { id, component: "Changed", lines: { "@path": `${path}/lines` }, files: { "@path": `${path}/files` } },
+      };
+    case "commands":
+      return {
+        value: { kind: "commands", items: block.items.map((item) => ({ command: item.command, output: [...item.output] })) },
+        component: { id, component: "Commands", items: { "@path": `${path}/items` } },
+      };
+    case "next":
+      return {
+        value: {
           kind: "next",
           question: block.question,
           // The display card draws a label, a result and one recommendation; the choice's key stays a body-only field.
@@ -209,12 +221,60 @@ function bodyComponents(body: readonly ReportBlock[]): BodyComponents {
             result: option.result,
             ...(option.recommended === undefined ? {} : { recommended: option.recommended }),
           })),
-        });
-        components.push({ id, component: "Next", question: { "@path": `${path}/question` }, options: { "@path": `${path}/options` } });
-        break;
-    }
+        },
+        component: { id, component: "Next", question: { "@path": `${path}/question` }, options: { "@path": `${path}/options` } },
+      };
   }
-  return { values, components, observationRaws, promoted, ...(lastGeneratedMarkdown === undefined ? {} : { decision: lastGeneratedMarkdown }) };
+}
+
+type BodyComponents = {
+  readonly blocks: SurfaceValue[];
+  readonly blockComponents: SurfaceComponent[];
+  readonly sections: SurfaceValue[];
+  readonly sectionComponents: SurfaceComponent[];
+};
+
+/** Core's prose blocks and the writer's sections as the surface's data: one value per block, in order. */
+function bodyComponents(blocks: readonly ReportBlock[], sections: readonly ReportSection[]): BodyComponents {
+  const blockValues: SurfaceValue[] = [];
+  const blockComponents: SurfaceComponent[] = [];
+  for (const [at, block] of blocks.entries()) {
+    const lowered = lowerBlock(block, `block-${at}`, `/content/blocks/${at}`);
+    blockComponents.push(lowered.component);
+    blockValues.push(lowered.value);
+  }
+  const sectionValues: SurfaceValue[] = [];
+  const sectionComponents: SurfaceComponent[] = [];
+  for (const [at, section] of sections.entries()) {
+    const path = `/content/sections/${at}`;
+    const values: SurfaceValue[] = [];
+    const children: string[] = [];
+    for (const [index, visual] of (section.visuals ?? []).entries()) {
+      const lowered = lowerBlock(visual, `section-${at}-v${index}`, `${path}/visuals/${index}`);
+      sectionComponents.push(lowered.component);
+      values.push(lowered.value);
+      children.push(lowered.component.id);
+    }
+    if (section.proof !== undefined) {
+      const blockId = `section-${at}-proof-block`;
+      const lowered = lowerBlock(section.proof, blockId, `${path}/proof`);
+      sectionComponents.push(lowered.component);
+      const proofId = `section-${at}-proof`;
+      sectionComponents.push({ id: proofId, component: "Proof", children: [blockId] });
+      children.push(proofId);
+      sectionValues.push({ title: section.title, summary: section.summary, visuals: values, proof: lowered.value });
+    } else {
+      sectionValues.push({ title: section.title, summary: section.summary, visuals: values });
+    }
+    sectionComponents.push({
+      id: `section-${at}`,
+      component: "Section",
+      title: { "@path": `${path}/title` },
+      summary: { "@path": `${path}/summary` },
+      children,
+    });
+  }
+  return { blocks: blockValues, blockComponents, sections: sectionValues, sectionComponents };
 }
 
 /** One Report's surface: the lead and evidence are always bound; a part that the Report did not carry is not a component. */
@@ -222,21 +282,21 @@ function buildReportSurface(input: ReportLoweringInput): { messages: SurfaceMess
   const surfaceId = `report:${input.ticketId}:${input.seq}`;
   if (!SURFACE_ID.test(surfaceId)) throw invalid("cannot name a surface for this ticket");
 
-  const body = input.body;
-  const parts = body === undefined ? input.parts : undefined;
-  const picture = parts?.picture ?? (body === undefined ? input.picture : undefined);
+  const sections = input.body ?? [];
+  const blocks = input.blocks ?? [];
+  const parts = input.parts;
+  const picture = parts?.picture ?? (input.body === undefined && input.blocks === undefined ? input.picture : undefined);
   // A refused stored picture still names its kind, so the page draws its unreadable note rather than nothing. The marker
   // type cannot collide with a drawable kind: a known kind in an old representation must not pick that kind's renderer.
   const pictureValue: SurfaceValue | undefined =
     picture !== undefined ? (picture as unknown as SurfaceValue) : input.pictureUnreadable === undefined ? undefined : { type: "unreadable", kind: input.pictureUnreadable };
   const content: Record<string, SurfaceValue> = { lead: input.text };
-  const blocks = body === undefined ? undefined : bodyComponents(body);
-  // An observation's literal source/output is folded inside the body, so its exact copy is no longer repeated in the
-  // global evidence fold; anything else in evidence stays verbatim.
-  const evidence = blocks === undefined
-    ? (input.evidence === "" ? null : input.evidence)
-    : dedupeObservationEvidence(input.evidence === "" ? null : input.evidence, blocks.observationRaws);
-  if (blocks !== undefined) content.blocks = blocks.values;
+  const lowered = blocks.length === 0 && sections.length === 0 ? undefined : bodyComponents(blocks, sections);
+  const evidence = input.evidence === "" ? null : input.evidence;
+  if (lowered !== undefined) {
+    if (lowered.blocks.length > 0) content.blocks = lowered.blocks;
+    if (lowered.sections.length > 0) content.sections = lowered.sections;
+  }
   if (parts?.how !== undefined) content.how = parts.how;
   if (parts?.changed !== undefined) content.changed = { lines: [...parts.changed.lines], files: [...parts.changed.files] };
   if (pictureValue !== undefined) content.picture = pictureValue;
@@ -259,17 +319,11 @@ function buildReportSurface(input: ReportLoweringInput): { messages: SurfaceMess
   const children: string[] = ["lead"];
   const components: SurfaceComponent[] = [{ id: "root", component: "Report", children }];
   components.push({ id: "lead", component: "Lead", text: { "@path": "/content/lead" } });
-  if (blocks !== undefined) {
-    // The order is concise conclusion, then its visual lead, then detailed progress. A non-picture visual lead (diff,
-    // command output, table or explicit unavailable note) sits directly after the conclusion even when Core's
-    // completion blocks precede it in the body; limits/decisions follow the details and the evidence fold stays last.
-    // Authored order in a plain body stays intact because plain bodies carry no markers.
-    const promoted = new Set(blocks.promoted);
-    const decision = blocks.decision;
-    const tier = (component: SurfaceComponent): number => promoted.has(component.id) ? 0 : component.id === decision ? 2 : 1;
-    const ordered = [...blocks.components].sort((a, b) => tier(a) - tier(b));
-    components.push(...ordered);
-    for (const component of ordered) children.push(component.id);
+  if (lowered !== undefined) {
+    components.push(...lowered.blockComponents);
+    for (const component of lowered.blockComponents) children.push(component.id);
+    components.push(...lowered.sectionComponents);
+    for (const section of lowered.sectionComponents) if (section.component === "Section") children.push(section.id);
   }
   const add = (component: SurfaceComponent): void => {
     children.push(component.id);

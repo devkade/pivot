@@ -55,12 +55,12 @@ test("new structure pictures are refused with Pele source guidance", () => {
   const columns = { type: "structure", columns: [["web"], ["api"]] };
   const graphError = (error: unknown): boolean => error instanceof CoreError && error.code === "invalid_input" && /pele/.test(error.message);
   assert.throws(() => checkReportPicture(columns), graphError);
-  assert.throws(() => checkReportBody([{ kind: "picture", picture: columns }]), graphError);
+  assert.throws(() => checkReportBody([{ title: "그림", summary: "그림 하나가 무엇을 보여 주는지 정리했습니다.", visuals: [{ kind: "picture", picture: columns }] }]), graphError);
   const extensions = createCoreExtensions(() => { throw new Error("preparation must not read runtime state"); }, {} as never);
   type Tool = { name: string; prepareArguments?: (value: unknown) => unknown };
   const tool = (extensions.executor as unknown as { tools: Tool[] }).tools.find((item) => item.name === "report");
   assert.ok(tool);
-  for (const extra of [{ picture: columns }, { body: [{ kind: "picture", picture: columns }] }, { parts: { picture: columns } }]) {
+  for (const extra of [{ picture: columns }, { body: [{ title: "그림", summary: "그림 하나가 무엇을 보여 주는지 정리했습니다.", visuals: [{ kind: "picture", picture: columns }] }] }, { parts: { picture: columns } }]) {
     assert.throws(() => tool.prepareArguments?.({ state: "progress", text: "results", ...extra }), graphError, "the model sees the fix, not a union error");
   }
 });
