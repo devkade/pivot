@@ -1,13 +1,19 @@
-// Interview cards display questions and stage choices. Only the shared chat composer sends an answer.
-import { useId, type Ref } from "react";
+// Interview cards display questions and stage choices. Only the shared chat composer sends an answer. The Interview
+// catalog's six components are `@a2ui/react` implementations over their `@pivot/a2ui` schemas, drawn through the same
+// frame a Report's surface uses (parts/a2ui.tsx); the draft and the callbacks stay the Console's own state and the
+// host's answer API.
+import { createContext, useContext, useId, type Ref } from "react";
+import { createComponentImplementation, type ReactA2uiComponentProps } from "@a2ui/react";
+import { Catalog, type SurfaceModel } from "@a2ui/web_core";
+import { INTERVIEW_COMPONENTS } from "@pivot/a2ui";
 import { SURFACE_CATALOGS } from "@pivot/extension-api/surface";
 import { cx } from "../lib/cx.ts";
 import { useStore } from "../lib/hooks.ts";
 import { stagedChoice, type InterviewAnswer } from "../state/actions/answer.ts";
 import type { Picture, SurfaceMessages } from "../state/types.ts";
+import { A2uiFrame, surfaceModel, type SurfaceCatalog } from "./a2ui.tsx";
 import { ReportPicture, type ReadFile } from "./picture.tsx";
-import { asText, isRecord, readSurface, resolve, SurfaceFrame, type ComponentProps, type Surface, type SurfaceRegistry } from "./surface.tsx";
-import type { SurfaceComponent } from "../state/types.ts";
+import { asText, isRecord } from "./surface.tsx";
 import { Markdown } from "./markdown.tsx";
 
 export const DECLINE_OPTION = { key: "", label: "선택 안함", result: "" };
@@ -22,9 +28,6 @@ export const answerText = (entry: InterviewDraftEntry | undefined): string => {
   const text = entry.text.trim();
   return entry.choice ? `선택: ${entry.choice.label}${text ? ` / 추가 의견: ${text}` : ""}` : text;
 };
-export function openQuestions(surface: Surface, open: ReadonlySet<string> | undefined, answered: ReadonlySet<string>): SurfaceComponent[] {
-  return [...surface.components.values()].filter((component) => component.component === "Question" && !answered.has(asText(component.questionId)) && (open === undefined || open.has(asText(component.questionId))));
-}
 
 /** A question a Report asked, as its Interview surface holds it. */
 export interface AskedQuestion {
@@ -33,17 +36,30 @@ export interface AskedQuestion {
   readonly blocking: boolean;
 }
 
-/** The questions a Report's Interview asked, in the order it asked them: what a folded group still has to say, and what
- * its pointer card waits on. An unreadable surface asked nothing this page can name. */
-export function askedQuestions(messages: SurfaceMessages | undefined): readonly AskedQuestion[] {
-  const surface = readSurface(messages, SURFACE_CATALOGS.interview, Object.keys(INTERVIEW_REGISTRY));
-  if (surface === undefined) return [];
-  return [...surface.components.values()].flatMap((component) => {
-    if (component.component !== "Question") return [];
-    const id = asText(component.questionId);
-    return id === "" ? [] : [{ id, text: asText(resolve(surface, component.text)), blocking: component.blocking === true }];
-  });
+/** One prop of a stored Interview component, with its `@path` binding resolved against the surface's data model. */
+function resolvedProp(model: SurfaceModel<never>, value: unknown): unknown {
+  if (isRecord(value) && typeof value["@path"] === "string") return model.dataModel.get(value["@path"] as string);
+  return value;
 }
+
+/**
+ * The questions a Report's Interview asked, in the order it asked them: what a folded group still has to say, and what
+ * its pointer card waits on. An unreadable surface asked nothing this page can name.
+ */
+export function askedQuestions(messages: SurfaceMessages | undefined): readonly AskedQuestion[] {
+  const model = surfaceModel(messages, interviewCatalog);
+  if (model === undefined) return [];
+  const questions: AskedQuestion[] = [];
+  for (const component of model.componentsModel.values) {
+    if (component.type !== "Question") continue;
+    const props = component.properties as Record<string, unknown>;
+    const id = asText(props.questionId);
+    if (id === "") continue;
+    questions.push({ id, text: asText(resolvedProp(model as SurfaceModel<never>, props.text)), blocking: props.blocking === true });
+  }
+  return questions;
+}
+
 /** Accent a brief ask and keep longer stored questions intact without guessing at sentence boundaries. */
 export function QuestionText({ text, required }: { readonly text: string; readonly required?: boolean }) {
   const brief = text.length <= 100 && !text.includes("\n");
@@ -52,6 +68,7 @@ export function QuestionText({ text, required }: { readonly text: string; readon
     {required ? <span className="text-xs font-normal text-mute">필수</span> : null}
   </div>;
 }
+
 interface InterviewContext {
   readonly document: boolean;
   readonly draft: InterviewDraft;
@@ -62,16 +79,25 @@ interface InterviewContext {
   readonly readFile: ReadFile | undefined;
   readonly onChoose: (questionId: string, option: { readonly key: string; readonly label: string }) => void;
   readonly onFocusQuestion: ((questionId: string) => void) | undefined;
+  /** Whether any of the surface's Questions still waits for an answer. */
+  readonly waiting: boolean;
 }
-function Question({ surface, component, context }: ComponentProps<InterviewContext>) {
+
+const InterviewDraw = createContext<InterviewContext>({
+  document: false, draft: {}, open: undefined, answered: new Set(), phase: "editing", ticketId: undefined, readFile: undefined, onChoose: () => undefined, onFocusQuestion: undefined, waiting: false,
+});
+
+/** One Question: its text, its choices and the none-of-these option; a closed question keeps its text and shows no control. */
+function QuestionDraw({ props }: { readonly props: Record<string, unknown> }) {
+  const context = useContext(InterviewDraw);
   const prefix = useId();
-  const id = asText(component.questionId);
-  const text = asText(resolve(surface, component.text));
-  const options = resolve(surface, component.options);
+  const id = asText(props.questionId);
+  const text = asText(props.text);
+  const options = props.options;
   const closed = context.answered.has(id) || (context.open !== undefined && !context.open.has(id));
   return (
     <section className="interview-question flex flex-col gap-2 rounded-sm" data-interview-question={id} tabIndex={closed ? undefined : 0} aria-label={text} onFocus={() => { if (!closed) context.onFocusQuestion?.(id); }}>
-      {context.document ? <QuestionText text={text} required={component.required === true} /> : <p className="m-0 text-sm text-ink">{text}{component.required === true ? <span className="ml-2 text-xs text-mute">필수</span> : null}</p>}
+      {context.document ? <QuestionText text={text} required={props.required === true} /> : <p className="m-0 text-sm text-ink">{text}{props.required === true ? <span className="ml-2 text-xs text-mute">필수</span> : null}</p>}
       {closed ? <span className="text-xs text-ok">답변함</span> : Array.isArray(options) && options.length > 0 ? (
         <div className="interview-options flex flex-col gap-1" role="radiogroup" aria-label={text}>
           {[...options, DECLINE_OPTION].map((option, index) => {
@@ -100,31 +126,40 @@ function Question({ surface, component, context }: ComponentProps<InterviewConte
     </section>
   );
 }
-function Interview({ surface, component, render, context }: ComponentProps<InterviewContext>) {
-  const children = resolve(surface, component.children);
-  const title = asText(resolve(surface, component.title));
-  const waiting = openQuestions(surface, context.open, context.answered).length > 0;
+
+/** One Interview: the title, the state word, and the Questions the surface lists. */
+function InterviewDrawComponent({ props, buildChild }: ReactA2uiComponentProps<Record<string, unknown>>) {
+  const context = useContext(InterviewDraw);
+  const children = props.children;
+  const title = asText(props.title);
   return (
-    <section className="interview-card flex flex-col gap-2" data-interview-state={waiting ? "editing" : "sent"}>
-      {context.document ? (title && <header className="text-sm text-mute">{title}</header>) : <header className="flex items-baseline justify-between gap-2"><strong className="text-sm">{title || "질문"}</strong><span className="text-xs text-mute">{waiting ? "아래 채팅에서 답변" : "답변함"}</span></header>}
-      {Array.isArray(children) ? children.map((child) => typeof child === "string" ? <div key={child}>{render(child)}</div> : null) : null}
+    <section className="interview-card flex flex-col gap-2" data-interview-state={context.waiting ? "editing" : "sent"}>
+      {context.document ? (title && <header className="text-sm text-mute">{title}</header>) : <header className="flex items-baseline justify-between gap-2"><strong className="text-sm">{title || "질문"}</strong><span className="text-xs text-mute">{context.waiting ? "아래 채팅에서 답변" : "답변함"}</span></header>}
+      {Array.isArray(children) ? children.map((child) => (typeof child === "string" ? <div key={child}>{buildChild(child)}</div> : null)) : null}
     </section>
   );
 }
-function Option({ surface, component }: ComponentProps<InterviewContext>) {
-  return <p className="m-0 text-sm">{asText(resolve(surface, component.label))} · {asText(resolve(surface, component.result))}</p>;
-}
-function AnswerState({ surface, component }: ComponentProps<InterviewContext>) {
-  return <span className="text-xs text-mute">{asText(resolve(surface, component.state))}</span>;
-}
-export const INTERVIEW_REGISTRY: SurfaceRegistry<InterviewContext> = {
-  Interview: { draw: Interview },
-  Question: { draw: Question },
-  Option: { draw: Option },
-  FreeText: { draw: () => null },
-  AnswerState: { draw: AnswerState },
-  Submit: { draw: () => null },
+
+/** The Interview catalog's six components as `@a2ui/react` implementations, by the catalog's component names. */
+export const INTERVIEW_REGISTRY = {
+  Interview: createComponentImplementation(INTERVIEW_COMPONENTS.Interview, InterviewDrawComponent),
+  Question: createComponentImplementation(INTERVIEW_COMPONENTS.Question, QuestionDraw),
+  Option: createComponentImplementation(INTERVIEW_COMPONENTS.Option, ({ props }) => (
+    <p className="m-0 text-sm">{asText(props.label)} · {asText(props.result)}</p>
+  )),
+  FreeText: createComponentImplementation(INTERVIEW_COMPONENTS.FreeText, () => null),
+  AnswerState: createComponentImplementation(INTERVIEW_COMPONENTS.AnswerState, ({ props }) => (
+    <span className="text-xs text-mute">{asText(props.state)}</span>
+  )),
+  Submit: createComponentImplementation(INTERVIEW_COMPONENTS.Submit, () => null),
 };
+
+/** The Interview catalog the page draws with: the Console's implementations over the shared `@pivot/a2ui` schemas. */
+export const interviewCatalog: SurfaceCatalog = {
+  name: "interview",
+  catalog: new Catalog(SURFACE_CATALOGS.interview, "1.0", Object.values(INTERVIEW_REGISTRY)),
+};
+
 export function InterviewForm({ document = false, messages, draft, open, answered, phase, ticketId, readFile, onChoose, onFocusQuestion }: {
   readonly messages: SurfaceMessages | undefined;
   readonly document?: boolean;
@@ -141,8 +176,21 @@ export function InterviewForm({ document = false, messages, draft, open, answere
   readonly onRetry?: () => void;
   readonly formRef?: Ref<HTMLFormElement> | undefined;
 }) {
-  return <div className={cx("interview-form flex flex-col gap-2", !document && "rounded-sm border border-hair bg-paper px-3 py-2")}><SurfaceFrame messages={messages} catalogId={SURFACE_CATALOGS.interview} registry={INTERVIEW_REGISTRY} context={{ document, draft, open, answered, phase, ticketId, readFile, onChoose, onFocusQuestion }} fallback={<p className="m-0 text-xs text-faint">구조화된 부분을 표시할 수 없습니다.</p>} /></div>;
+  const waiting = askedQuestions(messages).some((question) => !answered.has(question.id) && (open === undefined || open.has(question.id)));
+  const context: InterviewContext = { document, draft, open, answered, phase, ticketId, readFile, onChoose, onFocusQuestion, waiting };
+  return (
+    <div className={cx("interview-form flex flex-col gap-2", !document && "rounded-sm border border-hair bg-paper px-3 py-2")}>
+      <A2uiFrame
+        messages={messages}
+        surface={interviewCatalog}
+        Context={InterviewDraw}
+        value={context}
+        fallback={<p className="m-0 text-xs text-faint">구조화된 부분을 표시할 수 없습니다.</p>}
+      />
+    </div>
+  );
 }
+
 export function InterviewCard({ document = false, messages, open, ticketId, reportSeq, readFile }: {
   readonly document?: boolean;
   readonly messages: SurfaceMessages | undefined;
@@ -155,9 +203,8 @@ export function InterviewCard({ document = false, messages, open, ticketId, repo
   readonly newId: () => string;
 }) {
   const { state, actions } = useStore("tickets", "composer");
-  const surface = readSurface(messages, SURFACE_CATALOGS.interview, Object.keys(INTERVIEW_REGISTRY));
-  const draft = Object.fromEntries((surface ? openQuestions(surface, undefined, new Set()) : []).map((question) => {
-    const id = asText(question.questionId);
+  const draft = Object.fromEntries(askedQuestions(messages).map((question) => {
+    const id = question.id;
     const choice = ticketId ? stagedChoice(state, ticketId, { id }, reportSeq) : undefined;
     return [id, { ...(choice ? { choice } : {}), text: "" }];
   }));
