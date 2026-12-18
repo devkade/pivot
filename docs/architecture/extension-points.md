@@ -170,9 +170,11 @@ The extension states what it means, and the core's renderer decides how that loo
 it carries no name from the console's own implementation (a component, a class, a token), no tone and no icon. A channel
 declares the message it wants carried; it names no platform's formatting.
 
-A contract that carries markup crosses at one point only, on a catalog the core names: the page registers what each id
-draws, so a new surface adds a registry and not a second renderer (`packages/extension-api/src/surface.ts`,
-`packages/console/src/parts/surface.tsx`).
+A contract that carries markup crosses at one point only, on a catalog the core names: `@pivot/a2ui` owns Pivot's two
+A2UI v1.0 catalogs — the components and their props, as strict Zod schemas the official library validates with — and the
+page implements those same components for the official React renderer (`packages/console/src/parts/report-surface.tsx`,
+`interview.tsx`, drawn by `parts/a2ui.tsx`). The core reads a stored surface through that one gate and the page draws
+what it served, so a new surface adds a catalog, not a second renderer.
 
 The test is a substitution. Swap the consumer (the console for a plain-text renderer, one platform for another) and the
 extension's declaration changes in no line while the core's other side gains no field. A name from one consumer's
@@ -193,8 +195,9 @@ Silence in a contract is the next bug, so these four are written at the attach p
 - **A limit**, taken from the one the core already has (a text length, a count, a size) rather than a second number
   invented beside the new attach point.
 
-`packages/extension-api/src/surface.ts` shows the shape: a version on every message, the core's own `SurfaceLimits`
-rather than numbers in the wire data, and a catalog id the renderer never fetches. The part of this a scan can hold is
+`packages/extension-api/src/surface.ts` shows the shape: the reserved catalog ids the renderer never fetches and the
+core's own `SurfaceLimits` rather than numbers in the wire data; the messages a stored surface is written with are the
+official A2UI v1.0 ones `@pivot/a2ui` names (`packages/a2ui/src/wire.ts`). The part of this a scan can hold is
 already a check: `pnpm run check:deps` rule B5 refuses a platform word in the core, the extension API or the host, so a
 messenger's vocabulary cannot reach a contract that way, and the console's has to be kept out by reading.
 

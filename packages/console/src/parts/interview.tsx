@@ -10,7 +10,7 @@ import { SURFACE_CATALOGS } from "@pivot/extension-api/surface";
 import { cx } from "../lib/cx.ts";
 import { useStore } from "../lib/hooks.ts";
 import { stagedChoice, type InterviewAnswer } from "../state/actions/answer.ts";
-import type { Picture, SurfaceMessages } from "../state/types.ts";
+import type { Picture, StoredSurface } from "../state/types.ts";
 import { A2uiFrame, surfaceModel, type SurfaceCatalog } from "./a2ui.tsx";
 import { ReportPicture, type ReadFile } from "./picture.tsx";
 import { asText, isRecord } from "./surface.tsx";
@@ -46,7 +46,7 @@ function resolvedProp(model: SurfaceModel<never>, value: unknown): unknown {
  * The questions a Report's Interview asked, in the order it asked them: what a folded group still has to say, and what
  * its pointer card waits on. An unreadable surface asked nothing this page can name.
  */
-export function askedQuestions(messages: SurfaceMessages | undefined): readonly AskedQuestion[] {
+export function askedQuestions(messages: StoredSurface | undefined): readonly AskedQuestion[] {
   const model = surfaceModel(messages, interviewCatalog);
   if (model === undefined) return [];
   const questions: AskedQuestion[] = [];
@@ -161,7 +161,7 @@ export const interviewCatalog: SurfaceCatalog = {
 };
 
 export function InterviewForm({ document = false, messages, draft, open, answered, phase, ticketId, readFile, onChoose, onFocusQuestion }: {
-  readonly messages: SurfaceMessages | undefined;
+  readonly messages: StoredSurface | undefined;
   readonly document?: boolean;
   readonly draft: InterviewDraft;
   readonly open: ReadonlySet<string> | undefined;
@@ -193,7 +193,7 @@ export function InterviewForm({ document = false, messages, draft, open, answere
 
 export function InterviewCard({ document = false, messages, open, ticketId, reportSeq, readFile }: {
   readonly document?: boolean;
-  readonly messages: SurfaceMessages | undefined;
+  readonly messages: StoredSurface | undefined;
   readonly open?: readonly string[] | undefined;
   readonly ticketId?: string | undefined;
   // The Report this surface came from: a choice staged on another one is drawn as unchosen, so it is picked again here.

@@ -4,16 +4,16 @@ import assert from "node:assert/strict";
 import { reportOf } from "@pivot/core";
 import { createElement } from "react";
 import { after, test } from "node:test";
-import type { SurfaceComponent, SurfaceMessages, SurfaceValue } from "../src/state/types.ts";
+import type { SurfaceComponent, SurfaceMessage, SurfaceValue } from "@pivot/a2ui";
 import type * as ReportSurfaceModule from "../src/parts/report-surface.tsx";
 import { closeLoader, load, mount, tagged, walk } from "./tree.ts";
 
 const part = await load<typeof ReportSurfaceModule>("parts/report-surface.tsx");
 after(closeLoader);
 
-const surface = (components: readonly SurfaceComponent[], content: SurfaceValue, surfaceId = "report:T1:1"): SurfaceMessages => [
+const surface = (components: readonly SurfaceComponent[], content: SurfaceValue, surfaceId = "report:T1:1"): SurfaceMessage[] => [
   { version: "1.0", createSurface: { surfaceId, catalogId: "https://example.org/pivot/catalogs/report/v1" } },
-  { version: "1.0", updateComponents: { surfaceId, components } },
+  { version: "1.0", updateComponents: { surfaceId, components: [...components] } },
   { version: "1.0", updateDataModel: { surfaceId, path: "/", value: { content } } },
 ];
 
@@ -47,7 +47,7 @@ const full = surface(
   },
 );
 
-const render = (messages: SurfaceMessages | undefined) =>
+const render = (messages: SurfaceMessage[] | undefined) =>
   mount(createElement(part.ReportSurface, { messages, text: "fallback summary", evidence: "fallback evidence" }));
 
 // A body's surface says the order itself: prose and pictures are siblings of the root in the order the Executor sent them.

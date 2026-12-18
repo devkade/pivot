@@ -7,9 +7,9 @@
 import { useMemo, type Context, type ReactNode } from "react";
 import { A2uiSurface, type ReactCatalogComponent } from "@a2ui/react";
 import { type Catalog, MessageProcessor, type SurfaceModel } from "@a2ui/web_core";
-import { inspectSurface, SURFACE_ID } from "@pivot/a2ui";
+import { inspectSurface, SURFACE_ID, type SurfaceMessage } from "@pivot/a2ui";
 import { SURFACE_CATALOGS, type SurfaceCatalogName } from "@pivot/extension-api/surface";
-import type { SurfaceMessages, SurfaceUnreadable } from "../state/types.ts";
+import type { StoredSurface, SurfaceUnreadable } from "../state/types.ts";
 
 /** One Pivot catalog as the page draws it: its name in `@pivot/a2ui`, and its components with the Console's draws. */
 export interface SurfaceCatalog {
@@ -22,21 +22,26 @@ type SurfaceReading =
   | { readonly ok: true; readonly model: SurfaceModel<ReactCatalogComponent>; readonly surfaceId: string; readonly catalogId: string }
   | { readonly ok: false; readonly reason: string; readonly surfaceId: string; readonly catalogId: string };
 
+/** The stored messages as the v1.0 wire messages `@pivot/a2ui` names; the gate below checks every one of them. */
+const asMessages = (messages: StoredSurface): readonly SurfaceMessage[] => messages as readonly SurfaceMessage[];
+
 /** The surface id the stored messages name, bounded to the shape the core writes, for a trace that names one surface. */
-function surfaceIdOf(messages: SurfaceMessages | undefined): string {
-  const created = messages?.find((message) => message.createSurface !== undefined)?.createSurface;
-  return created !== undefined && SURFACE_ID.test(created.surfaceId) ? created.surfaceId : "unknown";
+function surfaceIdOf(messages: StoredSurface | undefined): string {
+  for (const message of messages === undefined ? [] : asMessages(messages)) {
+    if ("createSurface" in message && SURFACE_ID.test(message.createSurface.surfaceId)) return message.createSurface.surfaceId;
+  }
+  return "unknown";
 }
 
 /**
  * The surface model a stored message list names, or why the page cannot draw it. The three messages pass the shared
  * gate first, so the model holds the catalog's own components, the component graph and the data model the core wrote.
  */
-function readMessages(messages: SurfaceMessages, target: SurfaceCatalog): SurfaceReading {
+function readMessages(messages: StoredSurface, target: SurfaceCatalog): SurfaceReading {
   const catalogId = SURFACE_CATALOGS[target.name];
   const surfaceId = surfaceIdOf(messages);
   const refuse = (reason: string): SurfaceReading => ({ ok: false, reason, surfaceId, catalogId });
-  const checked = inspectSurface({ messages }, target.name);
+  const checked = inspectSurface({ messages: asMessages(messages) }, target.name);
   if (!("surface" in checked)) return refuse(checked.reason);
   try {
     const processor = new MessageProcessor([target.catalog]);
@@ -51,10 +56,10 @@ function readMessages(messages: SurfaceMessages, target: SurfaceCatalog): Surfac
 
 // A stored surface never changes: the server re-sends the same message array and a row redraws on every store change,
 // so one reading is kept per array and catalog.
-const READINGS = new WeakMap<SurfaceMessages, Map<SurfaceCatalogName, SurfaceReading>>();
+const READINGS = new WeakMap<StoredSurface, Map<SurfaceCatalogName, SurfaceReading>>();
 
 /** The stored surface read, or why the frame draws its fallback. Cached per message array and catalog. */
-export function readSurface(messages: SurfaceMessages | undefined, target: SurfaceCatalog): SurfaceReading {
+export function readSurface(messages: StoredSurface | undefined, target: SurfaceCatalog): SurfaceReading {
   const catalogId = SURFACE_CATALOGS[target.name];
   if (messages === undefined) return { ok: false, reason: "messages", surfaceId: "unknown", catalogId };
   const cached = READINGS.get(messages)?.get(target.name);
@@ -67,7 +72,7 @@ export function readSurface(messages: SurfaceMessages | undefined, target: Surfa
 }
 
 /** The surface model a stored message list carries, or `undefined` when this page cannot draw it. */
-export function surfaceModel(messages: SurfaceMessages | undefined, target: SurfaceCatalog): SurfaceModel<ReactCatalogComponent> | undefined {
+export function surfaceModel(messages: StoredSurface | undefined, target: SurfaceCatalog): SurfaceModel<ReactCatalogComponent> | undefined {
   const reading = readSurface(messages, target);
   return reading.ok ? reading.model : undefined;
 }
@@ -91,7 +96,7 @@ function traceFallback(trace: { readonly report?: string; readonly surfaceId: st
  * the caller supplies.
  */
 export function A2uiFrame<C>(props: {
-  readonly messages: SurfaceMessages | undefined;
+  readonly messages: StoredSurface | undefined;
   readonly surface: SurfaceCatalog;
   /** The Pivot context the components read. */
   readonly Context: Context<C>;

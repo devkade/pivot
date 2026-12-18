@@ -5,3 +5,13 @@
 export { CATALOG_ROOTS, CATALOGS, INTERVIEW_COMPONENTS, REPORT_COMPONENTS } from "./catalogs.ts";
 export { isValidUax31Identifier, normalizeSurfaceIds, uax31ComponentId } from "./ids.ts";
 export { checkSurface, inspectSurface, SURFACE_ID, type SurfaceInspection, type SurfaceRefusal } from "./validate.ts";
+/** The A2UI v1.0 wire types a stored surface is written with: the official messages and Pivot's component payload. */
+export type {
+  CreateSurfaceMessage,
+  ReportSurface,
+  SurfaceComponent,
+  SurfaceMessage,
+  SurfaceValue,
+  UpdateComponentsMessage,
+  UpdateDataModelMessage,
+} from "./wire.ts";
