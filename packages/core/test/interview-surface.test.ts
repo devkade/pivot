@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { isValidUax31Identifier } from "@pivot/a2ui";
 import { SURFACE_CATALOGS } from "@pivot/extension-api";
 import { CoreError } from "../src/errors.ts";
-import { checkInterviewInput, interviewCanSubmit, lowerInterviewSurface, readInterviewSurface } from "../src/interview-surface.ts";
+import { checkInterviewInput, interviewCanSubmit, lowerInterviewSurface, readInterviewSurface, renderInterviewText } from "../src/interview-surface.ts";
 
 const interview = {
   title: "Merge 전 확인",
@@ -47,7 +48,7 @@ test("an interview lowers to one v1.0 surface with a question per item and one s
   assert.equal(create.createSurface.catalogId, SURFACE_CATALOGS.interview);
 
   const components = update.updateComponents.components;
-  assert.deepEqual(components[0], { id: "root", component: "Interview", title: { "@path": "/content/title" }, children: ["q7", "q7.2", "submit"] });
+  assert.deepEqual(components[0], { id: "root", component: "Interview", title: { "@path": "/content/title" }, children: ["q7", "q7_2", "submit"] });
   const first = components.find((component) => component.id === "q7");
   assert.ok(first !== undefined);
   assert.equal(first.component, "Question");
@@ -59,8 +60,9 @@ test("an interview lowers to one v1.0 surface with a question per item and one s
   assert.deepEqual(first.selection, { "@path": "/draft/q7" });
   assert.deepEqual(first.options, { "@path": "/content/questions/q7/options" });
   assert.deepEqual(first.state, { "@path": "/state/q7/state" });
-  const second = components.find((component) => component.id === "q7.2");
+  const second = components.find((component) => component.id === "q7_2");
   assert.ok(second !== undefined);
+  assert.equal(second.questionId, "q7.2", "a dotted question id keeps its dots in the prop and the data model");
   assert.equal(second.kind, "text");
   assert.deepEqual(second.value, { "@path": "/draft/q7.2" });
   assert.equal(second.input, "long");
@@ -84,6 +86,18 @@ test("an interview lowers to one v1.0 surface with a question per item and one s
   assert.deepEqual(value.draft, { q7: [], "q7.2": "" });
   assert.deepEqual(value.state, { q7: { state: "open" }, "q7.2": { state: "open" }, canSubmit: false });
   assert.deepEqual(readInterviewSurface(surface), surface, "a lowered interview reads back whole");
+});
+
+test("every component id an interview lowers to is a UAX #31 identifier, question ids and data paths untouched", () => {
+  const surface = lower();
+  const update = surface.messages.find((message) => "updateComponents" in message);
+  assert.ok(update !== undefined && "updateComponents" in update);
+  for (const component of update.updateComponents.components) assert.ok(isValidUax31Identifier(component.id), `component id ${component.id}`);
+  assert.deepEqual(update.updateComponents.components.map((component) => component.id), ["root", "q7", "q7_2", "submit"]);
+  assert.deepEqual(readInterviewSurface(surface), surface);
+  const card = renderInterviewText(surface, {});
+  assert.match(card.text, /어느 브랜치로 머지할까요\?/, "a dotted question id still finds its question and its options");
+  assert.match(card.text, /릴리스 노트에 남길 한 줄은\?/);
 });
 
 test("an interview's submit turns true only for a valid draft", () => {

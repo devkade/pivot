@@ -140,7 +140,8 @@ function bodyComponents(body: readonly ReportBlock[]): BodyComponents {
   const hasAuthored = body.some(isAuthoredBlock);
   let lastGeneratedMarkdown: string | undefined;
   for (const [at, block] of body.entries()) {
-    const id = `block-${at}`;
+    // A2UI v1.0 component ids are UAX #31 identifiers: `block_0`, never `block-0`.
+    const id = `block_${at}`;
     const path = `/content/blocks/${at}`;
     // A completion Report's rendered body mixes Core-generated blocks (unmarked) with the writer's (marked). The last
     // generated markdown block is Core's limits/decision pair; it is held back until after the detailed progress so it
