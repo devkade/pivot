@@ -6,15 +6,15 @@ import { createElement } from "react";
 import { after, test } from "node:test";
 import type { SurfaceComponent, SurfaceMessages, SurfaceValue } from "../src/state/types.ts";
 import type * as ReportSurfaceModule from "../src/parts/report-surface.tsx";
-import { closeLoader, draw, load, tagged, walk } from "./tree.ts";
+import { closeLoader, load, mount, tagged, walk } from "./tree.ts";
 
 const part = await load<typeof ReportSurfaceModule>("parts/report-surface.tsx");
 after(closeLoader);
 
-const surface = (components: readonly SurfaceComponent[], content: SurfaceValue): SurfaceMessages => [
-  { version: "1.0", createSurface: { surfaceId: "report:T1:1", catalogId: "https://example.org/pivot/catalogs/report/v1" } },
-  { version: "1.0", updateComponents: { surfaceId: "report:T1:1", components } },
-  { version: "1.0", updateDataModel: { surfaceId: "report:T1:1", path: "/", value: { content } } },
+const surface = (components: readonly SurfaceComponent[], content: SurfaceValue, surfaceId = "report:T1:1"): SurfaceMessages => [
+  { version: "1.0", createSurface: { surfaceId, catalogId: "https://example.org/pivot/catalogs/report/v1" } },
+  { version: "1.0", updateComponents: { surfaceId, components } },
+  { version: "1.0", updateDataModel: { surfaceId, path: "/", value: { content } } },
 ];
 
 const full = surface(
@@ -48,7 +48,7 @@ const full = surface(
 );
 
 const render = (messages: SurfaceMessages | undefined) =>
-  draw(createElement(part.ReportSurface, { messages, text: "fallback summary", evidence: "fallback evidence" }));
+  mount(createElement(part.ReportSurface, { messages, text: "fallback summary", evidence: "fallback evidence" }));
 
 // A body's surface says the order itself: prose and pictures are siblings of the root in the order the Executor sent them.
 const bodySurface = surface(
@@ -73,8 +73,8 @@ const bodySurface = surface(
   },
 );
 
-test("a body surface draws its prose and every picture in the stored order", () => {
-  const root = render(bodySurface);
+test("a body surface draws its prose and every picture in the stored order", async () => {
+  const root = await render(bodySurface);
   const text = root.textContent;
   for (const part of ["The build passes.", "The first claim.", "$ first", "What the picture shows", "second.ts", "the whole test log"]) assert.match(text, new RegExp(part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.ok(text.indexOf("The first claim.") < text.indexOf("$ first"), "prose before the picture it introduces");
@@ -85,8 +85,8 @@ test("a body surface draws its prose and every picture in the stored order", () 
   assert.equal(tagged(root, "report-section").length, 0, "prose is not forced into a numbered section");
 });
 
-test("a surface draws the lead and every part in the stored order", () => {
-  const root = render(full);
+test("a surface draws the lead and every part in the stored order", async () => {
+  const root = await render(full);
   for (const text of ["The build passes.", "Rebuilt the wrapper.", "added.ts", "removed.ts", "2065 pass", "the whole test log", "Ship it?", "Ship", "Hold", "None."]) {
     assert.match(root.textContent, new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   }
@@ -96,7 +96,7 @@ test("a surface draws the lead and every part in the stored order", () => {
   assert.equal(tagged(root, "report-fold").length, 1, "command output starts folded");
 });
 
-test("a surface with an unknown component falls back to the whole summary", () => {
+test("a surface with an unknown component falls back to the whole summary", async () => {
   const unknown = surface(
     [
       { id: "root", component: "Report", children: ["lead", "mystery"] },
@@ -105,13 +105,13 @@ test("a surface with an unknown component falls back to the whole summary", () =
     ],
     { lead: "The build passes." },
   );
-  const root = render(unknown);
+  const root = await render(unknown);
   assert.match(root.textContent, /fallback summary/);
   assert.match(root.textContent, /구조화된 부분을 표시할 수 없습니다/);
   assert.doesNotMatch(root.textContent, /The build passes\./, "the broken surface is not half-drawn");
 });
 
-test("a fallback with no plain copy reads the lead and evidence the surface binds", () => {
+test("a fallback with no plain copy reads the lead and evidence the surface binds", async () => {
   const unknown = surface(
     [
       { id: "root", component: "Report", children: ["lead", "mystery"] },
@@ -120,13 +120,13 @@ test("a fallback with no plain copy reads the lead and evidence the surface bind
     ],
     { lead: "The build passes.", evidence: "the whole test log" },
   );
-  const root = draw(createElement(part.ReportSurface, { messages: unknown }));
+  const root = await mount(createElement(part.ReportSurface, { messages: unknown }));
   assert.match(root.textContent, /The build passes\./);
   assert.match(root.textContent, /the whole test log/);
   assert.match(root.textContent, /구조화된 부분을 표시할 수 없습니다/);
 });
 
-test("a surface with a dangling binding falls back whole", () => {
+test("a surface with a dangling binding falls back whole", async () => {
   const dangling = surface(
     [
       { id: "root", component: "Report", children: ["lead", "how"] },
@@ -135,12 +135,12 @@ test("a surface with a dangling binding falls back whole", () => {
     ],
     { lead: "The build passes." },
   );
-  const root = render(dangling);
+  const root = await render(dangling);
   assert.match(root.textContent, /fallback summary/);
   assert.match(root.textContent, /구조화된 부분을 표시할 수 없습니다/);
 });
 
-test("a fallback leaves one trace naming the surface id, the catalog and the reason", () => {
+test("a fallback leaves one trace naming the surface id, the catalog and the reason", async () => {
   const warnings: string[] = [];
   const original = console.warn;
   console.warn = (...parts: unknown[]) => {
@@ -154,19 +154,20 @@ test("a fallback leaves one trace naming the surface id, the catalog and the rea
         { id: "ghost", component: "Ghost", text: "not in this catalog" },
       ],
       { lead: "The build passes." },
+      "report:T3:1",
     );
-    assert.match(render(broken).textContent, /구조화된 부분을 표시할 수 없습니다/);
-    render(broken);
+    assert.match((await render(broken)).textContent, /구조화된 부분을 표시할 수 없습니다/);
+    await render(broken);
   } finally {
     console.warn = original;
   }
   assert.equal(warnings.length, 1, "one trace per surface and reason, however often the row redraws");
-  assert.match(warnings[0] ?? "", /surface=report:T1:1/);
+  assert.match(warnings[0] ?? "", /surface=report:T3:1/);
   assert.match(warnings[0] ?? "", /catalog=https:\/\/example\.org\/pivot\/catalogs\/report\/v1/);
-  assert.match(warnings[0] ?? "", /reason=component:Ghost/);
+  assert.match(warnings[0] ?? "", /reason=invalid/);
 });
 
-test("a stored surface the core refused is traced with its id and the Report that fell back", () => {
+test("a stored surface the core refused is traced with its id and the Report that fell back", async () => {
   // The real read boundary: the core refuses the stored surface and serves only its id and reason.
   const refused = {
     messages: [
@@ -184,7 +185,7 @@ test("a stored surface the core refused is traced with its id and the Report tha
     warnings.push(parts.map((part) => String(part)).join(" "));
   };
   try {
-    const root = draw(createElement(part.ReportSurface, { messages, unreadable: served?.surfaceUnreadable, traceKey: "9.1", text: served?.text ?? "", evidence: served?.evidence }));
+    const root = await mount(createElement(part.ReportSurface, { messages, unreadable: served?.surfaceUnreadable, traceKey: "9.1", text: served?.text ?? "", evidence: served?.evidence }));
     assert.match(root.textContent, /fallback summary/);
     assert.match(root.textContent, /구조화된 부분을 표시할 수 없습니다/);
   } finally {
@@ -196,16 +197,16 @@ test("a stored surface the core refused is traced with its id and the Report tha
   assert.match(warnings[0] ?? "", /report=9\.1/);
 });
 
-test("a legacy Report's old picture form draws the unreadable note, not an empty picture", () => {
+test("a legacy Report's old picture form draws the unreadable note, not an empty picture", async () => {
   const served = reportOf({ ticketId: "T2", state: "ready", text: "old picture summary", seq: 4, at: 1, picture: { type: "tree" } }).report;
-  const root = draw(createElement(part.ReportSurface, { messages: served?.surface?.messages, unreadable: served?.surfaceUnreadable, traceKey: "4", text: served?.text ?? "" }));
+  const root = await mount(createElement(part.ReportSurface, { messages: served?.surface?.messages, unreadable: served?.surfaceUnreadable, traceKey: "4", text: served?.text ?? "" }));
   assert.match(root.textContent, /old picture summary/);
   assert.match(root.textContent, /표시할 수 없는 그림입니다 \(tree\)/);
   assert.equal(tagged(root, "picture-line").length, 0, "the tree renderer did not run on a payload without lines");
 });
 
-test("a missing surface falls back to the summary and evidence with a note", () => {
-  const root = render(undefined);
+test("a missing surface falls back to the summary and evidence with a note", async () => {
+  const root = await render(undefined);
   assert.match(root.textContent, /fallback summary/);
   assert.match(root.textContent, /fallback evidence/);
   assert.match(root.textContent, /구조화된 부분을 표시할 수 없습니다/);

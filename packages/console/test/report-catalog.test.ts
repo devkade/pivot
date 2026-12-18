@@ -1,8 +1,9 @@
-// Core's surface catalogs and the page's registries are two statements of one contract: the components and the props
-// each one allows. This test compares them so a prop the core starts sending cannot reach a page that quietly ignores
-// it, and a component on one side only fails before it can be stored or drawn.
+// The catalogs Core stores surfaces with and the implementations the page draws them with are one contract: every
+// component of `@pivot/a2ui`'s catalog has an entry in the page's registry, so a component the core starts sending
+// cannot reach a page that quietly drops it, and a component on one side only fails before it can be drawn.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import { CATALOGS } from "@pivot/a2ui";
 import { SURFACE_CATALOG_CONTRACTS, SURFACE_LIMITS as SHARED_LIMITS } from "@pivot/extension-api/surface";
 import { SURFACE_LIMITS as CORE_LIMITS } from "@pivot/core/surface";
 import type * as InterviewModule from "../src/parts/interview.tsx";
@@ -13,19 +14,21 @@ const report = await load<typeof ReportSurfaceModule>("parts/report-surface.tsx"
 const interview = await load<typeof InterviewModule>("parts/interview.tsx");
 after(closeLoader);
 
-const sameCatalog = (registry: Readonly<Record<string, { readonly draw: unknown }>>, catalog: Readonly<Record<string, readonly string[]>>, name: string): void => {
-  assert.deepEqual(Object.keys(registry).sort(), Object.keys(catalog).sort(), `components in the ${name} catalog`);
-  for (const [component, entry] of Object.entries(registry)) {
-    assert.equal(typeof entry.draw, "function", `${name}.${component}: draws its component`);
+test("the page's report registry implements exactly the shared report catalog", () => {
+  assert.deepEqual(Object.keys(report.REPORT_REGISTRY).sort(), [...CATALOGS.report.components.keys()].sort(), "components in the report catalog");
+  for (const [component, entry] of Object.entries(report.REPORT_REGISTRY)) {
+    assert.equal(typeof (entry as { readonly render?: unknown }).render, "function", `report.${component}: draws its component`);
   }
-};
-
-test("the page's report registry draws exactly the shared report catalog", () => {
-  sameCatalog(report.REPORT_REGISTRY, SURFACE_CATALOG_CONTRACTS.report.props, "report");
+  assert.equal(report.reportCatalog.catalog.id, CATALOGS.report.id, "the page draws the catalog the core stores with");
 });
 
 test("the page's interview registry draws exactly the shared interview catalog", () => {
-  sameCatalog(interview.INTERVIEW_REGISTRY, SURFACE_CATALOG_CONTRACTS.interview.props, "interview");
+  const registry = interview.INTERVIEW_REGISTRY as Readonly<Record<string, { readonly draw: unknown }>>;
+  const catalog = SURFACE_CATALOG_CONTRACTS.interview.props;
+  assert.deepEqual(Object.keys(registry).sort(), Object.keys(catalog).sort(), "components in the interview catalog");
+  for (const [component, entry] of Object.entries(registry)) {
+    assert.equal(typeof entry.draw, "function", `interview.${component}: draws its component`);
+  }
 });
 
 test("core re-exports the shared extension-api caps", () => {

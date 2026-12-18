@@ -11,11 +11,13 @@
   "devDependencies": {
     "@pivot/core": "workspace:*",
     "@tailwindcss/vite": "4.3.5",
+    "@types/jsdom": "30.0.0",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
     "dompurify": "3.4.0",
     "fast-check": "4.11.0",
+    "jsdom": "31.3.0",
     "marked": "18.0.11",
     "marked-cjk-friendly": "0.1.2",
     "pele": "1.13.0",
@@ -24,5 +26,11 @@
     "sugar-high": "2.7.0",
     "tailwindcss": "4.3.5",
     "vite": "8.4.1"
+  },
+  "dependencies": {
+    "@a2ui/react": "0.17.1",
+    "@a2ui/web_core": "0.18.0",
+    "@pivot/a2ui": "workspace:*",
+    "zod": "3.25.76"
   }
 }

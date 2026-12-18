@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import { createElement } from "react";
 import { checkReportBody, lowerReportSurface } from "@pivot/core/testing";
 import type * as ReportSurfaceModule from "../src/parts/report-surface.tsx";
-import { closeLoader, draw, load, tagged, walk } from "./tree.ts";
+import { closeLoader, load, mount, tagged, walk } from "./tree.ts";
 
 const part = await load<typeof ReportSurfaceModule>("parts/report-surface.tsx");
 after(closeLoader);
@@ -18,11 +18,11 @@ const longLines = Array.from({ length: 10 }, (_, index) => `+ changed line ${ind
 
 function render(body: Parameters<typeof checkReportBody>[0], evidence: string | null = null, text = "결론입니다.") {
   const surface = lowerReportSurface({ ticketId: "T1", seq: 1, text, evidence, body: checkReportBody(body), parts: undefined, picture: undefined });
-  return draw(createElement(part.ReportSurface, { messages: surface.messages, markdownKey: "test" }));
+  return mount(createElement(part.ReportSurface, { messages: surface.messages, markdownKey: "test" }));
 }
 
-test("completion preview, observation, commands and long changes render compactly with folded verbatim detail", () => {
-  const root = render([
+test("completion preview, observation, commands and long changes render compactly with folded verbatim detail", async () => {
+  const root = await render([
     { kind: "picture", picture: chart, authored: true },
     { kind: "markdown", text: preview },
     { kind: "markdown", text: observation },
@@ -61,8 +61,8 @@ test("completion preview, observation, commands and long changes render compactl
   assert.doesNotMatch(text, /구조화된 부분을 표시할 수 없습니다/);
 });
 
-test("short changes stay visible and an observation-only report has no empty evidence fold", () => {
-  const root = render([
+test("short changes stay visible and an observation-only report has no empty evidence fold", async () => {
+  const root = await render([
     { kind: "changed", lines: ["+ one line"], files: ["src/one.ts"], authored: true },
     { kind: "markdown", text: observation },
   ], "bench-tool\nmeasured-output-unique");
@@ -72,9 +72,9 @@ test("short changes stay visible and an observation-only report has no empty evi
   assert.equal(tagged(root, "report-observation").length, 1);
 });
 
-test("explicit unavailable evidence shows an honest note and no picture", () => {
+test("explicit unavailable evidence shows an honest note and no picture", async () => {
   const reason = "브라우저를 실행할 수 없는 환경이라 캡처가 없습니다.";
-  const root = render([
+  const root = await render([
     { kind: "markdown", text: reason, visualEvidence: "unavailable", lead: true, authored: true },
     { kind: "markdown", text: "설정 한 줄만 바뀌었습니다.", authored: true },
   ]);
@@ -86,8 +86,8 @@ test("explicit unavailable evidence shows an honest note and no picture", () => 
   assert.equal(tagged(root, "report-picture").length, 0, "no picture is fabricated for honest unavailability");
 });
 
-test("an observation keeps its claim visible even when raw detail is collapsed, and summaries are named controls", () => {
-  const root = render([{ kind: "markdown", text: "Authored detail.", authored: true }, { kind: "markdown", text: observation }], null);
+test("an observation keeps its claim visible even when raw detail is collapsed, and summaries are named controls", async () => {
+  const root = await render([{ kind: "markdown", text: "Authored detail.", authored: true }, { kind: "markdown", text: observation }], null);
   const observationNode = tagged(root, "report-observation")[0];
   assert.ok(observationNode !== undefined);
   const summary = walk(observationNode).find((node) => node.tagName === "summary");
@@ -96,10 +96,10 @@ test("an observation keeps its claim visible even when raw detail is collapsed, 
   assert.equal(claim?.textContent, "측정값이 두 배가 되었습니다.");
 });
 
-test("a plain Report with observation-shaped Markdown keeps its evidence verbatim and draws no observation fold", () => {
+test("a plain Report with observation-shaped Markdown keeps its evidence verbatim and draws no observation fold", async () => {
   const plainText = "**Bench output**\n\n```text\npnpm bench\n30 -> 60 fps\n```";
   const evidence = "Context line\n\npnpm bench\n30 -> 60 fps\n\nTrailing note";
-  const root = render([{ kind: "markdown", text: plainText }], evidence, "Plain report.");
+  const root = await render([{ kind: "markdown", text: plainText }], evidence, "Plain report.");
   assert.equal(tagged(root, "report-observation").length, 0, "no generated observation is inferred from a plain Report");
   const evidenceFold = tagged(root, "report-evidence")[0];
   assert.ok(evidenceFold !== undefined);
