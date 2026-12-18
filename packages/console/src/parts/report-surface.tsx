@@ -1,16 +1,21 @@
 // Draws the A2UI surface the core stored with a Report. The catalog is the report macro: the lead first, then the
 // Executor's own order (a body's blocks, or the fixed parts of a Report written before bodies existed), then the folded
-// evidence. Nothing here is HTML: pictures are data, and the one file read goes through the host's confined route
-// (parts/picture.tsx). The frame and its whole-surface fallback are shared with every other Pivot catalog in
-// parts/surface.tsx.
+// evidence. Each component is an `@a2ui/react` implementation over its `@pivot/a2ui` schema, so the bound props arrive
+// resolved and the surface is drawn by the shared frame in parts/a2ui.tsx. Nothing here is HTML: pictures are data, and
+// the one file read goes through the host's confined route (parts/picture.tsx).
+import { createContext, useContext } from "react";
+import { createComponentImplementation } from "@a2ui/react";
+import { Catalog } from "@a2ui/web_core";
+import { REPORT_COMPONENTS } from "@pivot/a2ui";
 import { SURFACE_CATALOGS } from "@pivot/extension-api/surface";
 import { cx } from "../lib/cx.ts";
 import { REPORT_TEXT_CLASS, SUMMARY_CLASS } from "../lib/classes.ts";
+import { A2uiFrame, type SurfaceCatalog } from "./a2ui.tsx";
 import { Markdown } from "./markdown.tsx";
 import { type ReadFile, ReportPicture } from "./picture.tsx";
 import { BeforeAfterBlock, ChangedBlock, CommandsBlock, EvidenceBlock, ObservationBlock, Section, UnavailableBlock } from "./report-blocks.tsx";
-import { asStrings, asText, isRecord, resolve, SurfaceFrame, valueAt, type ComponentProps, type Surface, type SurfaceRegistry } from "./surface.tsx";
-import type { Entry, Picture, SurfaceComponent, SurfaceMessages, SurfaceUnreadable } from "../state/types.ts";
+import { asStrings, asText, isRecord } from "./surface.tsx";
+import type { Entry, Picture, SurfaceMessages, SurfaceUnreadable } from "../state/types.ts";
 
 interface ReportContext {
   readonly omitLead: boolean;
@@ -19,13 +24,14 @@ interface ReportContext {
   readonly markdownKey: string;
 }
 
-function textOf(surface: Surface, component: SurfaceComponent, prop: string): string {
-  return asText(resolve(surface, component[prop]));
-}
+/** What a Report component reads beside its resolved props: the Ticket its pictures resolve in, and the row's key. */
+const ReportDraw = createContext<ReportContext>({ omitLead: false, ticketId: undefined, readFile: undefined, markdownKey: "" });
 
-function Next({ surface, component, context }: ComponentProps<ReportContext>) {
-  const question = textOf(surface, component, "question");
-  const options = resolve(surface, component.options);
+/** The Next block: the question asked and the choices offered, with any choice's preview picture. */
+function NextDraw({ props }: { readonly props: Record<string, unknown> }) {
+  const draw = useContext(ReportDraw);
+  const question = asText(props.question);
+  const options = props.options;
   if (!Array.isArray(options)) return null;
   return (
     <Section title="다음">
@@ -45,7 +51,7 @@ function Next({ surface, component, context }: ComponentProps<ReportContext>) {
                 <span className="min-w-0 flex-1 text-mute">{result}</span>
                 {recommended ? <span className="rounded-full bg-brand px-1.5 font-mono text-xs text-on-brand">추천</span> : null}
               </div>
-              {preview === undefined ? null : <ReportPicture picture={preview} ticketId={context.ticketId} readFile={context.readFile} />}
+              {preview === undefined ? null : <ReportPicture picture={preview} ticketId={draw.ticketId} readFile={draw.readFile} />}
             </div>
           );
         })}
@@ -54,101 +60,85 @@ function Next({ surface, component, context }: ComponentProps<ReportContext>) {
   );
 }
 
-/** Draws each component of the shared report catalog; `report-catalog.test.ts` compares the component list. */
-export const REPORT_REGISTRY: SurfaceRegistry<ReportContext> = {
-  Report: {
-    draw({ surface, component, render }) {
-      const children = resolve(surface, component.children);
-      if (!Array.isArray(children)) return null;
-      return (
-        <div className="report-surface flex flex-col gap-2 [counter-reset:report-section]">
-          {children.map((child) => (typeof child === "string" ? <div key={child}>{render(child)}</div> : null))}
-        </div>
-      );
-    },
-  },
-  Lead: {
-    draw({ surface, component, context }) {
-      return context.omitLead ? null : (
-        <div className={REPORT_TEXT_CLASS}>
-          <Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} />
-        </div>
-      );
-    },
-  },
-  How: {
-    draw({ surface, component, context }) {
-      return (
-        <Section title="어떻게 했나">
-          <div className="prose"><Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} /></div>
-        </Section>
-      );
-    },
-  },
+/** The Report catalog's components as `@a2ui/react` implementations, by the catalog's component names. */
+export const REPORT_REGISTRY = {
+  Report: createComponentImplementation(REPORT_COMPONENTS.Report, ({ props, buildChild }) => {
+    const children = props.children;
+    if (!Array.isArray(children)) return null;
+    return (
+      <div className="report-surface flex flex-col gap-2 [counter-reset:report-section]">
+        {children.map((child) => (typeof child === "string" ? <div key={child}>{buildChild(child)}</div> : null))}
+      </div>
+    );
+  }),
+  Lead: createComponentImplementation(REPORT_COMPONENTS.Lead, ({ props, context }) => {
+    const draw = useContext(ReportDraw);
+    return draw.omitLead ? null : (
+      <div className={REPORT_TEXT_CLASS}>
+        <Markdown text={asText(props.text)} cacheKey={`${draw.markdownKey}:${context.componentModel.id}`} />
+      </div>
+    );
+  }),
+  How: createComponentImplementation(REPORT_COMPONENTS.How, ({ props, context }) => {
+    const draw = useContext(ReportDraw);
+    return (
+      <Section title="어떻게 했나">
+        <div className="prose"><Markdown text={asText(props.text)} cacheKey={`${draw.markdownKey}:${context.componentModel.id}`} /></div>
+      </Section>
+    );
+  }),
   // A body block of prose: Markdown in the order the Executor wrote it, not under a section title the console chose.
-  Prose: {
-    draw({ surface, component, context }) {
-      return <div className="prose"><Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} /></div>;
-    },
-  },
-  Changed: {
-    draw({ surface, component }) {
-      return <ChangedBlock lines={asStrings(resolve(surface, component.lines))} files={asStrings(resolve(surface, component.files))} />;
-    },
-  },
-  Picture: {
-    draw({ surface, component, context }) {
-      const picture = resolve(surface, component.picture);
-      if (!isRecord(picture) || typeof picture.type !== "string") return null;
-      // The core validated this shape; an unknown picture type is named by the renderer rather than dropped.
-      return <ReportPicture picture={picture as unknown as Picture} ticketId={context.ticketId} readFile={context.readFile} />;
-    },
-  },
-  Commands: {
-    draw({ surface, component }) {
-      const items = resolve(surface, component.items);
-      if (!Array.isArray(items)) return null;
-      const commands = items.flatMap((item) => (isRecord(item) ? [{ command: asText(item.command), output: asStrings(item.output) }] : []));
-      return <CommandsBlock items={commands} />;
-    },
-  },
-  BeforeAfter: {
-    draw({ surface, component }) {
-      return (
-        <BeforeAfterBlock
-          beforeLabel={textOf(surface, component, "beforeLabel")}
-          before={textOf(surface, component, "before")}
-          afterLabel={textOf(surface, component, "afterLabel")}
-          after={textOf(surface, component, "after")}
-        />
-      );
-    },
-  },
-  Observation: {
-    draw({ surface, component }) {
-      return <ObservationBlock claim={textOf(surface, component, "claim")} raw={textOf(surface, component, "raw")} />;
-    },
-  },
-  Unavailable: {
-    draw({ surface, component, context }) {
-      return <UnavailableBlock text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} />;
-    },
-  },
-  Evidence: {
-    draw({ surface, component }) {
-      return <EvidenceBlock text={textOf(surface, component, "text")} />;
-    },
-  },
-  Next: { draw: Next },
-  Differences: {
-    draw({ surface, component, context }) {
-      return (
-        <Section title="차이">
-          <div className="prose"><Markdown text={textOf(surface, component, "text")} cacheKey={`${context.markdownKey}:${component.id}`} /></div>
-        </Section>
-      );
-    },
-  },
+  Prose: createComponentImplementation(REPORT_COMPONENTS.Prose, ({ props, context }) => {
+    const draw = useContext(ReportDraw);
+    return <div className="prose"><Markdown text={asText(props.text)} cacheKey={`${draw.markdownKey}:${context.componentModel.id}`} /></div>;
+  }),
+  Changed: createComponentImplementation(REPORT_COMPONENTS.Changed, ({ props }) => (
+    <ChangedBlock lines={asStrings(props.lines)} files={asStrings(props.files)} />
+  )),
+  Picture: createComponentImplementation(REPORT_COMPONENTS.Picture, ({ props }) => {
+    const draw = useContext(ReportDraw);
+    const picture = props.picture;
+    if (!isRecord(picture) || typeof picture.type !== "string") return null;
+    // The core validated this shape; an unknown picture type is named by the renderer rather than dropped.
+    return <ReportPicture picture={picture as unknown as Picture} ticketId={draw.ticketId} readFile={draw.readFile} />;
+  }),
+  Commands: createComponentImplementation(REPORT_COMPONENTS.Commands, ({ props }) => {
+    const items = props.items;
+    if (!Array.isArray(items)) return null;
+    const commands = items.flatMap((item) => (isRecord(item) ? [{ command: asText(item.command), output: asStrings(item.output) }] : []));
+    return <CommandsBlock items={commands} />;
+  }),
+  BeforeAfter: createComponentImplementation(REPORT_COMPONENTS.BeforeAfter, ({ props }) => (
+    <BeforeAfterBlock
+      beforeLabel={asText(props.beforeLabel)}
+      before={asText(props.before)}
+      afterLabel={asText(props.afterLabel)}
+      after={asText(props.after)}
+    />
+  )),
+  Observation: createComponentImplementation(REPORT_COMPONENTS.Observation, ({ props }) => (
+    <ObservationBlock claim={asText(props.claim)} raw={asText(props.raw)} />
+  )),
+  Unavailable: createComponentImplementation(REPORT_COMPONENTS.Unavailable, ({ props, context }) => {
+    const draw = useContext(ReportDraw);
+    return <UnavailableBlock text={asText(props.text)} cacheKey={`${draw.markdownKey}:${context.componentModel.id}`} />;
+  }),
+  Evidence: createComponentImplementation(REPORT_COMPONENTS.Evidence, ({ props }) => <EvidenceBlock text={asText(props.text)} />),
+  Next: createComponentImplementation(REPORT_COMPONENTS.Next, NextDraw),
+  Differences: createComponentImplementation(REPORT_COMPONENTS.Differences, ({ props, context }) => {
+    const draw = useContext(ReportDraw);
+    return (
+      <Section title="차이">
+        <div className="prose"><Markdown text={asText(props.text)} cacheKey={`${draw.markdownKey}:${context.componentModel.id}`} /></div>
+      </Section>
+    );
+  }),
+};
+
+/** The Report catalog the page draws with: the Console's implementations over the shared `@pivot/a2ui` schemas. */
+export const reportCatalog: SurfaceCatalog = {
+  name: "report",
+  catalog: new Catalog(SURFACE_CATALOGS.report, "1.0", Object.values(REPORT_REGISTRY)),
 };
 
 /** The summary and evidence a surface cannot draw: the whole surface is dropped, never a section of it. */
@@ -170,7 +160,8 @@ function Fallback({ text, evidence, markdownKey }: { readonly text: string; read
 /** The lead and evidence a stored surface binds, for a whole-surface fallback that carries no plain copy of its own. */
 function boundPlain(messages: SurfaceMessages | undefined): { readonly text: string; readonly evidence?: string } {
   const data = messages?.find((message) => message.updateDataModel !== undefined)?.updateDataModel;
-  const content = data === undefined ? undefined : valueAt(data.value ?? {}, "/content");
+  const value = data?.value;
+  const content = isRecord(value) ? value.content : undefined;
   const evidence = isRecord(content) ? content.evidence : undefined;
   return {
     text: isRecord(content) ? asText(content.lead) : "",
@@ -198,14 +189,15 @@ export function ReportSurface({ messages, unreadable, traceKey, text, evidence, 
   readonly markdownKey?: string;
 }) {
   const bound = boundPlain(messages);
+  const context: ReportContext = { ticketId, readFile, markdownKey, omitLead };
   return (
-    <SurfaceFrame
+    <A2uiFrame
       messages={messages}
       unreadable={unreadable}
       traceKey={traceKey}
-      catalogId={SURFACE_CATALOGS.report}
-      registry={REPORT_REGISTRY}
-      context={{ ticketId, readFile, markdownKey, omitLead }}
+      surface={reportCatalog}
+      Context={ReportDraw}
+      value={context}
       fallback={<Fallback text={omitLead ? "" : text ?? bound.text} evidence={evidence ?? bound.evidence} markdownKey={markdownKey} />}
     />
   );
