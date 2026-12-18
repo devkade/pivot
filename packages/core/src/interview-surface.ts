@@ -1,15 +1,13 @@
 import { compile } from "@earendil-works/pi-schema";
 import { arr, bool, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import {
-  SURFACE_CATALOGS,
-  type InterviewInput,
-  type InterviewQuestion,
   type ReportSurface,
   type SurfaceComponent,
   type SurfaceMessage,
   type SurfaceValue,
-} from "@pivot/extension-api";
-import { uax31ComponentId } from "@pivot/a2ui";
+  uax31ComponentId,
+} from "@pivot/a2ui";
+import { SURFACE_CATALOGS, type InterviewInput, type InterviewQuestion } from "@pivot/extension-api";
 import { CoreError } from "./errors.ts";
 import { checkReportPicture, refuseOldPicturePreviews } from "./report-picture.ts";
 import { interviewOptionSchema } from "./report-parts-schema.ts";

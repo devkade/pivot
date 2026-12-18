@@ -5,7 +5,7 @@
 
 import type { ReportRef } from "./store.ts";
 import { foldMainQuestions, type MainQuestion } from "./main-questions.ts";
-import type { Entry, InboxHow, InboxMark, InboxMarks, InboxReportRef, Question, Ticket, View } from "./types.ts";
+import type { Entry, InboxHow, InboxMark, InboxMarks, InboxReportRef, Question, StoredSurface, Ticket, View } from "./types.ts";
 
 /** Only the states that end a period enter Report lists; interim bodies stay in Main, questions stay independent. */
 const RESULT_STATES: Readonly<Record<string, true>> = { ready: true, failed: true, dropped: true };
@@ -123,6 +123,25 @@ export function reportEntryOf(entries: readonly Entry[], ref: ReportRef): Entry 
   return found;
 }
 
+const isStoredRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * The question ids a stored Interview surface names: one per Question component the core wrote. The state layer carries
+ * the messages without a type of its own (parts/a2ui.tsx gates them and draws them), so a component's props are read as
+ * the plain values the gate checked.
+ */
+function askedQuestionIds(messages: StoredSurface): string[] {
+  const ids: string[] = [];
+  for (const message of messages) {
+    const update = isStoredRecord(message) ? message.updateComponents : undefined;
+    if (!isStoredRecord(update) || !Array.isArray(update.components)) continue;
+    for (const component of update.components) {
+      if (isStoredRecord(component) && typeof component.questionId === "string") ids.push(component.questionId);
+    }
+  }
+  return ids;
+}
+
 /**
  * The place in its Ticket's count of the newest Report the entries hold that asked `questionId`: its Interview surface
  * names the question. `undefined` when none of the entries read so far asked it; the question then opens its Ticket.
@@ -133,8 +152,8 @@ function askingReportSeq(entries: readonly Entry[], ticketId: string, questionId
   for (const entry of entries) {
     const report = entry.kind === "report" ? entry.report : undefined;
     if (report?.ticketId !== ticketId || report.seq === undefined) continue;
-    const asks = report.interview?.messages.some((message) => message.updateComponents?.components.some((component) => component.questionId === questionId) === true);
-    if (asks === true) found = report.seq;
+    const messages = report.interview?.messages;
+    if (messages !== undefined && askedQuestionIds(messages).includes(questionId)) found = report.seq;
   }
   return found;
 }

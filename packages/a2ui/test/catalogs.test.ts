@@ -3,10 +3,44 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PayloadValidator, STRICT_VALIDATION } from "@a2ui/web_core";
-import { SURFACE_CATALOGS, SURFACE_CATALOG_CONTRACTS, type SurfaceCatalogName } from "@pivot/extension-api/surface";
+import { SURFACE_CATALOGS, type SurfaceCatalogName } from "@pivot/extension-api/surface";
 import { CATALOG_ROOTS, CATALOGS, INTERVIEW_COMPONENTS, REPORT_COMPONENTS } from "../src/index.ts";
 
 const names: readonly SurfaceCatalogName[] = ["report", "interview"];
+
+// The catalog Pivot stores a surface with: every component and every prop the core may write. A change here is a change
+// to the stored format, so it is pinned rather than derived.
+const STORED: Readonly<Record<SurfaceCatalogName, { readonly root: string; readonly props: Readonly<Record<string, readonly string[]>> }>> = {
+  report: {
+    root: "Report",
+    props: {
+      Report: ["children"],
+      Lead: ["text"],
+      Prose: ["text"],
+      How: ["text"],
+      Changed: ["lines", "files"],
+      Picture: ["picture"],
+      Commands: ["items"],
+      BeforeAfter: ["before", "after", "beforeLabel", "afterLabel"],
+      Observation: ["claim", "raw"],
+      Unavailable: ["text"],
+      Evidence: ["text"],
+      Next: ["question", "options"],
+      Differences: ["text"],
+    },
+  },
+  interview: {
+    root: "Interview",
+    props: {
+      Interview: ["title", "children"],
+      Question: ["questionId", "kind", "text", "options", "selection", "value", "input", "state", "blocking", "required", "recommended"],
+      Option: ["key", "label", "result", "recommended", "preview"],
+      FreeText: ["questionId", "value", "placeholder"],
+      AnswerState: ["state", "answeredAt", "by"],
+      Submit: ["label", "enabled"],
+    },
+  },
+};
 
 test("each catalog names the catalog id the stored surface names and speaks protocol 1.0", () => {
   for (const name of names) {
@@ -15,14 +49,14 @@ test("each catalog names the catalog id the stored surface names and speaks prot
   }
 });
 
-test("the components, their roots and every prop name are the ones the surface contract lists", () => {
+test("the components, their roots and every prop name are the ones a stored surface is written with", () => {
   for (const name of names) {
-    const contract = SURFACE_CATALOG_CONTRACTS[name];
-    assert.equal(CATALOG_ROOTS[name], contract.root, `${name} root`);
-    assert.deepEqual([...CATALOGS[name].components.keys()].sort(), Object.keys(contract.props).sort(), `${name} components`);
+    const stored = STORED[name];
+    assert.equal(CATALOG_ROOTS[name], stored.root, `${name} root`);
+    assert.deepEqual([...CATALOGS[name].components.keys()].sort(), Object.keys(stored.props).sort(), `${name} components`);
     for (const [component, api] of CATALOGS[name].components) {
       const declared = Object.keys((api.schema as unknown as { shape: Record<string, unknown> }).shape).sort();
-      assert.deepEqual(declared, [...(contract.props[component] ?? [])].sort(), `${name}.${component} props`);
+      assert.deepEqual(declared, [...(stored.props[component] ?? [])].sort(), `${name}.${component} props`);
     }
   }
   assert.equal(REPORT_COMPONENTS.Report?.name, "Report");

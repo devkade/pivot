@@ -1,15 +1,12 @@
 import type { JsonObject } from "@earendil-works/pi-durable";
 import { compile } from "@earendil-works/pi-schema";
+import type { ReportSurface, SurfaceComponent, SurfaceMessage, SurfaceValue } from "@pivot/a2ui";
 import {
   SURFACE_CATALOGS,
   type ReportBlock,
   type ReportParts,
   type ReportPicture,
-  type ReportSurface,
   type StoredReportPicture,
-  type SurfaceComponent,
-  type SurfaceMessage,
-  type SurfaceValue,
 } from "@pivot/extension-api";
 import { CoreError } from "./errors.ts";
 import { checkReportPicture, refuseOldPicturePreviews, refuseOldPictureShape } from "./report-picture.ts";

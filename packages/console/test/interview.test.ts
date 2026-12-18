@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { after, test } from "node:test";
-import type { SurfaceComponent, SurfaceMessages, SurfaceValue } from "../src/state/types.ts";
+import type { SurfaceComponent, SurfaceMessage, SurfaceValue } from "@pivot/a2ui";
 import { renderInterviewText } from "@pivot/core";
 import { SURFACE_CATALOGS } from "@pivot/extension-api/surface";
 import type * as InterviewModule from "../src/parts/interview.tsx";
@@ -11,9 +11,9 @@ import { closeLoader, load, mount, tagged, walk } from "./tree.ts";
 const part = await load<typeof InterviewModule>("parts/interview.tsx");
 after(closeLoader);
 
-const surface = (components: readonly SurfaceComponent[], content: SurfaceValue): SurfaceMessages => [
+const surface = (components: readonly SurfaceComponent[], content: SurfaceValue): SurfaceMessage[] => [
   { version: "1.0", createSurface: { surfaceId: "interview:T1:7", catalogId: SURFACE_CATALOGS.interview } },
-  { version: "1.0", updateComponents: { surfaceId: "interview:T1:7", components } },
+  { version: "1.0", updateComponents: { surfaceId: "interview:T1:7", components: [...components] } },
   {
     version: "1.0",
     updateDataModel: {

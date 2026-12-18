@@ -4,9 +4,10 @@
 // normalized; the normalized messages are what the gate serves and what the page draws.
 
 import { ComponentModel, PayloadValidator, STRICT_VALIDATION, SurfaceComponentsModel } from "@a2ui/web_core";
-import { SURFACE_LIMITS, type ReportSurface, type SurfaceCatalogName, type SurfaceMessage } from "@pivot/extension-api/surface";
+import { SURFACE_LIMITS, type SurfaceCatalogName } from "@pivot/extension-api/surface";
 import { CATALOGS, CATALOG_ROOTS } from "./catalogs.ts";
 import { normalizeSurfaceIds } from "./ids.ts";
+import type { ReportSurface, SurfaceMessage } from "./wire.ts";
 
 /** The shape a surface id may take. The page keys surfaces and components by it. */
 export const SURFACE_ID = /^[A-Za-z0-9:_-]{1,64}$/;
