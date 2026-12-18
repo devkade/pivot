@@ -6,7 +6,7 @@ import type { SurfaceComponent, SurfaceMessages, SurfaceValue } from "../src/sta
 import { renderInterviewText } from "@pivot/core";
 import { SURFACE_CATALOGS } from "@pivot/extension-api/surface";
 import type * as InterviewModule from "../src/parts/interview.tsx";
-import { closeLoader, draw, load, tagged, walk } from "./tree.ts";
+import { closeLoader, load, mount, tagged, walk } from "./tree.ts";
 
 const part = await load<typeof InterviewModule>("parts/interview.tsx");
 after(closeLoader);
@@ -76,7 +76,7 @@ const full = surface(
 );
 
 const render = (overrides: Partial<Parameters<typeof part.InterviewForm>[0]> = {}) =>
-  draw(
+  mount(
     createElement(part.InterviewForm, {
       messages: full,
       draft: {},
@@ -91,8 +91,8 @@ const render = (overrides: Partial<Parameters<typeof part.InterviewForm>[0]> = {
     }),
   );
 
-test("cards show questions, options and decline, without a text field or submit", () => {
-  const root = render();
+test("cards show questions, options and decline, without a text field or submit", async () => {
+  const root = await render();
   for (const text of ["Merge 전 확인", "어느 브랜치로 머지할까요?", "main", "release/0.4", "추천", "릴리스 노트에 남길 한 줄은?", "선택 안함"]) assert.ok(root.textContent.includes(text), text);
   assert.equal(tagged(root, "interview-option").length, 3);
   assert.ok(root.textContent.includes("1. main"), "the console shows the canonical choice number");
@@ -101,36 +101,36 @@ test("cards show questions, options and decline, without a text field or submit"
   assert.equal(walk(root).filter((node) => node.tagName === "input" && node.props.type !== "radio").length, 0);
 });
 
-test("a choice is staged, not submitted, and the selected row is marked", () => {
+test("a choice is staged, not submitted, and the selected row is marked", async () => {
   let chosen: unknown;
   let submitted = 0;
-  const root = render({ onChoose: (questionId, option) => { chosen = { questionId, option }; }, onSubmit: () => { submitted += 1; } });
+  const root = await render({ onChoose: (questionId, option) => { chosen = { questionId, option }; }, onSubmit: () => { submitted += 1; } });
   const radio = walk(root).filter((node) => node.props.type === "radio")[1];
   assert.ok(radio);
-  radio.fire("change");
+  radio.click();
   assert.deepEqual(chosen, { questionId: "q7", option: { key: "b", label: "release/0.4" } });
   assert.equal(submitted, 0);
-  const picked = render({ draft: { q7: { choice: { key: "b", label: "release/0.4" }, text: "" } } });
+  const picked = await render({ draft: { q7: { choice: { key: "b", label: "release/0.4" }, text: "" } } });
   assert.equal(walk(picked).find((node) => node.props["data-interview-option"] === "b")?.props["data-selected"], "1");
 });
 
-test("answer formatting preserves the choice and comment, decline, or plain text", () => {
+test("answer formatting preserves the choice and comment, decline, or plain text", async () => {
   assert.equal(part.answerText({ choice: { key: "b", label: "release/0.4" }, text: " note " }), "선택: release/0.4 / 추가 의견: note");
   assert.equal(part.answerText({ choice: part.DECLINE_OPTION, text: "other" }), "선택: 선택 안함 / 추가 의견: other");
   assert.equal(part.answerText({ choice: part.DECLINE_OPTION, text: "" }), "선택: 선택 안함");
   assert.equal(part.answerText({ text: " plain " }), "plain");
 });
 
-test("closed questions have no controls while open questions remain visible", () => {
-  const closed = render({ open: new Set() });
+test("closed questions have no controls while open questions remain visible", async () => {
+  const closed = await render({ open: new Set() });
   assert.equal(walk(closed).filter((node) => node.props.type === "radio").length, 0);
   assert.equal((closed.textContent.match(/답변함/g) ?? []).length, 3);
-  const partial = render({ answered: new Set(["q7"]) });
+  const partial = await render({ answered: new Set(["q7"]) });
   assert.equal(walk(partial).filter((node) => node.props.type === "radio").length, 0);
   assert.ok(partial.textContent.includes("릴리스 노트에 남길 한 줄은?"));
 });
 
-test("a surface outside the interview catalog falls back whole with the existing note", () => {
+test("a surface outside the interview catalog falls back whole with the existing note", async () => {
   const unknown = surface(
     [
       { id: "root", component: "Interview", children: ["q7", "mystery"] },
@@ -139,16 +139,16 @@ test("a surface outside the interview catalog falls back whole with the existing
     ],
     {},
   );
-  const root = render({ messages: unknown });
+  const root = await render({ messages: unknown });
   assert.match(root.textContent, /구조화된 부분을 표시할 수 없습니다\./);
   assert.doesNotMatch(root.textContent, /Which\?/, "the unreadable surface is not half-drawn");
 });
 
-test("the console and the chat card show the same number for the same option key", () => {
+test("the console and the chat card show the same number for the same option key", async () => {
   const rendered = renderInterviewText({ messages: full } as never, { ticketId: "T1", seq: 7, ko: false });
   assert.equal(rendered.map.get(1)?.key, "a");
   assert.equal(rendered.map.get(2)?.key, "b");
-  const root = render();
+  const root = await render();
   assert.ok(root.textContent.includes(`${rendered.map.get(1)!.number}. main`));
   assert.ok(root.textContent.includes(`${rendered.map.get(2)!.number}. release/0.4`));
 });
