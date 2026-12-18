@@ -1,4 +1,4 @@
-import type { ReportSurface } from "@pivot/extension-api";
+import type { ReportSurface } from "@pivot/a2ui";
 import type { ConversationEntry } from "./api.ts";
 import { lowerInterviewSurface, readInterviewSurface } from "./interview-surface.ts";
 import { questionContextFields } from "./question-context.ts";

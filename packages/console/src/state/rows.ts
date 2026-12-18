@@ -8,7 +8,7 @@ import { reportBody, reportState, shortModel, thinkingLabel } from "./model.ts";
 import { isResult } from "./inbox.ts";
 import { foldMainQuestions, mainQuestionKey, type MainDecision, type MainQuestion } from "./main-questions.ts";
 import { editedPath, toolSummary } from "./tools.ts";
-import type { Entry, Picture, SurfaceMessages, SurfaceUnreadable, Usage } from "./types.ts";
+import type { Entry, Picture, StoredSurface, SurfaceUnreadable, Usage } from "./types.ts";
 
 /** Main's question card and decision ledger shapes, shared by the transcript and the Inbox. */
 export type { FoldedMainQuestion, MainDecision, MainQuestion, MainQuestionOption } from "./main-questions.ts";
@@ -96,11 +96,11 @@ export interface Row {
   /** The kind of a stored picture the core refused; the transcript names it instead of drawing nothing. */
   readonly reportPictureUnreadable?: string | undefined;
   /** A Report's A2UI surface, when the core sent one; the transcript draws it instead of the plain summary. */
-  readonly reportSurface?: SurfaceMessages | undefined;
+  readonly reportSurface?: StoredSurface | undefined;
   /** The stored surface no longer reads; the transcript draws the whole-surface fallback with its note and trace. */
   readonly reportSurfaceUnreadable?: SurfaceUnreadable | undefined;
   /** A Report's Interview surface, when it asked questions; the decision UI reads it in the answer phase. */
-  readonly reportInterview?: SurfaceMessages | undefined;
+  readonly reportInterview?: StoredSurface | undefined;
   /** The Ticket the Report belongs to, for a file the picture names. */
   readonly reportTicketId?: string | undefined;
   /** The accepted Report's place in the Ticket's count, and when it was accepted: the arrival's identity. */

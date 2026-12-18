@@ -79,41 +79,18 @@ export interface TicketFile {
   readonly data?: string;
 }
 
-/** A binding to the surface's data model, resolved by the page. */
-export interface SurfacePath {
-  readonly "@path": string;
-}
-
-export type SurfaceValue =
-  | string
-  | number
-  | boolean
-  | null
-  | readonly SurfaceValue[]
-  | { readonly [key: string]: SurfaceValue }
-  | SurfacePath;
-
 /** A stored surface the core refused: its id when still well formed, and why. The refused payload never reaches the page. */
 export interface SurfaceUnreadable {
   readonly surfaceId?: string;
   readonly reason: "invalid" | "limits";
 }
 
-/** One entry of the flat A2UI component list the core stored with a Report. */
-export interface SurfaceComponent {
-  readonly id: string;
-  readonly component: string;
-  readonly [prop: string]: SurfaceValue | undefined;
-}
-
-export interface SurfaceMessage {
-  readonly version: string;
-  readonly createSurface?: { readonly surfaceId: string; readonly catalogId: string };
-  readonly updateComponents?: { readonly surfaceId: string; readonly components: readonly SurfaceComponent[] };
-  readonly updateDataModel?: { readonly surfaceId: string; readonly path?: string; readonly value?: SurfaceValue };
-}
-
-export type SurfaceMessages = readonly SurfaceMessage[];
+/**
+ * A stored A2UI surface's messages as the server sent them: the three v1.0 messages the core wrote. The page's A2UI
+ * frame reads them and gates them before drawing (parts/a2ui.tsx); `@pivot/a2ui` owns their shape, so the state layer
+ * carries them without a second copy of it.
+ */
+export type StoredSurface = readonly unknown[];
 
 export interface Usage {
   readonly input: number;
@@ -148,13 +125,13 @@ export interface Entry {
     readonly evidence?: string;
     readonly ticketId?: string;
     readonly picture?: Picture;
-    readonly surface?: { readonly messages: SurfaceMessages };
+    readonly surface?: { readonly messages: StoredSurface };
     /** The core stored a surface that no longer reads; draw the whole-surface fallback, never a regenerated one. */
     readonly surfaceUnreadable?: SurfaceUnreadable;
     /** The kind a stored picture claimed when the core could not validate it; the page names it as unreadable. */
     readonly pictureUnreadable?: string;
     /** The Interview surface, when the Report asked questions; drawn in the Interview phase, not here. */
-    readonly interview?: { readonly messages: SurfaceMessages };
+    readonly interview?: { readonly messages: StoredSurface };
     /** The accepted Report's place in the Ticket's count, and when the core accepted it (core ConversationEntry.report). */
     readonly seq?: number;
     readonly receivedAt?: number;

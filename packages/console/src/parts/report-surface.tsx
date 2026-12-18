@@ -15,7 +15,8 @@ import { Markdown } from "./markdown.tsx";
 import { type ReadFile, ReportPicture } from "./picture.tsx";
 import { BeforeAfterBlock, ChangedBlock, CommandsBlock, EvidenceBlock, ObservationBlock, Section, UnavailableBlock } from "./report-blocks.tsx";
 import { asStrings, asText, isRecord } from "./surface.tsx";
-import type { Entry, Picture, SurfaceMessages, SurfaceUnreadable } from "../state/types.ts";
+import type { SurfaceMessage } from "@pivot/a2ui";
+import type { Entry, Picture, StoredSurface, SurfaceUnreadable } from "../state/types.ts";
 
 interface ReportContext {
   readonly omitLead: boolean;
@@ -158,9 +159,8 @@ function Fallback({ text, evidence, markdownKey }: { readonly text: string; read
 }
 
 /** The lead and evidence a stored surface binds, for a whole-surface fallback that carries no plain copy of its own. */
-function boundPlain(messages: SurfaceMessages | undefined): { readonly text: string; readonly evidence?: string } {
-  const data = messages?.find((message) => message.updateDataModel !== undefined)?.updateDataModel;
-  const value = data?.value;
+function boundPlain(messages: StoredSurface | undefined): { readonly text: string; readonly evidence?: string } {
+  const value = (messages as readonly SurfaceMessage[] | undefined)?.reduce<unknown>((found, message) => found ?? ("updateDataModel" in message ? message.updateDataModel.value : undefined), undefined);
   const content = isRecord(value) ? value.content : undefined;
   const evidence = isRecord(content) ? content.evidence : undefined;
   return {
@@ -177,7 +177,7 @@ export function reportEvidence(report: NonNullable<Entry["report"]>): string | u
 /** A Report's structured parts, or the whole Report as text when the surface is outside this page's catalog. */
 export function ReportSurface({ messages, unreadable, traceKey, text, evidence, ticketId, readFile, markdownKey = "", omitLead = false }: {
   readonly omitLead?: boolean;
-  readonly messages: SurfaceMessages | undefined;
+  readonly messages: StoredSurface | undefined;
   /** The core refused the stored surface: its id and why, never its payload. */
   readonly unreadable?: SurfaceUnreadable;
   /** The Report's own key, so the fallback trace names one Report and not a shared surface id. */

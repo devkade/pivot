@@ -129,23 +129,8 @@ export type {
   ReportState,
 } from "./report.ts";
 export { cardMarker, parseCardMarker } from "./report.ts";
-export { SURFACE_CATALOGS, SURFACE_CATALOG_CONTRACTS, SURFACE_LIMITS } from "./surface.ts";
-export type {
-  A2uiMessage,
-  CreateSurfaceMessage,
-  ReportSurface,
-  SurfaceCatalog,
-  SurfaceCatalogContract,
-  SurfaceCatalogId,
-  SurfaceCatalogName,
-  SurfaceComponent,
-  SurfaceLimits,
-  SurfaceMessage,
-  SurfacePath,
-  SurfaceValue,
-  UpdateComponentsMessage,
-  UpdateDataModelMessage,
-} from "./surface.ts";
+export { SURFACE_CATALOGS, SURFACE_LIMITS } from "./surface.ts";
+export type { SurfaceCatalog, SurfaceCatalogId, SurfaceCatalogName, SurfaceLimits } from "./surface.ts";
 export { threadKey } from "./thread.ts";
 export type { ThreadKey } from "./thread.ts";
 export type { Author, CardReply, Receive, ReplyTarget, SourceInstance, Trigger } from "./trigger.ts";

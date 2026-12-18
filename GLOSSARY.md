@@ -158,7 +158,9 @@ What an Executor Session sends the Main Session about its work. See `packages/ex
 _Avoid_: 중간 보고 (this product does not use the name), status notice, notification
 
 **Report surface**:
-The A2UI messages a Report carries: its summary, evidence and optional show-me parts. See `packages/extension-api/src/surface.ts`.
+The A2UI v1.0 messages a Report carries: its summary, evidence and optional show-me parts. The report and interview
+catalogs, the wire types and the gate a stored surface is read through are `@pivot/a2ui` (report and interview); the
+reserved catalog ids and the caps are `packages/extension-api/src/surface.ts`.
 _Avoid_: A2UI card (when it means the whole Report), widget
 
 **Progress**:

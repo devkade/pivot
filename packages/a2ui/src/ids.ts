@@ -4,7 +4,7 @@
 // keys and every data path keep the id they were written with.
 
 import { isValidUax31Identifier } from "@a2ui/web_core";
-import type { SurfaceComponent, SurfaceMessage } from "@pivot/extension-api";
+import type { SurfaceComponent, SurfaceMessage } from "./wire.ts";
 
 /** One `updateComponents` message of the surface union. */
 type UpdateMessage = Extract<SurfaceMessage, { readonly updateComponents: unknown }>;

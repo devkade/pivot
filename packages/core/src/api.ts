@@ -12,7 +12,8 @@
 // - A call that cannot be answered rejects with a `CoreError`. `retryable` says whether the same call may be repeated
 //   unchanged; every entry point is safe to repeat (see its idempotency note).
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { BlockEvent, HealthEntry, ImageRef, InterviewOption, QuestionContext, Report, ReportWork, StoredReportPicture, ReportState, ReportSurface, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
+import type { ReportSurface } from "@pivot/a2ui";
+import type { BlockEvent, HealthEntry, ImageRef, InterviewOption, QuestionContext, Report, ReportWork, StoredReportPicture, ReportState, SourceInstance, ThreadKey, Trigger } from "@pivot/extension-api";
 import type { AbortCompactionResult, ClearInput, ClearResult, CompactInput, CompactionStatus, CompactResult, ConversationRef } from "./api-conversation.ts";
 import type { InputChoice, InputMode } from "./input-mode.ts";
 
