@@ -169,7 +169,16 @@ function ensureDom(): void {
   globals.getComputedStyle = window.getComputedStyle.bind(window);
   globals.requestAnimationFrame = (callback: (time: number) => void) => setTimeout(() => callback(Date.now()), 0);
   globals.IS_REACT_ACT_ENVIRONMENT = true;
+  mountWindow = window as unknown as Window & typeof globalThis;
 }
+
+/** The window the mounted tests dispatch events in, set up with the DOM in `ensureDom`. */
+let mountWindow: Window & typeof globalThis | undefined;
+
+const domWindow = (): Window & typeof globalThis => {
+  if (mountWindow === undefined) throw new Error("mount() was called before the DOM was set up");
+  return mountWindow;
+};
 
 /** The DOM node as the plain node tree the tests read: tag name, classes, text, attributes and `open`. */
 function fromDom(node: Node): Fake[] {
@@ -188,8 +197,15 @@ function fromDom(node: Node): Fake[] {
     open: (element as unknown as { open?: unknown }).open === true,
     defaultPrevented: false,
     getAttribute: (name: string) => element.getAttribute(name) ?? undefined,
-    click: () => undefined,
-    fire: () => undefined,
+    // A mounted element answers a click or a change the way a browser does: the event bubbles to React's root listener.
+    click: () => {
+      const window = domWindow();
+      element.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    },
+    fire: (name: string) => {
+      const window = domWindow();
+      element.dispatchEvent(new window.Event(name, { bubbles: true }));
+    },
   }];
 }
 

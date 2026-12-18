@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { CATALOGS } from "@pivot/a2ui";
-import { SURFACE_CATALOG_CONTRACTS, SURFACE_LIMITS as SHARED_LIMITS } from "@pivot/extension-api/surface";
+import { SURFACE_LIMITS as SHARED_LIMITS } from "@pivot/extension-api/surface";
 import { SURFACE_LIMITS as CORE_LIMITS } from "@pivot/core/surface";
 import type * as InterviewModule from "../src/parts/interview.tsx";
 import type * as ReportSurfaceModule from "../src/parts/report-surface.tsx";
@@ -22,13 +22,12 @@ test("the page's report registry implements exactly the shared report catalog", 
   assert.equal(report.reportCatalog.catalog.id, CATALOGS.report.id, "the page draws the catalog the core stores with");
 });
 
-test("the page's interview registry draws exactly the shared interview catalog", () => {
-  const registry = interview.INTERVIEW_REGISTRY as Readonly<Record<string, { readonly draw: unknown }>>;
-  const catalog = SURFACE_CATALOG_CONTRACTS.interview.props;
-  assert.deepEqual(Object.keys(registry).sort(), Object.keys(catalog).sort(), "components in the interview catalog");
-  for (const [component, entry] of Object.entries(registry)) {
-    assert.equal(typeof entry.draw, "function", `interview.${component}: draws its component`);
+test("the page's interview registry implements exactly the shared interview catalog", () => {
+  assert.deepEqual(Object.keys(interview.INTERVIEW_REGISTRY).sort(), [...CATALOGS.interview.components.keys()].sort(), "components in the interview catalog");
+  for (const [component, entry] of Object.entries(interview.INTERVIEW_REGISTRY)) {
+    assert.equal(typeof (entry as { readonly render?: unknown }).render, "function", `interview.${component}: draws its component`);
   }
+  assert.equal(interview.interviewCatalog.catalog.id, CATALOGS.interview.id, "the page draws the catalog the core stores with");
 });
 
 test("core re-exports the shared extension-api caps", () => {
