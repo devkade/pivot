@@ -380,7 +380,6 @@
     "packages/core/src/source-cursors.ts": 1,
     "packages/core/src/status.ts": 1,
     "packages/core/src/stop.ts": 1,
-    "packages/core/src/surface-schema.ts": 1,
     "packages/core/src/telemetry.ts": 1,
     "packages/core/src/thread-opening.ts": 1,
     "packages/core/src/ticket-lookup.ts": 1,
