@@ -35,7 +35,7 @@ test("completion preview and observation blocks lower to comparison and folded o
   // The evidence holds the observation raw plus one unrelated line; only the duplicate observation is folded away.
   const surface = lowerReportSurface({ ticketId: "T1", seq: 7, text: "처리량이 두 배가 되었습니다.", evidence: "pnpm bench\n30 -> 60 fps\n\nfull log line", body, parts: undefined, picture: undefined });
   assert.deepEqual(componentsOf(surface).map((component) => component.component), ["Report", "Lead", "Picture", "BeforeAfter", "Observation", "Commands", "Changed", "Prose", "Evidence"]);
-  assert.deepEqual(componentsOf(surface)[0]?.children, ["lead", "block-0", "block-1", "block-2", "block-4", "block-5", "block-3", "evidence"]);
+  assert.deepEqual(componentsOf(surface)[0]?.children, ["lead", "block_0", "block_1", "block_2", "block_4", "block_5", "block_3", "evidence"]);
   const content = contentOf(surface);
   assert.equal(content.evidence, "full log line", "the observation's duplicate evidence is gone, the unrelated evidence stays verbatim");
   const blocks = content.blocks as readonly Record<string, unknown>[];
@@ -96,7 +96,7 @@ test("a completion Report lowers summary → visual lead → detailed progress, 
   );
   assert.deepEqual(
     componentsOf(surface)[0]?.children,
-    ["lead", "block-0", "block-1", "block-2", "block-3", "block-5", "block-6", "block-4"],
+    ["lead", "block_0", "block_1", "block_2", "block_3", "block_5", "block_6", "block_4"],
     "the generated limits/decision block waits until after all detail blocks",
   );
   const blocks = contentOf(surface).blocks as readonly Record<string, unknown>[];
@@ -110,7 +110,7 @@ test("a non-picture visual lead marked by the tool is promoted above earlier com
   ]);
   const surface = lowerReportSurface({ ticketId: "T1", seq: 4, text: "대기열을 권합니다.", evidence: null, body, parts: undefined, picture: undefined });
   assert.deepEqual(componentsOf(surface).map((component) => component.component), ["Report", "Lead", "Prose", "Prose"]);
-  assert.deepEqual(componentsOf(surface)[0]?.children, ["lead", "block-1", "block-0"], "the marked lead draws before the earlier completion block");
+  assert.deepEqual(componentsOf(surface)[0]?.children, ["lead", "block_1", "block_0"], "the marked lead draws before the earlier completion block");
   assert.deepEqual((contentOf(surface).blocks as readonly unknown[]).length, 2, "the data blocks retain the submitted order");
 });
 

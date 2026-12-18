@@ -2,6 +2,7 @@
 // fixed section order and the one-picture rule are the older `parts` form, which keeps lowering to exactly what it did.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { isValidUax31Identifier } from "@pivot/a2ui";
 import { SURFACE_CATALOGS } from "@pivot/extension-api";
 import { checkReportBody, checkReportParts, lowerReportSurface } from "../src/report-surface.ts";
 import { CoreError } from "../src/errors.ts";
@@ -45,7 +46,7 @@ test("an ordered body lowers its blocks in the order it sent them, with more tha
   );
   assert.deepEqual(
     componentsOf(surface)[0]?.children,
-    ["lead", "block-0", "block-1", "block-2", "block-3", "block-4", "block-5", "block-6"],
+    ["lead", "block_0", "block_1", "block_2", "block_3", "block_4", "block_5", "block_6"],
   );
   const content = contentOf(surface);
   assert.equal(content.lead, "done");
@@ -54,6 +55,15 @@ test("an ordered body lowers its blocks in the order it sent them, with more tha
   assert.deepEqual(blocks[0]?.text, "The first claim.");
   assert.deepEqual(blocks[1]?.picture, flow);
   assert.deepEqual(blocks[3]?.picture, chart, "a second picture is a block like the first, not a slot");
+});
+
+test("every component id a body lowers to is a UAX #31 identifier, with the data paths left as they were", () => {
+  const surface = lowered(body);
+  const components = componentsOf(surface);
+  for (const component of components) assert.ok(isValidUax31Identifier(component.id), `component id ${component.id}`);
+  assert.deepEqual(components.map((component) => component.id), ["root", "lead", "block_0", "block_1", "block_2", "block_3", "block_4", "block_5", "block_6"]);
+  assert.equal(components[2]?.component, "Prose");
+  assert.deepEqual(components[2]?.text, { "@path": "/content/blocks/0/text" }, "a component's data path keeps the index it always had");
 });
 
 test("an ordered body's surface reads back through the one report catalog", () => {
@@ -66,7 +76,7 @@ test("an ordered body's surface reads back through the one report catalog", () =
 test("the lead stays first, prose follows in the author's order, and evidence folds last", () => {
   const surface = lowered([{ kind: "markdown", text: "Only prose." }], "ran it");
   assert.deepEqual(componentsOf(surface).map((component) => component.component), ["Report", "Lead", "Prose", "Evidence"]);
-  assert.deepEqual(componentsOf(surface)[0]?.children, ["lead", "block-0", "evidence"]);
+  assert.deepEqual(componentsOf(surface)[0]?.children, ["lead", "block_0", "evidence"]);
 });
 
 test("a Report with no body lowers to exactly the parts it always did", () => {

@@ -9,6 +9,7 @@ import {
   type SurfaceMessage,
   type SurfaceValue,
 } from "@pivot/extension-api";
+import { uax31ComponentId } from "@pivot/a2ui";
 import { CoreError } from "./errors.ts";
 import { checkReportPicture, refuseOldPicturePreviews } from "./report-picture.ts";
 import { interviewOptionSchema } from "./report-parts-schema.ts";
@@ -168,9 +169,12 @@ export function lowerInterviewSurface(input: {
     draft[id] = kind === "choice" ? [] : "";
     state[id] = { state: "open" };
     const recommended = question.options?.find((option) => option.recommended === true)?.key;
-    children.push(id);
+    // The component id is the UAX #31 form of the question id (`q12.1` → `q12_1`); the questionId prop and every data
+    // path keep the id the Ticket opened the question under.
+    const componentId = uax31ComponentId(id);
+    children.push(componentId);
     components.push({
-      id,
+      id: componentId,
       component: "Question",
       questionId: id,
       kind,
@@ -352,7 +356,15 @@ function surfaceCard(surface: ReportSurface): { title?: string; questions: Surfa
       if (!Array.isArray(components)) continue;
       const root = components.find((component) => isRecord(component) && component.component === "Interview");
       if (root !== undefined && isRecord(root) && Array.isArray(root.children)) {
-        order = root.children.filter((child): child is string => typeof child === "string" && child !== "submit");
+        // A Question's component id is the UAX #31 form of its question id; the questionId prop keeps the id the data
+        // model's `content.questions` keys and the Ticket name.
+        const questionOf = new Map<string, string>();
+        for (const component of components) {
+          if (isRecord(component) && component.component === "Question" && typeof component.id === "string" && typeof component.questionId === "string") {
+            questionOf.set(component.id, component.questionId);
+          }
+        }
+        order = root.children.filter((child): child is string => typeof child === "string" && child !== "submit").map((child) => questionOf.get(child) ?? child);
       }
       continue;
     }
