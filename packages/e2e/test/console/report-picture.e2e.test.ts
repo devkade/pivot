@@ -101,7 +101,7 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 
 const viewports: readonly { viewport: Viewport; name: string }[] = [
-  { viewport: DESKTOP, name: "desktop" },
+  { viewport: { width: 1440, height: 900 }, name: "desktop" },
   { viewport: PHONE, name: "phone" },
 ];
 
@@ -146,6 +146,16 @@ for (const { viewport, name } of viewports) {
         assert.match((await page.textContent(bar)) ?? "", /Runs per day/);
         await page.locator(bar).scrollIntoViewIfNeeded();
         await shot(page, `chart-${name}`);
+        const checkToggle = async (label: string) => {
+          const toggle = page.locator(bar).getByRole("button", { name: label });
+          const size = await toggle.evaluate((button) => {
+            const range = document.createRange();
+            range.selectNodeContents(button);
+            return { lines: new Set(Array.from(range.getClientRects(), (rect) => rect.top)).size, width: button.clientWidth, content: button.scrollWidth, height: button.clientHeight, text: button.scrollHeight };
+          });
+          assert.ok(size.lines === 1 && size.content <= size.width && size.text <= size.height, label + JSON.stringify(size));
+        };
+        await checkToggle("표로 보기");
         await page.locator(`${bar} .diagramwrap`).click();
         const chartViewer = page.locator(".diagram-zoom");
         await chartViewer.waitFor();
@@ -160,6 +170,7 @@ for (const { viewport, name } of viewports) {
         await chartViewer.waitFor({ state: "detached" });
         await page.click(`${bar} .picture-toggle`);
         await page.waitForSelector(`${bar} .tablewrap table`);
+        await checkToggle("차트로 보기");
         const chartRows = page.locator(`${bar} .tablewrap tbody tr`);
         assert.equal(await chartRows.count(), 2, "the table view lists every category");
         const monday = chartRows.nth(0).locator("td");
@@ -468,12 +479,24 @@ for (const { viewport, name } of viewports) {
           const drawn = await image();
           assert.equal(drawn?.alt, path);
           assert.ok((drawn?.width ?? 0) > 0, `${ticketId} report ${seq} drew its attachment`);
+          if (ticketId === "T2") {
+            await page.route("**/file?path=shot.png", (route) => route.fulfill({ status: 503 }), { times: 1 });
+          }
           await page.reload();
+          if (ticketId === "T2") {
+            const card = page.locator(".report-page .report-picture");
+            await card.locator(".file-missing").waitFor();
+            await shot(page, `retry-${name}`);
+            const retry = card.getByRole("button", { name: "다시 시도" });
+            assert.equal(await retry.isVisible(), true, "a failed attachment can be retried on its card");
+            await retry.click();
+          }
           await page.waitForSelector(".report-page img.file-image");
           const reloaded = await image();
           assert.equal(reloaded?.alt, path);
           assert.ok((reloaded?.width ?? 0) > 0, `${ticketId} report ${seq} redrew its attachment after reload`);
           await shot(page, `report-attachment-${ticketId}-${seq}-${name}`);
+          assert.equal(await page.locator(".report-evidence-source").textContent(), "작업자 제공 · 아래 보고에서 확인");
         } finally {
           await context.close();
         }

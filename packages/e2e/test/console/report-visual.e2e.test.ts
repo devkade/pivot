@@ -89,7 +89,7 @@ const failedAuthored = prepareReportVisual({
   ],
 }).body ?? [];
 const unavailableSurface = lowerReportSurface({
-  ticketId: "T1", seq: 2, text: "개발 서버가 뜨지 않아 실패로 보고합니다.", evidence: "pnpm dev\nEADDRINUSE: port 5173",
+  ticketId: "T1", seq: 2, text: "개발 서버가 뜨지 않아 실패로 보고합니다.", evidence: null,
   body: [...completionBlocks(failedCompletion, true), ...failedAuthored], parts: undefined, picture: undefined,
 });
 
@@ -103,7 +103,7 @@ const served = (id: string, seq: number, text: string, data: Record<string, unkn
 
 const entries = [
   served("m-r1", 1, "Report: visual-first", { text: "완료 보고의 첫 화면에 결론·근거·판단을 보이도록 바꿨습니다.", evidence: "pnpm bench\nmeasured-output-unique: before=12 after=24\n\nfull check log line", surface: visualSurface }),
-  served("m-r2", 2, "Report: explicit unavailable", { state: "failed", text: "개발 서버가 뜨지 않아 실패로 보고합니다.", evidence: "pnpm dev\nEADDRINUSE: port 5173", surface: unavailableSurface }),
+  served("m-r2", 2, "Report: explicit unavailable", { state: "failed", text: "개발 서버가 뜨지 않아 실패로 보고합니다.", surface: unavailableSurface }),
   served("m-r3", 3, "Report: legacy", { text: "기존 형식의 보고입니다. 구조화된 본문 없이 요약과 그림과 근거를 그립니다.", evidence: "legacy evidence line", picture: legacyPicture }),
 ];
 
@@ -219,6 +219,11 @@ for (const { viewport, name } of viewports) {
         assert.match((await note.textContent()) ?? "", new RegExp(unavailableReason));
         assert.equal(await page.locator(".report-page .report-picture").count(), 0, "no picture is fabricated for unavailable evidence");
         assert.match((await page.locator(".report-page .report-body").textContent()) ?? "", /복구 조건/);
+        await shot(page, `observation-${name}`);
+        assert.equal(await page.locator(".report-page [data-report-observation]").count(), 1);
+        assert.equal(await page.locator(".report-page .report-evidence").count(), 0);
+        assert.equal(await page.locator(".report-evidence-source").textContent(), "작업자 제공 · 아래 보고에서 확인");
+        assert.match((await page.locator(".report-verification").textContent()) ?? "", /확인되지 않음/);
         const unavailableSurface = page.locator(".report-page .report-surface");
         await expectLeadChildren(unavailableSurface, "the unavailable document", "개발 서버가 뜨지 않아 실패로 보고합니다", "[data-report-unavailable]");
         expectOrder((await unavailableSurface.textContent()) ?? "", ["개발 서버가 뜨지 않아 실패로 보고합니다", unavailableReason, "개발 서버가 시작하지 않았습니다", "개발 서버가 종료 코드 1로 끝났습니다", "복구 조건", "수정 후 재실행은 하지 않았습니다"], "the unavailable document");
