@@ -229,11 +229,7 @@ export function createCacheKeeper(input: CacheKeeperInput): CacheKeeper {
     if (message.stopReason === "error") {
       const kind = limitKindOf(message.errorMessage);
       if (kind !== undefined) admission.lease.limited(kind, retryAfterOf(headers, message.errorMessage, input.gate.now()));
-      else {
-        const failure = failureKindOf(message.errorMessage);
-        if (failure !== undefined) admission.lease.failed(failure);
-        else admission.lease.answered();
-      }
+      else admission.lease.failed(failureKindOf(message.errorMessage));
       return stop(run);
     }
     admission.lease.answered();

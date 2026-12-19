@@ -76,8 +76,8 @@ async function boot(respond: (attempt: number) => AssistantMessage, options: { r
 }
 
 test("a 403 permission refusal reaches Console Main and the messenger once, is not retried, and recovers", { timeout: 20_000 }, async () => {
-  let forbidden = true;
-  const world = await boot(() => (forbidden ? fauxAssistantMessage([], { stopReason: "error", errorMessage: PERMISSION }) : fauxAssistantMessage([fauxText("answered after access was fixed")])));
+  let refusal: string | undefined = PERMISSION;
+  const world = await boot(() => (refusal ? fauxAssistantMessage([], { stopReason: "error", errorMessage: refusal }) : fauxAssistantMessage([fauxText("answered after access was fixed")])));
   try {
     const core = world.host.current()!.core;
     await core.receive(consoleHome("f1", "first"));
@@ -104,8 +104,14 @@ test("a 403 permission refusal reaches Console Main and the messenger once, is n
     assert.equal((await world.notices()).filter((text) => text.includes("refused the request")).length, 1, "the failure episode is announced once");
     assert.equal(world.sentNotices().length, 1, "no second messenger notice for the same episode");
 
-    // The person fixes the provider login; the next request answers and one recovery notice follows.
-    forbidden = false;
+    // An unrelated error ends the request but does not confirm that the provider can answer again.
+    refusal = "400 invalid request";
+    await core.receive(consoleHome("other", "another attempt"));
+    await within(world.probe().mainIdle(), "the unrelated failure to settle");
+    assert.deepEqual(await world.notices(), failures);
+    assert.deepEqual(world.sentNotices(), failures);
+
+    refusal = undefined;
     await core.receive(consoleHome("f3", "third"));
     await waitUntil(async () => (await world.entries()).some((entry) => entry.kind === "assistant" && entry.text === "answered after access was fixed"), "the next answer", { ms: 5_000 });
     await waitUntil(async () => (await world.notices()).some((text) => text.includes("is answering again")), "the recovery notice in Console Main", { ms: 4_000 });
