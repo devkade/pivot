@@ -675,6 +675,20 @@ test("unacknowledged Main drafts and individual cards retry independently", asyn
   assert.deepEqual(calls.map(({ body }) => (body as { clientMessageId: string }).clientMessageId), ["m-1", "m-2", "m-3", "m-2", "m-1"]);
 });
 
+test("a Main retry keeps its explicit option link distinct from identical unbound text", async () => {
+  let id = 0;
+  const { actions, calls } = harness(() => { throw new TypeError("response lost"); }, () => `m-${++id}`);
+  const card = { mainQuestionId: "m1", reply: false };
+  for (const choice of [card, { ...card, mainOptionKey: "merge" }, { ...card, mainOptionKey: "merge" }]) {
+    await actions.send(MAIN, "선택: 승인", choice);
+  }
+  assert.deepEqual(calls.map(({ body }) => body), [
+    { text: "선택: 승인", mainQuestionId: "m1", clientMessageId: "m-1" },
+    { text: "선택: 승인", mainQuestionId: "m1", mainOptionKey: "merge", clientMessageId: "m-2" },
+    { text: "선택: 승인", mainQuestionId: "m1", mainOptionKey: "merge", clientMessageId: "m-2" },
+  ]);
+});
+
 test("Main retries distinguish mode, text, long paste and picture bytes", async () => {
   let id = 0;
   const { actions, calls, store, stored } = harness(() => { throw new TypeError("response lost"); }, () => `m-${++id}`);
