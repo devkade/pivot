@@ -67,7 +67,7 @@ test("a verified owner's numbered choice 2 closes the question and delivers the 
     assert.equal(received.delivery, "delivered");
     await executor.settle();
     assert.deepEqual((await pivot.core.read({ kind: "ticket", ticketId }))?.questions, []);
-    assert.ok(executor.delivered.some((entry) => entry.ticketId === ticketId && String(entry.input).includes("Hold (key: b)")), JSON.stringify(executor.delivered));
+    assert.ok(executor.delivered.some((entry) => entry.ticketId === ticketId && String(entry.input).includes("선택: Hold")), JSON.stringify(executor.delivered));
     assert.equal(main.calls.length, calls, "no Main model call for the numbered answer");
 
     const again = await pivot.core.receive(replyTrigger(ticketId, startThread, "answer-2", "2", 1));
@@ -228,8 +228,26 @@ test("a text question answers by number with direct text, and a choice number wi
     assert.equal((await world.pivot.core.report({ ticketId: world.ticketId, state: "progress", text: "which?", interview: INTERVIEW })).result, "accepted");
     await withTimeout(world.pivot.probe.mainIdle(), "the choice relay");
     assert.equal((await world.pivot.core.receive(replyTrigger(world.ticketId, world.startThread, "choice-note", "2: tomorrow", 2))).delivery, "delivered");
-    await withTimeout(world.telemetry.waitFor(async () => world.executor.delivered.some((entry) => String(entry.input).includes("Hold (key: b)") && String(entry.input).includes("tomorrow")), "the choice with comment delivery"), "the commented choice");
+    await withTimeout(world.telemetry.waitFor(async () => world.executor.delivered.some((entry) => String(entry.input).includes("선택: Hold / 추가 의견: tomorrow")), "the choice with comment delivery"), "the commented choice");
     assert.deepEqual((await world.pivot.core.read({ kind: "ticket", ticketId: world.ticketId }))?.questions, []);
+  } finally {
+    await world.stop();
+  }
+});
+
+test("one card resolves distinct questions together and rejects mixed valid and unknown numbers atomically", TEST_OPTIONS, async () => {
+  const world = await startQuestion();
+  const { pivot, ticketId, startThread, executor } = world;
+  try {
+    const interview = { questions: [...INTERVIEW.questions, { text: "Next?", options: OPTIONS }] };
+    await pivot.core.report({ ticketId, state: "progress", text: "both", interview });
+    await pivot.probe.mainIdle();
+    assert.equal((await pivot.core.receive(replyTrigger(ticketId, startThread, "bad", "2 7", 1))).disposition.kind, "main-session");
+    assert.equal((await pivot.core.receive(replyTrigger(ticketId, startThread, "both", "2 4 2", 1))).delivery, "delivered");
+    await executor.settle();
+    assert.deepEqual((await pivot.core.read({ kind: "ticket", ticketId }))?.questions, []);
+    assert.equal(executor.delivered.length, 1);
+    assert.deepEqual(String(executor.delivered[0]?.input).match(/선택: w+/g), ["선택: Hold", "선택: Ship"]);
   } finally {
     await world.stop();
   }
@@ -261,7 +279,7 @@ test("a partial close keeps canonical card numbers: reply 3 picks the first rema
     assert.equal(reply.delivery, "delivered");
     await executor.settle();
     const delivered = executor.delivered.map((entry) => String(entry.input)).join("\n");
-    assert.ok(delivered.includes("FirstRemaining (key: c)"), delivered);
+    assert.ok(delivered.includes("선택: FirstRemaining"), delivered);
     assert.ok(!delivered.includes("ThirdRemaining"), "number 3 is the displayed number of the first remaining option, not a local index");
     assert.deepEqual((await pivot.core.read({ kind: "ticket", ticketId }))?.questions, []);
 

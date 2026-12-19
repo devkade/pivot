@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execForQuestions, withAttention, type MainQ } from "./attention-kit.ts";
-import { call, say, scripted, type Last } from "./kit.ts";
+import { call, consoleTrigger, say, scripted, type Last } from "./kit.ts";
 import { TEST_OPTIONS } from "./recovery-kit.ts";
 
 const THREE = [
@@ -34,6 +34,7 @@ function mainForQuestions() {
     const said = last.text.split("\n").at(-1) ?? "";
     if (said.includes("ask three")) return call("ask", { questions: THREE.map((question) => ({ ...question })) });
     if (said.includes("ask two")) return call("ask", { questions: [{ text: "first open question?" }, { text: "second open question?" }] });
+    if (said === "close first five") return call("ask", { answered: ["m1", "m2", "m3", "m4", "m5"] });
     if (said.includes("drop the first question")) return call("ask", { withdraw: ["m1"] });
     if (said.includes("list waiting")) return call("read_waiting", {});
     return say("ok");
@@ -42,10 +43,45 @@ function mainForQuestions() {
   return { main, waitingTexts };
 }
 
+test("only bound answers close Main questions, preserving card slots across withdrawal, retries and competing replies", TEST_OPTIONS, async () => {
+  const { main } = mainForQuestions();
+  await withAttention({ main, exec: execForQuestions(() => say("working")) }, async ({ pivot }) => {
+    const send = async (id: string, text: string, pv: number) => {
+      const result = await pivot.core.receive({ ...consoleTrigger(id, text), cardReply: { scope: "main", pv } as unknown as NonNullable<ReturnType<typeof consoleTrigger>["cardReply"]> });
+      await pivot.probe.mainIdle();
+      return result;
+    };
+    const waiting = async () => (await pivot.core.read({ kind: "waiting" })).map(item => item.id);
+    await pivot.messenger.emit({ text: "ask three" });
+    await pivot.probe.mainIdle();
+    await pivot.messenger.emit({ text: "compare m1 and m2" });
+    await pivot.probe.mainIdle();
+    await send("old", "1", 2);
+    await send("mixed", "1 99", 3);
+    assert.deepEqual(await waiting(), ["m1", "m2", "m3"]);
+    await send("pick", "2: ask m2 later", 3);
+    assert.match(cardOf(main), /선택: main \/ 추가 의견: ask m2 later/);
+    assert.deepEqual(await waiting(), ["m2", "m3"]);
+    assert.equal((await send("pick", "2: ask m2 later", 3)).result, "duplicate");
+    await send("closed", "1", 3);
+    await Promise.all([send("one", "4: Ada", 3), send("two", "4: Grace", 3)]);
+    assert.deepEqual(await waiting(), ["m2"]);
+    const target = { mainQuestionId: "m2", inputMode: "queue" as const };
+    await pivot.core.receive(consoleTrigger("direct", "m3: keep this comment"), target);
+    await pivot.probe.mainIdle();
+    assert.deepEqual(await waiting(), []);
+    await assert.rejects(pivot.core.receive(consoleTrigger("late", "again"), target), /no open question/);
+    await pivot.messenger.emit({ text: "ask two" });
+    await pivot.probe.mainIdle();
+    await send("stale", "1: nope", 3);
+    assert.deepEqual(await waiting(), ["m4", "m5"]);
+  });
+});
+
 test("waiting keeps a simultaneous ask in numeric order across m9 and m10", TEST_OPTIONS, async () => {
   const { main } = mainForQuestions();
   await withAttention({ main, exec: execForQuestions(() => say("working")) }, async ({ pivot }) => {
-    for (const text of ["ask three", "ask two", "answer m1 m2 m3 m4 m5", "ask three", "ask two"]) {
+    for (const text of ["ask three", "ask two", "close first five", "ask three", "ask two"]) {
       await pivot.messenger.emit({ text });
       await pivot.probe.mainIdle();
     }
