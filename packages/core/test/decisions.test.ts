@@ -273,6 +273,8 @@ test("DEC3: Main can follow read_decisions through 33 and 64 requests and into a
     assert.equal(decisions.length, 64);
     assert.deepEqual(pages.map((ids) => ids.length), [33, 33, 64, 64, 65, 66]);
     assert.deepEqual(pages, [decisions.slice(0, 33), decisions.slice(0, 33), decisions, decisions, [...decisions, "a1"], [...decisions, "a1", "a2"]]);
+    await post(pivot, 'read_decisions {"cursor":"a2"}');
+    assert.match(results(main).at(-1) ?? "", /^invalid_input: read_decisions: .*restart without cursor/);
     assert.deepEqual(await pivot.core.read({ kind: "decisions" }), before);
   });
 });

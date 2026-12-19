@@ -172,7 +172,7 @@ const TOOL_PINS: Record<string, string> = {
   // #693: durable pending decisions and explicit scoped approvals, linked to Main's questions.
   decide: "ce18ff90ba9ac2234997b080e78084e3bc0fd9092bd6693bd892bcbe158c47df",
   // #693: Main's durable decision ledger, pending requests and active approvals by default with all:true for history.
-  read_decisions: "9704efd6d12503fff669b9c29c4c8e34451027fd85aa2e59d666a3841cec21ee",
+  read_decisions: "02dc35ccec8916820aaca80549ee44d153756506a1562c8d5a3ccf86f919977f",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
   // where the model writes, so nothing trims a note to fit.
   // Keep findings and decisions as immediate Main-only notes; no new cap or truncation.
