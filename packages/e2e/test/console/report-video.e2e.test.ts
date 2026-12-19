@@ -75,6 +75,7 @@ for (const viewport of [DESKTOP, PHONE]) {
           const error = cards.nth(index).locator(".file-missing");
           await error.waitFor();
           assert.match(await error.textContent() ?? "", message);
+          assert.equal(await error.getByRole("button").count(), 0, "a permanent file or playback error offers no retry");
         }
         assert.equal(await cards.locator("video").count(), 2, "broken media does not remove working siblings");
         assert.equal(reads.length, paths.length, "media events do not refetch base64 files");
