@@ -9,6 +9,7 @@ import {
 } from "@pivot/a2ui";
 import { SURFACE_CATALOGS, type InterviewInput, type InterviewQuestion } from "@pivot/extension-api";
 import { MAX_OPEN_QUESTIONS, QUESTION_MAX, questionKind } from "./questions.ts";
+import { answerBatchText, answerTextOf } from "@pivot/extension-api/surface";
 import { cardNumbering, cardOf, renderQuestionCard, type CardQuestion, type RenderedInterviewText } from "./question-card.ts";
 import { CoreError } from "./errors.ts";
 import { checkReportPicture, refuseOldPicturePreviews } from "./report-picture.ts";
@@ -367,37 +368,23 @@ export function parseInterviewReply(text: string): { readonly numbers: readonly 
   return undefined;
 }
 
-/** Resolve the numbered reply text against one open question, using the card's numbering. */
-export function resolveInterviewReply(
-  question: CardQuestion,
-  text: string,
-): { readonly questionId: string; readonly answerText: string; readonly keys: readonly string[] } | undefined {
-  const id = question.id;
-  if (id === undefined || id === "") return undefined;
-  const parsed = parseInterviewReply(text);
-  if (parsed === undefined) return undefined;
-  const kind = question.kind ?? (question.options === undefined ? "text" : "choice");
-  const choices = question.options;
-  if (kind === "choice" && choices !== undefined && choices.length > 0) {
-    const byNumber = new Map<number, (typeof choices)[number]>();
-    for (const [index, option] of choices.entries()) {
-      const number = typeof option.number === "number" && Number.isSafeInteger(option.number) && option.number > 0 ? option.number : index + 1;
-      byNumber.set(number, option);
-    }
-    const options: NonNullable<CardQuestion["options"]>[number][] = [];
-    for (const number of new Set(parsed.numbers)) {
-      const option = byNumber.get(number);
-      if (option === undefined) return undefined;
-      options.push(option);
-    }
-    const keys = options.map((option) => option.key).filter((key): key is string => key !== undefined);
-    const labels = options.map((option) => `${option.label}${option.key === undefined ? "" : ` (key: ${option.key})`}`).join(", ");
-    const answerText = parsed.comment === undefined ? `선택: ${labels}` : `선택: ${labels} / 추가 의견: ${parsed.comment}`;
-    return { questionId: id, answerText, keys };
+/** Resolve the entire reply or none of it. Never let Map's last write choose between duplicate slots. */
+export function resolveInterviewReply(questions: readonly CardQuestion[], parsed: NonNullable<ReturnType<typeof parseInterviewReply>>) {
+  const card = cardOf(questions);
+  const { map } = renderQuestionCard(card);
+  const slots = card.questions.reduce((count, row) => count + (row.options?.length ?? 1), 0);
+  if (map.size !== slots) return undefined;
+  const picks = new Map<string, string[]>();
+  for (const number of new Set(parsed.numbers)) {
+    const target = map.get(number);
+    if (!target?.questionId) return undefined;
+    const labels = picks.get(target.questionId) ?? [];
+    if (target.result !== undefined) labels.push(target.label);
+    else if (!parsed.comment?.trim()) return undefined;
+    picks.set(target.questionId, labels);
   }
-  const targetNumber = typeof question.number === "number" && Number.isSafeInteger(question.number) && question.number > 0 ? question.number : 1;
-  if (parsed.comment === undefined || parsed.numbers.length !== 1 || parsed.numbers[0] !== targetNumber) return undefined;
-  return { questionId: id, answerText: parsed.comment, keys: [] };
+  const texts = Array.from(picks.values(), labels => answerTextOf(labels.length ? labels.join(", ") : undefined, parsed.comment));
+  return { questionIds: [...picks.keys()], answerText: answerBatchText(texts) };
 }
 
 /** A stored Interview surface if it still reads as one, else `undefined`. */

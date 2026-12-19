@@ -10,10 +10,11 @@ import { CTX } from "./ctx.ts";
 import { deliver, deliverLanded, planCardReply, type CardReplyPlan } from "./deliver.ts";
 import { DecisionsDoc, InboxMarksDoc, MainQuestionsDoc, OutboxDoc, ReceiptDoc, type DispositionState, type ReplyState, ThreadDoc, threadChannelOf, TicketStateDoc, type TicketStateValue, TriggerDoc, type TriggerState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
+import { parseInterviewReply } from "./interview-surface.ts";
 import { automaticWhenBusy, modeFor, whenBusyOf } from "./input-mode.ts";
 import { replyMessageId, threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { answerLine, clearedText, executorsLine, handoverNoticeText, mainQuestionLines, replyLine } from "./messages.ts";
-import { pickOpenQuestions, closePickedQuestions, namedQuestionIds } from "./main-questions.ts";
+import { pickOpenQuestions, closePickedQuestions } from "./main-questions.ts";
 import { deliverReceipt } from "./outbox.ts";
 import { reply as sendReply } from "./reply.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -55,7 +56,7 @@ function validCardReply(reply: Trigger["cardReply"]): boolean {
     reply === undefined ||
     (typeof reply === "object" &&
       reply !== null &&
-      nonEmpty(reply.ticketId) &&
+      (reply.scope === "main" ? reply.ticketId === undefined : reply.scope === undefined && nonEmpty(reply.ticketId)) &&
       Number.isSafeInteger(reply.pv) &&
       reply.pv > 0)
   );
@@ -107,7 +108,7 @@ function recordTrigger(doc: TriggerState, trigger: Trigger, references: string[]
   const raw = JSON.parse(JSON.stringify(trigger.raw)) as JsonObject;
   // Kept in raw JSON (no new document field) so a retry after a crash between the routing commit and the delivery can
   // resolve the same numbered card again without adding a schema version.
-  if (trigger.cardReply !== undefined) raw.pivotCardReply = { ticketId: trigger.cardReply.ticketId, pv: trigger.cardReply.pv };
+  if (trigger.cardReply?.ticketId !== undefined) raw.pivotCardReply = { ticketId: trigger.cardReply.ticketId, pv: trigger.cardReply.pv };
   doc.raw = raw;
   doc.references = references;
   if (images.length > 0) doc.images = images.map((image) => ({ ...image }));
@@ -259,6 +260,9 @@ function relayData(trigger: Trigger, hasChannel: boolean, fromWatchdog: boolean,
 export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveOptions = {}): Promise<ReceiveResult> {
   validate(trigger);
   const deliverTo = options.deliverTo;
+  if (options.mainQuestionId !== undefined && (deliverTo !== undefined || options.reply || trigger.cardReply || !trigger.text.trim())) {
+    throw new CoreError("invalid_input", "receive: a Main answer needs one target and non-empty text");
+  }
   // One mode for this message, resolved once: `other` is the opposite of the setting as it stands now, and the same mode
   // rides with a hand-over to a Ticket, so a person's one press means one thing on both surfaces. A Watchdog's notice is
   // no person's message, so `input.mode` says nothing about it: a setting about the person's own typing never changes
@@ -317,7 +321,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
         if (known && known.subscriptions.length > 0) referenced.push(referenceKey);
       }
       // A person's `/clear` becomes a reset instead of a relay, and its header is read before the commit that stores both.
-      const resetHeader = clearsMain(trigger, options) ? await resetHeaderOf(rt) : undefined;
+      const resetHeader = options.mainQuestionId === undefined && clearsMain(trigger, options) ? await resetHeaderOf(rt) : undefined;
       // The commit carries this message's span, so the admission Durable records inside it (`pi.durable.submit`) links
       // back to the receive record: trigger → submission (#695).
       const result = await rt.harness.commit(async (tx): Promise<ReceiveResult> => {
@@ -338,7 +342,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
             if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
               const { ticketId: rawTicketId, pv: rawPv } = raw as Record<string, unknown>;
               if (typeof rawTicketId === "string" && rawTicketId !== "" && typeof rawPv === "number" && Number.isSafeInteger(rawPv) && rawPv > 0) {
-                cardPlan = await planCardReply(tx, { ...trigger, cardReply: { ticketId: rawTicketId, pv: rawPv } });
+                cardPlan = await planCardReply(tx, { ...trigger, text: doc.text, cardReply: { ticketId: rawTicketId, pv: rawPv } });
               }
             }
           }
@@ -362,10 +366,12 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           }
 
           const primaryHasSubscriptions = (threads[0]?.subscriptions.length ?? 0) > 0;
-          const filtered = deliverTo === undefined && !trigger.addressed && !primaryHasSubscriptions;
-          // Main's own questions (#306): a person's message that names an open question id closes it, and one naming no id
-          // while several are open reaches Main marked ambiguous instead of being mapped by position. Read with the other
-          // routing documents, before this commit writes anything.
+          // A verified Main card can be answered in a thread with no subscribed Ticket or bot mention.
+          const unaddressed = !trigger.addressed && !primaryHasSubscriptions;
+          const candidate = deliverTo === undefined && resetHeader === undefined && options[FROM_WATCHDOG] !== true && trigger.cardReply !== undefined;
+          if (candidate && (!unaddressed || trigger.cardReply?.scope === "main")) cardPlan = await planCardReply(tx, trigger);
+          const filtered = deliverTo === undefined && unaddressed && cardPlan?.kind !== "main";
+          // Read the question and decision records before admitting the message.
           const mainQuestions = deliverTo === undefined && !filtered && resetHeader === undefined && options[FROM_WATCHDOG] !== true ? await tx.doc(MainQuestionsDoc) : undefined;
           // Read with the other routing documents, before this commit writes anything: closing a question also moves its
           // linked pending decision to answered/withdrawn (#693).
@@ -386,12 +392,6 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
               for (const { ticketId, at } of thread.subscriptions) found.push({ ticketId, via: "reference", at });
             }
             candidates = await candidatesIn(tx, found);
-          }
-          // A numbered reply from the verified channel owner is resolved here, with every read before the first write:
-          // it either closes and delivers through the existing answer path, becomes a stale-card notice, or falls
-          // through as an ordinary message (non-grammar, no open question, ambiguous numbering, unauthorized).
-          if (deliverTo === undefined && !filtered && resetHeader === undefined && options[FROM_WATCHDOG] !== true && trigger.cardReply !== undefined) {
-            cardPlan = await planCardReply(tx, trigger);
           }
           let queueStale: (() => void) | undefined;
           if (cardPlan?.kind === "stale") {
@@ -472,11 +472,13 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           const disposition: DispositionState = { kind: "main-session", candidates: candidates.map((candidate) => candidate.ticketId), started: [], delivered: [] };
           doc.disposition = disposition;
           route.setAttributes({ disposition: "main-session", candidates: candidates.length });
-          // The answer closes what it names: a question id a person wrote down is a deliberate answer, so the core closes
-          // exactly that record, in the same commit that admits the message. A message that names none closes nothing.
-          // What closes is picked before the admit (a commit writes nothing before its admit) and closed after it.
-          const named = mainQuestions === undefined ? [] : namedQuestionIds(trigger.text, mainQuestions.open);
-          const picked = mainQuestions === undefined ? [] : pickOpenQuestions(mainQuestions, named).picked;
+          // Older cards sent a leading "m1: answer". Never scan prose or a card comment for other ids.
+          const legacy = trigger.cardReply || options.reply ? undefined : /^(m\d+):\s*\S/.exec(trigger.text)?.[1];
+          const target = options.mainQuestionId ?? legacy;
+          const ids = cardPlan?.kind === "main" ? cardPlan.questionIds : target ? [target] : [];
+          const picked = mainQuestions === undefined ? [] : pickOpenQuestions(mainQuestions, ids).picked;
+          if (options.mainQuestionId !== undefined && !picked.length) throw new CoreError("invalid_input", `receive: Main has no open question ${options.mainQuestionId}`);
+          const message = cardPlan?.kind === "main" ? { ...trigger, text: cardPlan.answerText } : trigger;
           const closedIds = new Set(picked.map((item) => item.id));
           const ambiguous = mainQuestions !== undefined && picked.length === 0 && mainQuestions.open.length > 1;
           const questionLines = mainQuestions === undefined ? [] : mainQuestionLines({
@@ -485,16 +487,18 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
             ambiguous,
           });
           if (mainQuestions !== undefined) {
-            doc.mainQuestions = { answered: picked.map((item) => item.id), open: mainQuestions.open.map((item) => item.id), ambiguous };
+            // Preserve the ledger guard even with only one open question. A bare number proves no binding.
+            const unbound = !picked.length && (legacy !== undefined || parseInterviewReply(trigger.text) !== undefined);
+            doc.mainQuestions = { answered: [...closedIds], open: mainQuestions.open.map(item => item.id), ambiguous: ambiguous || unbound };
           }
           // The id this message was admitted as, kept on the Trigger so a person can take it back while it is still queued.
           const submissionId = Number(await rt.root.admit(tx, {
             type: "input",
             // The image itself goes into the entry, before the text that names it: Main reads the picture, and the bytes
             // are what Durable stores, so the context (and its prompt cache) never changes under a later request.
-            content: prepared === undefined ? relayText(trigger, candidates, canAttach, channel !== undefined, executorsCard(rt), [], questionLines) : [
+            content: prepared === undefined ? relayText(message, candidates, canAttach, channel !== undefined, executorsCard(rt), [], questionLines) : [
               ...prepared.images.map((image) => image.content),
-              { type: "text", text: relayText(trigger, candidates, canAttach, channel !== undefined, executorsCard(rt), images, questionLines) },
+              { type: "text", text: relayText(message, candidates, canAttach, channel !== undefined, executorsCard(rt), images, questionLines) },
             ],
             requestId: `relay:${key}`,
             // The person's own message: this message's mode, or the setting's, decides whether it joins a Main run going;
@@ -502,7 +506,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
             whenBusy, onAbort: "keep",
             entry: {
               kind: "pivot.trigger",
-              data: relayData(trigger, channel !== undefined, options[FROM_WATCHDOG] === true, images),
+              data: relayData(message, channel !== undefined, options[FROM_WATCHDOG] === true, images),
             },
           }));
           doc.mainSubmissionId = submissionId;
@@ -554,7 +558,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
             triggerId: trigger.triggerId,
             ...(cardAnswer !== undefined
               ? { answers: cardAnswer.questionIds, answerText: cardAnswer.answerText, cardPv: cardAnswer.pv }
-              : options.answers === undefined ? {} : { answers: options.answers }),
+              : options.answers === undefined ? {} : { answers: options.answers, ...(options.answerReportSeq === undefined ? {} : { cardPv: options.answerReportSeq }) }),
             inputMode,
           });
           finalResult = { ...finalResult, delivery: handed.result };

@@ -36,6 +36,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Changed
 
+- Main question cards keep comments with a selection and send the question reference separately. Numbered replies use the printed slots on a single card, including after a partial answer. Mentioning a question in ordinary prose no longer closes it.
 - Main and Ticket question cards now use the same wording, recommended choices and outcomes. A reminder keeps the original reply number after another question closes.
 - Report and Interview surfaces are built on the official A2UI libraries instead of a hand-written copy: `@pivot/a2ui` owns Pivot's two v1.0 catalogs (the same components and props, as strict schemas) and the gate Core reads every stored surface through, the Console draws them with `@a2ui/react`, and every stored surface — including Reports written before the change — reads with its component ids normalized to the UAX #31 form. Nothing changes on screen (`packages/a2ui/test/`, console `a2ui.test.ts`, `report-surface.test.ts`, `packages/e2e/test/console/report-surface.e2e.test.ts`).
 - The Console composer no longer shows the visible shortcut hint line under its field at desktop or phone widths. Esc, Enter, Option/Alt+Enter and Shift+Enter keep their shortcuts, and the searchable shortcut sheet still opens with Cmd/Ctrl+Shift+/ (`input-mode.e2e.test.ts`, `commands.e2e.test.ts`).

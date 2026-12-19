@@ -12,7 +12,7 @@
 
 import type { InterviewInput, InterviewOption } from "@pivot/extension-api";
 import type { JsonObject, Tx } from "@earendil-works/pi-durable";
-import { MAX_IDS, MAX_OPEN_QUESTIONS, closeQuestion, questionRecord } from "./questions.ts";
+import { MAX_IDS, MAX_OPEN_QUESTIONS, answerQuestions, closeQuestion, questionRecord } from "./questions.ts";
 import { CTX } from "./ctx.ts";
 import { DecisionsDoc, MainQuestionsDoc, type ClosedQuestion, type DecisionsState, type MainQuestionsState, type QuestionState } from "./docs.ts";
 import { updateDecisionsForClosedQuestions } from "./decisions.ts";
@@ -21,11 +21,6 @@ import { checkInterviewInput } from "./interview-surface.ts";
 import type { Runtime } from "./runtime-context.ts";
 
 const invalid = (message: string): CoreError => new CoreError("invalid_input", `ask: ${message}`);
-
-// An id a person's message names. A word boundary in front keeps a longer word that ends in these letters (`form3`) out;
-// the caller only takes ids that are open now, so prose that happens to say `m3` about something else closes nothing
-// that is not waiting.
-const NAMED_ID = /\bm\d+\b/g;
 
 /** One Main question as the Console reads it from the entry the core wrote for it. */
 export type MainQuestionEntry = {
@@ -136,13 +131,12 @@ export async function closePickedQuestions(
   at: number,
   options: { readonly decisions?: DecisionsState; readonly triggerRef?: string } = {},
 ): Promise<void> {
-  for (const item of picked) {
-    const result = closeQuestion(doc, item.id, by, at, options.triggerRef);
-    if (result) await appendEntry(tx, rt, closedEntryOf(result.closed));
-  }
+  const ids = picked.map(item => item.id);
+  const changes = by === "answer" ? answerQuestions(doc, ids, at, options.triggerRef) : ids.flatMap(id => closeQuestion(doc, id, by, at) ?? []);
+  for (const { closed } of changes) await appendEntry(tx, rt, closedEntryOf(closed));
   // The questions are closed before their unchanged pending decisions move to answered/withdrawn: an answer is never an
   // approval, and the ledger keeps the state transition its own record.
-  await updateDecisionsForClosedQuestions(tx, rt, options.decisions, picked.map((item) => item.id), by, at, options.triggerRef);
+  await updateDecisionsForClosedQuestions(tx, rt, options.decisions, ids, by, at, options.triggerRef);
 }
 
 /**
@@ -161,19 +155,4 @@ export async function closeMainQuestions(rt: Runtime, ids: readonly string[], by
     await closePickedQuestions(tx, rt, doc, picked, by, now, { decisions });
     return { closed: picked, missing };
   }, CTX);
-}
-
-/**
- * The ids a person's message names among the open questions, in the order they appear, each once. Only ids that are open
- * now count: an id already closed is history, not an answer.
- */
-export function namedQuestionIds(text: string, open: readonly { readonly id: string }[]): string[] {
-  if (open.length === 0) return [];
-  const known = new Set(open.map((item) => item.id));
-  const found: string[] = [];
-  for (const match of text.matchAll(NAMED_ID)) {
-    const id = match[0];
-    if (known.has(id) && !found.includes(id)) found.push(id);
-  }
-  return found;
 }

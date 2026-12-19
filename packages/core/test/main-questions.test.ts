@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execForQuestions, withAttention, type MainQ } from "./attention-kit.ts";
-import { call, consoleTrigger, say, scripted, type Last } from "./kit.ts";
+import { call, consoleTrigger, SOURCE, say, scripted, type Last } from "./kit.ts";
 import { TEST_OPTIONS } from "./recovery-kit.ts";
 
 const THREE = [
@@ -35,6 +35,7 @@ function mainForQuestions() {
     if (said.includes("ask three")) return call("ask", { questions: THREE.map((question) => ({ ...question })) });
     if (said.includes("ask two")) return call("ask", { questions: [{ text: "first open question?" }, { text: "second open question?" }] });
     if (said === "close first five") return call("ask", { answered: ["m1", "m2", "m3", "m4", "m5"] });
+    if (said === "drop fourth") return call("ask", { withdraw: ["m4"] });
     if (said.includes("drop the first question")) return call("ask", { withdraw: ["m1"] });
     if (said.includes("list waiting")) return call("read_waiting", {});
     return say("ok");
@@ -47,7 +48,7 @@ test("only bound answers close Main questions, preserving card slots across with
   const { main } = mainForQuestions();
   await withAttention({ main, exec: execForQuestions(() => say("working")) }, async ({ pivot }) => {
     const send = async (id: string, text: string, pv: number) => {
-      const result = await pivot.core.receive({ ...consoleTrigger(id, text), cardReply: { scope: "main", pv } as unknown as NonNullable<ReturnType<typeof consoleTrigger>["cardReply"]> });
+      const result = await pivot.core.receive({ ...consoleTrigger(id, text), source: SOURCE, addressed: false, cardReply: { scope: "main", pv } });
       await pivot.probe.mainIdle();
       return result;
     };
@@ -56,6 +57,7 @@ test("only bound answers close Main questions, preserving card slots across with
     await pivot.probe.mainIdle();
     await pivot.messenger.emit({ text: "compare m1 and m2" });
     await pivot.probe.mainIdle();
+    assert.deepEqual(await waiting(), ["m1", "m2", "m3"]);
     await send("old", "1", 2);
     await send("mixed", "1 99", 3);
     assert.deepEqual(await waiting(), ["m1", "m2", "m3"]);
@@ -75,6 +77,12 @@ test("only bound answers close Main questions, preserving card slots across with
     await pivot.probe.mainIdle();
     await send("stale", "1: nope", 3);
     assert.deepEqual(await waiting(), ["m4", "m5"]);
+    await pivot.messenger.emit({ text: "drop fourth" });
+    await pivot.probe.mainIdle();
+    await send("withdrawn", "1: too late", 5);
+    assert.deepEqual(await waiting(), ["m5"]);
+    await send("still-open", "2: still here", 5);
+    assert.deepEqual(await waiting(), []);
   });
 });
 

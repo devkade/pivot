@@ -118,6 +118,9 @@ test("a stale card generation closes nothing and leaves one current-card line in
     ] }] };
     assert.equal((await pivot.core.report({ ticketId, state: "progress", text: "new card", interview: revised })).result, "accepted");
     await withTimeout(pivot.probe.mainIdle(), "second relay");
+    await assert.rejects(pivot.core.receive(consoleTrigger("old-console", "선택: Ship"), {
+      deliverTo: ticketId, answers: ["q1"], answerReportSeq: 1,
+    }), /question card changed/);
     const calls = main.calls.length;
 
     const stale = await pivot.core.receive(replyTrigger(ticketId, startThread, "stale-3", "3", 1));
@@ -206,10 +209,11 @@ test("a crash after the answer commit is completed by the duplicate retry withou
   assert.deepEqual((await first.messenger.restart().posts(startThread as never)).length >= 0, true);
   const second = await startPivot({ main, executor, telemetry: observedTelemetry(), storage: shield(base), messenger: first.messenger.restart() });
   try {
-    const replay = await second.core.receive(replyTrigger(ticketId, startThread, "answer-crash", "2", 1));
+    const replay = await second.core.receive(replyTrigger(ticketId, startThread, "answer-crash", "1", 1));
     assert.equal(replay.result, "duplicate");
     assert.equal(replay.delivery, "delivered");
     assert.deepEqual((await second.core.read({ kind: "ticket", ticketId }))?.questions, [], "the retried answer closes the question");
+    assert.match(String(executor.delivered[0]?.input), /선택: Hold/);
     assert.equal(executor.delivered.filter((entry) => entry.ticketId === ticketId).length, 1, "the retry delivers the answer once");
   } finally {
     await second.stop();
@@ -247,7 +251,7 @@ test("one card resolves distinct questions together and rejects mixed valid and 
     await executor.settle();
     assert.deepEqual((await pivot.core.read({ kind: "ticket", ticketId }))?.questions, []);
     assert.equal(executor.delivered.length, 1);
-    assert.deepEqual(String(executor.delivered[0]?.input).match(/선택: w+/g), ["선택: Hold", "선택: Ship"]);
+    assert.deepEqual(String(executor.delivered[0]?.input).match(/선택: [A-Za-z]+/g), ["선택: Hold", "선택: Ship"]);
   } finally {
     await world.stop();
   }

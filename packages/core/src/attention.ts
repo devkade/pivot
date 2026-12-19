@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Report } from "@pivot/extension-api";
-import { MAX_IDS, MAX_OPEN_QUESTIONS, QUESTION_MAX, closeQuestion, questionRecord, openQuestions } from "./questions.ts";
+import { MAX_IDS, MAX_OPEN_QUESTIONS, QUESTION_MAX, answerQuestions, closeQuestion, questionRecord, openQuestions } from "./questions.ts";
 import type { TicketStatus } from "./api.ts";
 import type { AttentionState, EndingState, QuestionState, StoredReport, TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
@@ -168,19 +168,10 @@ export function applyReport(state: TicketStateValue, input: Report, seq: number,
   return { ...(opened[0] === undefined ? {} : { opened: opened[0] }), openedQuestions: opened, escalated, withdrawn, changed: changed || opened.length > 0 || escalated.length > 0 };
 }
 
-// Moves the named open items to `closed` (by `answer`) and returns them. The caller validated the ids. Clears `idle`.
-export function applyAnswers(state: TicketStateValue, ids: readonly string[], now: number): QuestionState[] {
-  const attention = state.attention;
-  const answered: QuestionState[] = [];
-  if (attention !== null) {
-    attention.closed ??= [];
-    for (const id of ids) {
-      const result = closeQuestion(attention, id, "answer", now);
-      if (result) answered.push(result.item);
-    }
-  }
-  state.idle = false;
-  return answered;
+// A Ticket answer also resumes an idle Executor. Its ids were checked in the delivery transaction.
+export function applyAnswers(state: TicketStateValue, ids: readonly string[], now: number, triggerRef?: string): QuestionState[] {
+  applyDelivery(state);
+  return state.attention ? answerQuestions(state.attention, ids, now, triggerRef).map(change => change.item) : [];
 }
 
 // Any delivery ends Idle; it never touches the open items.

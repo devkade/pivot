@@ -16,6 +16,7 @@ import type { Agent, CatalogueItem, MessageChoice, OpenPicker, View } from "../s
 import { useCommandMenu } from "./command-menu.tsx";
 import { Icon } from "./icons.tsx";
 import { PendingDock } from "./pending-dock.tsx";
+import { answerTextOf } from "@pivot/extension-api/surface";
 import { answeringQuestion, stagedChoice } from "../state/actions/answer.ts";
 import { isOtherModeSendKey } from "./shortcuts.ts";
 
@@ -503,7 +504,7 @@ export function Composer({ view }: { readonly view: View }) {
   const submit = async (mode?: MessageChoice) => {
     const node = input.current;
     if (!node) return;
-    if (answeringQuestion(state, view)) await actions.sendAnswer(view, node.value, mode);
+    if (answeringQuestion(state, view)) await actions.sendAnswer(view, node.value, answerTextOf, mode);
     else await actions.send(view, node.value, mode === undefined ? undefined : { mode });
     node.focus();
   };

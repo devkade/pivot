@@ -83,7 +83,7 @@ for (const [name, viewport] of [["wide", WIDE], ["narrow", NARROW]] as const) {
       await choice.locator(".main-question-option").first().click();
       await choice.locator(".main-question-sent").waitFor();
       const said = () => fixture.sent.filter((each) => each.route === "say").map((each) => (each.body as { text: string }).text);
-      assert.deepEqual(said(), ["m1: 선택: dev"], "the answer names the question's id");
+      assert.deepEqual(said(), ["선택: dev"], "the answer names the question's id");
       // The core closes the record: the card updates in place and its controls leave, without adding another card.
       fixture.push("main", [{ id: "q1c", at: AT + 5_000, kind: "question", text: "", question: { event: "closed", id: "m1", at: AT + 5_000, by: "answer" } }]);
       await page.waitForFunction(() => document.querySelector('.conv[data-view="main"] .main-question[data-main-question="m1"]')?.getAttribute("data-question-state") === "answered");
@@ -96,7 +96,7 @@ for (const [name, viewport] of [["wide", WIDE], ["narrow", NARROW]] as const) {
       await text.fill("네, 한 줄 넣어 주세요.");
       await text.press("Enter");
       await cards.nth(1).locator(".main-question-sent").waitFor();
-      assert.deepEqual(said(), ["m1: 선택: dev", "m2: 네, 한 줄 넣어 주세요."]);
+      assert.deepEqual(said(), ["선택: dev", "네, 한 줄 넣어 주세요."]);
       fixture.push("main", [{ id: "q2c", at: AT + 6_000, kind: "question", text: "", question: { event: "closed", id: "m2", at: AT + 6_000, by: "answer" } }]);
       await page.waitForFunction(() => document.querySelector('.conv[data-view="main"] .main-question[data-main-question="m2"]')?.getAttribute("data-question-state") === "answered");
       assert.equal(await cards.count(), 3);
