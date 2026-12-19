@@ -474,9 +474,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           const disposition: DispositionState = { kind: "main-session", candidates: candidates.map((candidate) => candidate.ticketId), started: [], delivered: [] };
           doc.disposition = disposition;
           route.setAttributes({ disposition: "main-session", candidates: candidates.length });
-          // Older cards sent a leading "m1: answer". Never scan prose or a card comment for other ids.
-          const legacy = trigger.cardReply || options.reply ? undefined : /^(m\d+):\s*\S/.exec(trigger.text)?.[1];
-          const target = options.mainQuestionId ?? legacy;
+          const target = options.mainQuestionId;
           const ids = scheduled ? [] : cardPlan?.kind === "main" ? cardPlan.questionIds : target ? [target] : [];
           const picked = mainQuestions === undefined ? [] : pickOpenQuestions(mainQuestions, ids).picked;
           if (options.mainQuestionId !== undefined && !picked.length) throw new CoreError("invalid_input", `receive: Main has no open question ${options.mainQuestionId}`);
@@ -497,7 +495,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           });
           if (mainQuestions !== undefined) {
             // Preserve the ledger guard even with only one open question. A bare number proves no binding.
-            const unbound = !picked.length && (legacy !== undefined || trigger.cardReply !== undefined || parseInterviewReply(trigger.text) !== undefined);
+            const unbound = !picked.length && (trigger.cardReply !== undefined || parseInterviewReply(trigger.text) !== undefined);
             doc.mainQuestions = { answered: [...closedIds], open: mainQuestions.open.map(item => item.id), ambiguous: ambiguous || unbound };
           }
           // The id this message was admitted as, kept on the Trigger so a person can take it back while it is still queued.

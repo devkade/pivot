@@ -11,6 +11,11 @@ import { call, consoleTrigger, deferred, parseTrigger, say, scripted, SOURCE, st
 import { profileExecutor, shield, TEST_OPTIONS } from "./recovery-kit.ts";
 import { settledRequest } from "./compaction-kit.ts";
 
+const context = {
+  version: "question/1", goal: "Choose the next release step", progress: "The candidate is ready for review",
+  issue: "Publishing changes the shared branch", evidence: "The release log lists two destinations", recommendation: "Check the review before publishing",
+} as const;
+
 const MERGE_SCOPE = { kind: "merge", target: "PR #742", into: "dev" };
 const RESTART_SCOPE = { kind: "restart", target: "host" };
 
@@ -28,11 +33,11 @@ function mainForDecisions(grant?: string[], hold?: () => Promise<void>) {
     const trigger = parseTrigger(last.text);
     const said = last.text.split("\n").at(-1) ?? "";
     if (trigger === undefined) return say("ok");
-    if (grant && said.includes("ask merge and restart")) return call("ask", { questions: [
-      { text: "Merge PR #742 into dev?", options: [{ key: "merge", label: "병합", result: "Merge PR #742 into dev" }, { key: "wait", label: "대기", result: "Wait" }] },
+    if (grant && said.includes("ask merge and restart")) return call("ask", { context, questions: [
+      { text: "Merge PR #742 into dev?", options: [{ key: "merge", label: "병합", result: "Merge PR #742 into dev", recommended: true, pros: "Earlier feedback", cons: "More review work" }, { key: "wait", label: "대기", result: "Wait", pros: "More time to review", cons: "Publishing delayed" }] },
       { text: "Restart the host?" },
     ] });
-    if (said.includes("ask merge and restart")) return call("ask", { questions: [{ text: "Approve merge of PR #742 into dev?" }, { text: "Restart the host?" }] });
+    if (said.includes("ask merge and restart")) return call("ask", { context, questions: [{ text: "Approve merge of PR #742 into dev?" }, { text: "Restart the host?" }] });
     if (said === "manual bypass") return call("decide", { approve: { scope: MERGE_SCOPE, resultingAction: "merge PR #742 into dev", triggerRef: trigger.ref, quote: said } });
     if (said === "withdraw first") return call("ask", { withdraw: ["m1"] });
     if (said === "close first") return call("ask", { answered: ["m1"] });
@@ -43,10 +48,10 @@ function mainForDecisions(grant?: string[], hold?: () => Promise<void>) {
     if (said.includes("what is the status?")) {
       return call("decide", { approve: { scope: RESTART_SCOPE, resultingAction: "restart the host", triggerRef: trigger.ref, quote: "what is the status?", questionId: "m2", decisionId: "d2" } });
     }
-    if (said.includes("m1: yes, merge it")) {
+    if (said.includes("yes, merge it")) {
       return call("decide", { approve: { scope: MERGE_SCOPE, resultingAction: "merge PR #742 into dev", triggerRef: trigger.ref, quote: "yes, merge it", questionId: "m1", decisionId: "d1" } });
     }
-    if (said.includes("m2: no, do not restart")) {
+    if (said.includes("no, do not restart")) {
       return call("decide", { deny: { decisionId: "d2", triggerRef: trigger.ref, quote: "no, do not restart" } });
     }
     if (said.includes("approved continuous merges for plan #693")) {
@@ -124,7 +129,11 @@ for (const text of ["2", "1 2", "1 1", "m1: yes, merge it", "close first", "with
       else if (/^\d/.test(text)) await pivot.core.receive({ ...trigger, source: SOURCE, cardReply: { scope: "main", pv: 2 } });
       else await post(pivot, text);
       await pivot.probe.mainIdle();
-      if (text.startsWith("m1:")) assert.match(lastResultStarting(main, "invalid_input: decide:"), /cannot be approved manually/);
+      if (text.startsWith("m1:")) {
+        assert.match(lastResultStarting(main, "invalid_input: decide:"), /cannot be approved manually|ambiguous/);
+        assert.deepEqual((await pivot.core.read({ kind: "waiting" })).map(item => item.id), ["m1", "m2"]);
+        await post(pivot, "close first");
+      }
       await pivot.core.receive({ ...trigger, triggerId: "late", text: "1", source: SOURCE, cardReply: { scope: "main", pv: 2 } });
       await pivot.probe.mainIdle();
       const ledger = await pivot.core.read({ kind: "decisions" });
@@ -142,7 +151,7 @@ test("stale, unbound, scheduled and mismatched selections leave the grant pendin
     await pivot.core.receive({ ...card, raw: { scheduleId: "timer" } });
     await pivot.core.receive({ ...card, triggerId: "old", cardReply: { scope: "main", pv: 1 } });
     await post(pivot, "1");
-    await pivot.core.receive(consoleTrigger("other", "m2: no, do not restart"));
+    await pivot.core.receive(consoleTrigger("other", "no, do not restart"), { mainQuestionId: "m2" });
     await pivot.probe.mainIdle();
     await post(pivot, "manual bypass");
     assert.match(lastResultStarting(main, "invalid_input: decide:"), /cannot be approved manually/);
@@ -230,7 +239,7 @@ test("DEC1: pending decisions keep source, scope, state and action through /clea
 
     // An ambiguous reply (no id while two questions are open) closes nothing and cannot be approved.
     await post(pivot, "do both, whichever you think is better");
-    assert.match(cardOf(main), /names no question id and more than one of your questions is open/);
+    assert.match(cardOf(main), /not bound to a question/);
     assert.match(lastResultStarting(main, "invalid_input: decide:"), /ambiguous and cannot be an approval/);
     ledger = await pivot.core.read({ kind: "decisions" });
     assert.deepEqual(ledger.decisions.map((item) => item.state), ["pending", "pending"], "ambiguous reply changed neither decision");
@@ -264,7 +273,8 @@ test("DEC1: pending decisions keep source, scope, state and action through /clea
     assert.match(lastResultStarting(main, "decisions:"), /- d1 pending \(source question m1; scope merge PR #742 into dev/);
 
     // Answering m1 closes only that question and moves d1 to answered, never to approved.
-    await post(pivot, "m1: yes, merge it");
+    await pivot.core.receive(consoleTrigger("approve", "yes, merge it"), { mainQuestionId: "m1" });
+    await pivot.probe.mainIdle();
     assert.match(cardOf(main), /This answers your question: m1 \(Approve merge of PR #742 into dev\?\)/);
     ledger = await pivot.core.read({ kind: "decisions" });
     assert.deepEqual(ledger.decisions.map((item) => [item.id, item.state]), [["d1", "approved"], ["d2", "pending"]]);
@@ -306,7 +316,8 @@ test("DEC1: pending decisions keep source, scope, state and action through /clea
     assert.equal((await pivot.core.read({ kind: "decisions" })).approvals[0]?.state, "used");
 
     // Denying m2 records a denial, not an approval.
-    await post(pivot, "m2: no, do not restart");
+    await pivot.core.receive(consoleTrigger("deny", "no, do not restart"), { mainQuestionId: "m2" });
+    await pivot.probe.mainIdle();
     ledger = await pivot.core.read({ kind: "decisions" });
     assert.deepEqual(ledger.decisions.map((item) => [item.id, item.state]), [["d1", "approved"], ["d2", "denied"]]);
     assert.equal(ledger.approvals.length, 1);
@@ -370,9 +381,9 @@ function mainForQuestionCloses() {
     }
     if (!last.text.startsWith("[trigger ") || last.role !== "user") return say("ok");
     const said = last.text.split("\n").at(-1) ?? "";
-    if (said.includes("ask for withdraw")) return call("ask", { questions: [{ text: "Approve merge of PR #742 into dev?" }] });
+    if (said.includes("ask for withdraw")) return call("ask", { context, questions: [{ text: "Approve merge of PR #742 into dev?" }] });
     if (said.includes("drop the first question")) return call("ask", { withdraw: ["m1"] });
-    if (said.includes("ask for prose")) return call("ask", { questions: [{ text: "Approve merge of PR #742 into dev?" }] });
+    if (said.includes("ask for prose")) return call("ask", { context, questions: [{ text: "Approve merge of PR #742 into dev?" }] });
     if (said.includes("answered in prose")) return call("ask", { answered: ["m2"] });
     return say("ok");
   });

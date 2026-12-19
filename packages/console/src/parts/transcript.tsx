@@ -709,6 +709,13 @@ function QuestionRow({ row, now, sendMain }: RowProps & { readonly sendMain?: Ro
         {question.blocking && open ? <span className="question-blocking flex-none text-xs text-warn">답하기 전까지 멈춤</span> : null}
         <span className="ml-auto flex-none"><Stamp at={question.askedAt} now={now} /></span>
       </header>
+      {question.context && <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm [overflow-wrap:anywhere]">
+        <dt>목표</dt><dd className="m-0">{question.context.goal}</dd>
+        <dt>현재</dt><dd className="m-0">{question.context.progress}</dd>
+        <dt>쟁점</dt><dd className="m-0">{question.context.issue}</dd>
+        <dt>관찰</dt><dd className="m-0">{question.context.evidence}</dd>
+        <dt>권고</dt><dd className="m-0">{question.context.recommendation}</dd>
+      </dl>}
       <InterviewForm document messages={messages} draft={{}} open={new Set(open ? [question.id] : [])} answered={new Set()} phase="editing"
         direct={{ question, sendMain }} />
       {decisions.length === 0 ? null : (
@@ -736,7 +743,6 @@ function QuestionRow({ row, now, sendMain }: RowProps & { readonly sendMain?: Ro
                 <Stamp at={question.closedAt ?? question.askedAt} now={now} />
               </div>
               <dl className="question-history-fields m-0 grid grid-cols-[auto_1fr] gap-x-2 text-xs">
-                <dt className="text-mute">질문</dt><dd className="m-0 [overflow-wrap:anywhere]">{question.text}</dd>
                 <dt className="text-mute">상태</dt><dd className="m-0">{QUESTION_STATE_WORD[question.state]}{question.closedBy === undefined ? "" : question.state === "withdrawn" ? " (철회)" : " (답변)"}</dd>
                 <dt className="text-mute">질문 id</dt><dd className="m-0">{question.id}</dd>
                 {question.blocking ? <><dt className="text-mute">차단</dt><dd className="m-0">답하기 전까지 멈춤</dd></> : null}

@@ -146,6 +146,7 @@ export interface Entry {
 
 /** One of Main's questions, as `/api/history` and `/api/follow` serve it on its entry (#306). */
 export interface EntryQuestion {
+  readonly context?: { readonly version: "question/1"; readonly goal: string; readonly progress: string; readonly issue: string; readonly evidence: string; readonly recommendation: string };
   readonly number?: number;
   readonly event: "asked" | "closed";
   readonly id: string;

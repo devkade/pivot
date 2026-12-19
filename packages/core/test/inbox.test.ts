@@ -22,14 +22,19 @@ test("interim Reports stay in Main and history without Inbox marks, even when th
       await exec.whenCalls(1);
       await pivot.core.report({ ticketId, state, text: `${state} interim update` });
       await pivot.probe.mainIdle();
-      assert.deepEqual(main.relays().map((relay) => relay.body), state === "idle" ? [] : [state === "blocked" ? `${statusEmphasisPrefix("blocked", "blocked interim update", "en")}blocked interim update` : `${state} interim update`]);
+      assert.deepEqual(main.relays().map((relay) => relay.body), state === "idle" ? [] : [state === "blocked" ? `${statusEmphasisPrefix("blocked", "Waiting for an answer.", "en")}Waiting for an answer.` : `${state} interim update`]);
       const entries = await pivot.core.entries({ conversation: "main", limit: 20 });
       assert.ok(entries.items.some((entry) => entry.report?.ticketId === ticketId && entry.report.text === `${state} interim update`));
       for (const action of [{ kind: "seen" }, { kind: "handle", how: "explicit" }] as const) {
         const marks = await pivot.core.inbox({ ...action, ticketId });
         assert.equal(marks.marks[ticketId], undefined, `${state} is not an Inbox Report, including an implicit blocked question`);
       }
-      if (state === "blocked") assert.equal((await viewOf(pivot, ticketId)).questions.length, 1, "the implicit question stays open");
+      if (state === "blocked") {
+        assert.equal((await viewOf(pivot, ticketId)).questions.length, 1, "the implicit question stays open");
+        const relay = entries.items.find(entry => entry.report?.ticketId === ticketId)?.text.split("\nquestion q")[0];
+        assert.match(relay ?? "", /1\. blocked interim update/);
+        assert.equal(relay?.split("blocked interim update").length, 2);
+      }
     });
   }
 });

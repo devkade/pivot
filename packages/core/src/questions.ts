@@ -40,7 +40,7 @@ export function closeQuestion(state: AttentionState, id: string, by: ClosedQuest
   const item = state.open[index];
   if (item === undefined) return undefined;
   state.open.splice(index, 1);
-  const closed: ClosedQuestion = { id, text: item.text, at, by, ...(byTriggerRef === undefined ? {} : { byTriggerRef }) };
+  const closed: ClosedQuestion = { ...("seq" in state ? item : { id, text: item.text }), at, by, ...(byTriggerRef === undefined ? {} : { byTriggerRef }) };
   state.closed.push(closed);
   return { item, closed };
 }

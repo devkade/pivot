@@ -124,7 +124,7 @@ function summaryBlock(item: TicketSummary, timeZone: string, now: number): strin
 /**
  * The list text of `read_waiting` (#306): every question waiting on the person, Main's and the Tickets' together, oldest
  * first. Each line names whose question it is, its id, when it was asked and what the person must do; a choice lists its
- * options so Main can restate them. Main's own questions are what it may withdraw or close as answered.
+ * options for internal routing. Main's own questions are what it may withdraw or close as answered.
  */
 export function formatWaiting(questions: readonly WaitingQuestion[], now: number, timeZone: string = DEFAULT_TIME_ZONE): string {
   const header = `waiting on the person: ${questions.length}${questions.length === 0 ? "" : ", oldest first"}; asof ${isoOf(now, timeZone)}`;

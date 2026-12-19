@@ -1,3 +1,4 @@
+import type { InterviewInput } from "@pivot/extension-api";
 import type { ReportSurface } from "@pivot/a2ui";
 import type { ConversationEntry } from "./api.ts";
 import { lowerInterviewSurface, readInterviewSurface } from "./interview-surface.ts";
@@ -50,16 +51,21 @@ function legacySurface(data: { readonly ticketId: unknown; readonly seq: unknown
   }
 }
 
-/** Plain and pre-Interview questions use the same answer surface; never invent choices from prose. */
-function legacyInterview(data: unknown): ReportSurface | undefined {
-  if (!isRecord(data) || data.interview !== undefined || typeof data.ticketId !== "string" || typeof data.opened !== "string" || typeof data.seq !== "number") return undefined;
-  const text = typeof data.question === "string" ? data.question : data.state === "blocked" && typeof data.text === "string" ? data.text : undefined;
-  if (text === undefined || text.trim() === "") return undefined;
-  const blocking = data.blocking === true || data.state === "blocked";
+/** Materialize the accepted card even after the period ends. Older entries have a surface or just a plain prompt. */
+function interviewOf(data: unknown): ReportSurface | undefined {
+  if (!isRecord(data) || typeof data.ticketId !== "string" || typeof data.seq !== "number") return undefined;
+  const { ticketId, seq } = data;
   try {
+    if (isRecord(data.card) && Array.isArray(data.card.questions)) {
+      const interview = data.card as unknown as InterviewInput & { questions: { id: string; blocking: boolean }[] };
+      return lowerInterviewSurface({ ticketId, seq, interview, questions: interview.questions });
+    }
+    if (typeof data.opened !== "string") return undefined;
+    const text = typeof data.question === "string" ? data.question : data.state === "blocked" && typeof data.text === "string" ? data.text : undefined;
+    if (!text?.trim()) return undefined;
+    const blocking = data.blocking === true || data.state === "blocked";
     return lowerInterviewSurface({
-      ticketId: data.ticketId,
-      seq: data.seq,
+      ticketId, seq,
       interview: { questions: [{ text, kind: "text", input: "long", blocking }] },
       questions: [{ id: data.opened, blocking }],
     });
@@ -91,7 +97,7 @@ export function reportOf(data: unknown): Pick<ConversationEntry, "report"> {
   if (typeof state !== "string" || typeof text !== "string") return {};
   const drawn = readReportPicture(picture);
   const pictureUnreadable = drawn === undefined ? unreadablePictureType(picture) : undefined;
-  const asked = readInterviewSurface(interview) ?? legacyInterview(data);
+  const asked = interview === undefined ? interviewOf(data) : readInterviewSurface(interview);
   const hasSurface = surface !== undefined;
   const inspected = hasSurface ? inspectSurface(surface, "report") : undefined;
   const stored = inspected !== undefined && "surface" in inspected ? inspected.surface : undefined;

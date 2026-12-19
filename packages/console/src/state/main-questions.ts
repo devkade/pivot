@@ -1,26 +1,13 @@
 // Only transcript cards and their ledger history fold Main entries. Open Inbox rows come from Core.
 
-import type { Entry } from "./types.ts";
+import type { Entry, EntryQuestion } from "./types.ts";
 
 /** One option of a Main question, with the canonical number the chat card shows. */
-export interface MainQuestionOption {
-  readonly key: string;
-  readonly number?: number;
-  readonly label: string;
-  readonly result: string;
-  readonly recommended?: boolean;
-  readonly pros?: string;
-  readonly cons?: string;
-}
+export type MainQuestionOption = NonNullable<EntryQuestion["options"]>[number];
 
-/** One of Main's questions as its Question Report card draws it. */
-export interface MainQuestion {
-  readonly number?: number;
-  readonly id: string;
+/** A transcript question together with its current state. */
+export interface MainQuestion extends Omit<EntryQuestion, "event" | "at" | "by"> {
   readonly text: string;
-  readonly kind?: "choice" | "text";
-  readonly options?: readonly MainQuestionOption[];
-  readonly input?: "short" | "long" | "number" | "date";
   readonly blocking: boolean;
   readonly askedAt: number;
   readonly state: "open" | "answered" | "withdrawn";
@@ -119,6 +106,7 @@ export function foldMainQuestions(entries: readonly Entry[]): MainQuestionFold {
       const question: MutableQuestion = {
         id: record.id,
         text: record.text ?? "",
+        ...(record.context && { context: record.context }),
         ...(record.number === undefined ? {} : { number: record.number }),
         ...(record.kind === undefined ? {} : { kind: record.kind }),
         ...(record.options === undefined ? {} : { options: record.options }),

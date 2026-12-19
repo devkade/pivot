@@ -51,7 +51,8 @@ const SCENARIO: readonly FakeEntry[] = [
     { key: "wait", number: 2, label: "보류", result: "병합하지 않고 대기" },
   ] } },
   { id: "q2", at: AT - 48_000, kind: "question", text: "릴리스 노트에 적을까요?", question: { event: "asked", id: "m2", text: "릴리스 노트에 이 변경을 적을까요?", kind: "text", blocking: false, askedAt: AT - 48_000 } },
-  { id: "q3", at: AT - 47_000, kind: "question", text: "리뷰어는 누구로 할까요?", question: { event: "asked", id: "m3", text: "리뷰어는 누구로 할까요?", kind: "choice", blocking: true, askedAt: AT - 47_000, options: [
+  { id: "q3", at: AT - 47_000, kind: "question", text: "리뷰어는 누구로 할까요?", question: { event: "asked", id: "m3", text: "리뷰어는 누구로 할까요?", kind: "choice", blocking: true, askedAt: AT - 47_000,
+    context: { version: "question/1", goal: "병합 전 리뷰를 마칩니다", progress: "변경 사항을 올렸습니다", issue: "검토 담당자를 정해야 합니다", evidence: "담당자 목록이 비어 있습니다", recommendation: "변경한 모듈의 관리자를 권합니다" }, options: [
     { key: "self", number: 1, label: "직접", result: "내가 이력을 확인" },
     { key: "peer", number: 2, label: "동료", result: "동료가 검토", recommended: true },
   ] } },
@@ -113,6 +114,7 @@ for (const [name, viewport] of [["1440", WIDE], ["390", NARROW]] as const) {
       assert.equal(await pending.locator("details.main-question-history").count(), 0, "no history fold without a linked decision");
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "no horizontal overflow");
       await pending.scrollIntoViewIfNeeded();
+      for (const text of ["병합 전 리뷰를 마칩니다", "변경한 모듈의 관리자를 권합니다", "리뷰어는 누구로 할까요?"]) assert.equal(((await pending.textContent()) ?? "").split(text).length, 2);
       await shot(page, `after-${name}`);
 
       // Expanding one card shows its audit info: record ids, state, scope, source, quote and question id.

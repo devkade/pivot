@@ -46,10 +46,10 @@ function detail(path: string, text: string, seen: Set<string>, min = 6): void {
 }
 
 /** Reject empty observations and bare assertions on progress and results. */
-export function checkObservation(path: string, output: string): void {
+export function checkObservation(path: string, output: string, tool = "report"): void {
   const value = normalized(output.replace(pointer, ""));
   if (!value || assertion.test(value) || /^(?:npm|pnpm|node)(?:run)?(?:test|lint|check|typecheck)(?:passed|ok)?$/.test(value)) {
-    throw invalid(`${path} needs verbatim observed output or a quoted record, not an assertion or link`);
+    throw new CoreError("invalid_input", `${tool}: ${path} needs verbatim observed output or a quoted record, not an assertion or link`);
   }
 }
 
