@@ -1,6 +1,7 @@
 // Plan checkout updates and local saves without mutating the tree or activating a running generation.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { SHARED_WEB_MANIFEST, SHARED_WEB_SOURCE } from "../console-page.ts";
 
 const LOCK_FILE = "pnpm-lock.yaml";
 /** The copy whose replacement lets a waiting watcher reconsider its batch. */
@@ -30,7 +31,7 @@ export interface PlanHold {
   readonly block: PlanBlock;
   readonly paths: readonly string[];
 }
-type ChangeKind = "core" | "extension" | "console" | "manifest" | Exclude<PlanBlock, "install">;
+type ChangeKind = "shared" | "core" | "extension" | "console" | "manifest" | Exclude<PlanBlock, "install">;
 
 // These modules stay resident when the supervisor replaces its child.
 const supervisorFiles = new Set([
@@ -63,10 +64,11 @@ export function classifyChange(path: string): ChangeKind | undefined {
   if (area === "packages" && pkg === "host" && entry === "src") {
     if (supervisorFiles.has(parts.slice(3).join("/"))) return "supervisor";
   }
-  if (/^(?:packages\/(?:host|core|extension-api)|extensions\/[^/]+)\//.test(file)) {
+  const shared = file.startsWith(`${SHARED_WEB_SOURCE}/`) || file === SHARED_WEB_MANIFEST;
+  if (shared || /^(?:packages\/(?:host|core|extension-api)|extensions\/[^/]+)\//.test(file)) {
     if (schemaChange.test(name) || parts.includes("migrations")) return "schema";
     if (area === "extensions" && name !== "package.json") return "extension";
-    return "core";
+    return shared ? "shared" : "core";
   }
   if (installInput.test(file)) return parts.length === 1 ? "core" : "manifest";
   if (file === "tsconfig.json" || file === "tsconfig.base.json") return "core";
@@ -95,6 +97,7 @@ export function planUpdate({ source, paths, active, target }: PlanInput) {
     const manifest = installInput.test(file);
     if (manifest) install = true;
     switch (kind) {
+      case "shared": page = true; swap = true; break;
       case "console": page = true; break;
       case "extension": reload = true; break;
       case "core":

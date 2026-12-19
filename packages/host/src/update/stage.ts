@@ -2,7 +2,7 @@
 import type { Dirent } from "node:fs";
 import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { digest, discardPage, matchesPage, PAGE_FILES, pageHashes, publishPage, stagePage, viteBin, webInputs } from "../console-page.ts";
+import { digest, discardPage, matchesPage, PAGE_FILES, pageHashes, publishPage, SHARED_WEB_MANIFEST, stagePage, viteBin, webInputs } from "../console-page.ts";
 import { directory, owned, regular, withLease } from "./journal.ts";
 import { gitIn, tracksChannel, type Git, type UpdateChannel } from "../panels/update-check.ts";
 import { installOwedNow } from "./plan.ts";
@@ -26,7 +26,7 @@ export async function pageKey(repo: string): Promise<string> {
       }
     } else throw new Error(`invalid console input ${path}`);
   }
-  for (const path of ["packages/console", ...await webInputs(repo), "packages/host/src/server", "packages/extension-api/src", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.json", "tsconfig.base.json", ".npmrc"]) await include(path);
+  for (const path of ["packages/console", ...await webInputs(repo), SHARED_WEB_MANIFEST, "packages/host/src/server", "packages/extension-api/src", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.json", "tsconfig.base.json", ".npmrc"]) await include(path);
   // Bound open files and keep the original traversal order in the proof.
   const inputs: [string, string][] = [];
   for (let i = 0; i < paths.length; i += 16) {
