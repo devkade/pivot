@@ -1,6 +1,7 @@
 import type { Console } from "./lib/console.tsx";
 import { resumeSnapshot } from "./state/actions/saved.ts";
 import { formatRoute, hashFollower, parseRoute } from "./state/route.ts";
+import { noVisibleTabs } from "./state/tab-areas.ts";
 import { TAB_LAYOUT_KEY } from "./state/tab-layout.ts";
 
 const HEALTH_EVERY_MS = 30_000;
@@ -73,9 +74,8 @@ export async function boot({ store, actions }: Console, resume?: ReturnType<type
   // page's own run of visits, so the location bar's back and forward know whether there is a visit to go to.
   function writeRoute(push: boolean) {
     const hash = formatRoute(state.view);
-    // A workspace a person emptied on purpose keeps its last URL, marked on the entry: a reload must not reseed a Main
-    // nobody opened (state/tab-layout.ts, `emptyWorkspace`).
-    const empty = state.layout.areas.center.tabs.length === 0 && state.layout.areas.right.tabs.length === 0;
+    // With no visible tabs, mark the entry so reload does not reopen a closed or folded tab.
+    const empty = noVisibleTabs(state.layout);
     const mark = (entry: Record<string, unknown>) => (empty ? { ...entry, emptyWorkspace: true } : entry);
     if (location.hash === hash) {
       if (empty) history.replaceState(mark({ visit: state.visit.at }), "", hash);
@@ -89,10 +89,9 @@ export async function boot({ store, actions }: Console, resume?: ReturnType<type
     }
   }
 
-  // A workspace a person emptied stays empty across a reload: closing the last tab does not change the URL, so the
-  // entry's mark is written here rather than where a view opens (state/tab-layout.ts reads it back).
+  // Closing or folding the last visible tab can leave the URL unchanged. Keep its mark in sync.
   function markEmpty(): void {
-    const empty = state.layout.areas.center.tabs.length === 0 && state.layout.areas.right.tabs.length === 0;
+    const empty = noVisibleTabs(state.layout);
     const entry: unknown = history.state;
     const marked = typeof entry === "object" && entry !== null && "emptyWorkspace" in entry && entry.emptyWorkspace === true;
     if (empty === marked) return;
@@ -120,9 +119,8 @@ export async function boot({ store, actions }: Console, resume?: ReturnType<type
   // a view, opens that one where it lives (a Report already in the right area stays there): nothing is moved to make the
   // URL true, and a URL naming nothing seeds no tab.
   const named = parseRoute(location.hash);
-  // A workspace a person emptied keeps its URL and stays empty: the entry says so, and the URL must not seed it back.
-  // Any other entry — a reload of a page with tabs, or a link someone followed — opens what it names.
-  const nothingOpen = state.layout.areas.center.tabs.length === 0 && state.layout.areas.right.tabs.length === 0;
+  // A fresh link has no mark and opens its tab even when the saved area was folded.
+  const nothingOpen = noVisibleTabs(state.layout);
   if (named !== undefined && !(emptiedAtLoad && nothingOpen)) actions.open(await actions.resolve(named), "center");
   if (resume) {
     state.caret = resume.caret;

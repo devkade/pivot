@@ -1,4 +1,4 @@
-import { areaTransition, emptyLayout, firstLayout, type AreaId, type TabArea, type TabLayout } from "./tab-areas.ts";
+import { areaTransition, emptyLayout, firstLayout, noVisibleTabs, type AreaId, type TabArea, type TabLayout } from "./tab-areas.ts";
 import { formatRoute, parseRoute } from "./route.ts";
 import { viewKey } from "./views.ts";
 import type { Tab, View } from "./types.ts";
@@ -31,7 +31,7 @@ function layoutRoute(route: string | undefined): View | undefined {
 }
 
 function restoreLocation(layout: TabLayout, location: RestoreLocation, saved: boolean): TabLayout {
-  const empty = layout.areas.center.tabs.length === 0 && layout.areas.right.tabs.length === 0;
+  const empty = noVisibleTabs(layout);
   const view = layoutRoute(location.hash);
   return view === undefined || (saved && empty && location.emptyWorkspace) ? layout : areaTransition(layout, { type: "open", view, area: "center" });
 }

@@ -314,6 +314,7 @@ test("reload keeps the only right tab folded but a fresh link opens it", async (
     await page.reload();
     await page.waitForSelector(".new-tab");
     assert.equal(await page.isVisible("aside.mainbar"), false);
+    assert.equal(page.url(), link);
     const fresh = await context.newPage();
     await fresh.goto(link);
     await fresh.waitForSelector('aside.mainbar .conv[data-view="main"]');
