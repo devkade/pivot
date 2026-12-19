@@ -48,6 +48,7 @@ export function createJobTask(runtimeOf: () => Runtime) {
     phases: {
       watch: async (task, rt, context) => {
         const id = task.input.jobId;
+        let watch: { pid: number; startedAt: string; probe: ReturnType<typeof watching> } | undefined;
         for (;;) {
           if (rt.signal.aborted) return;
           const record = await rt.snapshot(JobDoc, id, context);
@@ -59,7 +60,11 @@ export function createJobTask(runtimeOf: () => Runtime) {
             await rt.commit(() => ({ status: "running", checkpoint: { phase: "deliver" } }), context);
             return;
           }
-          const ended = await jobEnd(record.process, watching(record.process, LIVENESS_INTERVAL_MS, () => rt.now()));
+          const { pid, startedAt } = record.process;
+          if (watch?.pid !== pid || watch.startedAt !== startedAt) {
+            watch = { pid, startedAt, probe: watching(record.process, LIVENESS_INTERVAL_MS, () => rt.now()) };
+          }
+          const ended = await jobEnd(record.process, watch.probe);
           if (ended !== undefined) {
             await rt.commit(async (tx) => {
               const stored = await tx.doc(JobDoc, id, null);

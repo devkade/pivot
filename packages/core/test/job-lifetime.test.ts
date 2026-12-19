@@ -43,6 +43,7 @@ test("#789: a watcher checks ps once per second and notices an exit between chec
   };
   await createJobTask(() => assert.fail()).definition.phases.watch(task as never, rt as never, ctx);
   assert.deepEqual(record.state, { kind: "finished", exitCode: 7 });
+  assert.equal(now, 1200, "the first exit-file poll after 1 s takes the exit code");
   assert.deepEqual(checks, [0, 1000]);
 });
 
