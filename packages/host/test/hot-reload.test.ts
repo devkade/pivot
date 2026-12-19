@@ -56,7 +56,7 @@ interface World {
 
 // One assembled host (the real core, a fake messenger, the built-in Executor) with the hot reload running over the
 // files a person edits: the two AGENTS.md files and the settings file this home started from.
-async function world(name: string, body: (world: World) => Promise<void>, target?: string): Promise<void> {
+async function world(name: string, body: (world: World) => Promise<void>, target?: string, startupSave?: string): Promise<void> {
   const home = join(root, name);
   const botDir = join(home, "bot");
   const agentDir = join(home, "agent");
@@ -115,11 +115,13 @@ async function world(name: string, body: (world: World) => Promise<void>, target
   // Pi has no credential for a faux provider, which a reload checks for; the registry is otherwise the running one.
   const checked = { getModel: models.getModel.bind(models), getAuth: async () => ({}) } as unknown as Models;
   const watches = fakeWatches();
+  const startedRoot = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
+  if (startupSave) await writeFile(configPath, startupSave);
   const hot = startHotReload({
     configPath,
     botDir,
     agentDir,
-    startedRoot: JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>,
+    startedRoot,
     models: checked,
     prompts,
     promptSource,
@@ -196,6 +198,22 @@ test("an edit to agent/AGENTS.md reaches the next Ticket's Executor and leaves t
     const stillRunning = (await probe().executorPrompt(first)) ?? "";
     assert.match(stillRunning, /EXEC BEFORE/, "the Executor conversation that already exists is not rewritten");
     assert.doesNotMatch(stillRunning, /EXEC AFTER/);
+  });
+});
+
+test("a save before watch registration applies live settings and requests the required restart without another event", OPTIONS, async () => {
+  await world("startup-save", async ({ hot, probe, restarts }) => {
+    await hot.idle();
+    assert.equal((await probe().mainSettings()).model, "faux-main/main-2");
+    assert.deepEqual(restarts, [["instance"]]);
+  }, undefined, configFile({ instance: "renamed" }, "main-2"));
+});
+
+test("an unchanged settings file stays quiet at startup", OPTIONS, async () => {
+  await world("startup-quiet", async ({ hot, lines, restarts }) => {
+    await hot.idle();
+    assert.deepEqual(lines, []);
+    assert.deepEqual(restarts, []);
   });
 });
 
