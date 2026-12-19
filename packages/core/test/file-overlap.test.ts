@@ -188,6 +188,59 @@ test("check_overlap warns before a merge when another open Ticket changes a file
   }
 });
 
+test("creation and check_overlap disclose failed PR reads and keep local warnings", OPTIONS, async () => {
+  const { builtin, done } = inTemp();
+  const { workspaces } = workspaceHost([["src/local.ts"], ["src/local.ts"]]);
+  const main = mainNaming({ m1: "change src/local.ts", m2: "change src/local.ts" });
+  const read: string[] = [];
+  const pivot = await startPivot({
+    main, exec: execBlocked(read, "check_overlap"), builtin, messengerless: true,
+    workspaces: { ...workspaces, async openPulls() { throw new Error("offline"); } },
+  });
+  try {
+    for (const id of ["m1", "m2"]) {
+      await pivot.core.receive(consoleTrigger(id, id));
+      await quiesce(pivot);
+    }
+    const created = toolResults(main);
+    assert.equal(created.length, 2);
+    assert.equal(read.length, 2);
+    for (const answer of [...read, ...created]) {
+      assert.match(answer, /open pull requests could not be checked/);
+      assert.doesNotMatch(answer, /no shared files/);
+    }
+    for (const answer of [created[1]!, read[1]!]) assert.match(answer, /src\/local\.ts \(T-1\)/);
+  } finally {
+    await pivot.stop();
+    done();
+  }
+});
+
+test("creation and check_overlap keep PR-only paths on a Ticket branch without duplicating shared paths", OPTIONS, async () => {
+  const { builtin, done } = inTemp();
+  const files = ["src/local.ts", "src/both.ts", "src/remote.ts"];
+  const { workspaces, branches } = workspaceHost([["src/local.ts", "src/both.ts"], files]);
+  const main = mainNaming({ m2: `change ${files.join(" and ")}` });
+  const read: string[] = [];
+  const pivot = await startPivot({
+    main, exec: execBlocked(read, "check_overlap"), builtin, messengerless: true,
+    workspaces: { ...workspaces, async openPulls() { return [{ number: 728, branch: branches[0]!, files: ["src/both.ts", "src/remote.ts"] }]; } },
+  });
+  try {
+    for (const id of ["m1", "m2"]) {
+      await pivot.core.receive(consoleTrigger(id, id));
+      await quiesce(pivot);
+    }
+    assert.match(read[0]!, /^no shared files/);
+    for (const answer of [toolResults(main)[1]!, read[1]!]) {
+      assert.ok(answer.includes("src/both.ts (T-1); src/local.ts (T-1); src/remote.ts (PR #728)"), answer);
+    }
+  } finally {
+    await pivot.stop();
+    done();
+  }
+});
+
 test("check_overlap says a Ticket with no workspace changes no repository files", OPTIONS, async () => {
   const { builtin, done } = inTemp();
   const main = scripted((last) => {
