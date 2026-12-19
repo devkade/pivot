@@ -10,6 +10,11 @@ export const SHARED_WEB_SOURCE = "packages/a2ui/src";
 /** The package exports determine which shared modules Vite resolves. */
 export const SHARED_WEB_MANIFEST = "packages/a2ui/package.json";
 
+/** Shared inputs require both a page rebuild and a new host. */
+export function sharedWebInput(path: string): boolean {
+  return path.startsWith(`${SHARED_WEB_SOURCE}/`) || path === SHARED_WEB_MANIFEST;
+}
+
 /** Web sources affect the page even when no server module changed. */
 export async function webInputs(root: string): Promise<string[]> {
   const entries = await readdir(join(root, "extensions"), { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
@@ -45,7 +50,7 @@ export function directWebWatches(root: string, changed: (path: string) => void, 
   }
 
   function observe(path: string): boolean {
-    if (/^packages\/console\/(src\/|public\/|index\.html$|vite\.config\.ts$)/.test(path) || /^extensions\/[^/]+\/web\//.test(path)) {
+    if (sharedWebInput(path) || /^packages\/console\/(src\/|public\/|index\.html$|vite\.config\.ts$)/.test(path) || /^extensions\/[^/]+\/web\//.test(path)) {
       try {
         return consoleInput(path);
       } catch (error) {
@@ -60,7 +65,7 @@ export function directWebWatches(root: string, changed: (path: string) => void, 
     for (const dir of ["packages/console/src", "packages/console/public", ...web]) {
       if (existsSync(join(root, dir))) for (const name of readdirSync(join(root, dir), { recursive: true })) observe(`${dir}/${name}`);
     }
-    for (const name of ["index.html", "vite.config.ts"]) observe(`packages/console/${name}`);
+    for (const path of ["packages/console/index.html", "packages/console/vite.config.ts", SHARED_WEB_MANIFEST]) observe(path);
   }
 
   return { observe, seed, close() { for (const input of inputs.values()) input.watcher.close(); } };

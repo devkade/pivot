@@ -27,6 +27,7 @@ test("direct watches report in-place A2UI source and manifest saves without dire
     for (const path of paths) await writeFile(join(root, path), "after");
     await waitUntil(() => changed.size === paths.length, "direct A2UI saves", { ms: 3000 });
     assert.deepEqual(changed, new Set(paths));
+    for (const path of paths) assert.equal(direct.observe(path), false, "a matching directory event is deduplicated");
   } finally {
     direct.close();
     await rm(root, { recursive: true, force: true });
