@@ -1,7 +1,8 @@
 import { realpathSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import type { Models } from "@earendil-works/pi-ai";
 import type { LiveSettings } from "@pivot/core";
-import type { PromptSource } from "./config.ts";
+import { readValidatedRoot, type PromptSource } from "./config.ts";
 import { observeFiles, type Observer, type WatchFactory, WatchRegistrationError } from "./observe.ts";
 import { executorPromptFileOf, mainPromptFileOf } from "./paths.ts";
 import { loadPromptsFromConfig, type LoadedPrompts } from "./prompts.ts";
@@ -18,6 +19,7 @@ import { applyLive, liveLine, type LiveReload } from "./reload.ts";
 
 interface HotReloadInput {
   readonly configPath: string;
+  readonly standby?: boolean;
   readonly botDir: string;
   readonly agentDir: string;
   // The parsed settings file this process started from: a reload names the keys that differ from it.
@@ -42,6 +44,8 @@ interface HotReloadInput {
 }
 
 export interface HotReload {
+  // A standby can apply settings only after it takes ownership.
+  activate(): void;
   // Settles once the loads queued so far have run; for tests.
   idle(): Promise<void>;
   close(mode?: "exiting"): Promise<void>;
@@ -103,13 +107,23 @@ export function startHotReload(input: HotReloadInput): HotReload {
     watch: input.watch,
   });
 
-  const configObserver: Observer = observeFiles<LiveReload>({
+  let phase: "standby" | "initial" | "running" = input.standby ? "standby" : "initial";
+  const configObserver: Observer = observeFiles<LiveReload | undefined>({
     paths: () => configWatchPaths(input.configPath),
     // applyLive validates and applies in one step, so a load that returns has already moved the live settings; a load
     // that throws changed nothing, which is what the retry and the keep-the-last-valid-state rule need.
-    load: () =>
-      applyLive({ path: input.configPath, startedRoot: input.startedRoot, models: input.models, apply: input.reconfigure, log: input.log }),
+    load: async () => {
+      if (phase === "standby") return;
+      // Avoid reconfiguring the host or checking credentials again for an unchanged startup snapshot.
+      if (phase === "initial") {
+        const current = await readValidatedRoot(input.configPath);
+        phase = "running";
+        if (isDeepStrictEqual(current, input.startedRoot)) return;
+      }
+      return applyLive({ path: input.configPath, startedRoot: input.startedRoot, models: input.models, apply: input.reconfigure, log: input.log });
+    },
     apply: (next) => {
+      if (!next) return;
       const live = JSON.stringify(next.live);
       if (live !== applied) {
         applied = live; input.applied?.("settings", { prompts, live });
@@ -128,7 +142,14 @@ export function startHotReload(input: HotReloadInput): HotReload {
     watch: input.watch,
   });
 
+  // Cover saves between the startup read and watch registration, including a long standby.
+  if (phase === "initial") configObserver.reload();
   return {
+    activate() {
+      if (phase !== "standby") return;
+      phase = "initial";
+      configObserver.reload();
+    },
     async idle() {
       // The settings observer can queue a prompt load, so the prompts settle last.
       await configObserver.idle();

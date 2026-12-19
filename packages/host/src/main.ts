@@ -493,6 +493,7 @@ process.on("message", (message: unknown) => {
       void activateWithRecord(telemetry.context, { ...(start === undefined ? {} : { generation: start.generation }) }, () => activating.activate()).then(() => {
         activated = true;
         send({ type: "activated" });
+        hotReload?.activate();
       });
     }
     return;
@@ -563,6 +564,7 @@ send({ type: "ready", listenPort });
 // handed to the running core, and the live settings are applied the way SIGHUP applies them. A key only a new process
 // applies asks the supervisor for one, which is the same request the page's Extensions panel makes.
 hotReload = startHotReload({
+  standby: !activated,
   configPath: config.path,
   botDir: BOT_DIR,
   agentDir: AGENT_DIR,

@@ -51,6 +51,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 ### Fixed
 
 - `read_waiting` now lists questions asked at the same instant in numeric sequence, so `m10` follows `m9`. A repeated Ticket question keeps its original place when a later Report carries its answer form.
+- Settings saved while a host starts or waits to take over now apply when it becomes active, without a second save. Changes that require a restart still request one.
 - On macOS, saving a shared A2UI source file or its package manifest now triggers a Console rebuild and host swap even when the directory watcher misses the save.
 - After a cancelled handover, the restored host keeps serving even if the unused process takes longer than the handover deadline to exit.
 - Checkout updates now rebuild the Console and replace the host together when the shared A2UI catalog changes. Restart the supervisor once after installing this update so it recognizes the new package.

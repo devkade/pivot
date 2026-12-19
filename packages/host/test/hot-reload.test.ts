@@ -56,7 +56,11 @@ interface World {
 
 // One assembled host (the real core, a fake messenger, the built-in Executor) with the hot reload running over the
 // files a person edits: the two AGENTS.md files and the settings file this home started from.
-async function world(name: string, body: (world: World) => Promise<void>, target?: string, startupSave?: string): Promise<void> {
+async function world(
+  name: string,
+  body: (world: World) => Promise<void>,
+  { target, startupSave, standby = false }: { target?: string; startupSave?: string; standby?: boolean } = {},
+): Promise<void> {
   const home = join(root, name);
   const botDir = join(home, "bot");
   const agentDir = join(home, "agent");
@@ -118,6 +122,7 @@ async function world(name: string, body: (world: World) => Promise<void>, target
   const startedRoot = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
   if (startupSave) await writeFile(configPath, startupSave);
   const hot = startHotReload({
+    standby,
     configPath,
     botDir,
     agentDir,
@@ -206,7 +211,21 @@ test("a save before watch registration applies live settings and requests the re
     await hot.idle();
     assert.equal((await probe().mainSettings()).model, "faux-main/main-2");
     assert.deepEqual(restarts, [["instance"]]);
-  }, undefined, configFile({ instance: "renamed" }, "main-2"));
+  }, { startupSave: configFile({ instance: "renamed" }, "main-2") });
+});
+
+test("a standby reconciles settings on activation even if an earlier event already settled", OPTIONS, async () => {
+  await world("standby-save", async ({ hot, configPath, watches, probe, restarts }) => {
+    await writeFile(configPath, configFile({ instance: "renamed" }, "main-2"));
+    watches.report(configPath);
+    await hot.idle();
+    assert.equal((await probe().mainSettings()).model, "faux-main/main-1");
+    assert.deepEqual(restarts, []);
+    hot.activate();
+    await hot.idle();
+    assert.equal((await probe().mainSettings()).model, "faux-main/main-2");
+    assert.deepEqual(restarts, [["instance"]]);
+  }, { standby: true });
 });
 
 test("an unchanged settings file stays quiet at startup", OPTIONS, async () => {
@@ -258,7 +277,7 @@ test("hot reload follows saves through a config symlink and follows the link whe
     await save("main-2");
     reportSave(second);
     await waitForModel("main-2");
-  }, first);
+  }, { target: first });
 });
 
 test("a settings key only a new process applies asks for one, naming the keys", OPTIONS, async () => {
