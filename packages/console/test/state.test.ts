@@ -1543,6 +1543,18 @@ function mainSettings() {
   return { file, writes, route };
 }
 
+test("Main's composer distinguishes a live change from an unchanged model", async () => {
+  const { route } = mainSettings();
+  let applied = "live";
+  const { actions, store } = harness((call) => call.path === "/api/models" ? { status: 200, body: { applied } } : route(call));
+  const change = { model: { provider: "test", model: "a" } };
+  await actions.applyAgentChange(MAIN, change);
+  assert.equal(store.state.status, "모델을 test/a(으)로 바꿨습니다");
+  applied = "unchanged";
+  await actions.applyAgentChange(MAIN, change);
+  assert.equal(store.state.status, "Main: 이미 같은 설정이라 변경하지 않았습니다.");
+});
+
 test("Main's composer reports saved-only model and level changes with the host warning", async () => {
   const { route } = mainSettings();
   const { actions, store } = harness((call) => call.path === "/api/models"

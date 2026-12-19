@@ -3,6 +3,23 @@
 
 import type { ModelRef, Ticket, Usage } from "./types.ts";
 
+/** The host reports whether a successful save took effect in the running session. */
+export interface ModelSaveResult {
+  readonly applied: string;
+  readonly warning?: string;
+}
+
+const APPLIED: Readonly<Record<string, string>> = {
+  live: "저장했습니다. 실행 중인 Pivot에 바로 적용했습니다.",
+  restart: "저장했습니다. 다음 시작 시 적용됩니다.",
+  unchanged: "이미 같은 설정이라 변경하지 않았습니다.",
+};
+
+/** Keep the host's warning alongside the application status in both model pickers. */
+export function modelSaveMessage({ applied, warning }: ModelSaveResult): string {
+  return `${APPLIED[applied] ?? applied}${warning === undefined ? "" : ` — ${warning}`}`;
+}
+
 /** The two levels a run can be drawn at, coarsest first. A thought row has its own shut/open pair; see `defaultLevel`. */
 const FOLD_LEVELS = ["folded", "lines"] as const;
 type FoldLevel = (typeof FOLD_LEVELS)[number];
