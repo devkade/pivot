@@ -96,6 +96,10 @@ export type Disposition =
 
 /** How `receive` hands a Trigger on (S1a), plus the person's direct route to one Ticket. */
 export interface ReceiveOptions {
+  /** The Main card explicitly selected by the person in the Console. */
+  readonly mainQuestionId?: string;
+  /** The surface the Console displayed when answering a Ticket. Older clients omit it. */
+  readonly answerReportSeq?: number;
   /** The Report a Console reply handles once Main takes this input. */
   readonly reply?: { readonly ticketId: TicketId; readonly report: InboxReportRef };
   /**

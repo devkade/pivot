@@ -499,7 +499,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         }),
       ),
       withdraw: opt(arr(str(), { description: "Ids of your open questions you no longer need answered (m1, m2)" })),
-      answered: opt(arr(str(), { description: "Ids of your open questions the person's message plainly answered without naming an id; an id their message named is already closed" })),
+      answered: opt(arr(str(), { description: "Ids of open questions the person clearly answered in prose. Card answers are already closed" })),
     }),
     replay: "safe",
     async execute(args, api) {
@@ -514,7 +514,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           const card = renderQuestionCard(cardOf(result.asked));
           const blocking = result.asked.filter(item => item.blocking).map(item => item.id);
           return text(
-            `asked ${result.asked.length} question${result.asked.length === 1 ? "" : "s"}: ${result.ids.join(", ")}${blocking.length ? ` (blocking: ${blocking.join(", ")})` : ""}\n${card.text}\nnext: write each question to the person with its id in your reply (one per line, e.g. "m1. ..."), so their answer names the id; an answer naming an id closes that question. A person's answer that names none is handed to you marked ambiguous when more than one is open`,
+            `asked ${result.asked.length} question${result.asked.length === 1 ? "" : "s"}: ${result.ids.join(", ")}${blocking.length ? ` (blocking: ${blocking.join(", ")})` : ""}\n${card.text}\nnext: show the numbered questions without internal ids. Only mark a question answered when the person clearly answered it. Ask for clarification if the target is unclear.`,
           );
         }
         const ids = args.withdraw ?? args.answered ?? [];

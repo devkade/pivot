@@ -195,12 +195,15 @@ const POST_ROUTES: readonly PostRoute[] = [
     pattern: /^\/api\/say$/,
     build: (_match, _query, body) => {
       const images = imageFields(body);
+      const mainQuestionId = optionalTextField(body, "mainQuestionId", BOUNDS.id);
       const ticketId = optionalTextField(body, "ticketId", BOUNDS.id);
       const report = reportRefField(body);
       const mode = messageModeField(body);
+      if (mainQuestionId !== undefined && ticketId !== undefined) throw new RequestError("invalid_input", "a Main answer cannot target a Ticket");
       if (report !== undefined && ticketId === undefined) throw new RequestError("invalid_input", "report needs the ticketId it belongs to");
       return {
         kind: "say",
+        ...(mainQuestionId === undefined ? {} : { mainQuestionId }),
         text: sayTextField(body, images !== undefined),
         ...(images === undefined ? {} : { images }),
         clientMessageId: textField(body, "clientMessageId", BOUNDS.id),
@@ -227,8 +230,11 @@ const POST_ROUTES: readonly PostRoute[] = [
     pattern: /^\/api\/answer$/,
     build: (_match, _query, body) => {
       const mode = messageModeField(body);
+      const seq = body.reportSeq;
+      if (seq !== undefined && (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 1)) throw new RequestError("invalid_input", "reportSeq must be a positive integer");
       return {
         kind: "answer",
+        ...(seq === undefined ? {} : { reportSeq: seq }),
         ticketId: textField(body, "ticketId", BOUNDS.id),
         answers: answersField(body),
         clientMessageId: textField(body, "clientMessageId", BOUNDS.id),

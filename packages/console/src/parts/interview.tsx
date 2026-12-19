@@ -6,7 +6,7 @@ import { createContext, useContext, useId, type Ref } from "react";
 import { createComponentImplementation, type ReactA2uiComponentProps } from "@a2ui/react";
 import { Catalog, type SurfaceModel } from "@a2ui/web_core";
 import { INTERVIEW_COMPONENTS } from "@pivot/a2ui";
-import { SURFACE_CATALOGS } from "@pivot/extension-api/surface";
+import { answerTextOf, SURFACE_CATALOGS } from "@pivot/extension-api/surface";
 import { cx } from "../lib/cx.ts";
 import { useStore } from "../lib/hooks.ts";
 import { stagedChoice, type InterviewAnswer } from "../state/actions/answer.ts";
@@ -24,9 +24,7 @@ export interface InterviewDraftEntry {
 export type InterviewDraft = Readonly<Record<string, InterviewDraftEntry>>;
 export type InterviewPhase = "editing" | "sending" | "sent" | { readonly failed: string };
 export const answerText = (entry: InterviewDraftEntry | undefined): string => {
-  if (!entry) return "";
-  const text = entry.text.trim();
-  return entry.choice ? `선택: ${entry.choice.label}${text ? ` / 추가 의견: ${text}` : ""}` : text;
+  return answerTextOf(entry?.choice?.label, entry?.text);
 };
 
 /** A question a Report asked, as its Interview surface holds it. */

@@ -2,6 +2,7 @@
 // counts and errors stay visible at every level. Cards and thoughts inside an open run start shut, except
 // errored cards. A shut thought shows only its label and size, never an excerpt.
 
+import { answerTextOf } from "@pivot/extension-api/surface";
 import { Fragment, type MouseEventHandler, type ReactNode, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { CHEVRON_CLASS, REPORT_TEXT_CLASS, SUMMARY_CLASS } from "../lib/classes.ts";
@@ -92,7 +93,7 @@ interface RowListProps extends CardProps {
   readonly answerInterview: (ticketId: string, answers: readonly InterviewAnswer[], clientMessageId: string) => Promise<void>;
   readonly newAnswerId: () => string;
   /** Sends a message to Main, as its composer does; absent in a bare test draw that checks card structure only. */
-  readonly sendMain?: (text: string) => Promise<boolean>;
+  readonly sendMain?: (text: string, mainQuestionId: string) => Promise<boolean>;
   /** Opens a Report's own document; absent, a Report row draws no link to it. */
   readonly onOpenReport?: (ticketId: string, seq: number) => void;
   readonly ticketNames?: ReadonlyMap<string, { readonly title?: string; readonly displayId?: string }>;
@@ -703,7 +704,7 @@ function MainQuestionControls({ question, sendMain }: { readonly question: MainQ
     setSending(true);
     try {
       // The answer names its question's id: the core closes exactly that record and Main reads which question was answered.
-      const ok = await sendMain(`${question.id}: ${body}`);
+      const ok = await sendMain(body, question.id);
       if (ok) {
         setText("");
         setSent(true);
@@ -729,7 +730,7 @@ function MainQuestionControls({ question, sendMain }: { readonly question: MainQ
                 data-question-option={option.key}
                 data-option-number={number}
                 disabled={disabled}
-                onClick={() => void send(`선택: ${option.label}`)}
+                onClick={() => void send(answerTextOf(option.label, text))}
               >
                 <span className={cx("main-question-option-number flex-none text-mute", MONO)}>{`${number}.`}</span>
                 <span className="min-w-0 flex-1">

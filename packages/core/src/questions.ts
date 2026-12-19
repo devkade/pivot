@@ -47,6 +47,12 @@ export function closeQuestion(state: AttentionState, id: string, by: ClosedQuest
   return { item, closed };
 }
 
+/** Both owners close the validated batch inside the transaction that admits its answer. */
+export function answerQuestions(state: AttentionState, ids: readonly string[], at: number, triggerRef?: string) {
+  state.closed ??= [];
+  return ids.flatMap(id => closeQuestion(state, id, "answer", at, triggerRef) ?? []);
+}
+
 // The stored array preserves order within an Interview. A later surface can change reportSeq but never the birth sequence.
 const bySequence = (a: QuestionState, b: QuestionState) => a.seq - b.seq;
 

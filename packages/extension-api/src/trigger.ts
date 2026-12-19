@@ -18,6 +18,7 @@ export interface Author {
 // read (deleted, or the lookup failed) has no `author` and no `text`, and the Trigger is still delivered.
 /** A Source-verified owner reply candidate to a numbered Pivot card sent in the same Thread. */
 export interface CardReply {
+  readonly scope?: never;
   /** The Ticket whose question card the person is answering. */
   readonly ticketId: string;
   /** Card generation (`pv`): the seq of the Report whose Interview surface produced the numbered card. */
@@ -62,7 +63,7 @@ export interface Trigger {
   readonly replyTo?: ReplyTarget;
   // Set only by a Source that verified the author is the channel owner and remembers the last numbered card sent in
   // the Thread. Absent on every ordinary message and on a Source that cannot verify the owner.
-  readonly cardReply?: CardReply;
+  readonly cardReply?: CardReply | { readonly scope: "main"; readonly pv: number; readonly ticketId?: never };
   // Platform data. The core stores it with the primary threadKey and text as the Trigger's entry data (e2). Replies are
   // routed by a per-Thread reply call, never by reading entries back: under `steer`, two Threads shared one answer entry.
   readonly raw: Readonly<Record<string, unknown>>;

@@ -109,7 +109,8 @@ test("a numbered owner reply answers choice 2 in an isolated Discord thread, whi
 
     const beforeAnswer = main.calls.length;
     const answer = await discord.post(thread, "2");
-    await until(() => executor.delivered.some((delivery) => delivery.ticketId === ticketId && String(delivery.input).includes("Hold (key: b)")), "the Executor's answer delivery");
+    await until(() => executor.delivered.some((delivery) => delivery.ticketId === ticketId && String(delivery.input).includes("선택: Hold")), "the Executor's answer delivery");
+    assert.doesNotMatch(String(executor.delivered.find(item => item.ticketId === ticketId)?.input), /key: b/);
     assert.deepEqual((await core(host).read({ kind: "ticket", ticketId }))?.questions, [], "choice 2 closed the question");
     await withTimeout(probe!.mainIdle(), "the deterministic answer to settle");
     assert.equal(main.calls.length, beforeAnswer, "the numbered answer took no Main turn");

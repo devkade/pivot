@@ -33,6 +33,13 @@ async function visibleText(root: Locator): Promise<string> {
   });
 }
 
+function mainAnswers(sent: readonly { route: string; body: unknown }[]) {
+  return sent.filter(each => each.route === "say").map(({ body }) => {
+    const { mainQuestionId, text } = body as { mainQuestionId: string; text: string };
+    return [mainQuestionId, text];
+  });
+}
+
 const SCOPE = { kind: "merge", target: "PR #772", into: "dev" } as const;
 const ACTION = "PR #772를 dev에 리베이스 병합";
 
@@ -125,8 +132,8 @@ for (const [name, viewport] of [["1440", WIDE], ["390", NARROW]] as const) {
       await pending.locator(".main-question-option").first().click();
       await pending.locator(".main-question-sent").waitFor();
       assert.deepEqual(
-        fixture.sent.filter((each) => each.route === "say").map((each) => (each.body as { text: string }).text),
-        ["m3: 선택: 직접"],
+        mainAnswers(fixture.sent),
+        [["m3", "선택: 직접"]],
       );
       fixture.push("main", [{ id: "qc3", at: AT + 5_000, kind: "question", text: "", question: { event: "closed", id: "m3", at: AT + 5_000, by: "answer" } }]);
       await page.waitForFunction(() => document.querySelector('.conv[data-view="main"] .main-question[data-main-question="m3"]')?.getAttribute("data-question-state") === "answered");
@@ -179,8 +186,8 @@ for (const [name, viewport] of [["1440", WIDE], ["390", NARROW]] as const) {
       await card.locator(".main-question-option").first().click();
       await card.locator(".main-question-sent").waitFor();
       assert.deepEqual(
-        fixture.sent.filter((each) => each.route === "say").map((each) => (each.body as { text: string }).text),
-        ["m3: 선택: 직접"],
+        mainAnswers(fixture.sent),
+        [["m3", "선택: 직접"]],
       );
       fixture.push("main", [{ id: "qc3", at: AT + 5_000, kind: "question", text: "", question: { event: "closed", id: "m3", at: AT + 5_000, by: "answer" } }]);
       await page.waitForFunction(() => document.querySelector('.conv[data-view="main"] .main-question[data-main-question="m3"]')?.getAttribute("data-question-state") === "answered");
@@ -269,6 +276,7 @@ test("answering a Main question never handles an unrelated legacy Ticket Report"
     // A sequence-less legacy Report arms the reply target; opening a Main question from the Inbox clears it.
     await legacy.locator(".inbox-open").click();
     await sidebar.locator('.inbox-main-question[data-inbox-main-question="m4"] .inbox-open').click();
+    await m4.locator(".main-question-input").fill("내일");
     await m4.locator(".main-question-option").first().click();
     await m4.locator(".main-question-sent").waitFor();
     fixture.push("main", [{ id: "qc4", at: AT, kind: "question", text: "", question: { event: "closed", id: "m4", at: AT, by: "answer" } }]);
@@ -280,7 +288,7 @@ test("answering a Main question never handles an unrelated legacy Ticket Report"
     await m5.locator(".main-question-send").click();
     await m5.locator(".main-question-sent").waitFor();
     assert.deepEqual(handles, [], "the direct card answer did not handle the legacy Report either");
-    assert.deepEqual(fixture.sent.filter((each) => each.route === "say").map((each) => (each.body as { text: string }).text), ["m4: 선택: 병합", "m5: 메모입니다"]);
+    assert.deepEqual(mainAnswers(fixture.sent), [["m4", "선택: 병합 / 추가 의견: 내일"], ["m5", "메모입니다"]]);
   } finally {
     await context.close();
     await fixture.close();

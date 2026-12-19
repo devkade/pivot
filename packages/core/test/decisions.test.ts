@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execForQuestions, withAttention, type MainQ } from "./attention-kit.ts";
-import { call, parseTrigger, say, scripted, type Last } from "./kit.ts";
+import { call, consoleTrigger, parseTrigger, say, scripted, type Last } from "./kit.ts";
 import { TEST_OPTIONS } from "./recovery-kit.ts";
 import { settledRequest } from "./compaction-kit.ts";
 
@@ -65,6 +65,24 @@ const post = async (pivot: Parameters<Parameters<typeof withAttention>[1]>[0]["p
   await pivot.messenger.emit({ text });
   await pivot.probe.mainIdle();
 };
+
+test("a numbered answer changes only its pending decision and a stale or unbound number cannot authorize work", TEST_OPTIONS, async () => {
+  const main = mainForDecisions();
+  await withAttention({ main, exec: execForQuestions(() => say("working")) }, async ({ pivot }) => {
+    await post(pivot, "ask merge and restart");
+    await pivot.core.receive({ ...consoleTrigger("bound", "1: yes"), cardReply: { scope: "main", pv: 2 } });
+    await pivot.probe.mainIdle();
+    await pivot.core.receive({ ...consoleTrigger("old", "2: what is the status?"), cardReply: { scope: "main", pv: 1 } });
+    await pivot.probe.mainIdle();
+    assert.match(lastResultStarting(main, "invalid_input: decide:"), /ambiguous and cannot be an approval/);
+    await post(pivot, "2: what is the status?");
+    assert.match(lastResultStarting(main, "invalid_input: decide:"), /ambiguous and cannot be an approval/);
+    const ledger = await pivot.core.read({ kind: "decisions" });
+    assert.deepEqual(ledger.decisions.map(item => item.state), ["answered", "pending"]);
+    assert.deepEqual(ledger.approvals, []);
+    assert.deepEqual((await pivot.core.read({ kind: "waiting" })).map(item => item.id), ["m2"]);
+  });
+});
 
 test("DEC1: pending decisions keep source, scope, state and action through /clear and compaction, ambiguous replies and unrelated messages never approve, and scope boundaries refuse unrelated use", TEST_OPTIONS, async () => {
   const main = mainForDecisions();

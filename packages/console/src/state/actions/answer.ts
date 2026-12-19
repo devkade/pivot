@@ -37,10 +37,13 @@ export function answeringQuestion(state: State, view: View) {
   const entry = view.kind === "report" ? reportEntry(state, view) : undefined;
   // Ticket selections can outlive a tab switch. A Report may only answer its own questions, even when one is staged.
   const questions = (ticket.questions ?? []).filter((question) => view.kind !== "report" || belongsToReport(question, view, entry));
-  return questions.find((question) => question.id === selected) ?? questions.findLast((question) => question.id !== undefined);
+  if (selected !== undefined) return questions.find(question => question.id === selected);
+  return questions.findLast(question => question.id !== undefined);
 }
 
-async function sendAnswer(ctx: Context, view: View, text: string, mode?: MessageChoice): Promise<boolean> {
+type FormatAnswer = (label: string | undefined, comment: string) => string;
+
+async function sendAnswer(ctx: Context, view: View, text: string, format: FormatAnswer, mode?: MessageChoice): Promise<boolean> {
   const ticket = ticketOf(ctx.state, view);
   const question = answeringQuestion(ctx.state, view);
   if (!ticket || !question?.id) return false;
@@ -58,11 +61,10 @@ async function sendAnswer(ctx: Context, view: View, text: string, mode?: Message
   // A choice from an Interview the newest one replaced is dropped, so the composer cannot send a label the person is not
   // looking at: they pick again from the version the card shows, or send what they typed without it.
   if (choice === undefined && ctx.state.answerChoices.delete(choiceKey)) ctx.store.emit("tickets");
-  const comment = text.trim();
-  const body = choice ? `선택: ${choice.label}${comment ? ` / 추가 의견: ${comment}` : ""}` : comment;
+  const body = format(choice?.label, text);
   if (!body || ctx.state.sending.has(key)) return false;
   const retryKey = `pivot.answer.retry.${key}`;
-  const answers = [{ questionId: question.id, text: body }];
+  const answers = [{ questionId: question.id, text: body, ...(question.reportSeq === undefined ? {} : { reportSeq: question.reportSeq }) }];
   const signature = JSON.stringify({ ticketId: ticket.ticketId, answers });
   const previous = ctx.storage.getItem(retryKey);
   const split = previous?.indexOf("\n") ?? -1;
@@ -97,7 +99,7 @@ async function sendAnswer(ctx: Context, view: View, text: string, mode?: Message
 
 export function answerActions(ctx: Context) {
   return {
-    sendAnswer: (view: View, text: string, mode?: MessageChoice) => sendAnswer(ctx, view, text, mode),
+    sendAnswer: (view: View, text: string, format: FormatAnswer, mode?: MessageChoice) => sendAnswer(ctx, view, text, format, mode),
     selectAnswer: (ticketId: string, questionId: string | null | undefined) => {
       if (questionId === undefined) ctx.state.answerTargets.delete(ticketId);
       else ctx.state.answerTargets.set(ticketId, questionId);
