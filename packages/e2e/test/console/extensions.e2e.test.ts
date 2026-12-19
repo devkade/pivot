@@ -60,21 +60,27 @@ test("two notification editors preserve independently saved preferences", async 
     const other = await context.newPage();
     await other.goto(`${server.url}#/main`);
     const preferences = { question: true, scheduled: false };
+    const patches: unknown[] = [];
     await context.route("**/api/entries", route => route.fulfill({ json: { items: [{ ...notifications, preferences }] } }));
     await context.route("**/api/entries/notifications", route => {
-      Object.assign(preferences, route.request().postDataJSON().preferences);
+      const patch = route.request().postDataJSON().preferences;
+      patches.push(patch);
+      Object.assign(preferences, patch);
       return route.fulfill({ json: { entry: { ...notifications, preferences }, applied: "restart" } });
     });
     for (const tab of [page, other]) {
       await tab.getByRole("button", { name: "설정", exact: true }).click();
       assert.ok(await tab.getByLabel("새 질문", { exact: true }).isChecked());
     }
+    await other.getByLabel("호스트 Mac").check();
+    await other.getByLabel("호스트 Mac").uncheck();
     for (const [tab, label] of [[page, "새 질문"], [other, "예약 실행"]] as const) {
       await tab.getByLabel(label, { exact: true }).click();
       await tab.getByRole("group", { name: "기기 알림" }).getByText("설정 저장").click();
       await tab.locator(".ext-note").waitFor();
     }
     assert.deepEqual(preferences, { question: false, scheduled: true });
+    assert.deepEqual(patches, [{ question: false }, { scheduled: true }]);
   } finally {
     await browser.close();
     await server.close();

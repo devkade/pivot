@@ -115,7 +115,8 @@ export function Notifications({ id, saved, save, busy }: { id: string; saved: Pr
   const set = (key: string, next: boolean | string | number) => setValue({ ...value, [key]: next });
   const enabled = (key: string, fallback: boolean) => Boolean(value[key] ?? fallback);
   const browser = enabled("browser", true);
-  const dirty = Object.keys(value).some((key) => value[key] !== (saved[key] ?? defaults[key]));
+  const patch = Object.fromEntries(Object.entries(value).filter(([key, next]) => next !== (saved[key] ?? defaults[key])));
+  const dirty = Object.keys(patch).length > 0;
   const invalidTime = Boolean(value.quiet && (!times[0] || !times[1] || times[0] === times[1]));
   const percent = Number(value.memoryPercent ?? defaults.memoryPercent);
   const invalidMemory = !Number.isInteger(percent) || percent < 1 || percent > 100;
@@ -166,7 +167,7 @@ export function Notifications({ id, saved, save, busy }: { id: string; saved: Pr
       </div>
       <div className="flex items-center justify-between gap-3 rounded-b-lg border-t border-hair bg-page px-4 py-3">
         <span className="text-xs text-mute">{invalidMemory ? "메모리 기준은 1~100 사이의 정수로 입력하세요." : !browser && !value.mac ? "알림 받을 기기가 없습니다." : "알림에 작업 내용은 표시하지 않습니다."}</span>
-        <button type="button" disabled={!dirty || invalidTime || invalidMemory || busy} className="shrink-0 rounded-md bg-brand px-4 py-2 font-semibold text-on-brand disabled:bg-block disabled:text-mute" onClick={() => save(value)}>설정 저장</button>
+        <button type="button" disabled={!dirty || invalidTime || invalidMemory || busy} className="shrink-0 rounded-md bg-brand px-4 py-2 font-semibold text-on-brand disabled:bg-block disabled:text-mute" onClick={() => save(patch)}>설정 저장</button>
       </div>
     </fieldset>
   );
