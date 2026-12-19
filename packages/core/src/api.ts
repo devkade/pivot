@@ -98,6 +98,8 @@ export type Disposition =
 export interface ReceiveOptions {
   /** The Main card explicitly selected by the person in the Console. */
   readonly mainQuestionId?: string;
+  /** Only an explicit Console option click carries its key. */
+  readonly mainOptionKey?: string;
   /** The surface the Console displayed when answering a Ticket. Older clients omit it. */
   readonly answerReportSeq?: number;
   /** The Report a Console reply handles once Main takes this input. */
@@ -445,6 +447,7 @@ export interface DecisionScope {
 
 /** One pending request in Main's decision ledger (#693). It is a request, never an approval. */
 export interface PendingDecisionView {
+  readonly grant?: readonly string[];
   readonly id: string;
   readonly source: DecisionSource;
   readonly scope: DecisionScope;

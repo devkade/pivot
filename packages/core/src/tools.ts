@@ -568,6 +568,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       request: opt(obj({
         scope: decisionScopeSchema,
         resultingAction: str({ minLength: 1, maxLength: 1000, description: "The resulting action Main will take if the person approves; recorded with the request" }),
+        grant: opt(arr(str(), { minItems: 1, maxItems: 5, description: "Only keys of options explicitly granting this exact one-shot action. Bind before sending the question." })),
         questionId: opt(str({ description: "The open Main question id (m1, m2) asking this decision; links the pending request to the question record" })),
         triggerRef: opt(str({ description: `A received message's triggerRef, ${TRIGGER_REF_SHAPE}; use instead of questionId when the request came from a Ticket Report or message` })),
         ticketId: opt(str({ description: "A Ticket id the decision concerns, as T-11 or its bare id; use instead of questionId or triggerRef when it came from a Report" })),
@@ -608,6 +609,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           const result = await requestDecision(runtime, {
             scope: args.request.scope,
             resultingAction: args.request.resultingAction,
+            ...(args.request.grant === undefined ? {} : { grant: args.request.grant }),
             ...(args.request.questionId === undefined ? {} : { questionId: args.request.questionId }),
             ...(args.request.triggerRef === undefined ? {} : { triggerRef: args.request.triggerRef }),
             ...(args.request.ticketId === undefined ? {} : { ticketId: args.request.ticketId }),
@@ -618,7 +620,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           const source = decisionSourceText(item.source);
           if (result.replayed) return text(`already recorded: pending decision ${label}; nothing new was recorded`);
           return text(
-            `recorded pending decision ${label}: scope ${decisionScopeText(item.scope)}; resulting action ${item.resultingAction}; source ${source}${item.questionId === undefined ? "" : `; question ${item.questionId}`}\nnext: a pending request is not an approval. When the person explicitly grants it, call decide approve with that message's triggerRef and quote; when they deny it, call decide deny.`,
+            `recorded pending decision ${label}: scope ${decisionScopeText(item.scope)}; resulting action ${item.resultingAction}; source ${source}${item.questionId === undefined ? "" : `; question ${item.questionId}`}\nnext: a pending request is not an approval. ${item.grant ? `Only a delivered selection of ${item.grant.join(", ")} can approve it. Check read_decisions before use.` : "When the person explicitly grants it, call decide approve with that message's triggerRef and quote; when they deny it, call decide deny."}`,
           );
         }
         if (args.approve !== undefined) {

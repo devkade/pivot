@@ -271,16 +271,19 @@ export function resolveInterviewReply(questions: readonly CardQuestion[], parsed
   const slots = card.questions.reduce((count, row) => count + (row.options?.length ?? 1), 0);
   if (map.size !== slots) return undefined;
   const picks = new Map<string, string[]>();
+  const selections = new Map<string, string>();
   for (const number of new Set(parsed.numbers)) {
     const target = map.get(number);
     if (!target?.questionId) return undefined;
     const labels = picks.get(target.questionId) ?? [];
+    if (target.key && !labels.length) selections.set(target.questionId, target.key);
     if (target.result !== undefined) labels.push(target.label);
     else if (!parsed.comment?.trim()) return undefined;
     picks.set(target.questionId, labels);
   }
   const texts = Array.from(picks.values(), labels => answerTextOf(labels.length ? labels.join(", ") : undefined, parsed.comment));
-  return { questionIds: [...picks.keys()], answerText: answerBatchText(texts) };
+  if (new Set(parsed.numbers).size !== parsed.numbers.length || [...picks.values()].some(labels => labels.length > 1)) selections.clear();
+  return { questionIds: [...picks.keys()], answerText: answerBatchText(texts), selections };
 }
 
 /** A stored Interview surface if it still reads as one, else `undefined`. */

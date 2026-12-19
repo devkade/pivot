@@ -70,7 +70,7 @@ export function QuestionText({ text, required }: { readonly text: string; readon
 interface InterviewContext {
   readonly direct?: {
     readonly question: { readonly text: string; readonly number?: number };
-    readonly sendMain: ((text: string, id: string) => Promise<boolean>) | undefined;
+    readonly sendMain: ((text: string, id: string, optionKey?: string) => Promise<boolean>) | undefined;
   } | undefined;
   readonly document: boolean;
   readonly draft: InterviewDraft;
@@ -100,11 +100,11 @@ function QuestionDraw({ props }: { readonly props: Record<string, unknown> }) {
   const [comment, setComment] = useState("");
   const [phase, setPhase] = useState<InterviewPhase>("editing");
   const disabled = phase !== "editing";
-  const send = async (answer: string) => {
+  const send = async (answer: string, optionKey?: string) => {
     if (disabled || !answer.trim() || !direct?.sendMain) return;
     setPhase("sending");
     try {
-      if (await direct.sendMain(answer.trim(), id)) {
+      if (await direct.sendMain(answer.trim(), id, optionKey)) {
         setComment("");
         setPhase("sent");
       } else setPhase("editing");
@@ -133,7 +133,7 @@ function QuestionDraw({ props }: { readonly props: Record<string, unknown> }) {
                   <Title htmlFor={direct ? undefined : control} type={direct ? "button" : undefined}
                     disabled={direct && disabled} data-option-number={shownNumber}
                     className={cx("flex w-full flex-wrap gap-x-2 text-left", direct && "phone:min-h-(--target)", direct && key && "main-question-option")}
-                    onClick={direct ? () => void send(answerTextOf(label, comment)) : undefined}><strong>{shownNumber === undefined ? label : `${shownNumber}. ${label}`}</strong><span className="text-mute">{asText(option.result)}</span>{option.recommended === true ? <span className="text-brand">추천</span> : null}</Title>
+                    onClick={direct ? () => void send(answerTextOf(label, comment), key || undefined) : undefined}><strong>{shownNumber === undefined ? label : `${shownNumber}. ${label}`}</strong><span className="text-mute">{asText(option.result)}</span>{option.recommended === true ? <span className="text-brand">추천</span> : null}</Title>
                   {option.pros && option.cons ? <dl className="m-0 mt-1 grid grid-cols-[auto_1fr] gap-x-2 text-sm">
                     <dt className="text-brand">장점</dt><dd className="m-0">{asText(option.pros)}</dd>
                     <dt className="text-mute">단점</dt><dd className="m-0">{asText(option.cons)}</dd>

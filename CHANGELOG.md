@@ -52,6 +52,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Selecting an explicit approval option on a Main question now records its scoped approval once, even with several questions open. A withdrawn queued reply grants nothing.
 - `read_waiting` now lists questions asked at the same instant in numeric sequence, so `m10` follows `m9`. A repeated Ticket question keeps its original place when a later Report carries its answer form.
 - Checkout updates now rebuild the Console and replace the host together when the shared A2UI catalog changes. Restart the supervisor once after installing this update so it recognizes the new package.
 - Report file pictures resolve inside the Ticket's own directory for git and non-git Tickets: a git Ticket's attachment in that directory or its worktree, and a legacy attachment path relative to either, read the same file on the Console route, with the Ticket directory winning a collision. A new Report refuses a file picture whose path is missing, not a regular file, or leaves the Ticket's directory through traversal or a symlink that points outside it; stored Reports keep their text and pictures. The Executor prompt names the Ticket's directory beside a git worktree's work directory and tells the model where Report attachments belong (`packages/core/test/ticket-files.test.ts`, `packages/core/test/report-attachments.test.ts`, `packages/host/test/server-file.test.ts`, `packages/e2e/test/console/report-picture.e2e.test.ts`).

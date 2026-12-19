@@ -71,6 +71,7 @@ export type Request =
   | {
       readonly kind: "say";
       readonly mainQuestionId?: string;
+      readonly mainOptionKey?: string;
       readonly text: string;
       readonly images?: readonly { readonly data: string; readonly mimeType: string }[];
       readonly clientMessageId: string;

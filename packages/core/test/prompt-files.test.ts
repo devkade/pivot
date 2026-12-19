@@ -57,7 +57,7 @@ const PINNED = {
   // #693: two appended bullets, every earlier line byte for byte: a pending decision is recorded with decide request
   // linked to its question (never an approval), an explicit scoped approval is recorded from the person's message with
   // a verbatim quote and checked before use, and the ledger is read with read_decisions, never rebuilt from memory.
-  main: "274d136e7df21cec29f56f6201544933b9fa17f5bc110c365a28153b1c646b0f",
+  main: "454e05e444f1e7c655bbfdf58c84a3ebe33ddcfe1c63a258d8c041ee172183f8",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   // Keep Main-only substantive-note guidance without encouraging routine updates, retaining the original core text and the existing note limits.
@@ -170,7 +170,7 @@ const TOOL_PINS: Record<string, string> = {
   // #306: the one list of what is waiting on the person, Main's questions and the Tickets' open ones together.
   read_waiting: "9157efb474339eb00ae877c496f4903342e4f3cbd26cb8a0d23a4bea04c06b4a",
   // #693: durable pending decisions and explicit scoped approvals, linked to Main's questions.
-  decide: "ce18ff90ba9ac2234997b080e78084e3bc0fd9092bd6693bd892bcbe158c47df",
+  decide: "e61cf30b0fd6b699c3bae7fefa5294de14b9ddf0d56ff31cecb4de84c6f8d4ae",
   // #693: Main's durable decision ledger, pending requests and active approvals by default with all:true for history.
   read_decisions: "9704efd6d12503fff669b9c29c4c8e34451027fd85aa2e59d666a3841cec21ee",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated

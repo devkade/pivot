@@ -453,6 +453,7 @@ export type PendingDecisionRecord = {
   resultingAction: string;
   state: "pending" | "answered" | "approved" | "denied" | "withdrawn" | "revoked";
   questionId?: string;
+  grant?: string[];
   askedAt: number;
   updatedAt: number;
   answeredAt?: number;
@@ -488,6 +489,8 @@ export type DecisionsState = {
   approvalSeq: number;
   decisions: PendingDecisionRecord[];
   approvals: ApprovalRecord[];
+  // A relay is revocable until Durable places it. Keep the original binding across a restart.
+  replies?: { decisionId: string; triggerKey: string; triggerRef: string; optionKey?: string }[];
   // Tool calls that already recorded a request or approval, by `<taskId>:<callId>`, with the id each made: a replay
   // changes nothing and appends no second entry.
   done?: Record<string, string>;
