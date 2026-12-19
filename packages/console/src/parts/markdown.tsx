@@ -102,29 +102,31 @@ function namedUnder(root: string | undefined, path: string): { readonly ticketId
   return TICKET_ID.test(ticketId) && inside !== "" ? { ticketId, path: inside } : undefined;
 }
 
+type FileSource = "link" | "prose";
+
 /** A path inside a Ticket's folder that names a file: no climb out, no empty segment, and a file name at its end. */
-function filePathLike(path: string): boolean {
+function filePathLike(path: string, source: FileSource): boolean {
   if (path === "" || path.startsWith("/") || path.startsWith("~") || path.includes("//") || path.includes("://")) return false;
   const segments = path.split("/");
   if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) return false;
   const name = segments.at(-1) ?? "";
   if (!FILE_NAME.test(name)) return false;
-  if (segments.length > 1) return true;
+  if (source === "link" || segments.length > 1) return true;
   return KNOWN_FILES.has(name.slice(name.lastIndexOf(".") + 1).toLowerCase());
 }
 
 /** The file a local path written in this body names, or undefined when it names none this body can open. */
-export function resolveFile(files: MarkdownFilesValue, path: string): ResolvedFile | undefined {
+export function resolveFile(files: MarkdownFilesValue, path: string, source: FileSource = "prose"): ResolvedFile | undefined {
   const named = namedUnder(files.workRoot, path);
   if (named !== undefined) {
     // Inside a Ticket only its own folder opens; Main's reader is confined to the whole tree by the host.
-    if (!filePathLike(named.path) || (files.ticketId !== undefined && named.ticketId !== files.ticketId)) return undefined;
+    if (!filePathLike(named.path, source) || (files.ticketId !== undefined && named.ticketId !== files.ticketId)) return undefined;
     return { path: files.absolute ? path : named.path, ticket: named };
   }
   if (files.ticketId === undefined) return undefined;
   if (files.absolute && files.workRoot === undefined) return undefined;
   const relative = path.replace(/^\.\//, "");
-  if (!filePathLike(relative)) return undefined;
+  if (!filePathLike(relative, source)) return undefined;
   const inside = files.base === undefined || files.base === "" ? relative : `${files.base}/${relative}`;
   const ticket = { ticketId: files.ticketId, path: inside };
   // A Main reader takes an absolute path; a Ticket's reader takes the path inside its folder.
@@ -860,9 +862,9 @@ function proseOf(text: string, views: Views, line: LineState = { hasProse: false
 }
 
 /** The Ticket file a code span or a link target names, when this body links local files at all. */
-function localFile(path: string, views: Views): ResolvedFile | undefined {
+function localFile(path: string, views: Views, source: FileSource): ResolvedFile | undefined {
   if (!views.linkify || views.files === undefined || path === "") return undefined;
-  return resolveFile(views.files, path);
+  return resolveFile(views.files, path, source);
 }
 
 function inlineOf(token: Token, views: Views, line: LineState): ReactNode {
@@ -885,7 +887,7 @@ function inlineOf(token: Token, views: Views, line: LineState): ReactNode {
       // stays code, and a fenced block never reaches here.
       const text = (token as Tokens.Codespan).text;
       if (/\S/u.test(text)) line.hasProse = true;
-      const file = localFile(text.trim(), views);
+      const file = localFile(text.trim(), views, "prose");
       return file === undefined ? <code>{text}</code> : (
         <code className="file-link-code">
           <MarkdownFileLink path={text.trim()} file={file} files={views.files as MarkdownFilesValue} />
@@ -901,7 +903,7 @@ function inlineOf(token: Token, views: Views, line: LineState): ReactNode {
       const link = token as Tokens.Link;
       // A Markdown link whose target is a Ticket file opens that file; an external link keeps its own destination, and a
       // scheme that is not http stays its label alone.
-      const file = SAFE_LINK.test(link.href) ? undefined : localFile(link.href.trim(), views);
+      const file = SAFE_LINK.test(link.href) ? undefined : localFile(link.href.trim(), views, "link");
       // A link is already a link: a path in its label is never rewritten into another one inside it, and an image in a
       // link's label draws without an anchor of its own inside that one. Markers inside a link stay literal source.
       const label = inlinesOf(link.tokens, { ...views, linkify: false, imageLink: false, emphasis: undefined }, { hasProse: false });
