@@ -18,7 +18,7 @@ import { askedQuestions, InterviewCard, InterviewForm } from "./interview.tsx";
 import { ReportSurface } from "./report-surface.tsx";
 import { useStatusEmphasis } from "./surface.tsx";
 import type { InterviewAnswer } from "../state/actions/answer.ts";
-import type { Question } from "../state/types.ts";
+import type { InboxMarks, Question } from "../state/types.ts";
 
 const ICONS = { running: "\u25cc", done: "\u2713", error: "\u2717", thinking: "\u2235" };
 const STATUS_STYLE = { running: "inline-block animate-spin-slow text-ink", done: "text-ok", error: "text-error", thinking: "text-mute" };
@@ -75,6 +75,7 @@ interface FoldProps extends RowProps {
 }
 
 interface RowListProps extends CardProps {
+  readonly waiting?: InboxMarks["waiting"];
   readonly rows: readonly Row[];
   readonly overrides: ReadonlyMap<string, string>;
   readonly runningRowId?: string;
@@ -637,16 +638,6 @@ function QuietRow({ row, now }: RowProps) {
   );
 }
 
-/** One question still waiting in the list: a Ticket's open question, opened in its own view. */
-interface WaitingEntry {
-  readonly key: string;
-  readonly id: string;
-  /** The Ticket's alias and title. */
-  readonly source: string;
-  readonly text: string;
-  readonly askedAt: number;
-  readonly blocking: boolean;
-}
 
 const QUESTION_STATE_WORD: Readonly<Record<MainQuestion["state"], string>> = { open: "답변 대기", answered: "답변함", withdrawn: "철회됨" };
 const PENDING_STATE_WORD: Readonly<Record<string, string>> = { pending: "대기", answered: "답변됨, 승인 아님", approved: "승인됨", denied: "거부됨", withdrawn: "철회됨", revoked: "취소됨" };
@@ -783,24 +774,12 @@ function DecisionLedgerRow({ row, now }: RowProps) {
  * The "waiting on you" list for each Ticket's open questions in Main (#306). Main's own questions are Question Report
  * cards in the transcript, so they are not duplicated here. A Ticket's question opens in its own view.
  */
-function WaitingRow({ row, now, ticketNames, ticketQuestions, openQuestions }: RowProps & Pick<RowListProps, "ticketNames" | "ticketQuestions" | "openQuestions">) {
-  const tickets: WaitingEntry[] = [];
-  for (const [ticketId, info] of ticketNames ?? []) {
-    const open = openQuestions(ticketId);
-    if (open === undefined || open.length === 0) continue;
-    for (const question of ticketQuestions(ticketId) ?? []) {
-      if (question.id === undefined || !open.includes(question.id)) continue;
-      tickets.push({
-        key: `${ticketId}:${question.id}`,
-        id: question.id,
-        source: info.displayId ?? "Ticket",
-        text: question.text ?? "",
-        askedAt: question.askedAt,
-        blocking: question.blocking === true,
-      });
-    }
-  }
-  const waiting = tickets.sort((a, b) => a.askedAt - b.askedAt || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+function WaitingRow({ row, now, waiting: snapshot }: RowProps & Pick<RowListProps, "waiting">) {
+  const waiting = (snapshot ?? []).flatMap(question => question.source.kind === "ticket" ? [{
+    ...question,
+    key: `${question.source.ticketId}:${question.id}`,
+    source: question.source.displayId ?? "Ticket",
+  }] : []);
   if (waiting.length === 0) return null;
   return (
     <section className={cx(ROW, "waiting flex flex-col gap-2 rounded-md border border-hair bg-page px-3 py-2")} data-row-key={row.key ?? row.id} data-waiting-count={waiting.length} aria-label="답을 기다리는 질문">
@@ -829,7 +808,7 @@ function WaitingRow({ row, now, ticketNames, ticketQuestions, openQuestions }: R
   );
 }
 
-function rowElement(row: Row, key: string, level: string, { cards, runningRowId, onToggle, onCard, now, cacheKey, readFile, openQuestions, ticketQuestions, answerInterview, newAnswerId, onOpenReport, speaker, ticketNames, sendMain }: RowListProps): ReactNode {
+function rowElement(row: Row, key: string, level: string, { waiting, cards, runningRowId, onToggle, onCard, now, cacheKey, readFile, openQuestions, ticketQuestions, answerInterview, newAnswerId, onOpenReport, speaker, ticketNames, sendMain }: RowListProps): ReactNode {
   const markdownKey = `${cacheKey ?? ""}:${key}:${row.at}`;
   switch (row.kind) {
     case "steps": return <StepsRow key={key} row={row} level={level} runningRowId={runningRowId} onToggle={onToggle} cards={cards} onCard={onCard} now={now} />;
@@ -838,7 +817,7 @@ function rowElement(row: Row, key: string, level: string, { cards, runningRowId,
     case "report-group": return <ReportGroupRow key={key} row={row} level={level} onToggle={onToggle} now={now} cacheKey={cacheKey} readFile={readFile} openQuestions={openQuestions} ticketQuestions={ticketQuestions} answerInterview={answerInterview} newAnswerId={newAnswerId} onOpenReport={onOpenReport} ticketNames={ticketNames} />;
     case "question": return <QuestionRow key={key} row={row} now={now} sendMain={sendMain} />;
     case "decisions": return <DecisionLedgerRow key={key} row={row} now={now} />;
-    case "waiting": return <WaitingRow key={key} row={row} now={now} ticketNames={ticketNames} ticketQuestions={ticketQuestions} openQuestions={openQuestions} />;
+    case "waiting": return <WaitingRow key={key} row={row} now={now} waiting={waiting} />;
     case "report": return <ReportRow key={key} row={row} now={now} markdownKey={markdownKey} readFile={readFile} openQuestions={openQuestions} answerInterview={answerInterview} newAnswerId={newAnswerId} />;
     case "user": return <UserRow key={key} row={row} now={now} />;
     case "assistant": return <AssistantRow key={key} row={row} now={now} markdownKey={markdownKey} {...(speaker === undefined ? {} : { speaker })} />;
@@ -857,7 +836,7 @@ export function RowList(props: RowListProps) {
   // Main's view draws every open Ticket question as a list last; Main's own questions are Question Report cards in the
   // transcript, so they are not duplicated there.
   if (props.speaker?.kind === "main" && !props.rows.some((row) => row.kind === "waiting")) {
-    rows.push(<WaitingRow key="waiting" row={{ kind: "waiting", id: "waiting", key: "waiting", at: 0 }} now={props.now} ticketNames={props.ticketNames} ticketQuestions={props.ticketQuestions} openQuestions={props.openQuestions} />);
+    rows.push(<WaitingRow key="waiting" row={{ kind: "waiting", id: "waiting", key: "waiting", at: 0 }} now={props.now} waiting={props.waiting} />);
   }
   return rows;
 }

@@ -133,7 +133,7 @@ export function formatWaiting(questions: readonly WaitingQuestion[], now: number
   const lines = shown.map((question) => {
     const from = question.source.kind === "main" ? "Main" : `${question.source.displayId} (Executor)`;
     const options = question.options === undefined ? "" : `; options: ${question.options.map((option) => `${option.key}=${option.label}${option.recommended === true ? " (recommended)" : ""}`).join(", ")}`;
-    return `- ${question.id} from ${from} (${question.blocking ? "blocking" : "non-blocking"}, asked ${isoOf(question.askedAt, timeZone)}, waited ${ageOf(question.askedAt, now)}): ${flat(question.text)}${options}`;
+    return `- ${question.id} from ${from} (${question.blocking ? "blocking" : "non-blocking"}, asked ${isoOf(question.askedAt, timeZone)}, waited ${ageOf(question.askedAt, now)}${question.seenAt === undefined ? "" : ", seen"}${question.aside ? ", aside" : ""}): ${flat(question.text)}${options}`;
   });
   const left = questions.length - shown.length;
   return [header, ...lines, ...(left > 0 ? [`+${left} more questions`] : [])].join("\n");
