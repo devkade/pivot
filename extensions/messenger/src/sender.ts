@@ -48,12 +48,16 @@ export function createSender(options: SenderOptions): Sender {
     findOwnChunks({ transport, botUserId: botUserId(), postedNonces }, channelId, chunks, earlier - LOOKUP_SKEW_MS);
   // The text a message was rendered to on its first attempt, and that same rendering on every retry: the catalogs may
   // have changed since, and the landed post carries the words of the attempt that actually went out.
-  const chunksOf = async (text: string, messageId: string): Promise<Chunk[]> => {
+  const chunksOf = async (text: string, messageId: string, mode: "first" | "retry" | "confirm") => {
     const plans = options.renderPlans();
     const planned = await plans.get(messageId);
     const rendered = planned ?? messageText(text, options.viewCatalogs?.());
-    if (planned === undefined) await plans.put(messageId, rendered);
-    return splitMarkdown(rendered, DISCORD_CHUNK_LIMIT).map((piece, index) => ({ text: piece, nonce: chunkNonce(messageId, index) }));
+    // Only marker-bearing text can change with the catalog. A guessed rendering can confirm a match,
+    // but must never become the saved plan or justify posting an unmatched chunk.
+    const uncertain = planned === undefined && mode !== "first" && text.includes("{{");
+    if (planned === undefined && !uncertain && mode !== "confirm") await plans.put(messageId, rendered);
+    const chunks = splitMarkdown(rendered, DISCORD_CHUNK_LIMIT).map((piece, index) => ({ text: piece, nonce: chunkNonce(messageId, index) }));
+    return { chunks, uncertain };
   };
   return {
     async send(key, text, messageId, attempt) {
@@ -69,11 +73,12 @@ export function createSender(options: SenderOptions): Sender {
         await remember();
         return known;
       }
-      const chunks = await chunksOf(visible, messageId);
+      const earlier = attempt?.earlierAttemptAt;
+      const { chunks, uncertain } = await chunksOf(visible, messageId, earlier === undefined ? "first" : "retry");
       try {
-        const earlier = attempt?.earlierAttemptAt;
         // Inside the window the nonce dedupes. After it, a failed lookup must never lead to a blind post.
-        const landed = earlier !== undefined && now() - earlier > nonceWindowMs ? await findLanded(channelId, chunks, earlier) : undefined;
+        const landed = earlier !== undefined && (uncertain || now() - earlier > nonceWindowMs) ? await findLanded(channelId, chunks, earlier) : undefined;
+        if (uncertain && landed?.size !== chunks.length) throw new Error("discord messenger: missing first rendering for an earlier send");
         const newest = await postMissing(options, channelId, chunks, landed);
         const result = rememberSent(replyTarget, sent, channelId, messageId, newest);
         await options.renderPlans().settle(messageId);
@@ -92,7 +97,7 @@ export function createSender(options: SenderOptions): Sender {
       const marker = parseCardMarker(text);
       const known = sent.get(messageId);
       if (known !== undefined) return known;
-      const chunks = await chunksOf(marker === undefined ? text : marker.text, messageId);
+      const { chunks } = await chunksOf(marker === undefined ? text : marker.text, messageId, "confirm");
       if (chunks.length === 0) return undefined;
       const landed = await findLanded(channelId, chunks, earlierAttemptAt);
       if (landed.size !== chunks.length) return undefined;
