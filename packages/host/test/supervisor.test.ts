@@ -501,6 +501,7 @@ test("a cancelled handover keeps routing to the owner while the candidate exits 
   candidate.prepare(5202);
   await h.flush();
   assert.deepEqual(candidate.signals, ["SIGTERM"]);
+  assert.deepEqual(h.children[0]!.sent, [{ type: "drain", id: 2 }, { type: "resume", id: 2 }]);
   assert.deepEqual(h.routed.slice(2), ["hold", "activate:5201"]);
   h.fire(1_500);
   await h.flush();

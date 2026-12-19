@@ -446,12 +446,12 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       if (!stopped && running === old && old.drain) {
         old.child.send({ type: "resume", id });
         route(old);
+        // Candidate shutdown can outlast the hold budget. The port already belongs to the owner again.
+        hold?.done();
       }
       await stopChild(deps, candidate);
       if (stopped) return;
       if (running === old) {
-        // The port is someone else's again: a budget that had not passed yet never answers for this swap.
-        hold?.done();
         // A budget overrun reads as what it is in the journal, without the JavaScript error class in front of it.
         const why = error instanceof HoldBudget ? error.message : String(error);
         deps.logError(`handover cancelled: ${why}`);
