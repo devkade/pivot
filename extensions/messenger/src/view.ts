@@ -44,7 +44,7 @@ function markerLedPrefixes(text: string, events: ReturnType<typeof postprocess>,
   return ranges.sort((a, b) => a[0] - b[0]);
 }
 
-const TABLE_DELIMITER = /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?[ \t]*$/u;
+const TABLE_DELIMITER = /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/u;
 
 /** Character ranges of Markdown table blocks (header, delimiter row and body rows) that must stay on their rows. */
 function tableLineRanges(text: string): readonly (readonly [number, number])[] {
