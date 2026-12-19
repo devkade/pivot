@@ -42,7 +42,7 @@ export async function reply(rt: Runtime, input: ReplyInput): Promise<ReplyResult
       const pv = Number(input.questionRef.split(":").at(-1));
       const questions = currentMainBatch(await tx.doc(MainQuestionsDoc), pv, input.threadKey);
       if (!questions.length) throw new CoreError("invalid_input", "questionRef is stale or belongs to another thread");
-      text = `${renderQuestionCard(cardOf(questions)).text}\n${cardMarker({ scope: "main" }, pv)}`;
+      text = `${renderQuestionCard(cardOf(questions, questions[0]?.context ? { context: questions[0].context } : {})).text}\n${cardMarker({ scope: "main" }, pv)}`;
     } else text = input.text;
     const answered = await answeredIn(tx, input.threadKey, candidate);
     const now = rt.now();

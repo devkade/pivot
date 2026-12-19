@@ -32,10 +32,10 @@ Open questions still waiting for an answer
 This answers your question
 
 ## question-ambiguous
-this message names no question id and more than one of your questions is open: never map its parts by position or by topic. Ask the person which question each part answers, or, when their words plainly answer one, close that one with ask's answered
+This message is not bound to a question. Never match by position or topic. Clarify ambiguous replies.
 
 ## question-open
-your questions waiting on the person (an answer that names an id closes that question; withdraw one you no longer need with ask)
+Your questions still waiting (read_waiting has the records)
 
 ## resume-continue
 Continue it with what the person wrote, check it yourself, and report again.

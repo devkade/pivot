@@ -57,7 +57,7 @@ const PINNED = {
   // #693: two appended bullets, every earlier line byte for byte: a pending decision is recorded with decide request
   // linked to its question (never an approval), an explicit scoped approval is recorded from the person's message with
   // a verbatim quote and checked before use, and the ledger is read with read_decisions, never rebuilt from memory.
-  main: "454e05e444f1e7c655bbfdf58c84a3ebe33ddcfe1c63a258d8c041ee172183f8",
+  main: "3a0997926b9135246cff98644b9ad33cdd8b6223b3ba467106c0199df2124c7a",
   // 15: one line says what a plan Ticket's report is (one table, no code), because a plan Ticket is now a practice
   // Main's text names rather than a tool.
   // Keep Main-only substantive-note guidance without encouraging routine updates, retaining the original core text and the existing note limits.
@@ -161,16 +161,16 @@ const TOOL_PINS: Record<string, string> = {
   // must exist there, and an existing stored Report keeps its text and pictures. The earlier text stays byte for byte;
   // report.md grows from 4,551 to 5,034 UTF-8 bytes and 676 to 761 words.
   // 30: visual-first completion Reports lead body with meaningful visual evidence or explicit visualEvidence unavailable, and keep summary → visual → detailed progress order.
-  report: "4f8a4060931278b1e9d5fc0ad93ca08fbc0dbd2d65e5509cbbc891d8fbe68e94",
+  report: "75c7b13d104bc94f1a1cb9d1469cd8191823dbeb0d26c4379be81d32e674614b",
   // #694: the Executor's own branch against the other open work, called just before a merge.
   check_overlap: "3992b4c99435f952b6e377dd0fdaf5c57806add45fe36fef0a2c2374e715fe01",
   // #306: Main's questions are records with ids; one call asks several, records an answer given in prose, or withdraws
   // one it no longer needs.
-  ask: "91e0687bb9c30bc706aff3df18658d1d00d7ddee9d3ccee5a3c2e51f22f7c778",
+  ask: "ade75aeba885be034931ec4cf15ca0e48676fe39dde358c28ae0ecbacf16f35d",
   // #306: the one list of what is waiting on the person, Main's questions and the Tickets' open ones together.
-  read_waiting: "9157efb474339eb00ae877c496f4903342e4f3cbd26cb8a0d23a4bea04c06b4a",
+  read_waiting: "c8a54baa775c44df42c579c7992d6af55c1232fdfcd06f0549bc342380ee72c9",
   // #693: durable pending decisions and explicit scoped approvals, linked to Main's questions.
-  decide: "e61cf30b0fd6b699c3bae7fefa5294de14b9ddf0d56ff31cecb4de84c6f8d4ae",
+  decide: "3cfd4de3cdcd390aa69e13421a88816fc48e61ef506961132ffc8963f295530c",
   // #693: Main's durable decision ledger, pending requests and active approvals by default with all:true for history.
   read_decisions: "9704efd6d12503fff669b9c29c4c8e34451027fd85aa2e59d666a3841cec21ee",
   // 11: the heartbeat's description now names the optional `note` field too: one tool, and the note's limit is stated
@@ -298,8 +298,8 @@ const CARD_PINS: Record<string, string> = {
   // #306: what a trigger card adds about Main's own questions: the ones this message answered by id, the ambiguity of a
   // message that names none while several are open, and what still waits.
   questionAnswered: "e9c19437a784c8a8baffb8afde78cc674bf11c898adc09f2310c91f77ae927e1",
-  questionAmbiguous: "19f422d4f907bbe3ea27d015350819d1f9bc005c3a0f16042f385212d01b76e0",
-  questionOpen: "52a7d2d2af68ae96866a7065a3b43b0ce1f66ed36ac25cee366b5e1b8ff614ce",
+  questionAmbiguous: "a66ce069436c02ded9caa609162a036f70df37a3062cfae5e1febd021f6b7033",
+  questionOpen: "07dd923c945aad6610c1e4edefa717e886fd23e2a1607699d066a5b07fbe78de",
 };
 
 test("the cards and notices Main and Executors read are exactly the pinned wording, with their values filled in", () => {

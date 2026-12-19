@@ -146,7 +146,7 @@ function closedByAnswer(doc: MainQuestionsState, id: string): boolean {
 
 /**
  * Refuse an approval or denial whose source is not an explicit, unambiguous person's message for the question it links.
- * This is the guard behind "ambiguous replies and unrelated work never become approvals": a message that named no id
+ * This is the guard behind "ambiguous replies and unrelated work never become approvals": an unbound message
  * while several questions were open, a message that did not answer this question, a schedule's fire and a Watchdog's
  * notice are all refused before any ledger write.
  */
@@ -159,7 +159,7 @@ function checkExplicitSource(trigger: TriggerState, triggerRef: string, quote: s
   if (quoted === "" || !normalized(trigger.text).includes(quoted)) throw invalid(`quote does not appear in the source ${triggerRef}`);
   const info = trigger.mainQuestions;
   if (info?.ambiguous === true) {
-    throw invalid(`the source ${triggerRef} names no question id while more than one question was open, so it is ambiguous and cannot be an approval`);
+    throw invalid(`the source ${triggerRef} is unbound or ambiguous and cannot be an approval`);
   }
   if (questionId === undefined) return;
   const question = findQuestion(questions, questionId);
@@ -171,7 +171,7 @@ function checkExplicitSource(trigger: TriggerState, triggerRef: string, quote: s
       if (closedByAnswer(questions, questionId)) return;
       throw invalid(`question ${questionId} is still open; close it with ask answered before recording an approval from prose`);
     }
-    throw invalid(`the source ${triggerRef} did not name question ${questionId}; do not map an unnamed reply to it`);
+    throw invalid(`the source ${triggerRef} did not answer question ${questionId}`);
   }
   if (!closedByAnswer(questions, questionId)) throw invalid(`the source ${triggerRef} did not answer question ${questionId}`);
 }

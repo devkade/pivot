@@ -847,6 +847,7 @@ export type EntryKind = "trigger" | "assistant" | "thinking" | "tool_call" | "to
 export type QuestionRecord = {
   readonly number?: number;
   readonly event: "asked" | "closed";
+  readonly context?: QuestionContext;
   readonly id: string;
   readonly text?: string;
   readonly kind?: "choice" | "text";

@@ -29,7 +29,6 @@ import { readPrompt } from "./prompt-files.ts";
 import { ENTRY_WINDOW_MAX, readEntryWindow } from "./entries.ts";
 import { questionContextSchema } from "./question-context.ts";
 import { checkInterviewInput, interviewInputSchema, interviewQuestionSchema } from "./interview-surface.ts";
-import { cardOf, renderQuestionCard } from "./question-card.ts";
 import { MAX_OPEN_QUESTIONS } from "./questions.ts";
 import { askMainQuestions, closeMainQuestions } from "./main-questions.ts";
 import { approveDecision, decisionScopeText, decisionSourceText, denyDecision, formatDecisions, readDecisions, requestDecision, revokeApproval, useApproval } from "./decisions.ts";
@@ -494,12 +493,13 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     description: readPrompt("tools/ask.md"),
     parameters: obj({
       threadKey: opt(str({ description: "The originating thread for these questions, required if this run has several destinations." })),
+      context: opt(questionContextSchema),
       questions: opt(
         arr(interviewQuestionSchema, {
           minItems: 1,
           maxItems: MAX_OPEN_QUESTIONS,
           description:
-            "Questions to record for the person, each its own record and id. One question is text with an optional input hint, or a choice of 2–5 options (key, label, predicted result, at most one recommended, optional pros and cons). Asking several at once records several, never one blob",
+            "Questions to record for the person, each its own record and id. One question is text with an optional input hint, or a choice of 2–5 options (key, label, predicted result, one recommended, distinct pros and cons). Supply question/1 context with questions",
         }),
       ),
       withdraw: opt(arr(str(), { description: "Ids of your open questions you no longer need answered (m1, m2)" })),
@@ -513,17 +513,17 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         if (actions === 0) return text("invalid_input: ask needs questions (to ask), withdraw (ids you no longer need answered) or answered (ids the person answered in prose)", true);
         if (actions > 1) return text("invalid_input: ask takes one of questions, withdraw or answered per call, never two together", true);
         if (args.questions !== undefined) {
-          const result = await askMainQuestions(runtime, { questions: args.questions as Parameters<typeof askMainQuestions>[1]["questions"] }, `${api.taskId}:${api.callId}`, args.threadKey);
+          const result = await askMainQuestions(runtime, { ...(args.context && { context: args.context }), questions: args.questions as Parameters<typeof askMainQuestions>[1]["questions"] }, `${api.taskId}:${api.callId}`, args.threadKey);
           const route = result.thread && result.asked.length
             ? `reply with questionRef=main:ask:${result.ids.at(-1)?.slice(1)} threadKey=${result.thread} and no text. Do not repeat the questions.`
             : "The Console displays the recorded card. Do not repeat the questions.";
           if (result.replayed) return text(`already asked: ${result.ids.join(", ")}; nothing new was recorded\nnext: ${route}`);
-          const card = renderQuestionCard(cardOf(result.asked));
           const blocking = result.asked.filter(item => item.blocking).map(item => item.id);
           return text(
-            `asked ${result.asked.length} question${result.asked.length === 1 ? "" : "s"}: ${result.ids.join(", ")}${blocking.length ? ` (blocking: ${blocking.join(", ")})` : ""}\n${card.text}\nnext: ${route} Only mark a question answered when the person clearly answered it. Ask for clarification if the target is unclear.`,
+            `asked ${result.asked.length} question${result.asked.length === 1 ? "" : "s"}: ${result.ids.join(", ")}${blocking.length ? ` (blocking: ${blocking.join(", ")})` : ""}\nnext: ${route} Only mark a question answered when the person clearly answered it. Ask for clarification if the target is unclear.`,
           );
         }
+        if (args.context) return text("invalid_input: context goes with questions only", true);
         const ids = args.withdraw ?? args.answered ?? [];
         if (ids.length === 0) return text("invalid_input: give at least one question id", true);
         const { closed, missing } = await closeMainQuestions(runtime, ids, args.withdraw === undefined ? "answer" : "withdrawn");

@@ -65,9 +65,7 @@ export type TriggerState = {
   withdrawn?: true;
   // #693: an automatic notice (a Watchdog's) is never a person's explicit approval, whatever its text says.
   automatic?: true;
-  // #306/#693: Main's open questions at the moment this message was admitted: the ids it named (and so closed), the ids
-  // that were open, and whether it was ambiguous (named none while more than one was open). Approval validation reads
-  // this record, never the model's context, so an ambiguous reply cannot become an approval.
+  // Bindings and open ids at admission let the ledger reject ambiguous or unbound numbered replies.
   mainQuestions?: { answered: string[]; open: string[]; ambiguous: boolean };
 };
 
@@ -389,12 +387,12 @@ export type QuestionState = {
 };
 
 /** A question that closed: when, and whether a person's answer or Main's own withdrawal closed it. */
-export type ClosedQuestion = {
+export type ClosedQuestion = Partial<QuestionState> & {
   id: string;
   text: string;
   at: number;
   by: "answer" | "withdrawn";
-  // The message that answered it by id (`receive`), when one did: approval validation proves the source answered this
+  // The message bound to its answer (`receive`), when one did: approval validation proves the source answered this
   // question instead of trusting Main's memory. Absent on a withdrawal and on an answer recorded through `ask answered`.
   byTriggerRef?: string;
 };

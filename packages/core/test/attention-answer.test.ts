@@ -368,8 +368,8 @@ test("AW11: an answer delivered while the run is still going steers into it; one
 
 // The Ticket's state document (open questions, deliveries) is task-scoped and is retired with its period. What a later
 // reader needs to measure how long a Ticket waited on a person stays: the Report entry in Main's conversation carries the
-// question and the open set after it, and the Trigger's delivery ledger carries when each answer was handed over.
-test("AW-keep: the Report entry keeps the question and what stays open, and the delivery ledger keeps when an answer went in", TEST_OPTIONS, async () => {
+// question and effective blocking state, and the Trigger's delivery ledger carries when each answer was handed over.
+test("AW-keep: the Report keeps the original card and effective blocking state after the period ends, and the delivery ledger keeps when an answer went in", TEST_OPTIONS, async () => {
   const hold = deferred();
   const exec = execForQuestions(async ({ first, last }) => {
     if (first) return round({ state: "progress", text: "first part", question: QUESTION }, { state: "progress", text: "second part", question: BLOCKING_QUESTION, blocking: true });
@@ -388,13 +388,14 @@ test("AW-keep: the Report entry keeps the question and what stays open, and the 
     const reports = (await storedEntries(pivot.storage)).filter((entry) => entry.kind === "pivot.report" && (entry.data as { ticketId?: string }).ticketId === ticketId);
     const data = reports.map((entry) => entry.data as Record<string, unknown>);
     assert.deepEqual(
-      data.slice(0, 2).map(({ question, blocking, opened, open }) => ({ question, blocking, opened, open })),
+      data.slice(0, 2).map(({ card, blocking }) => ({ card, blocking })),
       [
-        { question: QUESTION, blocking: false, opened: "q1", open: [{ id: "q1", blocking: false }] },
-        { question: BLOCKING_QUESTION, blocking: true, opened: "q2", open: [{ id: "q1", blocking: false }, { id: "q2", blocking: true }] },
+        { card: { questions: [{ text: QUESTION, id: "q1", blocking: false, input: "long" }] }, blocking: false },
+        { card: { questions: [{ text: BLOCKING_QUESTION, id: "q2", blocking: true, input: "long" }] }, blocking: true },
       ],
     );
 
+    for (const row of data) for (const field of ["question", "opened", "openedQuestions", "open", "interview"]) assert.ok(!(field in row), field);
     const trigger = await storedTrigger(pivot.storage, answer.triggerId);
     const delivered = (trigger?.delivered ?? []) as { ticketId: string; at?: number; answers?: string[] }[];
     assert.equal(delivered.length, 1);
@@ -408,7 +409,7 @@ test("AW-keep: the Report entry keeps the question and what stays open, and the 
   });
 });
 
-test("AW-keep2: a blocked Report's question is kept as blocking, and a withdrawal is kept with the open set it leaves", TEST_OPTIONS, async () => {
+test("AW-keep2: a blocked Report's question is kept as blocking, and a withdrawal keeps its reference and clears the blocking flag", TEST_OPTIONS, async () => {
   const hold = deferred();
   const exec = execForQuestions(async ({ first, last }) => {
     if (first) return round({ state: "blocked", text: "stuck", question: BLOCKING_QUESTION }, { state: "progress", text: "found it myself", withdraw: ["q1"] });
@@ -426,11 +427,10 @@ test("AW-keep2: a blocked Report's question is kept as blocking, and a withdrawa
       .filter((entry) => entry.kind === "pivot.report" && (entry.data as { ticketId?: string }).ticketId === ticketId)
       .map((entry) => entry.data as Record<string, unknown>);
     assert.deepEqual(
-      data.slice(0, 2).map(({ state, blocking, opened, withdrawn, open }) => ({ state, blocking, opened, withdrawn, open })),
+      data.slice(0, 2).map(({ state, blocking, withdrawn, card }) => ({ state, blocking, withdrawn, card })),
       [
-        // `blocking` is what the Executor sent; `open` is the effective flag, and a blocked Report's question blocks.
-        { state: "blocked", blocking: false, opened: "q1", withdrawn: undefined, open: [{ id: "q1", blocking: true }] },
-        { state: "progress", blocking: false, opened: undefined, withdrawn: ["q1"], open: [] },
+        { state: "blocked", blocking: true, withdrawn: undefined, card: { questions: [{ text: BLOCKING_QUESTION, id: "q1", blocking: true, input: "long" }] } },
+        { state: "progress", blocking: false, withdrawn: ["q1"], card: undefined },
       ],
     );
   });

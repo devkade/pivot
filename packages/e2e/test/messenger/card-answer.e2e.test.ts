@@ -10,6 +10,11 @@ import { CHANNEL_ID, createFakeDiscord } from "./discord-fake.ts";
 import { call, fauxModels, observedTelemetry, openedIn, parseTrigger, say, scripted, withTimeout } from "../kit.ts";
 
 const TOKEN = "discord-token-placeholder-e2e";
+const context = {
+  version: "question/1", goal: "Choose the next release step", progress: "The candidate is ready for review",
+  issue: "Publishing changes the shared branch", evidence: "The release log lists two destinations", recommendation: "Check the review before publishing",
+} as const;
+
 const OPTIONS = [
   { key: "a", label: "Ship", result: "merges now" },
   { key: "b", label: "Hold", result: "waits for a fix" },
@@ -61,7 +66,7 @@ test("a numbered owner reply answers choice 2 in an isolated Discord thread, whi
       if (trigger) {
         if (trigger.body.includes("ask here")) {
           destination = trigger.thread;
-          return call("ask", { questions: [{ text: "Which destination?", options: OPTIONS }, { text: "When?" }] });
+          return call("ask", { context, questions: [{ text: "Which destination?", options: OPTIONS.map((option, i) => ({ ...option, recommended: i === 0, pros: "Known outcome", cons: "Requires review" })) }, { text: "When?" }] });
         }
         if (trigger.body.includes("write ")) return call("create_ticket", { triggerRef: trigger.ref, brief: trigger.body });
         return call("reply", { threadKey: trigger.thread, text: "noted" });
@@ -173,7 +178,8 @@ test("a numbered owner reply answers choice 2 in an isolated Discord thread, whi
     const cards = discord.botMessages(thread).filter(message => message.content.includes("Which destination?"));
     assert.equal(cards.length, 1, "repeated reply calls post one recorded batch");
     assert.equal(discord.botMessages(CHANNEL_ID).some(message => message.content.includes("Which destination?")), false);
-    assert.match(cards[0]!.content, /1\. Ship · merges now[\s\S]*4\. When\?/);
+    assert.match(cards[0]!.content, /1\. Ship ★ · merges now[\s\S]*4\. When\?/);
+    for (const field of [context.goal, context.progress, context.issue, context.evidence, context.recommendation, "Which destination?"]) assert.equal(cards[0]!.content.split(field).length, 2);
     assert.doesNotMatch(cards[0]!.content, /pivot-card|questionRef|\b(?:m1|m2|a|b|c)\b(?=:)/);
     const waiting = async () => (await core(host).read({ kind: "waiting" })).filter(q => q.source.kind === "main").map(q => q.id);
     await discord.post(thread, "2: after review");

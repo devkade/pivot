@@ -67,6 +67,7 @@ export interface FakeEntry {
   /** `question` only (#306): one of Main's own questions, as the core serves it on the entry it asked or closed. */
   readonly question?: {
     readonly event: "asked" | "closed";
+    readonly context?: import("@pivot/extension-api").QuestionContext;
     readonly id: string;
     readonly text?: string;
     readonly kind?: "choice" | "text";

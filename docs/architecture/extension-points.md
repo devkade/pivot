@@ -69,6 +69,19 @@ The progress tool takes `evidence` alongside its bounded lead. Supply `work` wit
 
 For a messenger card marked `reportRef`, Main calls `reply` with that reference and `threadKey`. The accepted transcript stays bound to that destination and has one receipt per report. The channel splits long text. Pictures use their source data or file reference in plain text, so include the observed values inline. Only supplementary files require a separate viewer.
 
+## Recorded questions
+
+Main asks through `ask` and an Executor through a Report. Both use the same question validation, numbering,
+Interview controls and answer transition. Main's session document retains the question after closure. Transcript
+entries point to that record. The reader also accepts older inline entries. A Ticket period expires, so its Report
+keeps the bound questions with their original order, choices and numbers. History builds the Interview on read
+and still reads saved surfaces and older plain questions. The latest Report input detects retries. Usage needs
+only the blocking flag. The Inbox and `read_waiting` use Core's open records and shared seen and later marks.
+
+Main requires the context below for new questions. A missing context returns a retry hint before any write.
+Previously recorded tool calls replay by call identity. Answer and withdrawal calls need no new context.
+See [asking and answering](../agents/questions.md).
+
 ## Executor question context
 
 An `executor/1` extension can send `Report.context` with `version: "question/1"`. This is an additive payload on
