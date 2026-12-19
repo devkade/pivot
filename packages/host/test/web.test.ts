@@ -65,3 +65,30 @@ test("web-only inputs invalidate the UI cache without changing server activation
   await rm(join(root, path));
   assert.equal(await pageKey(root), before);
 });
+
+test("shared A2UI sources invalidate the page and replace the host", async t => {
+  const root = await mkdtemp(join(tmpdir(), "a2ui-key-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const vite = join(root, "packages/console/node_modules/vite");
+  await mkdir(vite, { recursive: true });
+  await writeFile(join(vite, "package.json"), "{}");
+  const path = "packages/a2ui/src/catalogs.ts";
+  await mkdir(join(root, "packages/a2ui/src"), { recursive: true });
+  await writeFile(join(root, path), "first");
+  const first = await pageKey(root);
+  await writeFile(join(root, path), "second");
+  assert.notEqual(await pageKey(root), first);
+});
+
+test("both update paths rebuild the Console and swap the host for A2UI", () => {
+  for (const source of ["watcher", "checkout"] as const) {
+    const plan = (path: string) => planUpdate({ source, paths: [path], active: { installOwed: false }, target: {} });
+    const catalog = plan("packages/a2ui/src/catalogs.ts");
+    assert.deepEqual(catalog.blocks, []);
+    assert.deepEqual(catalog.needs, ["console", "restart"]);
+    assert.deepEqual(plan("packages/a2ui/package.json").needs, ["deps", "console", "restart"]);
+    assert.deepEqual(plan("packages/a2ui/test/ids.test.ts").needs, []);
+    assert.deepEqual(plan("packages/a2ui/src/migrate.ts").blocks, ["schema"]);
+    assert.deepEqual(plan("packages/unknown/src/index.ts").blocks, ["unknown"]);
+  }
+});

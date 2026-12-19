@@ -220,6 +220,13 @@ test("a lock nothing can be read from is owed, rather than read as installed", a
   assert.equal((await readUpdateState({ root: clone })).installOwed, true);
 });
 
+test("a catalog newer than the published page leaves a build owed", async () => {
+  const { clone, page } = world();
+  utimesSync(page, new Date(HOUR_AGO), new Date(HOUR_AGO));
+  commit(clone, "catalog", { "packages/a2ui/src/catalogs.ts": "export const catalog = 2;\n" });
+  assert.equal((await readUpdateState({ root: clone })).buildOwed, true);
+});
+
 test("a checkout that owes an install and a build says so, whatever origin says", async () => {
   const { clone, page } = world();
   // What a pull across a lock change leaves: a lock the bytes of which no install has been made from yet.
