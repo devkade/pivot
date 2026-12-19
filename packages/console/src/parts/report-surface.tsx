@@ -170,8 +170,13 @@ function boundPlain(messages: StoredSurface | undefined): { readonly text: strin
 }
 
 /** Evidence is worker-supplied content, never a verification verdict. */
-export function reportEvidence(report: NonNullable<Entry["report"]>): string | undefined {
-  return report.evidence ?? boundPlain(report.surface?.messages).evidence;
+export function hasReportEvidence(report: NonNullable<Entry["report"]>): boolean {
+  const messages = report.surface?.messages as readonly SurfaceMessage[] | undefined;
+  if (report.evidence?.trim() || boundPlain(messages).evidence?.trim()) return true;
+  if (messages === undefined) return report.picture !== undefined;
+  return messages.some((message) => "updateComponents" in message && message.updateComponents.components.some(
+    ({ component }) => component === "Picture" || component === "Observation" || component === "Changed" || component === "Commands",
+  ));
 }
 
 /** A Report's structured parts, or the whole Report as text when the surface is outside this page's catalog. */
