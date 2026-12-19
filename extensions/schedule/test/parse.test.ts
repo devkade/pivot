@@ -82,6 +82,11 @@ describe("§4.1 one-shot wall clocks", () => {
     });
   }
 
+  it("keeps a valid calendar date when the clock skips its time", () => {
+    const options = { zone: "Europe/Berlin", now: Date.parse("2026-03-28T12:00Z") };
+    assert.deepEqual(ruleOf("03-29 02:30", options), { kind: "once", atMs: Date.parse("2026-03-29T01:00Z") });
+  });
+
   it("skips a non-leap year and preserves the dates around leap day", () => {
     const now = Date.parse("2027-03-01T01:00Z");
     for (const [text, date] of [["02-28 09:00", "2028-02-28"], ["2월 29일 9시", "2028-02-29"], ["03-01 09:00", "2028-03-01"]] as const) {

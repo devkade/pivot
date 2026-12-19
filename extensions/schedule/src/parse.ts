@@ -178,16 +178,8 @@ function wallOnceOf(text: string, options: { readonly now: number; readonly zone
     dayShift = 2;
   }
   const dateMatch = dayShift === undefined ? /^(\d{1,2})-(\d{1,2})\s+(.*)$/.exec(words) : null;
-  let month = parts.month;
-  let day = parts.day;
-  let onDate = false;
-  if (dateMatch !== null) {
-    month = Number(dateMatch[1]);
-    day = Number(dateMatch[2]);
-    words = dateMatch[3] ?? "";
-    onDate = true;
-  }
-  const weekdayOnly = dayShift === undefined && !onDate ? /^([a-z]+)\s+(.*)$/.exec(words) : null;
+  if (dateMatch !== null) words = dateMatch[3] ?? "";
+  const weekdayOnly = dayShift === undefined && dateMatch === null ? /^([a-z]+)\s+(.*)$/.exec(words) : null;
   let weekday: number | undefined;
   const named = weekdayOnly === null ? undefined : NAMES[weekdayOnly[1] ?? ""];
   if (weekdayOnly !== null && named !== undefined) {
@@ -202,9 +194,13 @@ function wallOnceOf(text: string, options: { readonly now: number; readonly zone
     const shift = new Date(Date.UTC(parts.year, parts.month - 1, parts.day + dayShift));
     return instantOf(options.zone, { year: shift.getUTCFullYear(), month: shift.getUTCMonth() + 1, day: shift.getUTCDate(), hour, minute });
   }
-  if (onDate) {
-    // An explicit date resolves to its next occurrence: this year, or the next one once the day has passed.
+  if (dateMatch !== null) {
+    const month = Number(dateMatch[1]);
+    const day = Number(dateMatch[2]);
+    // Date.UTC rolls invalid dates forward. Check each year separately so next year's leap day can still match.
     for (const year of [parts.year, parts.year + 1]) {
+      const date = new Date(Date.UTC(year, month - 1, day));
+      if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) continue;
       const instant = instantOf(options.zone, { year, month, day, hour, minute });
       if (instant > options.now) return instant;
     }
