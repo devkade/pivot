@@ -13,7 +13,10 @@ test("a failed device registration stays unconfirmed on reopen until retry succe
     let attempts = 0;
     await page.route("**/webhooks/notifications/devices*", route => {
       if (route.request().method() === "GET") return route.fulfill({ json: { publicKey: "AQ==" } });
-      if (route.request().url().endsWith("?check=1")) return route.fulfill({ json: { registered: attempts === 2 } });
+      if (route.request().url().endsWith("?check=1")) {
+        assert.equal(route.request().postDataJSON().subscription.endpoint, "https://example.invalid/push");
+        return route.fulfill({ json: { registered: attempts === 2 } });
+      }
       return route.fulfill({ status: ++attempts === 1 ? 503 : 200 });
     });
     await page.evaluate(() => {
@@ -36,7 +39,7 @@ test("a failed device registration stays unconfirmed on reopen until retry succe
     await register.click();
     await section.getByText(/저장할 수 없습니다/).waitFor();
     await reopen();
-    await section.getByText(/등록을 확인할 수 없습니다|다시 등록/).first().waitFor();
+    await section.getByText(/등록을 확인할 수 없습니다/).waitFor();
     assert.equal(await section.getByText("등록 해제").count(), 0);
     await register.click();
     await section.getByText("이 기기로 알림을 받습니다.").waitFor();

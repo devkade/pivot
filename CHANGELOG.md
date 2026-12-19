@@ -56,6 +56,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 ### Fixed
 
 - Selecting an explicit approval option on a Main question now records its scoped approval once, even with several questions open. A withdrawn queued reply grants nothing.
+- Browser push settings now confirm the subscription with the host before showing removal controls. A failed first registration can be retried after reopening Settings (#810).
+
 - Main’s toolbar and Models settings now report when a saved model or thinking level takes effect on the next start and show the host warning (#791).
 
 - `read_waiting` now lists questions asked at the same instant in numeric sequence, so `m10` follows `m9`. A repeated Ticket question keeps its original place when a later Report carries its answer form.
