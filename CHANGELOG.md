@@ -57,6 +57,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 - Selecting an explicit approval option on a Main question now records its scoped approval once, even with several questions open. A withdrawn queued reply grants nothing.
 - Reconnecting keeps the latest Health board even when an earlier poll finishes late (#800).
+- On phones, tap 단축키 in the left drawer to search keyboard shortcuts (#778).
 - Reloading with an empty center keeps the right area folded. A fresh link still opens the tab (#792).
 - Ticket search checks older finished pages before reporting no match (#774).
 - `read_waiting` now lists questions asked at the same instant in numeric sequence, so `m10` follows `m9`. A repeated Ticket question keeps its original place when a later Report carries its answer form.
