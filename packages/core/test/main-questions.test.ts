@@ -125,7 +125,16 @@ test("waiting keeps a simultaneous ask in numeric order across m9 and m10", TEST
     const waiting = await pivot.core.read({ kind: "waiting" });
     assert.deepEqual(waiting.map((question) => question.id), ["m6", "m7", "m8", "m9", "m10"]);
     const inbox = await pivot.core.read({ kind: "inbox" });
-    assert.deepEqual("waiting" in inbox && inbox.waiting, waiting);
+    assert.deepEqual(inbox.waiting, waiting);
+    const target = { ticketId: "main", questionId: "m9" };
+    await pivot.core.inbox({ ...target, kind: "question-seen" });
+    await pivot.core.inbox({ ...target, kind: "aside" });
+    const later = await pivot.core.read({ kind: "inbox" });
+    assert.deepEqual(later.waiting.filter(item => item.seenAt !== undefined && item.aside).map(item => item.id), ["m9"]);
+    assert.deepEqual(later.marks, {});
+    const back = await pivot.core.inbox({ ...target, kind: "unaside" });
+    assert.equal(back.waiting[3]?.aside, false);
+    assert.equal(back.waiting[3]?.seenAt, later.waiting[3]?.seenAt);
   });
 });
 

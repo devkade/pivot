@@ -687,6 +687,7 @@ export interface InboxMark {
 
 /** Every Inbox mark, keyed by Ticket id. `asOf` is the core's clock when they were read. */
 export interface InboxMarks {
+  readonly waiting: readonly (WaitingQuestion & { readonly seenAt?: number; readonly aside?: boolean })[];
   readonly marks: Readonly<Record<TicketId, InboxMark>>;
   readonly asOf: number;
 }
@@ -715,8 +716,7 @@ export type InboxAction =
   | { readonly kind: "handle"; readonly ticketId: TicketId; readonly how: "read" | "explicit" | "reply"; readonly report?: InboxReportRef }
   | { readonly kind: "unhandle"; readonly ticketId: TicketId }
   | { readonly kind: "unread"; readonly ticketId: TicketId }
-  | { readonly kind: "aside"; readonly ticketId: TicketId; readonly questionId: string }
-  | { readonly kind: "unaside"; readonly ticketId: TicketId; readonly questionId: string };
+  | { readonly kind: "question-seen" | "aside" | "unaside"; readonly ticketId: TicketId; readonly questionId: string };
 
 /** One bounded page of Tickets, newest activity first. @slice S8 */
 export interface TicketPage {

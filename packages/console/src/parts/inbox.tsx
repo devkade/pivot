@@ -7,7 +7,7 @@ import { useStore, useTick } from "../lib/hooks.ts";
 import { CHEVRON_CLASS } from "../lib/classes.ts";
 import { cx } from "../lib/cx.ts";
 import { entriesOfView, ticketOf } from "../state/actions/index.ts";
-import { inboxGroups, inboxMainQuestions, questionView, type InboxHandledRow, type InboxMainQuestionRow, type InboxQuestionRow, type InboxReportRow, type InboxTicketGroup } from "../state/inbox.ts";
+import { arrivals, inboxGroups, questionView, type InboxHandledRow, type InboxMainQuestionRow, type InboxQuestionRow, type InboxReportRow, type InboxTicketGroup } from "../state/inbox.ts";
 import { MAIN, sameView } from "../state/store.ts";
 import { reportKind, reportKindLabel } from "../state/model.ts";
 import { clock } from "../state/time.ts";
@@ -64,7 +64,7 @@ export function InboxList() {
   useTick(AGE_REDRAW_MS);
   const now = Date.now();
   const mainEntries = entriesOfView(state, MAIN);
-  const groups = inboxGroups(state.tickets, state.inbox, inboxMainQuestions(mainEntries, state.inboxMainSeen));
+  const groups = inboxGroups(state.tickets, state.inbox);
   const nameOf = (ticketId: string) => {
     const ticket = ticketOf(state, { kind: "ticket", id: ticketId });
     return ticket ? `${ticket.displayId ?? "Ticket"} · ${ticket.title || "Ticket work report"}` : "Ticket work report";
@@ -72,19 +72,23 @@ export function InboxList() {
   const current = (view: View | undefined) => (view !== undefined && sameView(view, state.view) ? "true" : undefined);
   const reportView = (ticketId: string, seq: number | undefined): View | undefined => (seq === undefined ? undefined : { kind: "report", ticketId, seq });
 
+  const openQuestion = (row: InboxQuestionRow) => {
+    if (row.question.id) actions.readQuestion(row.ticket.ticketId, row.question.id);
+    actions.open(questionView(row, mainEntries));
+  };
   const question = (row: InboxQuestionRow, section: "stop" | "decide" | "aside") => {
     const id = row.question.id;
     const view = questionView(row, mainEntries);
     const kind = section === "stop" ? "멈춤" : section === "decide" ? "결정" : "나중에";
     return (
-      <div key={row.id} className={cx(ROW, "inbox-question-row")} data-inbox-question={row.id} aria-current={current(view)}>
-        <button type="button" className={OPEN} aria-label={`${kind}, ${nameOf(row.ticket.ticketId)}, ${row.question.text ?? "답을 기다리는 질문"}`} onClick={() => actions.open(view)}>
+      <div key={row.id} className={cx(ROW, "inbox-question-row")} data-inbox-question={row.id} data-unread={row.read ? undefined : "1"} aria-current={current(view)}>
+        <button type="button" className={OPEN} aria-label={`${kind}, ${nameOf(row.ticket.ticketId)}, ${row.question.text ?? "답을 기다리는 질문"}`} onClick={() => openQuestion(row)}>
           <Dot tone={section === "stop" ? "bg-error" : "bg-warn"} />
           <span className="inbox-line flex min-w-0 flex-1 flex-col">
-            <span className={cx(TITLE, "text-ink")}>{row.question.text ?? "답을 기다리는 질문"}</span>
+            <span className={cx(TITLE, row.read ? "text-mute" : "text-ink")}>{row.question.text ?? "답을 기다리는 질문"}</span>
             <span className={META}>
               <span className="inbox-kind">{kind}</span>
-              {` \u00b7 ${clock(row.at, now)}`}
+              {` \u00b7 ${clock(row.at, now)}${row.read ? " \u00b7 읽음" : ""}`}
             </span>
           </span>
         </button>
@@ -125,7 +129,7 @@ export function InboxList() {
     );
   };
 
-  const mainReport = (row: InboxMainQuestionRow) => {
+  const mainReport = (row: InboxMainQuestionRow, aside = false) => {
     const text = row.question.text || "질문";
     return (
       <div
@@ -149,6 +153,9 @@ export function InboxList() {
               {` \u00b7 ${clock(row.receivedAt, now)}${row.read ? " \u00b7 읽음" : ""}`}
             </span>
           </span>
+        </button>
+        <button type="button" className={ACTION} aria-label={aside ? "Main 질문을 목록으로 되돌리기" : "Main 질문을 나중에로"} onClick={() => actions.setAside("main", row.question.id, !aside)}>
+          {aside ? "꺼내기" : "나중에"}
         </button>
       </div>
     );
@@ -194,7 +201,7 @@ export function InboxList() {
         {!open && group.questions.length > 0 && (
           <div className="inbox-collapsed-questions flex flex-col gap-1 px-2 pb-1">
             {group.questions.map((row) => (
-              <button key={row.id} type="button" className="inbox-question-preview min-h-8 rounded-sm px-2 py-1 text-left text-sm text-ink hover:bg-block phone:min-h-(--target)" onClick={() => actions.open(questionView(row, mainEntries))}>
+              <button key={row.id} type="button" className="inbox-question-preview min-h-8 rounded-sm px-2 py-1 text-left text-sm text-ink hover:bg-block phone:min-h-(--target)" onClick={() => openQuestion(row)}>
                 <span className="line-clamp-2 [overflow-wrap:anywhere]">{row.question.text ?? "답을 기다리는 질문"}</span>
                 <span className="text-xs text-brand">답변하기 →</span>
               </button>
@@ -212,25 +219,23 @@ export function InboxList() {
     );
   };
 
-  const reportItems = [
-    ...groups.main.map((row) => ({ key: row.id, at: row.receivedAt, node: mainReport(row) })),
-    ...groups.report.map((group) => ({ key: group.ticketId, at: group.report?.receivedAt ?? 0, node: ticketGroup(group, false, false) })),
-  ].sort((a, b) => b.at - a.at || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  const reportItems = arrivals(groups.main, groups.report, group => group.report?.receivedAt ?? 0);
   const reportUnread = groups.report.reduce((total, group) => total + group.unread, 0) + groups.main.filter((row) => !row.read).length;
   return (
     <div className="inbox-rows flex flex-col">
       {state.inboxRead.failed && <p className="inbox-stale m-0 flex-none px-2 py-1 text-xs text-warn">처리 상태를 읽지 못했습니다. 마지막으로 읽은 상태입니다.</p>}
       <Band label="정할 것" count={groups.attention.length} />
       {groups.attention.map((group) => ticketGroup(group))}
-      <Band label="새 도착" count={groups.report.length + groups.main.length} unread={reportUnread} />
-      {reportItems.map((item) => item.node)}
-      {groups.aside.length > 0 && (
+      <Band label="새 도착" count={reportItems.length} unread={reportUnread} />
+      {reportItems.map(item => item.kind === "main" ? mainReport(item.row) : ticketGroup(item.row, false, false))}
+      {groups.aside.length + groups.mainAside.length > 0 && (
         <details className="inbox-aside group/aside flex-none">
           <summary className={cx(BAND, "cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden")}>
             <span className="inbox-chevron inline-block transition-transform duration-120 group-open/aside:rotate-90" aria-hidden="true">›</span>
             <span>나중에</span>
-            <span className="inbox-count ml-auto">{groups.aside.length}</span>
+            <span className="inbox-count ml-auto">{groups.aside.length + groups.mainAside.length}</span>
           </summary>
+          {groups.mainAside.map((row) => mainReport(row, true))}
           {groups.aside.map((group) => ticketGroup(group, true))}
         </details>
       )}

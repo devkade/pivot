@@ -255,6 +255,71 @@ for (const [name, viewport] of [["1440", WIDE], ["390", NARROW]] as const) {
   });
 }
 
+test("two browsers share Inbox marks and open a question older than the first page exactly once", async () => {
+  const main: FakeEntry[] = [...SCENARIO, ...Array.from({ length: 120 }, (_, i) => ({ id: `after-${i}`, at: AT + i, kind: "assistant", text: `작업 기록 ${i}` }))];
+  const tickets = [{ ticketId: "T1", title: "배포 일정", status: "attention", updatedAt: AT,
+    questions: [{ id: "q1", text: "어느 날짜로 정할까요?", blocking: false, askedAt: AT }] }];
+  const fixture = await startConsole({ tickets, entries: { main } });
+  const wide = await openConsole(browser, fixture.url, WIDE);
+  const phone = await openConsole(browser, fixture.url, NARROW);
+  const row = '.sidebar [data-inbox-main-question="m3"]';
+  const card = '.conv[data-view="main"] [data-main-question="m3"]';
+  try {
+    await phone.page.click(".drawer-left-toggle");
+    for (const page of [wide.page, phone.page]) {
+      await page.locator(row).waitFor();
+      assert.equal(await page.locator(card).count(), 0);
+      assert.equal(await page.locator(row).getAttribute("data-unread"), "1");
+      await shot(page, `before-${page.viewportSize()?.width}`);
+    }
+    await wide.page.locator(row).locator(".inbox-open").click();
+    await wide.page.locator(card).waitFor();
+    await wide.page.locator(`${row}:not([data-unread])`).waitFor();
+    await phone.page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await phone.page.locator(`${row}:not([data-unread])`).waitFor();
+    await phone.page.locator(row).locator(".inbox-action").click();
+    await phone.page.locator(".inbox-aside summary").click();
+    await wide.page.reload();
+    await wide.page.locator(".inbox-aside summary").click();
+    for (const page of [wide.page, phone.page]) {
+      assert.equal(await page.locator(row).count(), 1);
+      assert.equal(await page.locator(row).getAttribute("data-unread"), null);
+      await shot(page, `later-${page.viewportSize()?.width}`);
+    }
+    await wide.page.locator(row).locator(".inbox-action").click();
+    await wide.page.locator(".inbox-aside").waitFor({ state: "detached" });
+    await wide.page.locator(row).locator(".inbox-open").click();
+    await wide.page.locator(card).locator(".main-question-option").first().click();
+    await wide.page.locator(card).locator(".main-question-sent").waitFor();
+    assert.deepEqual(mainAnswers(fixture.sent), [["m3", "선택: 직접"]]);
+    fixture.push("main", [{ id: "closed", at: AT + 121, kind: "question", question: { event: "closed", id: "m3", by: "answer", at: AT + 121 } }]);
+    for (const page of [wide.page, phone.page]) await page.locator(row).waitFor({ state: "detached" });
+    fixture.push("main", [{ id: "more", at: AT + 122, kind: "question", question: { event: "asked", id: "m4", text: "추가 확인", askedAt: AT + 122, blocking: false } }]);
+    const next = '.sidebar [data-inbox-main-question="m4"]';
+    for (const page of [wide.page, phone.page]) await page.locator(next).waitFor();
+    fixture.push("main", [{ id: "withdrawn", at: AT + 123, kind: "question", question: { event: "closed", id: "m4", by: "withdrawn", at: AT + 123 } }]);
+    for (const page of [wide.page, phone.page]) await page.locator(next).waitFor({ state: "detached" });
+
+    const ticket = '.sidebar [data-inbox-question="question:T1:q1"]';
+    await wide.page.locator(ticket).locator(".inbox-open").click();
+    await wide.page.locator(`${ticket}:not([data-unread])`).waitFor();
+    await wide.page.locator(ticket).locator(".inbox-action").click();
+    await wide.page.locator(".inbox-aside summary").click();
+    await phone.page.reload();
+    await phone.page.click(".drawer-left-toggle");
+    await phone.page.locator(".inbox-aside summary").click();
+    for (const page of [wide.page, phone.page]) {
+      assert.equal(await page.locator(ticket).count(), 1);
+      assert.match((await page.locator(ticket).textContent()) ?? "", /읽음/);
+      await shot(page, `ticket-${page.viewportSize()?.width}`);
+    }
+  } finally {
+    await wide.context.close();
+    await phone.context.close();
+    await fixture.close();
+  }
+});
+
 test("answering a Main question never handles an unrelated legacy Ticket Report", async () => {
   const handles: string[] = [];
   const fixture = await startConsole({
