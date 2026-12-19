@@ -67,9 +67,10 @@ function offsetAt(ms: number, zone: string): number {
  */
 export function instantOf(zone: string, reading: { year: number; month: number; day: number; hour: number; minute: number }): number {
   const guess = Date.UTC(reading.year, reading.month - 1, reading.day, reading.hour, reading.minute);
-  let candidate = guess - offsetAt(guess, zone);
-  const corrected = guess - offsetAt(candidate, zone);
-  if (corrected !== candidate) candidate = corrected;
+  // Start with the pre-transition offset so a repeated reading lands on its first occurrence
+  // even east of UTC. Correct ordinary readings that fall after the transition.
+  const initial = guess - offsetAt(guess - DAY_MS, zone);
+  const candidate = guess - offsetAt(initial, zone);
   if (isReading(zonedParts(candidate, zone), reading)) return candidate;
   // The zone skipped this reading (the hour a DST change removed). The rule runs at the first reading the clock did have
   // after it that day, so 02:30 runs at 03:00 rather than never. Searched at minute resolution around the candidate,

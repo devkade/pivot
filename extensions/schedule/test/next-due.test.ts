@@ -103,7 +103,9 @@ describe("a daylight-saving zone, which this deployment does not have", () => {
     const first = Date.parse("2026-10-25T00:30Z");
     assert.equal(nextDueAfter(rule, zone, Date.parse("2026-10-24T12:00Z")), first);
     assert.deepEqual(slotsDue(rule, zone, first, Date.parse("2026-10-25T01:30Z")), { nominal: first, count: 1 });
-    assert.equal(nextDueAfter(rule, zone, first), Date.parse("2026-11-01T01:30Z"));
+    const following = Date.parse("2026-11-01T01:30Z");
+    assert.equal(nextDueAfter(rule, zone, first), following);
+    assert.equal(firstDueAtOrAfter(rule, zone, Date.parse("2026-10-25T01:00Z")), following);
   });
 
   it("fires a repeated reading once", () => {
