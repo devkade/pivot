@@ -1,7 +1,10 @@
 // #541: a numbered reply in the real Discord messenger fake reaches the Executor without a Main round trip.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { definePivotExtensionFacet } from "@pivot/extension-api/chord";
 import { startPivotHost, type PivotHost, type PivotProbe } from "@pivot/host";
@@ -36,7 +39,9 @@ async function until(predicate: () => boolean | Promise<boolean>, what: string):
   );
 }
 
-test("a numbered owner reply answers choice 2 in an isolated Discord thread, while invalid and stale replies stay out of Main", { timeout: 60_000 }, async () => {
+for (const scenario of ["live", "first", "later"]) {
+const interrupt = scenario !== "live";
+test(interrupt ? `Discord catch-up recovers a numbered answer once after interrupted handover (${scenario} reply)` : "a numbered owner reply answers choice 2 in an isolated Discord thread, while invalid and stale replies stay out of Main", { timeout: 60_000 }, async () => {
   const discord = createFakeDiscord();
   let probe: PivotProbe | undefined;
   const main = scripted((messages) => {
@@ -59,28 +64,40 @@ test("a numbered owner reply answers choice 2 in an isolated Discord thread, whi
   });
   const executor = createFakeExecutor();
   const { config: models } = fauxModels(main, scripted(() => say("unused")));
-  const messenger = createDiscordMessenger(
-    { entry: DISCORD_EXTENSION_NAME, guildId: "guild-e2e", channelId: CHANNEL_ID, ownerId: "person-1", getToken: async () => TOKEN },
-    discord,
-  );
-  const host = await startPivotHost({
-    ...models,
-    openStorage: async () => new MemoryStorage(),
-    telemetry: observedTelemetry(),
-    replyNudge: false,
-    extensions: [
-      { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(discordSurfaceOf(messenger), { entryId: messenger.name }) },
-      { name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name }) },
-    ],
-    executors: { test: { extension: executor.name } },
-    defaultExecutor: "test",
-    messengers: [DISCORD_EXTENSION_NAME],
-    testHooks: {
-      onOpen(p) {
-        probe = p;
+  const dir = await mkdtemp(join(tmpdir(), "pivot-card-"));
+  const path = join(dir, "state.sqlite");
+  let interrupted = false;
+  const open = (interrupt: boolean) => {
+    const messenger = createDiscordMessenger(
+      { entry: DISCORD_EXTENSION_NAME, guildId: "guild-e2e", channelId: CHANNEL_ID, ownerId: "person-1", getToken: async () => TOKEN },
+      discord,
+    );
+    return startPivotHost({
+      ...models,
+      openStorage: () => openNodeSqliteStorage(path),
+      telemetry: observedTelemetry(),
+      replyNudge: false,
+      extensions: [
+        { name: "@pivot/extension-messenger", facet: definePivotExtensionFacet(discordSurfaceOf(messenger), { entryId: messenger.name }) },
+        { name: "@pivot/test-executor", facet: definePivotExtensionFacet(executor, { entryId: executor.name }) },
+      ],
+      executors: { test: { extension: executor.name } },
+      defaultExecutor: "test",
+      messengers: [DISCORD_EXTENSION_NAME],
+      testHooks: {
+        failpoint(name) {
+          if (interrupt && name === "receive.after-handover-commit") {
+            interrupted = true;
+            throw new Error("simulated crash before delivery");
+          }
+        },
+        onOpen(p) {
+          probe = p;
+        },
       },
-    },
-  });
+    });
+  };
+  let host = await open(interrupt);
   try {
     assert.ok(probe, "the probe is open");
     const ask = await discord.post(CHANNEL_ID, "write first");
@@ -101,14 +118,30 @@ test("a numbered owner reply answers choice 2 in an isolated Discord thread, whi
     assert.doesNotMatch(postedCard.content, /\[\[pivot-card/, "the machine marker never reaches the person");
     assert.match(postedCard.content, /\n2\. Hold · waits for a fix/);
 
-    const beforeInvalid = main.calls.length;
-    await discord.post(thread, "2번으로 할게요, 나머지는 알아서");
-    await withTimeout(main.whenCalls(beforeInvalid + 1), "Main handling the non-grammar reply");
-    await withTimeout(probe!.mainIdle(), "the ordinary reply to settle");
-    assert.equal((await core(host).read({ kind: "ticket", ticketId }))?.questions.length, 1, "non-grammar text closes nothing");
+    if (scenario !== "first") {
+      const beforeInvalid = main.calls.length;
+      await discord.post(thread, "2번으로 할게요, 나머지는 알아서");
+      await withTimeout(main.whenCalls(beforeInvalid + 1), "Main handling the non-grammar reply");
+      await withTimeout(probe!.mainIdle(), "the ordinary reply to settle");
+      assert.equal((await core(host).read({ kind: "ticket", ticketId }))?.questions.length, 1, "non-grammar text closes nothing");
+    }
 
     const beforeAnswer = main.calls.length;
     const answer = await discord.post(thread, "2");
+    if (interrupt) {
+      assert.ok(interrupted);
+      assert.equal(executor.delivered.length, 0);
+      assert.equal((await core(host).read({ kind: "ticket", ticketId }))?.questions.length, 1);
+      await host.close();
+      host = await open(false);
+      assert.deepEqual((await core(host).read({ kind: "ticket", ticketId }))?.questions, [], "startup history closed the question without a new post");
+      await until(() => executor.delivered.length > 0, "the recovered delivery");
+      await host.close();
+      host = await open(false);
+      assert.equal(executor.delivered.length, 1);
+      assert.match(String(executor.delivered[0]?.input), /선택: Hold/);
+      return;
+    }
     await until(() => executor.delivered.some((delivery) => delivery.ticketId === ticketId && String(delivery.input).includes("선택: Hold")), "the Executor's answer delivery");
     assert.doesNotMatch(String(executor.delivered.find(item => item.ticketId === ticketId)?.input), /key: b/);
     assert.deepEqual((await core(host).read({ kind: "ticket", ticketId }))?.questions, [], "choice 2 closed the question");
@@ -157,6 +190,8 @@ test("a numbered owner reply answers choice 2 in an isolated Discord thread, whi
     assert.equal((await core(host).read({ kind: "ticket", ticketId: secondTicket }))?.questions.length, 1, "the stale reply closed nothing");
   } finally {
     await host.close();
+    await host.done;
+    await rm(dir, { recursive: true, force: true });
   }
-  await host.done;
 });
+}
