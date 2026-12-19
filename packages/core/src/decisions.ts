@@ -150,10 +150,15 @@ function closedByAnswer(doc: MainQuestionsState, id: string): boolean {
  * while several questions were open, a message that did not answer this question, a schedule's fire and a Watchdog's
  * notice are all refused before any ledger write.
  */
-function checkExplicitSource(trigger: TriggerState, triggerRef: string, quote: string, questions: MainQuestionsState, questionId: string | undefined): void {
+async function checkExplicitSource(tx: Tx, rt: Runtime, trigger: TriggerState, triggerRef: string, quote: string, questions: MainQuestionsState, questionId: string | undefined): Promise<void> {
+  if (trigger.withdrawn) throw invalid(`the source ${triggerRef} was withdrawn`);
   if (trigger.automatic === true) throw invalid(`the source ${triggerRef} is an automatic notice, not a person's approval`);
   if (trigger.author.id === "schedule" || (typeof trigger.raw.scheduleId === "string")) throw invalid(`the source ${triggerRef} is a schedule fire, never an approval`);
   if (trigger.disposition?.kind !== "main-session") throw invalid(`the source ${triggerRef} was not delivered to Main as a person's message`);
+  if (trigger.mainSubmissionId !== undefined) {
+    const relay = await tx.submissionByRequest(rt.root.id, `relay:${triggerKeyOf(trigger.source, trigger.triggerId)}`);
+    if (relay?.entry === undefined) throw invalid(`the source ${triggerRef} has not reached Main`);
+  }
   const quoted = normalized(quote);
   if (quoted === "" || !normalized(trigger.text).includes(quoted)) throw invalid(`quote does not appear in the source ${triggerRef}`);
   const info = trigger.mainQuestions;
@@ -402,7 +407,7 @@ export async function approveDecision(rt: Runtime, input: ApproveDecisionInput, 
     const questionId = rawQuestion ?? decision?.questionId;
     const resolved = await resolveTrigger(tx, rt, triggerRef);
     if (resolved === undefined) throw invalid(`no message ${JSON.stringify(triggerRef)} was received`);
-    checkExplicitSource(resolved.doc, triggerRef, quote, questions, questionId);
+    await checkExplicitSource(tx, rt, resolved.doc, triggerRef, quote, questions, questionId);
     const id = `a${doc.approvalSeq + 1}`;
     const approval: ApprovalRecord = {
       id,
@@ -460,7 +465,7 @@ export async function denyDecision(rt: Runtime, input: DenyDecisionInput): Promi
     if (decision.state !== "pending" && decision.state !== "answered") throw invalid(`decision ${decision.id} is already ${decision.state}`);
     const resolved = await resolveTrigger(tx, rt, triggerRef);
     if (resolved === undefined) throw invalid(`no message ${JSON.stringify(triggerRef)} was received`);
-    checkExplicitSource(resolved.doc, triggerRef, quote, questions, decision.questionId);
+    await checkExplicitSource(tx, rt, resolved.doc, triggerRef, quote, questions, decision.questionId);
     decision.state = "denied";
     decision.closedAt = now;
     decision.updatedAt = now;
@@ -570,6 +575,18 @@ export async function revokeApproval(rt: Runtime, input: { readonly id: string; 
     await appendDecisionEntry(tx, rt, approvalEntry(approval, now));
     return { approval: copyApproval(approval), ...(decision === undefined ? {} : { decision: copyDecision(decision) }), already: false };
   }, CTX);
+}
+
+/** Return only decisions still answered by this message to pending and append the transition. */
+export async function restoreAnsweredDecisions(tx: Tx, rt: Runtime, doc: DecisionsState, ids: readonly string[], ref: string) {
+  for (const item of doc.decisions) {
+    if (!item.questionId || !ids.includes(item.questionId) || item.state !== "answered" || item.answeredBy !== ref) continue;
+    item.state = "pending";
+    delete item.answeredAt;
+    delete item.answeredBy;
+    item.updatedAt = rt.now();
+    await appendDecisionEntry(tx, rt, pendingEntry(item, item.updatedAt));
+  }
 }
 
 /** The pending decisions still waiting on the person that a message just answered or Main just withdrew. Reads only. */

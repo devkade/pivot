@@ -10,7 +10,8 @@ import { CTX } from "./ctx.ts";
 import { TicketStateDoc, TriggerDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import type { EntryId } from "@pivot/extension-api";
-import { triggerKeyOf } from "./ids.ts";
+import { restoreMainAnswers } from "./main-questions.ts";
+import { triggerKeyOf, triggerRefOf } from "./ids.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { findTicketIn } from "./ticket-lookup.ts";
 
@@ -39,7 +40,9 @@ async function withdrawFromMain(rt: Runtime, key: string): Promise<WithdrawResul
   if (aborted === "not_found") return { result: "unknown" };
   await rt.harness.commit(async (tx) => {
     const doc = await tx.doc(TriggerDoc, key, null);
-    if (doc !== null) doc.withdrawn = true;
+    if (!doc || doc.withdrawn) return;
+    doc.withdrawn = true;
+    if (doc.mainQuestions?.answered.length) await restoreMainAnswers(tx, rt, doc.mainQuestions.answered, triggerRefOf(doc.source, doc.triggerId));
   }, CTX);
   return { result: "withdrawn" };
 }

@@ -12,10 +12,10 @@
 
 import type { InterviewInput, InterviewOption } from "@pivot/extension-api";
 import type { JsonObject, Tx } from "@earendil-works/pi-durable";
-import { MAX_IDS, MAX_OPEN_QUESTIONS, answerQuestions, closeQuestion, questionRecord } from "./questions.ts";
+import { MAX_IDS, MAX_OPEN_QUESTIONS, answerQuestions, closeQuestion, questionRecord, restoreAnswers } from "./questions.ts";
 import { CTX } from "./ctx.ts";
 import { DecisionsDoc, MainQuestionsDoc, type ClosedQuestion, type DecisionsState, type MainQuestionsState, type QuestionState } from "./docs.ts";
-import { updateDecisionsForClosedQuestions } from "./decisions.ts";
+import { restoreAnsweredDecisions, updateDecisionsForClosedQuestions } from "./decisions.ts";
 import { CoreError } from "./errors.ts";
 import { checkInterviewInput } from "./interview-surface.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -103,6 +103,17 @@ export async function askMainQuestions(rt: Runtime, input: Omit<InterviewInput, 
     doc.done = { ...(doc.done ?? {}), [key]: asked.map((item) => item.id) };
     return { asked, ids: asked.map((item) => item.id), replayed: false };
   }, CTX);
+}
+
+/** Reopen the original Main form unless a linked decision has moved on. */
+export async function restoreMainAnswers(tx: Tx, rt: Runtime, ids: readonly string[], ref: string) {
+  const questions = await tx.doc(MainQuestionsDoc);
+  const ledger = await tx.doc(DecisionsDoc);
+  const eligible = ids.filter(id => !ledger.approvals.some(item => item.questionId === id) &&
+    !ledger.decisions.some(item => item.questionId === id && (item.state !== "answered" || item.answeredBy !== ref)));
+  const restored = restoreAnswers(questions, eligible, ref);
+  for (const item of restored) await appendEntry(tx, rt, entryOf(item));
+  await restoreAnsweredDecisions(tx, rt, ledger, restored.map(item => item.id), ref);
 }
 
 /** The open records `ids` names, and the ones that are not open now. Reads the document as it stands; closes nothing. */

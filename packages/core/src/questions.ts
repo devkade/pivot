@@ -42,7 +42,7 @@ export function closeQuestion(state: AttentionState, id: string, by: ClosedQuest
   const item = state.open[index];
   if (item === undefined) return undefined;
   state.open.splice(index, 1);
-  const closed: ClosedQuestion = { id, text: item.text, at, by, ...(byTriggerRef === undefined ? {} : { byTriggerRef }) };
+  const closed: ClosedQuestion = { id, text: item.text, at, by, ...(byTriggerRef === undefined ? {} : { byTriggerRef, question: item }) };
   state.closed.push(closed);
   return { item, closed };
 }
@@ -51,6 +51,19 @@ export function closeQuestion(state: AttentionState, id: string, by: ClosedQuest
 export function answerQuestions(state: AttentionState, ids: readonly string[], at: number, triggerRef?: string) {
   state.closed ??= [];
   return ids.flatMap(id => closeQuestion(state, id, "answer", at, triggerRef) ?? []);
+}
+
+/** Undo only the closes owned by this undelivered message. Preserve the original form and numbering. */
+export function restoreAnswers(state: AttentionState, ids: readonly string[], ref: string): QuestionState[] {
+  const restored: QuestionState[] = [];
+  state.closed = state.closed.filter(close => {
+    if (close.by !== "answer" || close.byTriggerRef !== ref || !close.question || !ids.includes(close.id)) return true;
+    restored.push(close.question);
+    return false;
+  });
+  state.open.push(...restored);
+  state.open.sort((a, b) => bySequence(a, b) || a.id.localeCompare(b.id, "en", { numeric: true }));
+  return restored;
 }
 
 // The stored array preserves order within an Interview. A later surface can change reportSeq but never the birth sequence.

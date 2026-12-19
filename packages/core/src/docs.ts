@@ -397,6 +397,8 @@ export type ClosedQuestion = {
   // The message that answered it by id (`receive`), when one did: approval validation proves the source answered this
   // question instead of trusting Main's memory. Absent on a withdrawal and on an answer recorded through `ask answered`.
   byTriggerRef?: string;
+  // The original form, while this answer is still the controlling close. Older records lack it.
+  question?: QuestionState;
 };
 
 export type AttentionState = { open: QuestionState[]; closed: ClosedQuestion[] };

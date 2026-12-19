@@ -115,7 +115,7 @@ export function foldMainQuestions(entries: readonly Entry[]): MainQuestionFold {
     const record = entry.question;
     const mapKey = mainQuestionKey(tag, record.id);
     if (record.event === "asked") {
-      if (questions.has(mapKey)) continue;
+      // A withdrawn answer appends the original ask again. Map.set keeps the first row in place.
       const askedAt = record.askedAt ?? entry.at;
       const question: MutableQuestion = {
         id: record.id,
