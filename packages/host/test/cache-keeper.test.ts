@@ -205,9 +205,11 @@ test("on: a tool-call response is warmed at 90% of the cache lifetime, and the w
     assert.equal(real?.payload.max_tokens, 8_000);
     assert.equal(payloadIdentityOf(warm?.payload), payloadIdentityOf(real?.payload), "the prefix and every cache marker are byte for byte the request's");
     assert.notDeepEqual(warm?.payload, real?.payload, "the output cap is the only difference");
+    assert.equal(clock.pending(), 1, "a successful warm schedules the next replay");
   } finally {
     keeper.close();
   }
+  assert.equal(clock.pending(), 0, "close cancels the next replay");
 });
 
 test("a tool-call response arriving after close cannot restart warming", async () => {

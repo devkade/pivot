@@ -159,6 +159,7 @@ export function createCacheKeeper(input: CacheKeeperInput): CacheKeeper {
   const setTimer = input.setTimer ?? defaultTimer;
   const maxAgeMs = input.timings?.maxAgeMs ?? CACHE_KEEPER_MAX_AGE_MS;
   const runs = new Map<string, WarmRun>();
+  let closed = false;
   const innerOf = (): Models => (typeof input.inner === "function" ? input.inner() : input.inner);
   const wrapped = new WeakMap<Models, Models>();
 
@@ -238,6 +239,7 @@ export function createCacheKeeper(input: CacheKeeperInput): CacheKeeper {
 
   // The warm options as the real request last saw them: one-token replay of the same context, with the payload guard.
   const afterResponse = (labels: RequestLabels, key: string, model: Model<Api>, context: Context, options: SimpleStreamOptions | undefined, seen: { identity?: string; longCache: boolean }, message: AssistantMessage): void => {
+    if (closed) return;
     // A warm scheduled before this response is stale the moment the response arrives.
     stopKey(key);
     // Only a response that ended in tool calls is followed by another request of the same run: that is the signal that
@@ -337,6 +339,7 @@ export function createCacheKeeper(input: CacheKeeperInput): CacheKeeper {
       for (const run of [...runs.values()]) if (run.labels["pivot.ticket"] === ticketId) stop(run);
     },
     close() {
+      closed = true;
       for (const run of [...runs.values()]) stop(run);
     },
   };
