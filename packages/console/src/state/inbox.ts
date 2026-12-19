@@ -4,19 +4,21 @@
 // plain one.
 
 import type { ReportRef } from "./store.ts";
-import { foldMainQuestions, type MainQuestion } from "./main-questions.ts";
 import type { Entry, InboxHow, InboxMark, InboxMarks, InboxReportRef, Question, StoredSurface, Ticket, View } from "./types.ts";
 
 /** Only the states that end a period enter Report lists; interim bodies stay in Main, questions stay independent. */
 const RESULT_STATES: Readonly<Record<string, true>> = { ready: true, failed: true, dropped: true };
 export const isResult = (state: string): boolean => RESULT_STATES[state] === true;
 
+type InboxTicket = Pick<Ticket, "ticketId" | "displayId" | "title">;
+
 /** A question row, in a Ticket's open section or under 나중에. */
 export interface InboxQuestionRow {
   readonly id: string;
   readonly kind: "question";
-  readonly ticket: Ticket;
+  readonly ticket: InboxTicket;
   readonly question: Question;
+  readonly read: boolean;
   /** When the question was asked; the oldest waits longest. */
   readonly at: number;
 }
@@ -35,11 +37,11 @@ export interface InboxReportRow {
   readonly read: boolean;
 }
 
-/** One of Main's open questions (#306), folded from Main's question entries as an Inbox Report arrival. */
+/** One of Main's open questions (#306), shown as an Inbox Report arrival. */
 export interface InboxMainQuestionRow {
   readonly id: string;
   readonly kind: "main-question";
-  readonly question: MainQuestion;
+  readonly question: Question & { readonly id: string };
   /** When Main asked it: the arrival's time in 새 도착. */
   readonly receivedAt: number;
   /** Opened from Inbox, not bold. An open question stays until answered or withdrawn. */
@@ -63,6 +65,8 @@ export interface InboxHandledRow {
 }
 
 interface InboxSections {
+  readonly active: ReadonlyMap<string, InboxQuestionRow[]>;
+  readonly mainAside: readonly InboxMainQuestionRow[];
   /** Blocking questions: an Executor waits. Longest wait first. */
   readonly stop: readonly InboxQuestionRow[];
   /** Open questions that do not block. Longest wait first. */
@@ -76,23 +80,6 @@ interface InboxSections {
   /** Newest handled first. */
   readonly handled: readonly InboxHandledRow[];
 }
-
-/** Main's open question records as Inbox Report arrivals, newest first: answered or withdrawn questions leave the list. */
-export function inboxMainQuestions(entries: readonly Entry[], seen: ReadonlySet<string>): readonly InboxMainQuestionRow[] {
-  return foldMainQuestions(entries).questions
-    .filter((item) => item.question.state === "open")
-    .map((item): InboxMainQuestionRow => ({
-      id: `question:main:${item.id}`,
-      kind: "main-question",
-      question: item.question,
-      receivedAt: item.question.askedAt,
-      read: seen.has(item.id),
-    }))
-    .sort(newestMainQuestion);
-}
-
-const newestMainQuestion = (a: InboxMainQuestionRow, b: InboxMainQuestionRow): number =>
-  b.receivedAt - a.receivedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 const REPORT_TITLE_MAX = 100;
 
@@ -170,14 +157,6 @@ export function belongsToReport(question: Question, ref: Extract<View, { kind: "
   return (question.reportSeq ?? (entry === undefined ? undefined : askingReportSeq([entry], ref.ticketId, question.id))) === ref.seq;
 }
 
-const questionRow = (ticket: Ticket, question: Question): InboxQuestionRow => ({
-  id: `question:${ticket.ticketId}:${question.id ?? question.askedAt}`,
-  kind: "question",
-  ticket,
-  question,
-  at: question.askedAt,
-});
-
 function reportRow(ticket: Ticket, mark: InboxMark | undefined): InboxReportRow | undefined {
   const report = ticket.latestReport;
   if (report === undefined || !isResult(report.state) || report.receivedAt <= 0) return undefined;
@@ -201,31 +180,40 @@ function reportRow(ticket: Ticket, mark: InboxMark | undefined): InboxReportRow 
  * Report; a set-aside question leaves its section but stays under 나중에. The handled list keeps a Report after its
  * Ticket moves on, and marks it superseded when a newer Report has arrived.
  */
-export function inboxSections(tickets: readonly Ticket[], marks: InboxMarks, mainQuestions: readonly InboxMainQuestionRow[] = []): InboxSections {
+export function inboxSections(tickets: readonly Ticket[], marks: InboxMarks): InboxSections {
   const stop: InboxQuestionRow[] = [];
   const decide: InboxQuestionRow[] = [];
   const report: InboxReportRow[] = [];
   const aside: InboxQuestionRow[] = [];
-  for (const ticket of tickets) {
-    const mark = marks.marks[ticket.ticketId];
-    const away = new Set(mark?.aside ?? []);
-    const waiting: Question[] = [];
-    for (const question of ticket.questions ?? []) {
-      if (question.id !== undefined && away.has(question.id)) aside.push(questionRow(ticket, question));
-      else waiting.push(question);
+  const main: InboxMainQuestionRow[] = [];
+  const mainAside: InboxMainQuestionRow[] = [];
+  const active = new Map<string, InboxQuestionRow[]>();
+  const byId = new Map(tickets.map((ticket) => [ticket.ticketId, ticket]));
+  for (const { source, seenAt, aside: deferred, ...question } of marks.waiting ?? []) {
+    const read = seenAt !== undefined;
+    if (source.kind === "main") {
+      (deferred ? mainAside : main).push({ id: `question:main:${question.id}`, kind: "main-question", question, receivedAt: question.askedAt, read });
+      continue;
     }
-    waiting.sort((a, b) => a.askedAt - b.askedAt);
-    // The strongest reason decides the section: a blocking question, else any open question, else the Report.
-    const blocker = waiting.find((question) => question.blocking === true);
-    if (blocker !== undefined) stop.push(questionRow(ticket, blocker));
-    else if (waiting[0] !== undefined) decide.push(questionRow(ticket, waiting[0]));
+    const ticket = byId.get(source.ticketId) ?? source;
+    const row: InboxQuestionRow = { id: `question:${ticket.ticketId}:${question.id}`, kind: "question", ticket, question, at: question.askedAt, read };
+    if (deferred) aside.push(row);
     else {
-      const row = reportRow(ticket, mark);
-      if (row !== undefined) report.push(row);
+      const rows = active.get(ticket.ticketId) ?? [];
+      rows.push(row);
+      active.set(ticket.ticketId, rows);
     }
   }
-
-  const byId = new Map(tickets.map((ticket) => [ticket.ticketId, ticket]));
+  for (const rows of active.values()) {
+    rows.sort((a, b) => Number(b.question.blocking === true) - Number(a.question.blocking === true));
+    const first = rows[0];
+    if (first) (first.question.blocking ? stop : decide).push(first);
+  }
+  for (const ticket of tickets) {
+    if (active.has(ticket.ticketId)) continue;
+    const row = reportRow(ticket, marks.marks[ticket.ticketId]);
+    if (row) report.push(row);
+  }
   const handled: InboxHandledRow[] = [];
   for (const [ticketId, mark] of Object.entries(marks.marks)) {
     if (mark.handled === null || !isResult(mark.handled.state)) continue;
@@ -245,14 +233,14 @@ export function inboxSections(tickets: readonly Ticket[], marks: InboxMarks, mai
     });
   }
 
-  const oldest = (a: InboxQuestionRow, b: InboxQuestionRow): number => a.at - b.at || (a.ticket.ticketId < b.ticket.ticketId ? -1 : a.ticket.ticketId > b.ticket.ticketId ? 1 : 0);
+  const oldest = (a: InboxQuestionRow, b: InboxQuestionRow): number => a.at - b.at;
   const newest = (a: InboxReportRow, b: InboxReportRow): number => b.receivedAt - a.receivedAt || (a.ticket.ticketId < b.ticket.ticketId ? -1 : a.ticket.ticketId > b.ticket.ticketId ? 1 : 0);
   return {
     stop: stop.sort(oldest),
     decide: decide.sort(oldest),
     report: report.sort(newest),
-    main: mainQuestions.filter((row) => row.question.state === "open").sort(newestMainQuestion),
-    aside: aside.sort(oldest),
+    main: main.sort((a, b) => b.receivedAt - a.receivedAt),
+    mainAside, active, aside,
     handled: handled.sort((a, b) => b.handledAt - a.handledAt || b.receivedAt - a.receivedAt || (a.ticketId < b.ticketId ? -1 : a.ticketId > b.ticketId ? 1 : 0)),
   };
 }
@@ -269,16 +257,25 @@ export interface InboxTicketGroup {
   readonly unread: number;
 }
 
+/** Stable sorting preserves Core's numeric question sequence for a simultaneous ask. */
+export function arrivals<T>(main: readonly InboxMainQuestionRow[], reports: readonly T[], time: (row: T) => number) {
+  return [
+    ...main.map(row => ({ kind: "main" as const, at: row.receivedAt, row })),
+    ...reports.map(row => ({ kind: "ticket" as const, at: time(row), row })),
+  ].sort((a, b) => b.at - a.at);
+}
+
 /** Preserve section priority and ordering, while grouping all items by their canonical Ticket key. */
-export function inboxGroups(tickets: readonly Ticket[], marks: InboxMarks, mainQuestions: readonly InboxMainQuestionRow[] = []): {
+export function inboxGroups(tickets: readonly Ticket[], marks: InboxMarks): {
+  readonly mainAside: readonly InboxMainQuestionRow[];
   readonly attention: readonly InboxTicketGroup[];
   readonly report: readonly InboxTicketGroup[];
   readonly aside: readonly InboxTicketGroup[];
   readonly handled: readonly InboxTicketGroup[];
   readonly main: readonly InboxMainQuestionRow[];
 } {
-  const sections = inboxSections(tickets, marks, mainQuestions);
-  const group = (ticket: Ticket, questions: readonly InboxQuestionRow[], report?: InboxReportRow): InboxTicketGroup => ({
+  const sections = inboxSections(tickets, marks);
+  const group = (ticket: InboxTicket, questions: readonly InboxQuestionRow[], report?: InboxReportRow): InboxTicketGroup => ({
     ticketId: ticket.ticketId,
     title: ticket.title || "Ticket work report",
     ...(ticket.displayId === undefined ? {} : { displayId: ticket.displayId }),
@@ -288,11 +285,8 @@ export function inboxGroups(tickets: readonly Ticket[], marks: InboxMarks, mainQ
     unread: report !== undefined && !report.read ? 1 : 0,
   });
   const attention = [...sections.stop, ...sections.decide].map(({ ticket }) => {
-    const away = new Set(marks.marks[ticket.ticketId]?.aside ?? []);
-    const questions = (ticket.questions ?? []).filter((item) => item.id === undefined || !away.has(item.id))
-      .map((item) => questionRow(ticket, item))
-      .sort((a, b) => Number(b.question.blocking === true) - Number(a.question.blocking === true) || a.at - b.at);
-    return group(ticket, questions, reportRow(ticket, marks.marks[ticket.ticketId]));
+    const full = tickets.find(item => item.ticketId === ticket.ticketId);
+    return group(ticket, sections.active.get(ticket.ticketId) ?? [], full && reportRow(full, marks.marks[ticket.ticketId]));
   });
   const aside = new Map<string, InboxQuestionRow[]>();
   for (const row of sections.aside) {
@@ -310,6 +304,7 @@ export function inboxGroups(tickets: readonly Ticket[], marks: InboxMarks, mainQ
       questions: [], handled: row, attention: 0, unread: 0,
     })),
     main: sections.main,
+    mainAside: sections.mainAside,
   };
 }
 

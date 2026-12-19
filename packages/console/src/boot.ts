@@ -53,6 +53,10 @@ export async function boot({ store, actions }: Console, resume?: ReturnType<type
     void actions.refreshBuild();
     void actions.refreshUpdate();
   });
+  // A quiet read or defer in another browser creates no Main stream entry.
+  setInterval(() => {
+    if (!document.hidden) void actions.refreshInbox();
+  }, HEALTH_EVERY_MS);
   setInterval(() => void actions.refreshHealth(), HEALTH_EVERY_MS);
   setInterval(() => void actions.refreshBuild(), HEALTH_EVERY_MS);
   setInterval(() => void actions.refreshUpdate(), UPDATE_EVERY_MS);

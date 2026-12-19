@@ -5,7 +5,7 @@
 import { CONVERSATION_CLASS } from "../lib/classes.ts";
 import { useStore } from "../lib/hooks.ts";
 import { entriesOfView } from "../state/actions/index.ts";
-import { inboxMainQuestions, inboxSections, questionView, reportTitle } from "../state/inbox.ts";
+import { arrivals, inboxSections, questionView, reportTitle } from "../state/inbox.ts";
 import { MAIN, viewKey } from "../state/store.ts";
 import type { AreaId } from "../state/tab-areas.ts";
 import type { View } from "../state/types.ts";
@@ -70,13 +70,9 @@ function MainBody() {
 /** The next decision and result, with enough context to act before opening them. Its own rows open in the centre. */
 function NewTab({ area }: { readonly area: AreaId }) {
   const { state, actions } = useStore("tickets", "inbox-marks", ["conversation", "main"]);
-  const mainQuestions = inboxMainQuestions(entriesOfView(state, MAIN), state.inboxMainSeen);
-  const sections = inboxSections(state.tickets, state.inbox, mainQuestions);
+  const sections = inboxSections(state.tickets, state.inbox);
   const asking = [...sections.stop, ...sections.decide];
-  const done = [
-    ...sections.main.map((row) => ({ kind: "main" as const, key: row.id, at: row.receivedAt, row })),
-    ...sections.report.map((row) => ({ kind: "ticket" as const, key: row.ticket.ticketId, at: row.receivedAt, row })),
-  ].sort((a, b) => b.at - a.at || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  const done = arrivals(sections.main, sections.report, row => row.receivedAt);
   const first = done[0];
   const question = asking[0];
   const firstTitle = first === undefined
@@ -95,7 +91,10 @@ function NewTab({ area }: { readonly area: AreaId }) {
         aria-describedby="new-tab-question"
         disabled={question === undefined}
         onClick={() => {
-          if (question !== undefined) actions.open(questionView(question, entriesOfView(state, MAIN)), "center");
+          if (question !== undefined) {
+            if (question.question.id) actions.readQuestion(question.ticket.ticketId, question.question.id);
+            actions.open(questionView(question, entriesOfView(state, MAIN)), "center");
+          }
         }}
       >
         <Icon name="report" size={16} />

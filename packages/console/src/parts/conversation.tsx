@@ -132,7 +132,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   // The anchor last measured while visible, with the offset and width it was measured at.
   const reading = useRef<{ position: ScrollPosition; scrollTop: number; width: number }>({ position: { bottom: true }, scrollTop: 0, width: 0 });
   // The focused Report whose history is being read back; one walk at a time, and it stops when the focus changes.
-  const reportPaging = useRef<ReportRef | undefined>(undefined);
+  const reportPaging = useRef<ReportRef | string | undefined>(undefined);
   // This subtree lives for exactly one view key; don't re-watch on a new object for the same view.
   const mountedView = useRef(view).current;
   const { readFile, openQuestions, ticketQuestions } = useReportReaders(actions, state);
@@ -200,6 +200,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
     const id = state.mainQuestionFocus;
     if (id === undefined || view.kind !== "main") return;
     const card = rows.querySelector<HTMLElement>(`[data-main-question="${CSS.escape(id)}"]`);
+    if (card === null) void readBackToReport(id);
     if (card === null || rows.clientHeight === 0) return;
     card.scrollIntoView({ block: "center" });
     card.setAttribute("data-report-focus", "1");
@@ -208,11 +209,13 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   }
 
   /** Reads Main's history back page by page until the focused Report is in it; the draw that follows shows its card. */
-  async function readBackToReport(focus: ReportRef): Promise<void> {
+  async function readBackToReport(focus: ReportRef | string): Promise<void> {
     if (reportPaging.current === focus) return;
     reportPaging.current = focus;
     try {
-      await actions.readMainBack(() => reportEntryOf(entriesOfView(state, view), focus) !== undefined, () => state.reportFocus === focus);
+      if (typeof focus === "string") {
+        await actions.readMainBack(() => entriesOfView(state, view).some(entry => entry.question?.event === "asked" && entry.question.id === focus), () => state.mainQuestionFocus === focus);
+      } else await actions.readMainBack(() => reportEntryOf(entriesOfView(state, view), focus) !== undefined, () => state.reportFocus === focus);
     } catch {
       // The transcript shows its own load state; another draw retries the page.
     } finally {

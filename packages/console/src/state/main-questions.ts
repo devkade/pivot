@@ -1,6 +1,4 @@
-// Main's own question records (#306) and its decision/approval ledger snapshots (#693), folded from the display-only
-// entries Main's conversation carries. The transcript draws each question as a Question Report card and the Inbox folds
-// the same cards, so both surfaces read one model and never disagree about a question's state.
+// Only transcript cards and their ledger history fold Main entries. Open Inbox rows come from Core.
 
 import type { Entry } from "./types.ts";
 

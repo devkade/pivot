@@ -213,6 +213,12 @@ export interface InboxMark {
 
 /** Every Inbox mark, keyed by Ticket id; `asOf` is the host's clock when they were read. */
 export interface InboxMarks {
+  readonly waiting?: readonly (Question & {
+    readonly id: string;
+    readonly source: { readonly kind: "main" } | ({ readonly kind: "ticket" } & Pick<Ticket, "ticketId" | "displayId" | "title">);
+    readonly seenAt?: number;
+    readonly aside?: boolean;
+  })[];
   readonly marks: Readonly<Record<string, InboxMark>>;
   readonly asOf: number;
   /**

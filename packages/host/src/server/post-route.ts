@@ -14,7 +14,7 @@ import type { Request } from "./request-kind.ts";
 
 // Six verbs, and the one regex above them is what allows only these. `mark=1` asks for the one mark the write leaves;
 // a page that does not ask still gets the whole Inbox.
-type InboxVerb = "seen" | "handle" | "unhandle" | "unread" | "aside" | "unaside";
+type InboxVerb = "seen" | "handle" | "unhandle" | "unread" | "question-seen" | "aside" | "unaside";
 
 /** A body's `report`: the Report an Inbox write names, or `undefined` when the page named none (the undo case). */
 function reportRefField(args: Args): InboxReportRef | undefined {
@@ -137,7 +137,7 @@ const POST_ROUTES: readonly PostRoute[] = [
     kind: captured(m, 3) === "approve" ? "approve" : "request", entry: boundedPathId(captured(m, 1), "entry"), key: boundedPathId(captured(m, 2), "panel"), body,
   }) },
   {
-    pattern: /^\/api\/inbox\/([^/]+)\/(seen|handle|unhandle|unread|aside|unaside)$/,
+    pattern: /^\/api\/inbox\/([^/]+)\/(seen|handle|unhandle|unread|question-seen|aside|unaside)$/,
     build: (match, query, body) => {
       const ticketId = boundedPathId(captured(match, 1), "Ticket");
       const report = reportRefField(body);

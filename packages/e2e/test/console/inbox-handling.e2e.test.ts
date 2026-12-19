@@ -366,6 +366,7 @@ test("the handled backlog's screenshots at 1440 light and dark and 1280 light (#
     ] as const) {
       const { context, page } = await openConsole(browser, `${fixtureServer.url}#/main`, viewport, media);
       try {
+        await page.click('.inbox-band-toggle:has-text("처리됨")');
         await page.waitForSelector(".inbox-handled");
         await page.evaluate(() => document.fonts.ready.then(() => undefined));
         await page.evaluate(() => {

@@ -229,7 +229,12 @@ test("IN3: an open question can be set aside and brought back", TEST_OPTIONS, as
     assert.deepEqual((await viewOf(pivot, ticketId)).questions.map((item) => item.id), [question.id], "the question is still open");
     assert.equal((await viewOf(pivot, ticketId)).status, "attention", "and the Ticket still waits on it");
 
+    const seenQuestion = await pivot.core.inbox({ kind: "question-seen", ticketId, questionId: question.id });
+    assert.equal(typeof seenQuestion.waiting[0]?.seenAt, "number");
+    assert.equal(seenQuestion.marks[ticketId], undefined);
     const aside = await pivot.core.inbox({ kind: "aside", ticketId, questionId: question.id });
+    assert.equal(aside.waiting[0]?.aside, true);
+    assert.equal(aside.waiting[0]?.seenAt, seenQuestion.waiting[0]?.seenAt);
     assert.deepEqual(aside.marks[ticketId]?.aside, [question.id]);
     assert.deepEqual((await viewOf(pivot, ticketId)).questions.map((item) => item.id), [question.id], "the question stays open, unanswered");
     assert.deepEqual((await pivot.core.inbox({ kind: "aside", ticketId, questionId: question.id })).marks[ticketId]?.aside, [question.id], "a repeat changes nothing");

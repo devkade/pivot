@@ -15,7 +15,8 @@ import type { ReportState } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
 import { deliverJobEnd } from "./deliver.ts";
 import { endingOf } from "./attention.ts";
-import { InboxMarksDoc, TicketStateDoc, type InboxMarkState, type StoredReport, type TicketStateValue } from "./docs.ts";
+import { waitingQuestions } from "./questions.ts";
+import { InboxMarksDoc, MainQuestionsDoc, TicketStateDoc, type InboxMarkState, type InboxMarksState, type StoredReport, type TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { automaticWhenBusy } from "./input-mode.ts";
 import type { ReadRuntime, Runtime } from "./runtime-context.ts";
@@ -46,10 +47,35 @@ function latestOf(record: TicketRecord, state: TicketStateValue | undefined): La
   return { state: latest.state as ReportState, text: latest.text, receivedAt: latest.receivedAt, ...(latest.seq === undefined ? {} : { seq: latest.seq }) };
 }
 
+const questionKey = (owner: string, id: string) => JSON.stringify([owner, id]);
+
+type QuestionAction = Extract<InboxAction, { questionId: string }>;
+
+/** Called only after the owner confirmed the question is still open in this transaction. */
+function markQuestion(marks: InboxMarksState, action: QuestionAction, now: number): boolean {
+  const key = questionKey(action.ticketId, action.questionId);
+  const before = marks.questions?.[key];
+  const legacy = marks.marks[action.ticketId]?.aside.includes(action.questionId) ?? false;
+  const aside = action.kind === "aside";
+  if (action.kind === "question-seen" ? before?.seenAt !== undefined : (before?.aside ?? legacy) === aside) return false;
+  const update = action.kind === "question-seen" ? { seenAt: now } : { aside };
+  marks.questions = { ...marks.questions, [key]: { ...before, ...update } };
+  return true;
+}
+
 /** The marks as the page reads them. Reads only: nothing is created, so an untouched home answers with no marks. */
 export async function readInbox(rt: ReadRuntime): Promise<InboxMarks> {
+  const asOf = rt.now();
+  const open = await waitingQuestions(rt);
   const stored = await rt.harness.snapshot(InboxMarksDoc, CTX);
-  return { marks: stored?.marks ?? {}, asOf: rt.now() };
+  const marks = stored?.marks ?? {};
+  const waiting = open.map(question => {
+    const owner = question.source.kind === "main" ? "main" : question.source.ticketId;
+    const mark = stored?.questions?.[questionKey(owner, question.id)];
+    const legacy = question.source.kind === "ticket" && marks[owner]?.aside.includes(question.id);
+    return { ...question, ...(legacy ? { aside: true } : {}), ...mark };
+  });
+  return { marks, waiting, asOf };
 }
 
 function invalid(message: string): CoreError {
@@ -68,6 +94,7 @@ function checked(action: InboxAction): InboxAction {
     case "unhandle":
     case "unread":
       return action;
+    case "question-seen":
     case "aside":
     case "unaside":
       if (typeof action.questionId !== "string" || action.questionId === "") throw invalid("questionId must be a non-empty string");
@@ -187,6 +214,12 @@ export async function inboxAction(rt: Runtime, input: InboxAction, requestId?: s
       marks.replies = marks.replies.filter((reply) => reply.requestId !== requestId);
       if (submission?.entry === undefined) return undefined;
     }
+    if ("questionId" in action && action.ticketId === "main") {
+      const main = await tx.doc(MainQuestionsDoc);
+      if (!main.open.some(item => item.id === action.questionId)) return undefined;
+      markQuestion(marks, action, rt.now());
+      return undefined;
+    }
     const record = await findTicketIn(tx, action.ticketId);
     if (record === undefined) throw new CoreError("unknown_ticket", `inbox: no Ticket ${action.ticketId}`);
     // A terminal task's state document cannot be read in a write transaction; its ending Report is in the task's result.
@@ -234,15 +267,15 @@ export async function inboxAction(rt: Runtime, input: InboxAction, requestId?: s
         changed = mark;
         return undefined;
       }
+      case "question-seen":
       case "aside":
       case "unaside": {
         // Only an open question can be put away or brought back; a question the Executor withdrew meanwhile is a no-op.
         if (endedOf(record) !== undefined || !(state?.attention?.open ?? []).some((question) => question.id === action.questionId)) return undefined;
-        const at = mark.aside.indexOf(action.questionId);
-        if (action.kind === "aside" && at >= 0) return undefined;
-        if (action.kind === "unaside" && at < 0) return undefined;
+        if (!markQuestion(marks, action, now) || action.kind === "question-seen") return undefined;
+        // Older Console versions read the Ticket's aside array and request just this mark.
         if (action.kind === "aside") mark.aside.push(action.questionId);
-        else mark.aside.splice(at, 1);
+        else mark.aside = mark.aside.filter(id => id !== action.questionId);
         marks.marks[action.ticketId] = mark;
         changed = mark;
         return undefined;

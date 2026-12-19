@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inboxGroups, inboxMainQuestions, inboxRows, inboxSections, isResult, reportEntryOf, reportTitle, sameReport, sameReportEntry } from "../src/state/inbox.ts";
+import { inboxGroups as groupsOf, inboxRows, inboxSections as sectionsOf, isResult, reportEntryOf, reportTitle, sameReport, sameReportEntry } from "../src/state/inbox.ts";
 import type { Entry, InboxMark, InboxMarks, Ticket } from "../src/state/types.ts";
 
 const AT = 1_790_000_000_000;
@@ -14,6 +14,14 @@ const marks = (entries: Readonly<Record<string, Partial<InboxMark>>>): InboxMark
   marks: Object.fromEntries(Object.entries(entries).map(([id, mark]) => [id, { seen: null, handled: null, aside: [], ...mark }])),
   asOf: AT,
 });
+
+function snapshot(tickets: readonly Ticket[], inbox: InboxMarks): InboxMarks {
+  return { ...inbox, waiting: tickets.flatMap(({ ticketId, questions }) => (questions ?? []).map(question => ({
+    ...question, id: question.id!, source: { kind: "ticket" as const, ticketId }, aside: inbox.marks[ticketId]?.aside.includes(question.id!),
+  }))).sort((a, b) => a.askedAt - b.askedAt) };
+}
+const inboxSections = (tickets: readonly Ticket[], inbox: InboxMarks) => sectionsOf(tickets, snapshot(tickets, inbox));
+const inboxGroups = (tickets: readonly Ticket[], inbox: InboxMarks) => groupsOf(tickets, snapshot(tickets, inbox));
 
 test("only final Reports enter Inbox groups and unread counts; interim questions stay actionable", () => {
   for (const state of ["progress", "idle", "blocked", "attention", "future-interim"]) {
@@ -197,23 +205,17 @@ test("a report title is the first line of prose, one row long", () => {
   assert.ok(reportTitle("가".repeat(200)).endsWith("\u2026"));
 });
 
-test("Main's open questions enter 새 도착 as Question Report arrivals, newest first; closed ones leave and seen ones are read", () => {
-  const asked = (id: string, at: number, text: string): Entry => ({ id: `q-${id}`, at, kind: "question", text, question: { event: "asked", id, text, kind: "text", blocking: true, askedAt: at } });
-  const closed = (id: string, at: number): Entry => ({ id: `c-${id}`, at, kind: "question", text: "", question: { event: "closed", id, at, by: "answer" } });
-  const entries = [asked("m1", AT, "first?"), asked("m2", AT + 1_000, "second?"), closed("m1", AT + 2_000), asked("m3", AT + 3_000, "third?")];
-  const rows = inboxMainQuestions(entries, new Set(["m3"]));
-  assert.deepEqual(rows.map((row) => [row.id, row.question.id, row.receivedAt, row.read]), [
-    ["question:main:m3", "m3", AT + 3_000, true],
-    ["question:main:m2", "m2", AT + 1_000, false],
-  ], "newest first; the answered question left; the opened id reads");
-  assert.equal(rows[0]?.kind, "main-question");
-  assert.equal(rows[0]?.question.blocking, true, "the question record keeps what the card draws");
-  assert.deepEqual(inboxSections([], marks({}), rows).main.map((row) => row.question.id), ["m3", "m2"]);
-  assert.deepEqual(inboxGroups([], marks({}), rows).main.map((row) => row.question.id), ["m3", "m2"]);
-  assert.deepEqual(inboxSections([], marks({})).main, [], "no Main entries, no Main arrivals");
-  // A closed question stays out even if a caller hands in a stale row.
-  const stale = { ...rows[0]!, question: { ...rows[0]!.question, state: "answered" as const } };
-  assert.deepEqual(inboxSections([], marks({}), [stale]).main, []);
+test("Inbox takes only open records from Core and preserves numeric ties across sections", () => {
+  const tickets = [ticket({ ticketId: "T1", questions: [{ id: "closed", askedAt: AT }] })];
+  const source = { kind: "main" } as const;
+  const groups = groupsOf(tickets, { ...marks({}), waiting: [
+    { source, id: "m9", askedAt: AT }, { source, id: "m10", askedAt: AT, seenAt: AT },
+    { source, id: "m11", askedAt: AT + 1 }, { source, id: "m12", askedAt: AT + 1, aside: true },
+    { source: { kind: "ticket", ticketId: "T1" }, id: "q1", askedAt: AT, seenAt: AT },
+  ] });
+  assert.deepEqual(groups.main.map(row => [row.question.id, row.read]), [["m11", false], ["m9", false], ["m10", true]]);
+  assert.deepEqual(groups.mainAside.map(row => row.question.id), ["m12"]);
+  assert.deepEqual(groups.attention[0]?.questions.map(row => [row.question.id, row.read]), [["q1", true]]);
 });
 
 test("report identity: only the place in the Ticket's count names the card", () => {
