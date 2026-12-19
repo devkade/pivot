@@ -83,7 +83,7 @@ export interface ReportEffect {
 
 function attentionOf(state: TicketStateValue): AttentionState {
   const attention = state.attention;
-  return { open: [...(attention?.open ?? [])].map((item) => ({ ...item })), closed: [...(attention?.closed ?? [])] };
+  return { open: [...(attention?.open ?? [])].map((item) => ({ ...item })), closed: (attention?.closed ?? []).map(item => ({ ...item })) };
 }
 
 // The reducer of section 1.4, applied to the document in place. Order inside one Report: withdraw, the ending rule, the
@@ -163,6 +163,10 @@ export function applyReport(state: TicketStateValue, input: Report, seq: number,
 
   if (work.open.length > MAX_OPEN_QUESTIONS) throw invalid(`report: at most ${MAX_OPEN_QUESTIONS} open questions per ticket`);
 
+  // A later withdrawal or replacement controls the question even if that replacement has since closed.
+  for (const closed of work.closed) {
+    if (closed.question && (input.withdraw?.includes(closed.id) || opened.some(item => item.text === closed.text))) delete closed.question;
+  }
   state.attention = work.open.length > 0 || work.closed.length > 0 || state.attention !== null ? work : null;
   state.idle = input.state === "idle";
   return { ...(opened[0] === undefined ? {} : { opened: opened[0] }), openedQuestions: opened, escalated, withdrawn, changed: changed || opened.length > 0 || escalated.length > 0 };

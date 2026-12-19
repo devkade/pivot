@@ -10,7 +10,7 @@ import {
   sameReport,
   statusOf,
 } from "../src/attention.ts";
-import { MAX_IDS, MAX_OPEN_QUESTIONS, QUESTION_MAX, openQuestions, questionViews } from "../src/questions.ts";
+import { MAX_IDS, MAX_OPEN_QUESTIONS, QUESTION_MAX, openQuestions, questionViews, restoreAnswers } from "../src/questions.ts";
 import type { TicketStateValue } from "../src/docs.ts";
 import { CoreError } from "../src/errors.ts";
 
@@ -284,6 +284,18 @@ test("PM4b: the open-question cap is checked by applyReport and leaves the docum
   const withdrawing = applyReport(state, report({ state: "progress", text: "swap", question: "swapped in", withdraw: ["q1"] }), 9, 9);
   assert.equal(withdrawing.opened?.id, "q9", "a withdraw in the same Report makes room");
   assert.equal(openQuestions(state).length, MAX_OPEN_QUESTIONS);
+});
+
+test("taking back an answer skips explicit withdrawals, replaced forms and other answers", () => {
+  const state = fresh();
+  const questions = ["A?", "B?", "C?", "D?", "E?"].map(text => ({ text }));
+  applyReport(state, report({ state: "progress", interview: { questions } }), 1, 1);
+  applyAnswers(state, ["q1.5", "q1.2", "q1", "q1.3"], 2, "console:first");
+  applyAnswers(state, ["q1.4"], 3, "console:other");
+  applyReport(state, report({ state: "progress", withdraw: ["q1"], interview: { questions: [{ text: "B?" }] } }), 2, 4);
+  applyAnswers(state, ["q2"], 5, "console:other");
+  restoreAnswers(state.attention!, ["q1", "q1.2", "q1.3", "q1.4", "q1.5"], "console:first");
+  assert.deepEqual(openQuestions(state).map(item => item.id), ["q1.3", "q1.5"]);
 });
 
 test("PM3d: an interview opens one item per question, keeps an open one, and re-asks a closed one as a new item", () => {

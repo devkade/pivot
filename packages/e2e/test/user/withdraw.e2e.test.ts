@@ -108,7 +108,9 @@ test(`Main never reads a withdrawn ${mode} message`, OPTIONS, async () => {
   }
 });
 
-for (const answering of mode === "queue" ? [false, true] : [false]) {
+}
+
+for (const [mode, answering] of [["queue", false], ["steer", false], ["queue", true]] as const) {
 test(`the Executor never reads a withdrawn ${mode} ${answering ? "answer" : "delivery"}`, OPTIONS, async () => {
   const dir = await mkdtemp(join(tmpdir(), "pivot-withdraw-ticket-"));
   const execGate = deferred();
@@ -160,16 +162,19 @@ test(`the Executor never reads a withdrawn ${mode} ${answering ? "answer" : "del
       assert.equal(before?.status, "blocked");
       assert.deepEqual((await ticket())?.questions, before.questions);
       assert.equal((await ticket())?.status, "blocked");
+      const replacement = await request(port, "POST", "/api/answer", JSON.stringify({ ticketId, answers: [{ questionId: "q1", text: "use replacement branch" }], clientMessageId: "d2", mode }));
+      assert.equal(replacement.status, 200, replacement.body);
+      assert.deepEqual((await ticket())?.questions, []);
     }
     execGate.resolve();
     await exec.whenCalls(answering ? 3 : 2);
     assert.equal(seen(exec, text), false);
-    assert.match(exec.calls[answering ? 2 : 1]!.text, /report/i, "the original run still gets its self-check");
+    if (answering) assert.match(exec.calls[2]!.text, /use replacement branch/);
+    else assert.match(exec.calls[1]!.text, /report/i, "the original run still gets its self-check");
   } finally {
     execGate.resolve();
     await host.close();
     await rm(dir, { recursive: true, force: true });
   }
 });
-}
 }
