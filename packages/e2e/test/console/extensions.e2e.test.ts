@@ -2,6 +2,82 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DESKTOP, PHONE, launchBrowser, openConsole, startConsole } from "./page.ts";
 
+const notifications = { id: "notifications", builtin: true, enabled: true, scopes: [], package: "@pivot/extension-notify", setup: "notifications" };
+
+test("a failed device registration stays unconfirmed on reopen until retry succeeds", async () => {
+  const server = await startConsole({ tickets: [], entries: { main: [] } });
+  const browser = await launchBrowser();
+  try {
+    const { page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
+    await page.route("**/api/entries", route => route.fulfill({ json: { items: [notifications] } }));
+    let attempts = 0;
+    await page.route("**/webhooks/notifications/devices*", route => {
+      if (route.request().method() === "GET") return route.fulfill({ json: { publicKey: "AQ==" } });
+      if (route.request().url().endsWith("?check=1")) return route.fulfill({ json: { registered: attempts === 2 } });
+      return route.fulfill({ status: ++attempts === 1 ? 503 : 200 });
+    });
+    await page.evaluate(() => {
+      let subscribed = false;
+      const subscription = { endpoint: "https://example.invalid/push", options: { applicationServerKey: new Uint8Array([1]).buffer } };
+      const worker = { pushManager: {
+        getSubscription: async () => subscribed ? subscription : null,
+        subscribe: async () => { subscribed = true; return subscription; },
+      } };
+      Object.defineProperty(Notification, "requestPermission", { value: async () => "granted" });
+      Object.defineProperty(navigator, "serviceWorker", { value: { register: async () => worker, ready: Promise.resolve(worker), getRegistration: async () => worker } });
+    });
+    await page.getByRole("button", { name: "설정", exact: true }).click();
+    const section = page.getByRole("group", { name: "기기 알림" });
+    const register = section.getByRole("button", { name: "이 기기 등록" });
+    const reopen = async () => {
+      await section.getByLabel("브라우저 푸시").uncheck();
+      await section.getByLabel("브라우저 푸시").check();
+    };
+    await register.click();
+    await section.getByText(/저장할 수 없습니다/).waitFor();
+    await reopen();
+    await section.getByText(/등록을 확인할 수 없습니다|다시 등록/).first().waitFor();
+    assert.equal(await section.getByText("등록 해제").count(), 0);
+    await register.click();
+    await section.getByText("이 기기로 알림을 받습니다.").waitFor();
+    await reopen();
+    await section.getByText("등록 해제").waitFor();
+    assert.equal(attempts, 2);
+  } finally {
+    await browser.close();
+    await server.close();
+  }
+});
+
+test("two notification editors preserve independently saved preferences", async () => {
+  const server = await startConsole({ tickets: [], entries: { main: [] } });
+  const browser = await launchBrowser();
+  try {
+    const { page, context } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
+    const other = await context.newPage();
+    await other.goto(`${server.url}#/main`);
+    const preferences = { question: true, scheduled: false };
+    await context.route("**/api/entries", route => route.fulfill({ json: { items: [{ ...notifications, preferences }] } }));
+    await context.route("**/api/entries/notifications", route => {
+      Object.assign(preferences, route.request().postDataJSON().preferences);
+      return route.fulfill({ json: { entry: { ...notifications, preferences }, applied: "restart" } });
+    });
+    for (const tab of [page, other]) {
+      await tab.getByRole("button", { name: "설정", exact: true }).click();
+      assert.ok(await tab.getByLabel("새 질문", { exact: true }).isChecked());
+    }
+    for (const [tab, label] of [[page, "새 질문"], [other, "예약 실행"]] as const) {
+      await tab.getByLabel(label, { exact: true }).click();
+      await tab.getByRole("group", { name: "기기 알림" }).getByText("설정 저장").click();
+      await tab.locator(".ext-note").waitFor();
+    }
+    assert.deepEqual(preferences, { question: false, scheduled: true });
+  } finally {
+    await browser.close();
+    await server.close();
+  }
+});
+
 for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
   test(`Extensions at ${name} width: setup guidance, channel selection, refusal and saved activation`, async () => {
     const server = await startConsole({ tickets: [], entries: { main: [] } });
@@ -13,7 +89,7 @@ for (const [name, viewport] of [["desktop", DESKTOP], ["phone", PHONE]] as const
     let saved = false;
     try {
       await page.route(/\/api\/entries$/, (route) => route.fulfill({ json: { items: [
-        { ...missing, id: "notifications", enabled: true, package: "@pivot/extension-notify", setup: "notifications", preferences: {} },
+        { ...notifications, preferences: {} },
         { ...missing, id: "messenger", package: "@pivot/extension-messenger", setup: "messenger" },
         { ...missing, id: "watchdog", package: "@pivot/extension-watchdog", setup: "notify", channels: [] },
         saved ? { ...schedule, enabled: true } : { ...schedule, setup: "notify", channels: ["chat", "office"] },

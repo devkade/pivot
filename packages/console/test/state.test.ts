@@ -1543,6 +1543,17 @@ function mainSettings() {
   return { file, writes, route };
 }
 
+test("Main's composer reports saved-only model and level changes with the host warning", async () => {
+  const { route } = mainSettings();
+  const { actions, store } = harness((call) => call.path === "/api/models"
+    ? { status: 200, body: { applied: "restart", warning: "live apply failed" } } : route(call));
+  for (const change of [{ model: { provider: "test", model: "b" } }, { thinkingLevel: "low" }]) {
+    await actions.applyAgentChange(MAIN, change);
+    assert.match(store.state.status, /저장했습니다.*다음 시작 시 적용됩니다.*live apply failed/);
+    assert.doesNotMatch(store.state.status, /바꿨습니다|실행 중인 Pivot이 없어/);
+  }
+});
+
 test("a level change from Main's composer names no model, so the host keeps the one its settings file holds, not the one the composer read earlier", async () => {
   const { file, writes, route } = mainSettings();
   const { actions } = harness(route);
