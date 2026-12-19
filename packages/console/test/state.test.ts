@@ -677,7 +677,7 @@ test("unacknowledged Main drafts and individual cards retry independently", asyn
 
 test("Main retries distinguish mode, text, long paste and picture bytes", async () => {
   let id = 0;
-  const { actions, calls, store } = harness(() => { throw new TypeError("response lost"); }, () => `m-${++id}`);
+  const { actions, calls, store, stored } = harness(() => { throw new TypeError("response lost"); }, () => `m-${++id}`);
   const send = (text: string) => actions.send(MAIN, text, { mode: "queue" });
   await actions.send(MAIN, "a");
   await send("a");
@@ -695,6 +695,7 @@ test("Main retries distinguish mode, text, long paste and picture bytes", async 
   assert.equal(ids.length, 7);
   assert.equal(new Set(ids.slice(0, 6)).size, 6);
   assert.equal(ids[6], ids[5]);
+  assert.ok([...stored.values()].every((value) => !value.includes("Yg==")), "the retry record does not store the image bytes");
 });
 
 test("retrying a failed Ticket send keeps its id until it succeeds", async () => {

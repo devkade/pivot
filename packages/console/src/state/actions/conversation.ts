@@ -32,6 +32,13 @@ function remember<T>(map: Map<string, T>, key: string, value: T | undefined): vo
 }
 
 
+/** Match the bytes and order Main receives without copying multi-megabyte images into tab storage. */
+async function imageFingerprint(images: readonly Attachment[]): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify(images.map(({ mimeType, data }) => [mimeType, data])));
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return btoa(String.fromCharCode(...new Uint8Array(digest)));
+}
+
 /** Where one composer message goes: the Ticket's Executor, or Main, about the Report the document shows when it shows one. */
 type Destination = { readonly executor: true } | { readonly executor: false; readonly mainQuestionId?: string; readonly mainOptionKey?: string; readonly report: InboxReportRef | undefined };
 
@@ -176,18 +183,21 @@ async function send(ctx: Context, view: View, text: string, options: { readonly 
   // The Report this message answers is fixed here too: opening another one while Main is busy must not move the reply.
   // A Report's own document answers that Report; a Main question card answers its record, never an older armed Report.
   const reply = toExecutor ? undefined : options.reply === false ? undefined : view.kind === "report" ? (reportRef === undefined ? undefined : { ticketId: view.ticketId, report: reportRef }) : state.replyTarget;
-  const retryKey = `pivot.deliver.retry.${key}`;
+  // Each Main card owns a separate submission, even when its answer matches the ordinary draft.
+  const retries = toExecutor ? storage : ctx.drafts;
+  const retryKey = toExecutor ? `pivot.deliver.retry.${key}` : `pivot.say.retry.${JSON.stringify([key, options.mainQuestionId])}`;
   // Bridge a tab closing during the POST without opening history for an unwatched send.
   const release = toExecutor && ctx.follows.has(key) ? followOne(ctx, destination) : undefined;
   try {
-    // The retry record names the message as it was sent, pastes and all: the host's idempotency key must not stand for a
-    // message that has since changed.
-    const previous = toExecutor ? storage.getItem(retryKey) : null;
+    const pictures = attached.length === 0 ? undefined : await imageFingerprint(attached);
+    const fingerprint = toExecutor ? sent : JSON.stringify([sent, options.mode, reportRef, pictures]);
+    const previous = retries.getItem(retryKey);
     const separator = previous?.indexOf("\n") ?? -1;
-    const clientMessageId = previous !== null && separator > 0 && previous.slice(separator + 1) === sent
+    const clientMessageId = previous !== null && separator > 0 && previous.slice(separator + 1) === fingerprint
       ? previous.slice(0, separator)
       : ctx.randomId();
-    if (toExecutor) storage.setItem(retryKey, `${clientMessageId}\n${sent}`);
+    const record = `${clientMessageId}\n${fingerprint}`;
+    retries.setItem(retryKey, record);
     // The entries the page held when the request left: an entry newer than these that carries this message is its own.
     const held = new Set(conversation.entries.keys());
     const answered = await post(ctx, view, sent, clientMessageId, toExecutor ? { executor: true } : { executor: false, report: reportRef, ...(options.mainQuestionId && { mainQuestionId: options.mainQuestionId }), ...(options.mainOptionKey && { mainOptionKey: options.mainOptionKey }) }, attached, options.mode);
@@ -213,7 +223,7 @@ async function send(ctx: Context, view: View, text: string, options: { readonly 
     clearAttachments(ctx, view, attached, text);
     clearPastes(ctx, key, pastes);
     if (conversation.working === sending) conversation.working = { kind: "waiting", since: sending.since };
-    if (toExecutor && storage.getItem(retryKey) === `${clientMessageId}\n${sent}`) storage.removeItem(retryKey);
+    if (retries.getItem(retryKey) === record) retries.removeItem(retryKey);
     if (!options.mainQuestionId && attached.length === 0 && ctx.drafts.getItem(draftKey(view)) === text) ctx.drafts.removeItem(draftKey(view));
     // The conversation that was written to shows its newest entry, where the answer will land: a Report's follow-up
     // lands in Main, so both parts hear that this composer sent.
