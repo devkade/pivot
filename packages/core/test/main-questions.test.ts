@@ -9,12 +9,17 @@ import { execForQuestions, withAttention, type MainQ } from "./attention-kit.ts"
 import { call, consoleTrigger, SOURCE, say, scripted, type Last } from "./kit.ts";
 import { TEST_OPTIONS } from "./recovery-kit.ts";
 
+const context = {
+  version: "question/1", goal: "Choose the next release step", progress: "The candidate is ready for review",
+  issue: "Publishing changes the shared branch", evidence: "The release log lists two destinations", recommendation: "Check the review before publishing",
+} as const;
+
 const THREE = [
   {
     text: "Which branch should I merge into?",
     options: [
-      { key: "dev", label: "dev", result: "Merge into dev" },
-      { key: "main", label: "main", result: "Wait for the release", recommended: true },
+      { key: "dev", label: "dev", result: "Merge into dev", pros: "Earlier feedback", cons: "More review work" },
+      { key: "main", label: "main", result: "Wait for the release", pros: "Stable release", cons: "Longer wait", recommended: true },
     ],
   },
   { text: "Should the release note mention the fix?" },
@@ -32,8 +37,9 @@ function mainForQuestions() {
     }
     if (!last.text.startsWith("[trigger ")) return say("ok");
     const said = last.text.split("\n").at(-1) ?? "";
-    if (said.includes("ask three")) return call("ask", { questions: THREE.map((question) => ({ ...question })) });
-    if (said.includes("ask two")) return call("ask", { questions: [{ text: "first open question?" }, { text: "second open question?" }] });
+    if (said === "old ask") return call("ask", { questions: [{ text: "Publish?" }] });
+    if (said.includes("ask three")) return call("ask", { context, questions: THREE.map((question) => ({ ...question })) });
+    if (said.includes("ask two")) return call("ask", { context, questions: [{ text: "first open question?" }, { text: "second open question?" }] });
     if (said === "close first five") return call("ask", { answered: ["m1", "m2", "m3", "m4", "m5"] });
     if (said === "drop fourth") return call("ask", { withdraw: ["m4"] });
     if (said.includes("drop the first question")) return call("ask", { withdraw: ["m1"] });
@@ -148,12 +154,27 @@ function scriptingAnswers(): MainQ {
     if (last.role === "toolResult") return say("recorded");
     if (!last.text.startsWith("[trigger ")) return say("ok");
     const said = last.text.split("\n").at(-1) ?? "";
-    if (said.includes("ask two")) return call("ask", { questions: [{ text: "first open question?" }, { text: "second open question?" }] });
+    if (said.includes("ask two")) return call("ask", { context, questions: [{ text: "first open question?" }, { text: "second open question?" }] });
     if (said.includes("answered the first one in prose")) return call("ask", { answered: ["m1"] });
     return say("ok");
   });
   return { ...inner, deliverResults: [], relays: () => [], whenRelays: () => Promise.resolve() };
 }
+
+test("contextless ask explains how to retry without opening anything, and old id prose cannot close a record", TEST_OPTIONS, async () => {
+  const { main } = mainForQuestions();
+  await withAttention({ main }, async ({ pivot }) => {
+    await pivot.messenger.emit({ text: "old ask" });
+    await pivot.probe.mainIdle();
+    assert.ok(main.calls.some(item => item.role === "toolResult" && item.text.includes("question/1")));
+    assert.deepEqual(await pivot.core.read({ kind: "waiting" }), []);
+    await pivot.messenger.emit({ text: "ask two" });
+    await pivot.probe.mainIdle();
+    await pivot.messenger.emit({ text: "m1: yes" });
+    await pivot.probe.mainIdle();
+    assert.deepEqual((await pivot.core.read({ kind: "waiting" })).map(item => item.id), ["m1", "m2"]);
+  });
+});
 
 test("MQ1: one ask call with three questions opens three records with distinct ids, and answering one by id closes only that one", TEST_OPTIONS, async () => {
   const { main } = mainForQuestions();
