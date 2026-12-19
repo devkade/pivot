@@ -10,6 +10,7 @@ import { stepTab } from "../tabs.ts";
 import type { Tab, Theme, View } from "../types.ts";
 import { clampWidth, PANE_DEFAULT, type ResizablePane } from "../widths.ts";
 import { announce } from "./connection.ts";
+import { refreshTickets } from "./lists.ts";
 import { isOrdinaryProgress } from "./selectors.ts";
 import type { Context } from "./context.ts";
 import { FINISHED_OPEN_KEY, HANDLED_OPEN_KEY, INBOX_GROUPS_COLLAPSED_KEY, LEFT_LAYOUT_KEY, LEFT_VIEW_KEY, SIDEBAR_HIDDEN_KEY, SIDEBAR_WIDTH_KEY, THEME_KEY } from "./saved.ts";
@@ -354,8 +355,10 @@ export function uiActions(ctx: Context) {
   return {
     setQuery(query: string) {
       if (state.query === query) return;
+      const starting = state.query.trim() === "" && query.trim() !== "";
       state.query = query;
       store.emit("query");
+      if (starting && (state.finished.more || state.ticketsRead.failed || state.ticketsRead.readAt === undefined)) void refreshTickets(ctx);
     },
     setPage(page: "settings" | "usage" | undefined) {
       if (state.page === page) return;

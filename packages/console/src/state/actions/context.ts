@@ -54,8 +54,8 @@ export interface Context {
   readonly build: { seen: string | undefined; pending: string | undefined; navigating?: boolean };
   // keyed by viewKey: { count, holder } for each conversation followed now.
   readonly follows: Map<string, { count: number; holder: Holder }>;
-  // Each read of the list starts over; only the newest one started is applied.
-  readonly listReads: { count: number };
+  // Each list applies only its newest read, independently of the other.
+  readonly listReads: { tickets: number; health: number };
 }
 
 export function createContext(deps: ActionDeps): Context {
@@ -74,7 +74,7 @@ export function createContext(deps: ActionDeps): Context {
     runningBuild: deps.runningBuild ?? (() => buildOfModuleUrl(import.meta.url)),
     build: { seen: undefined, pending: undefined },
     follows: new Map(),
-    listReads: { count: 0 },
+    listReads: { tickets: 0, health: 0 },
   };
 }
 

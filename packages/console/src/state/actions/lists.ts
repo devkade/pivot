@@ -17,26 +17,26 @@ const ticketPage = (ctx: Context, statuses: readonly string[], limit: number) =>
 
 /**
  * Reads the list: every in-flight Ticket, following the cursor to its end (a quiet one never drops off), and the
- * finished ones up to the pages the person asked for, with how many there are in all (#149). A failed read keeps the
+ * finished ones in full for search or up to the pages requested (#149). A failed read keeps the
  * list it had and marks it stale; it says nothing about the follows' connection. Each read of the list starts over;
  * only the newest one started is applied, so an older answer arriving late (or a "더 보기" racing a refresh) never puts
  * back a shorter list.
  */
 export async function refreshTickets(ctx: Context): Promise<void> {
   const { state, store } = ctx;
-  const read = ++ctx.listReads.count;
+  const read = ++ctx.listReads.tickets;
   const wanted = state.finishedPages * FINISHED_PAGE;
   try {
     const [open, done] = await Promise.all([
       collectPages(ticketPage(ctx, SECTION_STATUSES.inFlight, IN_FLIGHT_PAGE)),
-      collectPages(ticketPage(ctx, SECTION_STATUSES.finished, FINISHED_PAGE), (items) => items.length < wanted),
+      collectPages(ticketPage(ctx, SECTION_STATUSES.finished, FINISHED_PAGE), (items) => read === ctx.listReads.tickets && (items.length < wanted || state.query.trim() !== "")),
     ]);
-    if (read !== ctx.listReads.count) return;
+    if (read !== ctx.listReads.tickets) return;
     state.tickets = joinReads(open.items, done.items);
     state.finished = { total: SECTION_STATUSES.finished.reduce((sum, status) => sum + (done.counts?.[status] ?? 0), 0), more: done.next !== undefined };
     state.ticketsRead = { failed: false, readAt: ctx.now() };
   } catch {
-    if (read !== ctx.listReads.count || state.ticketsRead.failed) return;
+    if (read !== ctx.listReads.tickets || state.ticketsRead.failed) return;
     state.ticketsRead = { ...state.ticketsRead, failed: true };
   }
   store.emit("tickets");
@@ -67,9 +67,13 @@ export function showMoreFinished(ctx: Context): Promise<void> {
 // A failed read keeps the entries of the last read that worked, and says so.
 export async function refreshHealth(ctx: Context): Promise<void> {
   const { state, store } = ctx;
+  const read = ++ctx.listReads.health;
   try {
-    state.health = { entries: (await ctx.client.request<{ entries: HealthRow[] }>("/api/health")).entries, failed: false, readAt: ctx.now() };
+    const { entries } = await ctx.client.request<{ entries: HealthRow[] }>("/api/health");
+    if (read !== ctx.listReads.health) return;
+    state.health = { entries, failed: false, readAt: ctx.now() };
   } catch {
+    if (read !== ctx.listReads.health) return;
     state.health = { ...state.health, failed: true };
   }
   store.emit("health");

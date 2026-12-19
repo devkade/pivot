@@ -64,7 +64,11 @@ export function LeftSide({
           <button type="button" className={cx(RAIL_BUTTON, "toggle-usage")} title="사용량" aria-label="사용량" onClick={() => actions.setPage("usage")}>
             <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 14V9M8 14V2M13 14V6" stroke="currentColor" strokeWidth="2" /></svg>
           </button>
-          {statusInFoot ? null : (
+          {statusInFoot ? (
+            <button type="button" className={cx(RAIL_BUTTON, "text-xs")} aria-label="키보드 단축키" aria-haspopup="dialog" onClick={() => actions.setSheetOpen(true)}>
+              단축키
+            </button>
+          ) : (
             <>
               <button type="button" className={cx(RAIL_BUTTON, "toggle-theme")} title={themeLabel} aria-label={themeLabel} onClick={() => actions.cycleTheme()}>
                 <Icon name={dark ? "sun" : "moon"} />

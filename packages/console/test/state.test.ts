@@ -964,6 +964,28 @@ test("a failed Ticket list read keeps the list and marks it stale, and leaves th
   assert.equal(store.state.ticketsRead.failed, false);
 });
 
+for (const status of [200, 503]) {
+  test(`a late Health response (${status}) cannot replace a reconnect`, async () => {
+    const old = Promise.withResolvers<Answer>();
+    const entries = [{ key: "core/new", status: "ok", updatedAt: 2 }];
+    let first = true;
+    const { actions, store } = harness(({ path }) => {
+      if (path !== "/api/health") return undefined;
+      if (!first) return { status: 200, body: { entries } };
+      first = false;
+      return old.promise;
+    });
+    const pending = actions.refreshHealth();
+    const refreshed = new Promise<void>((resolve) => store.on("health", () => resolve()));
+    actions.reconnect();
+    await refreshed;
+    const readAt = store.state.health.readAt;
+    old.resolve({ status, body: { entries: [] } });
+    await pending;
+    assert.deepEqual(store.state.health, { entries, failed: false, readAt });
+  });
+}
+
 test("a failed Health board read keeps the entries of the last read that worked", async () => {
   let fail = false;
   const entries = [{ key: "core/a", status: "ok", detail: "", updatedAt: 1 }];
@@ -973,6 +995,9 @@ test("a failed Health board read keeps the entries of the last read that worked"
   fail = true;
   await actions.refreshHealth();
   assert.deepEqual(store.state.health, { entries, failed: true, readAt });
+  fail = false;
+  await actions.refreshHealth();
+  assert.equal(store.state.health.failed, false);
 });
 
 test("the build a module belongs to comes from the page's own script URL", () => {

@@ -209,6 +209,25 @@ for (const viewport of PHONES) {
   });
 }
 
+test("touch opens the searchable shortcut sheet without a composer hint", async () => {
+  const { context, page } = await openConsole(browser, server.url, PHONES[0]!, { hasTouch: true });
+  try {
+    assert.equal(await page.locator(".composer-hints").count(), 0);
+    await page.tap(".drawer-left-toggle");
+    await page.waitForSelector("#phone-left");
+    const shortcuts = page.getByRole("button", { name: "키보드 단축키" });
+    assert.equal(await shortcuts.isVisible(), true);
+    await shortcuts.tap();
+    await page.getByRole("dialog", { name: "키보드 단축키" }).waitFor();
+    await page.getByRole("searchbox", { name: "단축키 검색" }).fill("보내기");
+    await page.waitForSelector('.shortcuts-sheet .shortcut:has-text("보내기")');
+    await page.tap(".shortcuts", { position: { x: 5, y: 5 } });
+    await page.waitForSelector(".shortcuts-sheet", { state: "hidden" });
+  } finally {
+    await context.close();
+  }
+});
+
 test("either drawer makes the open view inert; Escape and the scrim close it", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, PHONES[0]!);
   try {

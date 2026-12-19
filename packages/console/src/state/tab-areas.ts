@@ -60,6 +60,11 @@ export function layoutView(layout: TabLayout): View | undefined {
   return areaView(layout, layout.focusedArea) ?? areaView(layout, layout.focusedArea === "center" ? "right" : "center");
 }
 
+/** A folded tab is still saved, but its URL must not reopen it on reload. */
+export function noVisibleTabs(layout: TabLayout): boolean {
+  return layout.areas.center.tabs.length === 0 && (layout.rightCollapsed || layout.areas.right.tabs.length === 0);
+}
+
 /** Whether the right area is on screen: it is, while it holds tabs, and while a person opened it empty by hand. */
 export function rightShown(layout: TabLayout): boolean {
   return !layout.rightCollapsed || layout.emptyRightOpen;

@@ -303,6 +303,28 @@ test("the skip link lands in the body, whichever area holds what is open", async
   }
 });
 
+test("reload keeps the only right tab folded but a fresh link opens it", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, WIDE);
+  try {
+    await moveTabToArea(page, "main", "right");
+    await page.click("aside.mainbar .toggle-main");
+    await page.waitForSelector("aside.mainbar", { state: "detached" });
+    const link = page.url();
+    assert.equal(new URL(link).hash, "#/main");
+    await page.reload();
+    await page.waitForSelector(".new-tab");
+    assert.equal(await page.isVisible("aside.mainbar"), false);
+    assert.equal(page.url(), link);
+    const fresh = await context.newPage();
+    await fresh.goto(link);
+    await fresh.waitForSelector('aside.mainbar .conv[data-view="main"]');
+    await page.keyboard.press("Alt+KeyM");
+    await page.waitForSelector('aside.mainbar .conv[data-view="main"]');
+  } finally {
+    await context.close();
+  }
+});
+
 test("a fresh open puts Main in the centre, the right area folded away, and Inbox on the left", async () => {
   const { context, page } = await openConsole(browser, server.url, WIDE);
   try {
