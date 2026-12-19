@@ -21,12 +21,16 @@ test("an unsettled receipt's rendering survives newer plans filling the store (#
   assert.equal(await fresh.get("settled-1"), undefined, "a settled send's oldest rendering made room for it");
 });
 
-test("a full entry store keeps the newest rendering rather than refusing every new plan (#699)", async () => {
-  // The entry's store holds a megabyte for all its keys together; 20 renderings of 60 KB reach it.
+test("a full entry refuses a new plan until an unanswered send settles (#733)", async () => {
   const store = createMemoryStore();
   const plans = renderPlans(store);
-  for (let index = 0; index < 20; index++) await plans.put(`msg-${index}`, big(index));
+  for (let index = 0; index < 17; index++) await plans.put(`msg-${index}`, big(index));
+  await assert.rejects(plans.put("new", big(17)), /limit/);
+  assert.equal(await plans.get("new"), undefined);
   const fresh = renderPlans(store);
-  assert.equal(await fresh.get("msg-19"), big(19), "the newest rendering is durable after a restart");
-  assert.equal(await fresh.get("msg-0"), undefined, "the oldest rendering made room for it");
+  for (let index = 0; index < 17; index++) assert.equal(await fresh.get(`msg-${index}`), big(index));
+  await fresh.settle("msg-1");
+  await fresh.put("new", big(17));
+  assert.equal(await renderPlans(store).get("new"), big(17));
+  assert.equal(await renderPlans(store).get("msg-0"), big(0));
 });

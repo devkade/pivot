@@ -259,6 +259,55 @@ describe("discord messenger restart-safe send", () => {
     assert.deepEqual(botTexts(transport), ["[Done]"]);
   });
 
+  it("recognises the first of 65 unanswered sends after a catalog change and restart (#733)", async (t) => {
+    const transport = createFakeTransport();
+    const context = createFakeSourceContext();
+    const emphasis = { id: "sample", terms: [{ key: "Done", role: "prose", level: "ok" }] } as const;
+    const first = createDiscordMessenger(testConfig({ now: () => transport.now(), viewCatalogs: () => [emphasis] }), transport);
+    const handle = await first.start(async () => {}, context) as ExtensionHandle;
+    const at = transport.now();
+    const post = transport.sendMessage.bind(transport);
+    transport.sendMessage = async (...args) => {
+      if (transport.sends.length === 0) await post(...args);
+      throw new Error("lost response");
+    };
+    try {
+      for (let i = 0; i < 65; i++) await assert.rejects(first.send(thread, "{{Done}}", `pending:${i}`), /lost response/);
+    } finally {
+      await handle.stop();
+      transport.sendMessage = post;
+    }
+    transport.expireNonces();
+    transport.advance(600_000);
+    const second = createDiscordMessenger(testConfig({ now: () => transport.now(), viewCatalogs: () => [] }), transport);
+    const restarted = await second.start(async () => {}, context) as ExtensionHandle;
+    t.after(() => restarted.stop());
+    await second.send(thread, "{{Done}}", "pending:0", { earlierAttemptAt: at });
+    assert.deepEqual(botTexts(transport), ["[Done]"]);
+  });
+
+  it("a missing first rendering cannot turn confirmation into permission to repost a marker (#733)", async (t) => {
+    const transport = createFakeTransport();
+    const { extension, handle } = await startOn(transport);
+    t.after(() => handle.stop());
+    const at = transport.now();
+    transport.advance(600_000);
+    assert.equal(await extension.confirmSend?.(thread, "{{Done}}", "lost", at), undefined);
+    await assert.rejects(extension.send(thread, "{{Done}}", "lost", { earlierAttemptAt: at }), /rendering/);
+    assert.deepEqual(transport.sends, []);
+  });
+
+  it("a refused store commit stops the send before posting, even on a second call (#733)", async (t) => {
+    const transport = createFakeTransport();
+    const context = createFakeSourceContext();
+    await context.store.commit("other", () => ({ text: "x".repeat(1_048_500) }));
+    const extension = createDiscordMessenger(testConfig(), transport);
+    const handle = await extension.start(async () => {}, context) as ExtensionHandle;
+    t.after(() => handle.stop());
+    for (let i = 0; i < 2; i++) await assert.rejects(extension.send(thread, "x".repeat(100), "full"), /limit/);
+    assert.deepEqual(transport.sends, []);
+  });
+
   it("a gone thread answers gone on the history path", async () => {
     const transport = createFakeTransport();
     transport.addChannel("888", CHANNEL_ID);

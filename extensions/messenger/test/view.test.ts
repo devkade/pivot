@@ -6,6 +6,14 @@ import { CHANNEL_ID, createFakeTransport, testConfig } from "./fake-transport.ts
 
 const catalog = { id: "sample", terms: [{ key: "Done", role: "prose", level: "ok" }] } as const;
 
+test("delivery keeps emphasis in one- and multi-column table rows (#776)", async () => {
+  const transport = createFakeTransport();
+  const channel = createDiscordMessenger(testConfig({ viewCatalogs: () => [catalog] }), transport);
+  const text = "| Status |\n| --- |\n| Before {{Done}} after |\n\nName | Status\n:--- | ---:\nA | Before {{Done}} after";
+  await channel.send(discordThreadKey(CHANNEL_ID), text, "tables");
+  assert.deepEqual(transport.messagesIn(CHANNEL_ID).map(message => message.content), [text.replaceAll("{{Done}}", "[Done]")]);
+});
+
 test("delivery preserves source outside known prose, including identical words inside code and links", async () => {
   const transport = createFakeTransport();
   const channel = createDiscordMessenger({ ...testConfig(), viewCatalogs: () => [catalog] }, transport);
