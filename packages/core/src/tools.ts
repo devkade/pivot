@@ -5,7 +5,7 @@ import { toolErrorHook } from "./main-cache.ts";
 import { createRequestLabelHook } from "./request-labels.ts";
 import type { Tx } from "@earendil-works/pi-durable";
 import { arr, bool, compile, int, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
-import { CORE_EXTENSION_NAMES, threadKey } from "@pivot/extension-api";
+import { CORE_EXTENSION_NAMES, parseCardMarker, threadKey } from "@pivot/extension-api";
 import type { CreateTicketResult } from "./api.ts";
 import { CTX } from "./ctx.ts";
 import { ReceiptDoc, ThreadDoc, TriggerDoc, threadChannelOf } from "./docs.ts";
@@ -353,13 +353,16 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     parameters: obj({
       threadKey: str({ description: "The thread key to answer in" }),
       text: opt(str({ description: "What to say for an ordinary message" })),
+      questionRef: opt(str({ description: "Copy questionRef and threadKey from ask, omitting text. Core posts the recorded questions once." })),
       reportRef: opt(str({ description: "For a card with reportRef, copy its reference and threadKey. Core delivers the accepted Report verbatim." })),
     }),
     replay: "safe",
     async execute(args, api, context) {
       try {
+        if (args.questionRef !== undefined && (args.reportRef !== undefined || args.text !== undefined)) return text("invalid_input: use questionRef alone with threadKey", true);
+        if (args.text && parseCardMarker(args.text)) return text("invalid_input: use a card reference instead of a marker", true);
         const relays: ReportRelay[] = [];
-        const refused = wrongThread(await api.commit((tx) => cardThreadsOf(tx, api.conversationId, relays), context), args.threadKey);
+        const refused = wrongThread(await api.commit((tx) => cardThreadsOf(tx, api.conversationId, relays, args.questionRef !== undefined), context), args.threadKey);
         if (refused !== undefined) return text(refused, true);
         const candidates = relays.filter(r => r.thread === args.threadKey);
         const relay = candidates.find(r => r.ref === args.reportRef);
@@ -377,10 +380,10 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         }
         const { receipt } = await runtimeOf().api.reply({
           threadKey: threadKey(args.threadKey),
-          text: relay?.text ?? args.text ?? "",
+          ...(args.questionRef !== undefined ? { questionRef: args.questionRef } : { text: relay?.text ?? args.text ?? "" }),
           // Per call, not per run: a run that answers twice (two threads of one card, two messages) must produce two
           // Receipts. `callId` is stable across a replay, so a rerun after a crash still lands on the same Receipt.
-          idempotencyKey: relay ? `relay:${relay.ref}` : `tool:${api.taskId}:${api.callId}`,
+          idempotencyKey: args.questionRef !== undefined ? `relay:${args.questionRef}` : relay ? `relay:${relay.ref}` : `tool:${api.taskId}:${api.callId}`,
         });
         return text(`message ${receipt.messageId} is ${receipt.status}`);
       } catch (error) {
@@ -490,6 +493,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     name: "ask",
     description: readPrompt("tools/ask.md"),
     parameters: obj({
+      threadKey: opt(str({ description: "The originating thread for these questions, required if this run has several destinations." })),
       questions: opt(
         arr(interviewQuestionSchema, {
           minItems: 1,
@@ -509,12 +513,15 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         if (actions === 0) return text("invalid_input: ask needs questions (to ask), withdraw (ids you no longer need answered) or answered (ids the person answered in prose)", true);
         if (actions > 1) return text("invalid_input: ask takes one of questions, withdraw or answered per call, never two together", true);
         if (args.questions !== undefined) {
-          const result = await askMainQuestions(runtime, { questions: args.questions as Parameters<typeof askMainQuestions>[1]["questions"] }, `${api.taskId}:${api.callId}`);
-          if (result.replayed) return text(`already asked: ${result.ids.join(", ")}; nothing new was recorded`);
+          const result = await askMainQuestions(runtime, { questions: args.questions as Parameters<typeof askMainQuestions>[1]["questions"] }, `${api.taskId}:${api.callId}`, args.threadKey);
+          const route = result.thread && result.asked.length
+            ? `reply with questionRef=main:ask:${result.ids.at(-1)?.slice(1)} threadKey=${result.thread} and no text. Do not repeat the questions.`
+            : "The Console displays the recorded card. Do not repeat the questions.";
+          if (result.replayed) return text(`already asked: ${result.ids.join(", ")}; nothing new was recorded\nnext: ${route}`);
           const card = renderQuestionCard(cardOf(result.asked));
           const blocking = result.asked.filter(item => item.blocking).map(item => item.id);
           return text(
-            `asked ${result.asked.length} question${result.asked.length === 1 ? "" : "s"}: ${result.ids.join(", ")}${blocking.length ? ` (blocking: ${blocking.join(", ")})` : ""}\n${card.text}\nnext: show the numbered questions without internal ids. Only mark a question answered when the person clearly answered it. Ask for clarification if the target is unclear.`,
+            `asked ${result.asked.length} question${result.asked.length === 1 ? "" : "s"}: ${result.ids.join(", ")}${blocking.length ? ` (blocking: ${blocking.join(", ")})` : ""}\n${card.text}\nnext: ${route} Only mark a question answered when the person clearly answered it. Ask for clarification if the target is unclear.`,
           );
         }
         const ids = args.withdraw ?? args.answered ?? [];

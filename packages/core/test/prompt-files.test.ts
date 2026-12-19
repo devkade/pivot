@@ -117,7 +117,7 @@ const TOOL_PINS: Record<string, string> = {
   // #692: one appended paragraph on `mainNote`: Main's own message to a ticket, marked as Main's, under the reopen
   // rule the paragraph above states, and `ticketId` alone with it.
   deliver: "e07b144ce9dbf53461dd6cb743357659a474ea615567067ec409d701a94fb5f8",
-  reply: "e06e303b620b4a13858d096939c94de1672b8f28f2d9e8a4c82933d26471fa5e",
+  reply: "982d51d255a464ee0279fcf2047da40af5fe7a51edc959034f78893d601cafc4",
   stop_ticket: "32512efcbad7fb4a1c6afe26193254aee7f03af95605082e4e67e17ede33f010",
   // find_tickets' wording with read_ticket's folded in (a ticketId reads one ticket) and the activity it now shows.
   read_tickets: "562b19b2dd6756b27d6b0b2f6631b184cf42bbb43e2f53dc9668599a02495256",
@@ -166,7 +166,7 @@ const TOOL_PINS: Record<string, string> = {
   check_overlap: "3992b4c99435f952b6e377dd0fdaf5c57806add45fe36fef0a2c2374e715fe01",
   // #306: Main's questions are records with ids; one call asks several, records an answer given in prose, or withdraws
   // one it no longer needs.
-  ask: "def356e78f0eaf0fa5cbe9fdc8ddadca671ea5e1d18a9f7351c3f2f35ad50d98",
+  ask: "91e0687bb9c30bc706aff3df18658d1d00d7ddee9d3ccee5a3c2e51f22f7c778",
   // #306: the one list of what is waiting on the person, Main's questions and the Tickets' open ones together.
   read_waiting: "9157efb474339eb00ae877c496f4903342e4f3cbd26cb8a0d23a4bea04c06b4a",
   // #693: durable pending decisions and explicit scoped approvals, linked to Main's questions.

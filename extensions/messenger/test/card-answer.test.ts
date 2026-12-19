@@ -65,6 +65,10 @@ describe("discord messenger numbered question cards", () => {
         await second.transport.post(CHANNEL_ID, { content: "1", author: { id: OWNER }, reference: { messageId, channelId } });
         return second.triggers.at(-1)?.cardReply;
       };
+      const older = String(BigInt(post.post.order) - 1n);
+      await second.transport.post(CHANNEL_ID, { id: older, content: "1", author: { id: OWNER } });
+      assert.equal(second.triggers.at(-1)?.triggerId, older);
+      assert.equal(second.triggers.at(-1)?.cardReply, undefined, "a late event older than the card is unbound");
       assert.deepEqual(await reply(post.post.order), { scope: "main", pv: 7 });
       assert.equal(await reply("previous"), undefined);
       assert.equal(await reply(post.post.order, "elsewhere"), undefined);

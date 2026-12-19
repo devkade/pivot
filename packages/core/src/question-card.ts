@@ -1,3 +1,6 @@
+// Numbered chat cards for Main and Ticket questions, with display text separate from reply targets.
+import { cardNumbering } from "@pivot/a2ui";
+
 /** One number printed on a chat card: a choice option, or a text question's direct-answer slot. */
 export interface InterviewNumberTarget {
   readonly number: number;
@@ -32,16 +35,6 @@ export interface CardQuestion {
     readonly cons?: string;
   }[];
   readonly input?: "short" | "long" | "number" | "date";
-}
-
-/** Stored numbers survive partial answers. Assign missing slots in the original order before filtering old cards. */
-export function cardNumbering() {
-  let last = 0;
-  return (stored?: number) => {
-    const number = stored !== undefined && Number.isSafeInteger(stored) && stored > 0 ? stored : last + 1;
-    last = Math.max(last, number);
-    return number;
-  };
 }
 
 /** Both owners supply their stored questions. Only a stored surface can still include closed rows. */

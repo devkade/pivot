@@ -112,6 +112,7 @@ for (const [name, viewport] of [["1440", WIDE], ["390", NARROW]] as const) {
       }
       assert.equal(await pending.locator("details.main-question-history").count(), 0, "no history fold without a linked decision");
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "no horizontal overflow");
+      await pending.scrollIntoViewIfNeeded();
       await shot(page, `after-${name}`);
 
       // Expanding one card shows its audit info: record ids, state, scope, source, quote and question id.

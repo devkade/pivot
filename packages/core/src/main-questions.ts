@@ -14,7 +14,9 @@ import type { InterviewInput, InterviewOption } from "@pivot/extension-api";
 import type { JsonObject, Tx } from "@earendil-works/pi-durable";
 import { MAX_IDS, MAX_OPEN_QUESTIONS, answerQuestions, closeQuestion, questionRecord } from "./questions.ts";
 import { CTX } from "./ctx.ts";
-import { DecisionsDoc, MainQuestionsDoc, type ClosedQuestion, type DecisionsState, type MainQuestionsState, type QuestionState } from "./docs.ts";
+import { cardThreadsOf } from "./reply-threads.ts";
+import { threadDocKeyOf } from "./ids.ts";
+import { ThreadDoc, threadChannelOf, DecisionsDoc, MainQuestionsDoc, type ClosedQuestion, type DecisionsState, type MainQuestionsState, type QuestionState } from "./docs.ts";
 import { updateDecisionsForClosedQuestions } from "./decisions.ts";
 import { CoreError } from "./errors.ts";
 import { checkInterviewInput } from "./interview-surface.ts";
@@ -27,6 +29,7 @@ export type MainQuestionEntry = {
   readonly event: "asked" | "closed";
   readonly id: string;
   readonly text?: string;
+  readonly number?: number;
   readonly kind?: "choice" | "text";
   readonly options?: readonly Omit<InterviewOption, "preview">[];
   readonly input?: "short" | "long" | "number" | "date";
@@ -40,6 +43,7 @@ const entryOf = (item: QuestionState): MainQuestionEntry => ({
   event: "asked",
   id: item.id,
   text: item.text,
+  ...(item.number === undefined ? {} : { number: item.number }),
   ...(item.kind === undefined ? {} : { kind: item.kind }),
   ...(item.options === undefined ? {} : { options: item.options }),
   ...(item.input === undefined ? {} : { input: item.input }),
@@ -65,12 +69,20 @@ export function questionEntryOf(value: unknown): MainQuestionEntry | undefined {
   return data as unknown as MainQuestionEntry;
 }
 
+/** Only the open rows of the current ask in its original messenger thread can be sent or answered. */
+export function currentMainBatch(doc: MainQuestionsState, pv: number, thread: string | undefined) {
+  if (!thread || doc.cardThread !== thread || pv !== doc.seq) return [];
+  const batch = Object.values(doc.done ?? {}).find(ids => ids.at(-1) === `m${pv}`);
+  return doc.open.filter(item => batch?.includes(item.id));
+}
+
 /** What one ask call did: the records it opened (or had already opened, on a replay) and their ids. */
 export interface AskOutcome {
   readonly asked: readonly QuestionState[];
   readonly ids: readonly string[];
   // The call already asked these (a replayed tool call): nothing new was recorded and no second entry written.
   readonly replayed: boolean;
+  readonly thread?: string | undefined;
 }
 
 /**
@@ -79,7 +91,7 @@ export interface AskOutcome {
  * anything: the batch is validated whole, by the same rules an Interview is, and the open cap holds for the whole set.
  * `key` names the tool call (`<taskId>:<callId>`), so a replay of it opens nothing twice.
  */
-export async function askMainQuestions(rt: Runtime, input: Omit<InterviewInput, "title">, key: string): Promise<AskOutcome> {
+export async function askMainQuestions(rt: Runtime, input: Omit<InterviewInput, "title">, key: string, destination?: string): Promise<AskOutcome> {
   const interview = checkInterviewInput(input);
   const now = rt.now();
   return rt.harness.commit(async (tx): Promise<AskOutcome> => {
@@ -90,18 +102,26 @@ export async function askMainQuestions(rt: Runtime, input: Omit<InterviewInput, 
       return { asked: done.flatMap((id) => {
         const item = doc.open.find((open) => open.id === id);
         return item === undefined ? [] : [{ ...item }];
-      }), ids: [...done], replayed: true };
+      }), ids: [...done], replayed: true, thread: done.at(-1) === `m${doc.seq}` ? doc.cardThread : undefined };
     }
     if (doc.open.length + interview.questions.length > MAX_OPEN_QUESTIONS) {
       throw invalid(`at most ${MAX_OPEN_QUESTIONS} questions may be open at once and ${doc.open.length} already are; withdraw some first`);
     }
+    const routes = await cardThreadsOf(tx, rt.root.id, undefined, true);
+    if (destination !== undefined && !routes?.has(destination)) throw invalid("threadKey must belong to this run");
+    if (destination === undefined && routes && routes.size > 1) throw invalid("choose the question's threadKey from this run");
+    const target = destination ?? routes?.values().next().value;
+    const channel = target && await tx.doc(ThreadDoc, threadDocKeyOf(target), null);
+    const thread = channel && rt.channel(threadChannelOf(channel)) ? target : undefined;
     const asked = interview.questions.map((question, index) => questionRecord({ kind: "main" }, doc.seq + index + 1, now, question));
     // Every read is done; from here on the commit only writes.
     for (const item of asked) await appendEntry(tx, rt, entryOf(item));
+    if (thread) doc.cardThread = thread;
+    else delete doc.cardThread;
     doc.seq += asked.length;
     doc.open.push(...asked);
     doc.done = { ...(doc.done ?? {}), [key]: asked.map((item) => item.id) };
-    return { asked, ids: asked.map((item) => item.id), replayed: false };
+    return { asked, ids: asked.map((item) => item.id), replayed: false, thread };
   }, CTX);
 }
 

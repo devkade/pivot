@@ -1,4 +1,5 @@
 // Main and Ticket questions share a record and transitions. Each owner still commits its own document.
+import { questionKind } from "@pivot/a2ui";
 import type { InterviewQuestion } from "@pivot/extension-api";
 import type { QuestionView, WaitingQuestion, WaitingSource } from "./api.ts";
 import { CTX } from "./ctx.ts";
@@ -14,9 +15,6 @@ export const MAX_OPEN_QUESTIONS = 8;
 export const MAX_IDS = 8;
 /** Maximum question text length for both ask and Report. */
 export const QUESTION_MAX = 2000;
-
-/** Older choices imply their kind by carrying options. */
-export const questionKind = (question: InterviewQuestion): "choice" | "text" => question.kind ?? (question.options === undefined ? "text" : "choice");
 
 // Main advances once per question. A Ticket advances once per Report, with a suffix for each additional question.
 type Origin = { kind: "main" } | { kind: "ticket"; ticketId: string; blocked: boolean; index: number };

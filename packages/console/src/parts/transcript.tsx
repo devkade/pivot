@@ -2,7 +2,7 @@
 // counts and errors stay visible at every level. Cards and thoughts inside an open run start shut, except
 // errored cards. A shut thought shows only its label and size, never an excerpt.
 
-import { answerTextOf } from "@pivot/extension-api/surface";
+import { interviewMessages } from "@pivot/a2ui";
 import { Fragment, type MouseEventHandler, type ReactNode, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { CHEVRON_CLASS, REPORT_TEXT_CLASS, SUMMARY_CLASS } from "../lib/classes.ts";
@@ -14,7 +14,7 @@ import { ago, clock, duration } from "../state/time.ts";
 import { clipBody, prettyArgs } from "../state/tools.ts";
 import { Markdown, MarkdownTicket } from "./markdown.tsx";
 import { ReportPicture, type ReadFile, UnreadablePicture } from "./picture.tsx";
-import { askedQuestions, InterviewCard, QuestionText } from "./interview.tsx";
+import { askedQuestions, InterviewCard, InterviewForm } from "./interview.tsx";
 import { ReportSurface } from "./report-surface.tsx";
 import { useStatusEmphasis } from "./surface.tsx";
 import type { InterviewAnswer } from "../state/actions/answer.ts";
@@ -692,96 +692,13 @@ function DecisionRecord({ item, now }: { readonly item: MainDecision; readonly n
   );
 }
 
-/** The answer controls of one open Main question: a click on a choice, or a typed free-text answer, sent with its id. */
-function MainQuestionControls({ question, sendMain }: { readonly question: MainQuestion; readonly sendMain?: RowListProps["sendMain"] }) {
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
-  const [sent, setSent] = useState(false);
-  const disabled = sending || sent;
-  const send = async (answer: string): Promise<void> => {
-    const body = answer.trim();
-    if (body === "" || disabled || sendMain === undefined) return;
-    setSending(true);
-    try {
-      // The answer names its question's id: the core closes exactly that record and Main reads which question was answered.
-      const ok = await sendMain(body, question.id);
-      if (ok) {
-        setText("");
-        setSent(true);
-      }
-    } finally {
-      setSending(false);
-    }
-  };
-  return (
-    <div className="main-question-controls flex flex-col gap-2" data-question-controls={question.id}>
-      {question.options === undefined || question.options.length === 0 ? null : (
-        <fieldset className="main-question-options m-0 flex min-w-0 flex-col gap-1 border-0 p-0" aria-label={question.text}>
-          {question.options.map((option, index) => {
-            const number = option.number ?? index + 1;
-            return (
-              <button
-                key={option.key}
-                type="button"
-                className={cx(
-                  "main-question-option question-option flex w-full items-start gap-2 rounded-sm border bg-paper px-2 py-1 text-left text-sm phone:min-h-(--target)",
-                  option.recommended === true ? "border-brand" : "border-hair [&:hover]:border-line",
-                )}
-                data-question-option={option.key}
-                data-option-number={number}
-                disabled={disabled}
-                onClick={() => void send(answerTextOf(option.label, text))}
-              >
-                <span className={cx("main-question-option-number flex-none text-mute", MONO)}>{`${number}.`}</span>
-                <span className="min-w-0 flex-1">
-                  <span className="main-question-option-head flex flex-wrap items-baseline gap-x-2">
-                    <strong className="main-question-option-label text-ink">{option.label}</strong>
-                    <span className="main-question-option-result min-w-0 text-mute">{option.result}</span>
-                    {option.recommended === true ? <span className="main-question-recommended text-brand">추천</span> : null}
-                  </span>
-                  {option.pros !== undefined && option.cons !== undefined ? (
-                    <dl className="question-option-tradeoffs m-0 mt-1 grid grid-cols-[auto_1fr] gap-x-2 text-xs">
-                      <dt className="text-brand">장점</dt><dd className="m-0">{option.pros}</dd>
-                      <dt className="text-mute">단점</dt><dd className="m-0">{option.cons}</dd>
-                    </dl>
-                  ) : null}
-                </span>
-              </button>
-            );
-          })}
-        </fieldset>
-      )}
-      <form
-        className="waiting-form main-question-form flex min-w-0 items-center gap-1"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void send(text);
-        }}
-      >
-        <input
-          className="waiting-input main-question-input min-h-8 min-w-0 flex-1 rounded-sm border border-soft bg-paper px-2 text-sm text-ink phone:min-h-(--target)"
-          value={text}
-          aria-label={`${question.id} 답`}
-          placeholder={question.options === undefined ? "답을 적어 보내기" : "다른 답이면 적어 주세요"}
-          disabled={disabled}
-          onChange={(event) => setText(event.currentTarget.value)}
-        />
-        <button type="submit" className="waiting-send main-question-send min-h-8 flex-none rounded-sm border border-soft px-2 text-sm text-mute [&:hover]:text-ink phone:min-h-(--target)" disabled={disabled || text.trim() === ""}>
-          보내기
-        </button>
-      </form>
-      {sent ? <span className="main-question-sent text-xs text-mute" role="status">답변을 보냈습니다. 기록이 닫히면 카드 상태가 바뀝니다.</span> : null}
-    </div>
-  );
-}
-
-/**
- * One of Main's own questions, drawn as a first-class Question Report: the same kind chip, short ask and choice shape a
- * Ticket's question card uses, with its answer state. Linked decisions and approvals ride this card as compact states;
- * their ids, scopes, sources and quotes stay in an expandable history rather than in the conversation prose.
- */
-function MainQuestionCard({ row, now, sendMain }: RowProps & { readonly sendMain?: RowListProps["sendMain"] }) {
+/** Preserve Main's timeline, status and audit history around the shared Interview. */
+function QuestionRow({ row, now, sendMain }: RowProps & { readonly sendMain?: RowListProps["sendMain"] }) {
   const question = row.mainQuestion;
+  // The row key identifies an immutable asked entry. Only the answer state and history change.
+  const [messages] = useState(() => question && interviewMessages(`interview:main:${question.id}`, {
+    interview: { questions: [question] }, questions: [question],
+  }));
   if (question === undefined) return null;
   const decisions = row.decisions ?? [];
   const open = question.state === "open";
@@ -801,8 +718,8 @@ function MainQuestionCard({ row, now, sendMain }: RowProps & { readonly sendMain
         {question.blocking && open ? <span className="question-blocking flex-none text-xs text-warn">답하기 전까지 멈춤</span> : null}
         <span className="ml-auto flex-none"><Stamp at={question.askedAt} now={now} /></span>
       </header>
-      <QuestionText text={question.text} />
-      {open ? <MainQuestionControls question={question} sendMain={sendMain} /> : null}
+      <InterviewForm document messages={messages} draft={{}} open={new Set(open ? [question.id] : [])} answered={new Set()} phase="editing"
+        direct={{ question, sendMain }} />
       {decisions.length === 0 ? null : (
         <div className="main-question-decisions flex flex-wrap items-center gap-1.5" data-question-decisions={decisions.length}>
           {decisions.map((item) => (
@@ -919,7 +836,7 @@ function rowElement(row: Row, key: string, level: string, { cards, runningRowId,
     case "thought":
     case "thinking": return <ThoughtRow key={key} row={row} level={level} onToggle={onToggle} now={now} />;
     case "report-group": return <ReportGroupRow key={key} row={row} level={level} onToggle={onToggle} now={now} cacheKey={cacheKey} readFile={readFile} openQuestions={openQuestions} ticketQuestions={ticketQuestions} answerInterview={answerInterview} newAnswerId={newAnswerId} onOpenReport={onOpenReport} ticketNames={ticketNames} />;
-    case "question": return <MainQuestionCard key={key} row={row} now={now} sendMain={sendMain} />;
+    case "question": return <QuestionRow key={key} row={row} now={now} sendMain={sendMain} />;
     case "decisions": return <DecisionLedgerRow key={key} row={row} now={now} />;
     case "waiting": return <WaitingRow key={key} row={row} now={now} ticketNames={ticketNames} ticketQuestions={ticketQuestions} openQuestions={openQuestions} />;
     case "report": return <ReportRow key={key} row={row} now={now} markdownKey={markdownKey} readFile={readFile} openQuestions={openQuestions} answerInterview={answerInterview} newAnswerId={newAnswerId} />;

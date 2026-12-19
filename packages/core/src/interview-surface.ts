@@ -1,16 +1,10 @@
 import { compile } from "@earendil-works/pi-schema";
 import { arr, bool, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
-import {
-  type ReportSurface,
-  type SurfaceComponent,
-  type SurfaceMessage,
-  type SurfaceValue,
-  uax31ComponentId,
-} from "@pivot/a2ui";
-import { SURFACE_CATALOGS, type InterviewInput, type InterviewQuestion } from "@pivot/extension-api";
-import { MAX_OPEN_QUESTIONS, QUESTION_MAX, questionKind } from "./questions.ts";
+import { cardNumbering, interviewMessages, questionKind, type ReportSurface } from "@pivot/a2ui";
+import type { InterviewInput, InterviewQuestion } from "@pivot/extension-api";
+import { MAX_OPEN_QUESTIONS, QUESTION_MAX } from "./questions.ts";
 import { answerBatchText, answerTextOf } from "@pivot/extension-api/surface";
-import { cardNumbering, cardOf, renderQuestionCard, type CardQuestion, type RenderedInterviewText } from "./question-card.ts";
+import { cardOf, renderQuestionCard, type CardQuestion, type RenderedInterviewText } from "./question-card.ts";
 import { CoreError } from "./errors.ts";
 import { checkReportPicture, refuseOldPicturePreviews } from "./report-picture.ts";
 import { interviewOptionSchema } from "./report-parts-schema.ts";
@@ -124,105 +118,7 @@ export function lowerInterviewSurface(input: {
   if (!SURFACE_ID.test(surfaceId)) throw invalid("cannot name a surface for this ticket");
   if (new Set(input.questions.map((question) => question.id)).size !== input.questions.length) throw invalid("repeats a question id");
 
-  const content = new Map<string, SurfaceValue>();
-  const draft: Record<string, SurfaceValue> = {};
-  const state: Record<string, SurfaceValue> = {};
-  const components: SurfaceComponent[] = [];
-  const children: string[] = [];
-  const nextNumber = cardNumbering();
-
-  for (const [index, question] of input.interview.questions.entries()) {
-    const open = input.questions[index];
-    if (open === undefined) throw invalid("does not match its open questions");
-    const { id, blocking } = open;
-    const kind = questionKind(question);
-    const numberedOptions =
-      kind === "choice" && question.options !== undefined
-        ? question.options.map((option) => {
-            return {
-              number: nextNumber(option.number),
-              key: option.key,
-              label: option.label,
-              result: option.result,
-              ...(option.pros === undefined ? {} : { pros: option.pros }),
-              ...(option.cons === undefined ? {} : { cons: option.cons }),
-              ...(option.recommended === undefined ? {} : { recommended: option.recommended }),
-              ...(option.preview === undefined ? {} : { preview: option.preview as unknown as SurfaceValue }),
-            };
-          })
-        : undefined;
-    const questionNumber = kind === "choice" ? undefined : nextNumber(question.number);
-    content.set(id, {
-      text: question.text,
-      ...(questionNumber === undefined ? {} : { number: questionNumber }),
-      ...(numberedOptions === undefined ? {} : { options: numberedOptions }),
-      ...(question.input === undefined ? {} : { input: question.input }),
-    });
-    draft[id] = kind === "choice" ? [] : "";
-    state[id] = { state: "open" };
-    const recommended = question.options?.find((option) => option.recommended === true)?.key;
-    // The component id is the UAX #31 form of the question id (`q12.1` → `q12_1`); the questionId prop and every data
-    // path keep the id the Ticket opened the question under.
-    const componentId = uax31ComponentId(id);
-    children.push(componentId);
-    components.push({
-      id: componentId,
-      component: "Question",
-      questionId: id,
-      kind,
-      text: { "@path": `/content/questions/${id}/text` },
-      ...(kind === "choice"
-        ? {
-            options: { "@path": `/content/questions/${id}/options` },
-            selection: { "@path": `/draft/${id}` },
-            ...(recommended === undefined ? {} : { recommended }),
-          }
-        : { value: { "@path": `/draft/${id}` } }),
-      state: { "@path": `/state/${id}/state` },
-      blocking,
-      ...(question.required === true ? { required: true } : {}),
-      ...(question.input === undefined ? {} : { input: question.input }),
-    });
-  }
-  children.push("submit");
-
-  const messages: SurfaceMessage[] = [
-    { version: "1.0", createSurface: { surfaceId, catalogId: SURFACE_CATALOGS.interview } },
-    {
-      version: "1.0",
-      updateComponents: {
-        surfaceId,
-        components: [
-          { id: "root", component: "Interview", ...(input.interview.title === undefined ? {} : { title: { "@path": "/content/title" } }), children },
-          ...components,
-          { id: "submit", component: "Submit", label: "답변 보내기", enabled: { "@path": "/state/canSubmit" } },
-        ],
-      },
-    },
-    {
-      version: "1.0",
-      updateDataModel: {
-        surfaceId,
-        path: "/",
-        value: {
-          content: {
-            ...(input.interview.title === undefined ? {} : { title: input.interview.title }),
-            questions: Object.fromEntries(content),
-          },
-          draft,
-          state: {
-            ...state,
-            // The empty draft a lowered interview starts with: false until a person answers, and a renderer takes over
-            // from here with the same rule (`interviewCanSubmit`).
-            canSubmit: interviewCanSubmit(
-              input.questions.map((open, index) => ({ id: open.id, required: input.interview.questions[index]?.required === true })),
-              draft,
-            ),
-          },
-        },
-      },
-    },
-  ];
+  const messages = interviewMessages(surfaceId, input);
   const surface = checkSurface({ messages }, "interview");
   if (surface === undefined) throw invalid("cannot be stored in the interview catalog");
   return surface;

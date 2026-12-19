@@ -48,7 +48,7 @@ test("only bound answers close Main questions, preserving card slots across with
   const { main } = mainForQuestions();
   await withAttention({ main, exec: execForQuestions(() => say("working")) }, async ({ pivot }) => {
     const send = async (id: string, text: string, pv: number) => {
-      const result = await pivot.core.receive({ ...consoleTrigger(id, text), source: SOURCE, addressed: false, cardReply: { scope: "main", pv } });
+      const result = await pivot.core.receive({ ...consoleTrigger(id, text, pivot.messenger.channel), source: SOURCE, addressed: false, cardReply: { scope: "main", pv } });
       await pivot.probe.mainIdle();
       return result;
     };
@@ -58,6 +58,7 @@ test("only bound answers close Main questions, preserving card slots across with
     await pivot.messenger.emit({ text: "compare m1 and m2" });
     await pivot.probe.mainIdle();
     assert.deepEqual(await waiting(), ["m1", "m2", "m3"]);
+    await pivot.core.receive({ ...consoleTrigger("elsewhere", "1"), source: SOURCE, addressed: false, cardReply: { scope: "main", pv: 3 } });
     await send("old", "1", 2);
     await send("mixed", "1 99", 3);
     assert.deepEqual(await waiting(), ["m1", "m2", "m3"]);
@@ -83,6 +84,34 @@ test("only bound answers close Main questions, preserving card slots across with
     assert.deepEqual(await waiting(), ["m5"]);
     await send("still-open", "2: still here", 5);
     assert.deepEqual(await waiting(), []);
+  });
+});
+
+test("a Main reference posts only remaining slots on its own thread, once, and rejects a superseded batch", TEST_OPTIONS, async () => {
+  const { main } = mainForQuestions();
+  await withAttention({ main, exec: execForQuestions(() => say("working")) }, async ({ pivot }) => {
+    const ask = async (text: string) => {
+      await pivot.messenger.emit({ text });
+      await pivot.probe.mainIdle();
+      const result = main.calls.findLast(item => item.role === "toolResult" && item.text.startsWith("asked "));
+      const ref = /questionRef=(\S+)/.exec(result?.text ?? "")?.[1];
+      assert.ok(ref);
+      return { threadKey: pivot.messenger.channel, questionRef: ref, idempotencyKey: `relay:${ref}` };
+    };
+    const first = await ask("ask three");
+    await pivot.messenger.emit({ text: "drop the first question" });
+    await pivot.probe.mainIdle();
+    const { receipt } = await pivot.core.reply(first);
+    assert.equal(receipt.status, "sent");
+    assert.deepEqual((await pivot.core.reply(first)).receipt, receipt);
+    assert.equal(pivot.messenger.sent.length, 1);
+    const card = pivot.messenger.sent[0]?.text ?? "";
+    assert.match(card, /^3\. Should the release note mention the fix\?\n4\. Who should review the change\?/);
+    assert.doesNotMatch(card, /pivot-card|Which branch|\bm\d/);
+    const old = await ask("ask two");
+    await ask("ask two");
+    await assert.rejects(pivot.core.reply(old), /stale/);
+    assert.equal(pivot.messenger.sent.length, 1);
   });
 });
 
