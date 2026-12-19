@@ -3,10 +3,10 @@
 //
 // Not `abandonOnRestart`: after a restart the phase runs again and re-adopts the process from the record (pid plus
 // start time), which is the whole restart story. The task carries no state of its own; the record is the state.
-import { defineTask, InboxDoc, LiveDoc } from "@earendil-works/pi-durable";
+import { defineTask } from "@earendil-works/pi-durable";
 import { JobDoc, JobIndexDoc, type JobDelivery, type JobState } from "./docs.ts";
 import { deliverJobEnd } from "./deliver.ts";
-import { automaticMode, queuedFollowUp } from "./input-mode.ts";
+import { automaticWhenBusy } from "./input-mode.ts";
 import { deleteDroppedFiles, KILLED_BY_TICKET_END, jobEnd, killGroup, readTail, retire, watching } from "./jobs.ts";
 import type { Runtime } from "./runtime-context.ts";
 
@@ -103,25 +103,18 @@ export function createJobTask(runtimeOf: () => Runtime) {
         const silent = record.state.kind === "killed" && record.state.reason === KILLED_BY_TICKET_END;
         let delivered: JobDelivery = { kind: "nobody" };
         if (!silent && record.owner.kind === "main") {
-          const conversation = await rt.conversation(rt.conversationId, context);
-          // #701: a job's end joins a run that is going at its next boundary once that run has outlasted the wait budget,
-          // and waits for its end before that (`automaticWhenBusy` decides the same for the other automatic inputs).
-          const ahead = queuedFollowUp((await rt.snapshot(InboxDoc, rt.conversationId, context))?.items ?? []);
-          const first = ahead ? undefined : (await rt.snapshot(LiveDoc, rt.conversationId, context))?.run?.first;
-          const started = first === undefined ? undefined : (await rt.entry(first, context))?.model?.[0]?.timestamp;
-          const whenBusy = ahead ? "followUp" : automaticMode(typeof started === "number" ? started : undefined, rt.now());
-          // The submission record takes its mode from this admission (#695).
-          runtime.observations.admitted(`job:${id}`, { whenBusy });
-          await conversation?.submit(
-            {
+          await rt.commit(async (tx) => {
+            const whenBusy = await automaticWhenBusy(tx, runtime.root.id, rt.now());
+            const requestId = `job:${id}`;
+            runtime.observations.admitted(requestId, { whenBusy });
+            await runtime.root.admit(tx, {
               type: "input",
               content: text,
-              requestId: `job:${id}`,
+              requestId,
               whenBusy, onAbort: "keep",
               entry: { kind: "pivot.job", data: { jobId: id, state: record.state.kind } },
-            },
-            context,
-          );
+            });
+          }, context);
           delivered = { kind: "main" };
         } else if (!silent && record.owner.kind === "ticket") {
           const ticketId = record.owner.ticketId;

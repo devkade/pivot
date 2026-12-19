@@ -93,7 +93,9 @@ test("#746: a person queued immediately before admission stays ahead of a Main j
     conversationId: 1, conversation: () => root, snapshot: doc, entry, now: () => 20_000,
     commit(change: (tx: unknown) => unknown) { person(); return change(tx); },
   };
-  const runtime = { root, harness: rt, observations: { admitted() {} } };
+  const admissions: unknown[] = [];
+  const runtime = { root, harness: rt, observations: { admitted(request: string, facts: unknown) { admissions.push({ request, facts }); } } };
   await createJobTask(() => runtime as never).definition.phases.deliver(task as never, rt as never, ctx);
   assert.deepEqual(items, [{ mode: "followUp", requestId: "person" }, { mode: "followUp", requestId: "job:j1" }]);
+  assert.deepEqual(admissions, [{ request: "job:j1", facts: { whenBusy: "followUp" } }]);
 });
