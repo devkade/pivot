@@ -60,20 +60,20 @@ test("Pivot emphasizes a structured Report's observations, limits and decision u
 
 test("the relay text leads with the Report's status marker and reads as before without a catalog", () => {
   const input = { state: "ready", text: "이제 보고 내용을 바로 읽을 수 있습니다.", ticketId: "T1" } as const;
-  const relay = reportText(input, [], null, true, []);
+  const relay = reportText(input, [], null, true);
   assert.equal(relay, "{{ok:완료|}} 이제 보고 내용을 바로 읽을 수 있습니다.");
   assert.equal(plainEmphasis(relay), "이제 보고 내용을 바로 읽을 수 있습니다.");
-  const english = reportText({ ...input, text: "The report can be read now." }, [], null, false, []);
+  const english = reportText({ ...input, text: "The report can be read now." }, [], null, false);
   assert.equal(english, "{{ok:Done|}} The report can be read now.");
   assert.equal(plainEmphasis(english), "The report can be read now.");
   // A lead that already emphasizes its own state keeps the writer's marker.
-  assert.equal(reportText({ ...input, text: "{{완료}} 보고를 바로 읽을 수 있습니다." }, [], null, true, []), "{{완료}} 보고를 바로 읽을 수 있습니다.");
-  assert.equal(reportText({ ...input, state: "blocked", text: "결정이 필요합니다." }, [], null, true, []), "{{attention:확인 필요|}} 결정이 필요합니다.");
+  assert.equal(reportText({ ...input, text: "{{완료}} 보고를 바로 읽을 수 있습니다." }, [], null, true), "{{완료}} 보고를 바로 읽을 수 있습니다.");
+  assert.equal(reportText({ ...input, state: "blocked", text: "결정이 필요합니다." }, [], null, true), "{{attention:확인 필요|}} 결정이 필요합니다.");
   // A leading block keeps the start of its line even when the status marker is generated above it.
-  assert.equal(reportText({ ...input, text: "```ts\nconst ok = true;\n```" }, [], null, true, []), "{{ok:완료|}}\n```ts\nconst ok = true;\n```");
-  assert.equal(reportText({ ...input, text: "- 첫 항목\n- 둘째 항목" }, [], null, true, []), "{{ok:완료|}}\n- 첫 항목\n- 둘째 항목");
+  assert.equal(reportText({ ...input, text: "```ts\nconst ok = true;\n```" }, [], null, true), "{{ok:완료|}}\n```ts\nconst ok = true;\n```");
+  assert.equal(reportText({ ...input, text: "- 첫 항목\n- 둘째 항목" }, [], null, true), "{{ok:완료|}}\n- 첫 항목\n- 둘째 항목");
   // Only the first visible content of the lead's first line replaces the generated status.
-  assert.equal(reportText({ ...input, text: "설명 {{완료}} 보고" }, [], null, true, []), "{{ok:완료|}} 설명 {{완료}} 보고");
+  assert.equal(reportText({ ...input, text: "설명 {{완료}} 보고" }, [], null, true), "{{ok:완료|}} 설명 {{완료}} 보고");
 });
 
 test("design requires a recommendation, trade-offs and an ordered plan", () => {

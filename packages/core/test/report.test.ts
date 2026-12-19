@@ -181,9 +181,9 @@ test("report records and relays states, ignores repeats and ends the Ticket only
       ],
     );
     const choiceRelay = main.calls.find((call) => call.text.includes("with an interview"))?.text ?? "";
-    assert.match(choiceRelay, /a: main — deploys now/);
-    assert.match(choiceRelay, /선택 안함 \(none of these\)/);
-    assert.match(choiceRelay, /선택: <option or 선택 안함> \/ 추가 의견: <optional comment>/);
+    assert.ok(choiceRelay.includes("Merge 전 확인\nWhich branch?\n1. main ★ · deploys now\n2. release/0.4 · stays stable\n3. One line for the notes?\nReply with a number, no selection or a comment.\nquestion q4 (blocking)\nquestion q4.2 (non-blocking)"));
+    assert.equal(choiceRelay.split("Which branch?").length, 2);
+    assert.doesNotMatch(choiceRelay, /a: main|b: release|pivot-card/);
     const relayed = (await core.entries({ conversation: "main", limit: 20 })).items.find((entry) => entry.kind === "report" && entry.report?.text === "with a picture");
     assert.deepEqual(relayed?.report?.picture, picture, "the stored entry carries the picture the Console draws");
     assert.equal(relayed?.report?.ticketId, ticketId);

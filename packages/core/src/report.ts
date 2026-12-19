@@ -10,7 +10,8 @@ import { workRootOf } from "./executor-context.ts";
 import { automaticWhenBusy } from "./input-mode.ts";
 import { answerHow } from "./messages.ts";
 import { runDoneCheck } from "./done-check.ts";
-import { checkInterviewInput, lowerInterviewSurface, renderInterviewText, renderOpenQuestionsText } from "./interview-surface.ts";
+import { checkInterviewInput, lowerInterviewSurface } from "./interview-surface.ts";
+import { cardOf, renderQuestionCard } from "./question-card.ts";
 import { checkCompletion } from "./completion.ts";
 import { present, remember, reportText } from "./report-presentation.ts";
 import { reportKorean } from "./report-emphasis.ts";
@@ -213,26 +214,21 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     await setReportSeq(tx, input.ticketId, seq);
     // The interview's own surface binds to the questions the reducer opened in this same commit. A question already open
     // keeps its id, so the Interview the page draws and the Inbox row name the same item.
-    const plain = input.context && input.question ? state.attention?.open.find((item) => item.text === input.question?.trim()) : undefined;
-    const answerForm = interview ?? (plain && {
+    const plain = input.question ? state.attention?.open.find((item) => item.text === input.question?.trim()) : undefined;
+    const answerForm = interview ?? (input.context && plain && {
       questions: [plain.options
         ? { text: plain.text, options: plain.options }
         : { text: plain.text, ...(plain.number === undefined ? {} : { number: plain.number }), input: plain.input ?? "long" as const }],
     });
-    const interviewSurfaceValue =
-      answerForm === undefined
-        ? undefined
-        : lowerInterviewSurface({
-            ticketId: input.ticketId,
-            seq,
-            interview: answerForm,
-            questions: answerForm.questions.map((question) => {
-              const item = state.attention?.open.find((open) => open.text === question.text);
-              if (item === undefined) throw new CoreError("invalid_input", "report: interview question did not open");
-              item.surfaceSeq = seq;
-              return { id: item.id, blocking: item.blocking };
-            }),
-          });
+    const formQuestions = answerForm?.questions.map(question => {
+      const item = state.attention?.open.find(open => open.text === question.text);
+      if (item === undefined) throw new CoreError("invalid_input", "report: interview question did not open");
+      item.surfaceSeq = seq;
+      return item;
+    });
+    const interviewSurfaceValue = answerForm && formQuestions
+      ? lowerInterviewSurface({ ticketId: input.ticketId, seq, interview: answerForm, questions: formQuestions })
+      : undefined;
     const interviewSurface = interviewSurfaceValue === undefined ? undefined : surfaceJson(interviewSurfaceValue);
     // P7's progress signal, moved by the accepted commit that records the Report, never by a skipped or ignored one.
     if (input.state === "progress") state.lastProgressAt = recordProgress(state, now);
@@ -281,56 +277,21 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       ...(attached.length > 0 ? [`attached ${attached.join(", ")}`] : []),
       ...(latestMessage === undefined ? [] : [`latest message from ${latestMessage}`]),
     ].join("; ");
-    // The questions the relay must carry, as the Ticket now holds them: the ones it opened, the open ones it named (a
-    // revised or repeated question keeps the choices the Ticket offers) and every open item it escalated (a blocked
-    // Report turns them all blocking), each once by id. Main's own question list below stays the news: opened or newly
-    // blocking.
-    const named = new Set([
-      ...(input.question === undefined ? [] : [input.question.trim()]),
-      ...(interview?.questions ?? []).map((question) => question.text.trim()),
-    ]);
-    const escalatedIds = new Set(effect.escalated);
-    const relayQuestions = [...new Map([
-      ...effect.openedQuestions,
-      ...(state.attention?.open ?? []).filter((item) => named.has(item.text.trim()) || escalatedIds.has(item.id)),
-    ].map((item) => [item.id, item])).values()];
-    const questionLines =
-      ending === undefined
-        ? [
-            ...[...effect.openedQuestions, ...(state.attention?.open ?? []).filter((item) => escalatedIds.has(item.id))].map(
-              (item) => [
-                `question ${item.id} (${item.blocking ? "blocking" : "non-blocking"}): ${oneLine(item.text)}`,
-                ...(item.options === undefined ? [] : [
-                  ...item.options.map((option) => `  ${option.key}: ${oneLine(option.label)} — ${oneLine(option.result)}`),
-                  "  선택 안함 (none of these)",
-                  "  Reply with 선택: <option or 선택 안함> / 추가 의견: <optional comment>. Free text is also accepted.",
-                ]),
-              ].join("\n"),
-            ),
-            ...effect.withdrawn.map((item) => `question ${item.id} withdrawn: ${oneLine(item.text)}`),
-          ]
-        : [];
+    // A form has its own order. Without one, relay new and escalated items plus any question repeated by text.
+    const openNow = state.attention?.open ?? [];
+    const changedQuestions = [...effect.openedQuestions, ...openNow.filter(item => effect.escalated.includes(item.id))];
+    const questions = formQuestions ?? (plain && !changedQuestions.some(item => item.id === plain.id) ? [...changedQuestions, plain] : changedQuestions);
     const displayId = await shownIn(tx, input.ticketId);
     const proof = input.completion ? [supplemental, gateLine].filter(Boolean).join("\n\n") : evidence;
     const relayKo = reportKorean(ticket.reportLanguage, input.text);
-    const openNow = state.attention?.open ?? [];
     const currentGeneration = openNow.length === 0 ? undefined : Math.max(...openNow.map((item) => item.surfaceSeq ?? item.seq));
-    const cardText =
-      interviewSurfaceValue !== undefined
-        ? renderInterviewText(interviewSurfaceValue, {
-            ticketId: input.ticketId,
-            seq,
-            ...(ticket.reportLanguage === undefined ? {} : { reportLanguage: ticket.reportLanguage }),
-            ko: relayKo,
-            open: openNow.map((item) => item.id),
-          }).text
-        : relayQuestions.length > 0
-          ? renderOpenQuestionsText(relayQuestions, { ko: relayKo }).text
-          : undefined;
-    const textBase = input.state !== "idle" && (rendered !== undefined || cardText !== undefined)
-      ? reportText(checked, rendered ?? [], proof, relayKo, relayQuestions, cardText)
+    const cardText = questions.length === 0 ? undefined : renderQuestionCard(cardOf(questions, {
+      ko: relayKo,
+      ...(interview?.title === undefined ? {} : { title: interview.title }),
+    })).text;
+    const exact = input.state !== "idle" && (rendered !== undefined || cardText !== undefined)
+      ? reportText(checked, rendered ?? [], proof, relayKo, cardText)
       : undefined;
-    const exact = textBase;
     // The machine marker rides only the relay the messenger is asked to post; Main's own copy of the card is clean.
     // The messenger strips it before posting and remembers its ticketId+generation, so a numbered reply names the card.
     const relayText = exact !== undefined && cardText !== undefined && currentGeneration !== undefined && hasChannel
@@ -349,10 +310,13 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
         exact ?? input.text,
         ...(exact || evidence === null ? [] : [`evidence: ${evidence}`]),
         ...(input.state === "ready" ? [`verification: ${verification}`] : []),
-        ...(exact && input.context ? [
-          ...(answerForm?.questions ?? []).map(q => state.attention?.open.find(item => item.text === q.text)).flatMap(q => q ? [`question ${q.id} (${q.blocking ? "blocking" : "non-blocking"})`] : []),
-          ...effect.withdrawn.map(item => `question ${item.id} withdrawn`),
-        ] : questionLines),
+        ...(exact || !cardText ? [] : [cardText]),
+        // Main still needs ids to deliver answers. Plain Reports keep their existing reference format.
+        ...(formQuestions ?? changedQuestions).map(item => {
+          const ref = `question ${item.id} (${item.blocking ? "blocking" : "non-blocking"})`;
+          return formQuestions || item.options ? ref : `${ref}: ${oneLine(item.text)}`;
+        }),
+        ...(ending ? [] : effect.withdrawn.map(item => `question ${item.id} withdrawn: ${oneLine(item.text)}`)),
         `status: ${statusOf(undefined, state)}`,
         `title: ${shortTitle(ticket.title, ticket.brief)}`,
         threadsLine,

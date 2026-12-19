@@ -32,7 +32,7 @@ export function questionRecord(origin: Origin, seq: number, askedAt: number, que
     ...(kind === "choice" ? { options: question.options?.map(({ preview: _preview, ...choice }) => choice) ?? [] } : {}),
     ...(question.input === undefined ? {} : { input: question.input }),
     ...(origin.kind === "ticket" ? { interviewId: `interview:${origin.ticketId}:${seq}` } : {}),
-    ...(origin.kind === "ticket" && kind === "text" && question.number !== undefined ? { number: question.number } : {}),
+    ...(kind === "text" && question.number !== undefined ? { number: question.number } : {}),
   };
 }
 

@@ -281,6 +281,9 @@ test("a partial close keeps canonical card numbers: reply 3 picks the first rema
     const second = open.find((question) => question.text === "What name?");
     assert.ok(first && second);
     assert.equal((await pivot.core.receive(consoleTrigger("close-mode", "close mode via console"), { deliverTo: ticketId, answers: [first.id] })).delivery, "delivered");
+    const stale = await pivot.core.receive(replyTrigger(ticketId, startThread, "old-choice", "1", 1));
+    assert.equal(stale.disposition.kind, "filtered");
+    await telemetry.waitFor(async () => pivot.messenger.posts(startThread as ThreadKey).some(post => post.text.includes("3. What name?")), "stale notice keeps the text slot");
     const textReply = await pivot.core.receive(replyTrigger(ticketId, startThread, "partial-text-3", "3: Ada", 2));
     assert.equal(textReply.delivery, "delivered");
     await executor.settle();

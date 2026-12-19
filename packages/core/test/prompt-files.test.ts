@@ -301,8 +301,8 @@ const CARD_PINS: Record<string, string> = {
   // #306: what a trigger card adds about Main's own questions: the ones this message answered by id, the ambiguity of a
   // message that names none while several are open, and what still waits.
   questionAnswered: "e9c19437a784c8a8baffb8afde78cc674bf11c898adc09f2310c91f77ae927e1",
-  questionAmbiguous: "598be20a7ac3434dc9f31802f0f3ca62f2438775ee27210c61330c064ac21cd4",
-  questionOpen: "5055384f4a549fff1d217dd04829db0ec931c1fec453c50fbdab3a8559b2faef",
+  questionAmbiguous: "19f422d4f907bbe3ea27d015350819d1f9bc005c3a0f16042f385212d01b76e0",
+  questionOpen: "52a7d2d2af68ae96866a7065a3b43b0ce1f66ed36ac25cee366b5e1b8ff614ce",
 };
 
 test("the cards and notices Main and Executors read are exactly the pinned wording, with their values filled in", () => {
