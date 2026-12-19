@@ -296,7 +296,7 @@ function fakeCore(
   const snapshot = () => {
     const waiting = [
       ...[...mainQuestions.values()].map(question => ({ ...question, source: { kind: "main" } })),
-      ...tickets.flatMap(ticket => (ticket.questions ?? []).map(question => ({ ...question, source: { kind: "ticket", ticketId: ticket.ticketId } }))),
+      ...tickets.flatMap(ticket => (ticket.questions ?? []).map(question => ({ ...question, source: { kind: "ticket", ticketId: ticket.ticketId, displayId: ticket.displayId, title: ticket.title } }))),
     ].map(question => {
       const owner = "ticketId" in question.source ? question.source.ticketId : "main";
       return { ...question, aside: marks[owner]?.aside.includes(question.id), seenAt: reads.has(JSON.stringify([owner, question.id])) ? 1 : undefined };

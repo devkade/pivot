@@ -110,14 +110,15 @@ for (const [name, viewport] of [["wide", WIDE], ["narrow", NARROW]] as const) {
   });
 }
 
-test("a Ticket's open question alone still reads in Main's waiting list", async () => {
-  const fixture = await startConsole({ tickets: TICKETS, entries: { main: [{ id: "a1", at: AT - 30_000, kind: "assistant", text: "한 가지 여쭤봅니다." }] } });
+test("Main's waiting list keeps the Inbox order across simultaneous q9 and q10", async () => {
+  const tickets = [{ ...TICKETS[0]!, questions: ["q9", "q10"].map(id => ({ id, text: id, blocking: false, askedAt: AT })) }];
+  const fixture = await startConsole({ tickets, entries: { main: [{ id: "a1", at: AT - 30_000, kind: "assistant", text: "한 가지 여쭤봅니다." }] } });
   const { context, page } = await openConsole(browser, `${fixture.url}#/main`, WIDE, { storage: MAIN_IN_RIGHT });
   try {
     const waiting = page.locator('.conv[data-view="main"] .waiting');
     await waiting.waitFor();
-    assert.equal(await waiting.getAttribute("data-waiting-count"), "1");
-    assert.deepEqual(await waiting.locator(".waiting-card").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-waiting-question"))), ["q1"]);
+    assert.equal(await waiting.getAttribute("data-waiting-count"), "2");
+    assert.deepEqual(await waiting.locator(".waiting-card").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-waiting-question"))), ["q9", "q10"]);
     assert.equal(await page.locator('.conv[data-view="main"] .main-question').count(), 0);
   } finally {
     await context.close();

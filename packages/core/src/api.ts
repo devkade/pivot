@@ -427,6 +427,8 @@ export type WaitingSource =
  * The list is Main's and the Tickets' together, oldest first (`waitingQuestions`).
  */
 export interface WaitingQuestion extends Omit<QuestionView, "context"> {
+  readonly seenAt?: number;
+  readonly aside?: boolean;
   readonly source: WaitingSource;
   readonly kind?: "choice" | "text";
 }
@@ -687,7 +689,7 @@ export interface InboxMark {
 
 /** Every Inbox mark, keyed by Ticket id. `asOf` is the core's clock when they were read. */
 export interface InboxMarks {
-  readonly waiting: readonly (WaitingQuestion & { readonly seenAt?: number; readonly aside?: boolean })[];
+  readonly waiting: readonly WaitingQuestion[];
   readonly marks: Readonly<Record<TicketId, InboxMark>>;
   readonly asOf: number;
 }

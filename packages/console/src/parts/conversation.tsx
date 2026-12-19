@@ -122,7 +122,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   const specs = conversations.map((name): TopicSpec => ["conversation", name]);
   // A Ticket's own view read (its ended summary) can land after its entries: a transcript at its bottom follows the
   // summary it gained (#422).
-  const { actions, state } = useStore("access", "tickets", "inbox", "report-focus", ["rows", key], ["echo", key], ["ticket", view.kind === "ticket" ? view.id : ""], ...specs);
+  const { actions, state } = useStore("access", "tickets", "inbox-marks", "inbox", "report-focus", ["rows", key], ["echo", key], ["ticket", view.kind === "ticket" ? view.id : ""], ...specs);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const rowsRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLButtonElement>(null);
@@ -333,7 +333,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
           <div className="conv-rows flex flex-col gap-1 [&>.row.user]:mx-0 [&>.row.user]:mt-4 [&>.row.user]:mb-0 [&>.row.assistant]:mx-0 [&>.row.assistant]:mt-4 [&>.row.assistant]:mb-0 [&>.row.report]:mx-0 [&>.row.report]:my-4 [&>.quiet.divider]:mx-0 [&>.quiet.divider]:my-3 [&>*:last-child]:animate-fade-in" ref={rowsRef}>
             <LiveViews catalogs={state.access?.catalogs}>
             <MarkdownFiles.Provider value={markdownFiles}>
-            {built.rows.length || partials.length ? <RowList ticketNames={new Map(state.tickets.map((ticket) => [ticket.ticketId, ticket]))} rows={built.rows} overrides={overrides} cards={cardsFor(state, view)} runningRowId={built.runningRowId} onToggle={toggleRow} onCard={(itemId, open) => actions.rememberCard(view, itemId, open)} now={Date.now()} cacheKey={key} after={echoes.after} readFile={readFile} openQuestions={openQuestions} ticketQuestions={ticketQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} sendMain={(text, mainQuestionId, mainOptionKey) => actions.send({ kind: "main" }, text, { mainQuestionId, ...(mainOptionKey && { mainOptionKey }), reply: false })} onOpenReport={view.kind === "main" ? (ticketId, seq) => actions.open({ kind: "report", ticketId, seq }, "center") : undefined} speaker={speaker} /> : <Placeholder state={state} view={view} />}
+            {built.rows.length || partials.length ? <RowList waiting={state.inbox.waiting} ticketNames={new Map(state.tickets.map((ticket) => [ticket.ticketId, ticket]))} rows={built.rows} overrides={overrides} cards={cardsFor(state, view)} runningRowId={built.runningRowId} onToggle={toggleRow} onCard={(itemId, open) => actions.rememberCard(view, itemId, open)} now={Date.now()} cacheKey={key} after={echoes.after} readFile={readFile} openQuestions={openQuestions} ticketQuestions={ticketQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} sendMain={(text, mainQuestionId, mainOptionKey) => actions.send({ kind: "main" }, text, { mainQuestionId, ...(mainOptionKey && { mainOptionKey }), reply: false })} onOpenReport={view.kind === "main" ? (ticketId, seq) => actions.open({ kind: "report", ticketId, seq }, "center") : undefined} speaker={speaker} /> : <Placeholder state={state} view={view} />}
             {partials.map(({ partial, tag }) => <StreamingRow key={`${tag ?? ""}:${partial.gen}`} partial={partial} tag={tag} now={Date.now()} speaker={speaker} />)}
             </MarkdownFiles.Provider>
             </LiveViews>
