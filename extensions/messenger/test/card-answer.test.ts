@@ -52,6 +52,27 @@ describe("discord messenger numbered question cards", () => {
     }
   });
 
+  it("restores a Main card and ignores replies targeting another post or channel", async () => {
+    const first = await started();
+    const thread = discordThreadKey(CHANNEL_ID);
+    const post = await first.extension.send(thread, "When?\n[[pivot-card main:ask:7]]", "ask-7");
+    await first.handle.stop();
+    assert.equal(first.transport.sends[0]?.text, "When?");
+    assert.ok(typeof post === "object" && post.post);
+    const second = await started(first.transport, first.context);
+    try {
+      const reply = async (messageId: string, channelId = CHANNEL_ID) => {
+        await second.transport.post(CHANNEL_ID, { content: "1", author: { id: OWNER }, reference: { messageId, channelId } });
+        return second.triggers.at(-1)?.cardReply;
+      };
+      assert.deepEqual(await reply(post.post.order), { scope: "main", pv: 7 });
+      assert.equal(await reply("previous"), undefined);
+      assert.equal(await reply(post.post.order, "elsewhere"), undefined);
+    } finally {
+      await second.handle.stop();
+    }
+  });
+
   it("keeps the card generation across a restart, so a replayed owner reply names the same card", async () => {
     const transport = createFakeTransport();
     const context = createFakeSourceContext();
