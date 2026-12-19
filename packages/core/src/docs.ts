@@ -407,10 +407,8 @@ export type AttentionState = { open: QuestionState[]; closed: ClosedQuestion[] }
  * `q<seq>` shares. `seq` counts the questions Main has asked, so an id is never given twice. Its records outlive a Main
  * compaction or `/clear`, which only touch what the model's context holds.
  */
-export type MainQuestionsState = {
+export type MainQuestionsState = AttentionState & {
   seq: number;
-  open: QuestionState[];
-  closed: ClosedQuestion[];
   // The tool calls that already asked questions, by their `<taskId>:<callId>`, with the ids each opened: a replayed call
   // opens nothing twice and appends no second entry. Absent before the first ask.
   done?: Record<string, string[]>;

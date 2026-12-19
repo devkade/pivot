@@ -6,6 +6,11 @@ import { periodsIn } from "./ticket-lookup.ts";
 
 export const TITLE_MAX = 64;
 
+/** The same source label for a Ticket view and each of its waiting questions. */
+export function ticketIdentity(input: { ticketId: string; title?: string; brief: string }, number: number | undefined) {
+  return { ticketId: input.ticketId, displayId: number === undefined ? "Ticket" : `T-${number}`, title: shortTitle(input.title, input.brief) };
+}
+
 /** Grammar and language need a model; the boundary enforces the measurable size contract. */
 export function shortTitle(value: string | undefined, languageHint = ""): string {
   const title = value?.trim().replace(/\s+/gu, " ") ?? "";

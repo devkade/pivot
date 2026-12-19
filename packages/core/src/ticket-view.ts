@@ -4,11 +4,12 @@ import { tmpdir } from "node:os";
 import { ticketDirectoryOf, worktreeDirectoryOf } from "./ticket-files.ts";
 import { threadKey as makeThreadKey } from "@pivot/extension-api";
 import type { TicketView } from "./api.ts";
-import { questionViews, statusOf } from "./attention.ts";
+import { statusOf } from "./attention.ts";
+import { questionViews } from "./questions.ts";
 import { CTX } from "./ctx.ts";
 import { ReceiptDoc, TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc } from "./docs.ts";
 import { openingMessageId, triggerKeyOf } from "./ids.ts";
-import { shortTitle } from "./ticket-names.ts";
+import { ticketIdentity } from "./ticket-names.ts";
 import { questionContextFields } from "./question-context.ts";
 import { readReportPicture } from "./report-picture.ts";
 import type { ReadRuntime } from "./runtime-context.ts";
@@ -47,8 +48,7 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
   const ticketDir = rt.options === undefined ? undefined : ticketDirectoryOf(rt.options.builtinExecutor?.workRoot ?? join(tmpdir(), "pivot-tickets"), input.ticketId);
   const worktreeDir = ticketDir === undefined ? undefined : worktreeDirectoryOf(ticketDir, input.workspace);
   const base = {
-    ticketId: input.ticketId,
-    displayId: recordDoc?.number === undefined ? "Ticket" : `T-${recordDoc.number}`,
+    ...ticketIdentity(input, recordDoc?.number),
     start: { source: { ...input.source }, triggerId: input.triggerId, index: input.index },
     startThread: makeThreadKey(input.startThread),
     ...(attached?.openingAt === undefined ? {} : { openingAt: attached.openingAt }),
@@ -60,7 +60,6 @@ export async function ticketView(rt: ReadRuntime, record: TicketRecord, generati
     brief: input.brief,
     ...(input.model === undefined ? {} : { model: { provider: input.model.provider, model: input.model.modelId } }),
     ...(input.thinkingLevel === undefined ? {} : { thinkingLevel: input.thinkingLevel }),
-    title: shortTitle(input.title, input.brief),
     startedAt,
     ...(ticketDir === undefined ? {} : { ticketDir }),
     ...(worktreeDir === undefined ? {} : { worktreeDir }),

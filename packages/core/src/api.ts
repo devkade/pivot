@@ -421,18 +421,9 @@ export type WaitingSource =
  * One question waiting on the person (#306), whoever asked it: one of Main's own questions, or a Ticket's open question.
  * The list is Main's and the Tickets' together, oldest first (`waitingQuestions`).
  */
-export interface WaitingQuestion {
-  /** Main's `m1`, `m2`, ... or a Ticket's `q3`; `source` tells whose it is. */
-  readonly id: string;
+export interface WaitingQuestion extends Omit<QuestionView, "context"> {
   readonly source: WaitingSource;
-  readonly text: string;
-  readonly blocking: boolean;
-  /** Milliseconds since the Unix epoch. */
-  readonly askedAt: number;
   readonly kind?: "choice" | "text";
-  readonly options?: readonly Omit<InterviewOption, "preview">[];
-  /** A Ticket's Report carrying the question's answer surface, as `TicketView.questions` names it. */
-  readonly reportSeq?: number;
 }
 
 /** Where a decision or approval came from (#693): a Main question, a person's message, a Ticket Report, or Main itself. */

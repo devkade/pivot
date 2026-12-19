@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Report } from "@pivot/extension-api";
-import { questionContextFields } from "./question-context.ts";
-import type { QuestionView, TicketStatus } from "./api.ts";
+import { MAX_IDS, MAX_OPEN_QUESTIONS, QUESTION_MAX, closeQuestion, questionRecord, openQuestions } from "./questions.ts";
+import type { TicketStatus } from "./api.ts";
 import type { AttentionState, EndingState, QuestionState, StoredReport, TicketStateValue } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { checkReportPicture } from "./report-picture.ts";
@@ -12,11 +12,6 @@ export const endingOf = (state: string): EndingState | undefined => (state === "
 
 // The pure model of S5: open questions, the idle flag, and the person-visible status. Nothing here touches storage; the
 // callers (report, deliver, read, candidates) apply it inside their own commits.
-
-export const MAX_OPEN_QUESTIONS = 8;
-export const QUESTION_MAX = 2000;
-// Most ids a single Report may withdraw or a single deliver may answer.
-export const MAX_IDS = 8;
 
 const invalid = (message: string): CoreError => new CoreError("invalid_input", message);
 
@@ -95,18 +90,10 @@ function attentionOf(state: TicketStateValue): AttentionState {
 // question, the `blocked` rule, the `idle` flag. It throws `invalid_input` before it changes anything.
 export function applyReport(state: TicketStateValue, input: Report, seq: number, now: number): ReportEffect {
   const work = attentionOf(state);
-  const close = (item: QuestionState, by: "answer" | "withdrawn"): void => {
-    work.open.splice(work.open.indexOf(item), 1);
-    work.closed.push({ id: item.id, text: item.text, at: now, by });
-  };
-
   const withdrawn: QuestionState[] = [];
   for (const id of input.withdraw ?? []) {
-    const item = work.open.find((open) => open.id === id);
-    if (item) {
-      close(item, "withdrawn");
-      withdrawn.push(item);
-    }
+    const result = closeQuestion(work, id, "withdrawn", now);
+    if (result) withdrawn.push(result.item);
   }
 
   if (input.completion && input.state === "ready" && work.open.length) throw invalid("report: answer or explicitly withdraw open questions before ready");
@@ -114,30 +101,30 @@ export function applyReport(state: TicketStateValue, input: Report, seq: number,
   const ending = endingOf(input.state) !== undefined;
   if (ending) {
     changed ||= work.open.length > 0;
-    for (const item of [...work.open]) close(item, "withdrawn");
+    for (const item of [...work.open]) closeQuestion(work, item.id, "withdrawn", now);
   }
 
   const opened: QuestionState[] = [];
   const escalated: string[] = [];
   // Opens one item, or escalates the open item with the same text. Both a plain question and each interview question go
   // through it; only the interview may reopen a text that was already answered or withdrawn.
-  const open = (text: string, blocking: boolean, make: () => QuestionState, reopenClosed = false): void => {
-    const known = work.open.find((item) => item.text === text);
+  const open = (item: QuestionState): void => {
+    const { text, blocking } = item;
+    const known = work.open.find((existing) => existing.text === text);
     if (known) {
       if (input.context !== undefined && !isDeepStrictEqual(known.context, input.context)) {
         known.context = input.context;
         changed = true;
       }
       if (input.interview !== undefined) {
-        const next = make();
-        if (next.options) known.options = next.options;
+        if (item.options) known.options = item.options;
         else delete known.options;
-        if (next.kind) known.kind = next.kind;
-        if (next.number !== undefined) known.number = next.number;
+        if (item.kind) known.kind = item.kind;
+        if (item.number !== undefined) known.number = item.number;
         else delete known.number;
-        if (next.input) known.input = next.input;
+        if (item.input) known.input = item.input;
         else delete known.input;
-        if (next.interviewId) known.interviewId = next.interviewId;
+        if (item.interviewId) known.interviewId = item.interviewId;
       }
       if (blocking && !known.blocking) {
         known.blocking = true;
@@ -147,40 +134,17 @@ export function applyReport(state: TicketStateValue, input: Report, seq: number,
     }
     // A plain question is not re-asked after an answer; a new Interview may ask it again, as #5.6 says a changed
     // question arrives as a new Report and a new Interview.
-    if (!reopenClosed && work.closed.some((item) => item.text === text)) return;
-    const item = make();
+    if (!input.interview && work.closed.some((closed) => closed.text === text)) return;
     if (input.context !== undefined) item.context = input.context;
     work.open.push(item);
     opened.push(item);
   };
 
+  const origin = { kind: "ticket", ticketId: input.ticketId, blocked: input.state === "blocked", index: 0 } as const;
   const text = questionOf(input);
-  if (text !== null && !ending) {
-    const blocking = input.blocking === true || input.state === "blocked";
-    open(text, blocking, () => ({ id: `q${seq}`, text, blocking, seq, askedAt: now, number: 1 }));
-  }
-  if (input.interview !== undefined && !ending) {
-    input.interview.questions.forEach((question, index) => {
-      const questionText = question.text.trim();
-      const blocking = question.blocking === true || input.state === "blocked";
-      const kind = question.kind ?? (question.options === undefined ? "text" : "choice");
-      open(questionText, blocking, () => ({
-        id: index === 0 ? `q${seq}` : `q${seq}.${index + 1}`,
-        text: questionText,
-        blocking,
-        seq,
-        askedAt: now,
-        kind,
-        ...(kind === "text" && question.number !== undefined ? { number: question.number } : {}),
-        ...(kind === "choice"
-          ? {
-              options: question.options?.map(({ preview: _preview, ...choice }) => choice),
-            }
-          : {}),
-        ...(question.input === undefined ? {} : { input: question.input }),
-        interviewId: `interview:${input.ticketId}:${seq}`,
-      }), true);
-    });
+  if (!ending && text !== null) open(questionRecord({ ...origin, blocked: origin.blocked || input.blocking === true }, seq, now, text));
+  if (!ending && input.interview) {
+    for (const [index, question] of input.interview.questions.entries()) open(questionRecord({ ...origin, index }, seq, now, question));
   }
 
   if (input.state === "blocked") {
@@ -191,7 +155,7 @@ export function applyReport(state: TicketStateValue, input: Report, seq: number,
       }
     }
     if (work.open.length === 0) {
-      const item = { id: `q${seq}`, text: input.text, blocking: true, seq, askedAt: now, number: 1 };
+      const item = questionRecord(origin, seq, now, input.text);
       work.open.push(item);
       opened.push(item);
     }
@@ -211,11 +175,8 @@ export function applyAnswers(state: TicketStateValue, ids: readonly string[], no
   if (attention !== null) {
     attention.closed ??= [];
     for (const id of ids) {
-      const index = attention.open.findIndex((item) => item.id === id);
-      if (index < 0) continue;
-      const [item] = attention.open.splice(index, 1);
-      attention.closed.push({ id: item!.id, text: item!.text, at: now, by: "answer" });
-      answered.push(item!);
+      const result = closeQuestion(attention, id, "answer", now);
+      if (result) answered.push(result.item);
     }
   }
   state.idle = false;
@@ -226,17 +187,6 @@ export function applyAnswers(state: TicketStateValue, ids: readonly string[], no
 export function applyDelivery(state: TicketStateValue): void {
   state.idle = false;
 }
-
-export const openQuestions = (state: TicketStateValue | null | undefined): QuestionState[] => state?.attention?.open ?? [];
-
-export const questionViews = (state: TicketStateValue | null | undefined): QuestionView[] =>
-  [...openQuestions(state)]
-    .sort((a, b) => a.seq - b.seq)
-    .map((item) => ({
-      id: item.id, text: item.text, blocking: item.blocking, askedAt: item.askedAt, reportSeq: item.surfaceSeq ?? item.seq,
-      ...questionContextFields(item.context),
-      ...(item.options === undefined ? {} : { options: item.options.map(({ number: _number, ...option }) => option) }),
-    }));
 
 // The stage table (section 1.2). `ended` is `endedOf(newest period's task)`: undefined while the task is open. `state` is
 // the open period's document; null or undefined before it exists, which counts as `working`.
