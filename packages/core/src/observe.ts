@@ -139,9 +139,10 @@ interface IdleInterval {
  * Watch Durable's commits and record the transitions the gaps were about: submission admission and placement (queue wait),
  * tool result shape, run lifecycle, provider retries and Ticket idle reasons. `advance` is synchronous and never throws.
  */
-export function observeHarness(harness: Harness, telemetry: TelemetryContext, profile: ObservationProfile, now: () => number): Observations {
+export function observeHarness(harness: Harness, telemetry: TelemetryContext, profile: ObservationProfile, now: () => number, pending: readonly number[]): Observations {
   const admissions = new Map<string, { readonly whenBusy: string; readonly trigger?: string }>();
-  const queued = new Map<number, { readonly at: number }>();
+  // Durable retains inbox IDs but no admission time. Usage can match a recovered ID to its earlier telemetry.
+  const queued = new Map<number, number | null>(pending.map((id) => [id, null]));
   const traces = new Map<number, TelemetryCarrier>();
   const tasks = new Map<number, TrackedTask>();
   // The Ticket task of the period each Ticket is on. A retry makes a new period while the failed one stays recorded as
@@ -216,16 +217,17 @@ export function observeHarness(harness: Harness, telemetry: TelemetryContext, pr
     };
     const trace = (record as unknown as { trace?: TelemetryCarrier }).trace;
     if (record.status === "queued") {
-      queued.set(record.id as number, { at });
+      queued.set(record.id as number, at);
       settle(telemetry, SUBMISSION_RECORD, attributes, [trace]);
       return;
     }
     const waiting = queued.get(record.id as number);
+    queued.delete(record.id as number);
+    if (record.status === "placed" || (record.type === "write" && record.status === "done")) {
+      if (waiting === null) attributes["wait.recovered"] = true;
+      else if (waiting !== undefined) attributes["wait.ms"] = at - waiting;
+    }
     if (record.status === "placed") {
-      // `wait.ms` is the queue wait: from admission to the boundary that placed the entry. A submission placed as it
-      // was admitted has nothing to measure. A `done` or `unanswered` record carries none: its time from admission is
-      // the run that answered it, not a wait, and a reader summing `wait.ms` must not count a run's length as queue.
-      if (waiting !== undefined) attributes["wait.ms"] = at - waiting.at;
       attributes.entry = record.entry as number;
       // Where it was placed: the run that took it and whether that run was already going. A run's first entry is the
       // entry its starting boundary placed, so a message that is its own run's first entry started a new run, while one
@@ -241,7 +243,7 @@ export function observeHarness(harness: Harness, telemetry: TelemetryContext, pr
     if (record.type === "write" && record.status === "done") {
       // A passive write places as `done`: its placement is the entry it appended.
       const by = placedBy.get(record.entry as number);
-      settle(telemetry, SUBMISSION_RECORD, { ...attributes, stage: "placed", entry: record.entry as number, ...(by === undefined ? {} : { run: by }), ...(waiting === undefined ? {} : { "wait.ms": at - waiting.at }) }, [trace]);
+      settle(telemetry, SUBMISSION_RECORD, { ...attributes, stage: "placed", entry: record.entry as number, ...(by === undefined ? {} : { run: by }) }, [trace]);
       return;
     }
     if (record.status === "done") {

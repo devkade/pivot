@@ -142,6 +142,17 @@ test("#758: pair recovered placements with admission times and distinguish missi
   const render = (rows: QueueWait[]) => formatUsage({ facts, timings: [], waits: rows }, { timeZone: "UTC", since: 0, asOf: 20_000 }).join("\n");
   assert.match(render(waits), /main job +placed +2 queued +2 +p50 8\.0s .*over 5s 1.*unknown 1/);
   assert.match(render(waits.slice(1)), /main job +placed +1 queued +1 +unknown 1/);
+  assert.deepEqual(queueWaitsOf([
+    row(3, "queued", 1_000_000, { request: "relay:a", trigger: "watchdog:home" }),
+    row(3, "placed", 7_000_000, { request: "relay:a" }),
+    row(3, "placed", 8_000_000, { request: "relay:b" }),
+    row(4, "queued", 1_000_000),
+    row(4, "placed", 9_000_000, { "wait.ms": 42 }),
+  ], 1), [
+    { role: "main", kind: "watchdog", waitMs: 6000 },
+    { role: "main", kind: "person" },
+    { role: "main", kind: "job", waitMs: 42 },
+  ]);
 });
 
 test("a queue wait is read from a placement record only, and its kind from the request key and the trigger", () => {
