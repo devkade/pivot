@@ -65,6 +65,8 @@ function mainForDecisions(grant?: string[], hold?: () => Promise<void>) {
     if (said.includes("use a2 into main")) return call("decide", { use: { id: "a2", scope: { kind: "merge", target: "PR #742", into: "main" }, resultingAction: "merge PR #742 into main" } });
     if (said.includes("revoke a2")) return call("decide", { revoke: { id: "a2", reason: "scope ended" } });
     if (said.includes("use a2 after revoke")) return call("decide", { use: { id: "a2", scope: { kind: "merge", target: "PR #738", into: "dev" }, resultingAction: "merge PR #738 into dev" } });
+    if (said.startsWith("request restart ")) return call("decide", { request: { scope: RESTART_SCOPE, resultingAction: said, triggerRef: trigger.ref } });
+    if (said.startsWith("read_decisions ")) return call("read_decisions", JSON.parse(said.slice("read_decisions ".length)));
     if (said.includes("list all decisions")) return call("read_decisions", { all: true });
     if (said.includes("list decisions")) return call("read_decisions", {});
     return say("ok");
@@ -371,6 +373,48 @@ test("DEC1: pending decisions keep source, scope, state and action through /clea
   });
 });
 
+
+test("DEC3: Main can follow read_decisions through 33 and 64 requests and into active and historical approvals", TEST_OPTIONS, async () => {
+  const main = mainForDecisions();
+  const exec = execForQuestions(() => say("working"));
+  await withAttention({ main, exec }, async ({ pivot }) => {
+    const readPages = async (all: boolean) => {
+      const ids: string[] = [];
+      let request = all ? "list all decisions" : "list decisions";
+      for (let page = 0; page < 3; page++) {
+        await post(pivot, request);
+        const result = results(main).at(-1) ?? "";
+        assert.match(result, /^decisions:/);
+        assert.equal(result.includes("(full ledger)"), all);
+        const rows = [...result.matchAll(/^- ([da]\d+) /gm)];
+        assert.ok(rows.length > 0 && rows.length <= 32);
+        ids.push(...rows.map((row) => row[1]!));
+        const next = result.match(/(read_decisions \{.*\})$/)?.[1];
+        if (!next) return ids;
+        request = next;
+      }
+      assert.fail("the last page must not advertise another page");
+    };
+    const pages: string[][] = [];
+    for (let n = 1; n <= 64; n++) {
+      await post(pivot, `request restart ${n}`);
+      if (n === 33 || n === 64) pages.push(await readPages(false), await readPages(true));
+    }
+    await post(pivot, "approved continuous merges for plan #693 into dev");
+    await post(pivot, "approved continuous merges for plan #693 into dev");
+    await post(pivot, "revoke a2");
+    const before = await pivot.core.read({ kind: "decisions" });
+    assert.deepEqual(before.approvals.map((item) => item.state), ["active", "revoked"]);
+    pages.push(await readPages(false), await readPages(true));
+    const decisions = before.decisions.map((item) => item.id);
+    assert.equal(decisions.length, 64);
+    assert.deepEqual(pages.map((ids) => ids.length), [33, 33, 64, 64, 65, 66]);
+    assert.deepEqual(pages, [decisions.slice(0, 33), decisions.slice(0, 33), decisions, decisions, [...decisions, "a1"], [...decisions, "a1", "a2"]]);
+    await post(pivot, 'read_decisions {"cursor":"a2"}');
+    assert.match(results(main).at(-1) ?? "", /^invalid_input: read_decisions: .*restart without cursor/);
+    assert.deepEqual(await pivot.core.read({ kind: "decisions" }), before);
+  });
+});
 
 function mainForQuestionCloses() {
   const inner = scripted((last: Last) => {

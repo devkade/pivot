@@ -667,13 +667,14 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     name: "read_decisions",
     description: readPrompt("tools/read_decisions.md"),
     parameters: obj({
+      cursor: opt(str({ description: "Continue after the last record id from the previous page with the same all setting" })),
       all: opt(bool({ description: "Include the full ledger history too: used and revoked approvals, and approved, denied, withdrawn or revoked decisions" })),
     }),
     replay: "safe",
     async execute(args) {
       try {
         const runtime = runtimeOf();
-        return text(formatDecisions(await readDecisions(runtime), runtime.now(), runtime.timeZone, args.all === true));
+        return text(formatDecisions(await readDecisions(runtime), runtime.now(), runtime.timeZone, args.all === true, args.cursor));
       } catch (error) {
         return failure(error);
       }

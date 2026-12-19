@@ -649,28 +649,28 @@ export async function updateDecisionsForClosedQuestions(
 
 /**
  * The ledger as Main reads it: pending requests and active approvals by default, or the full history with `all`.
- * Bounded to a useful page, with the count of what was left out.
+ * Continue after the last visible record, in decision then approval order.
  */
-export function formatDecisions(ledger: DecisionLedger, now: number, timeZone: string = DEFAULT_TIME_ZONE, all = false): string {
+export function formatDecisions(ledger: DecisionLedger, now: number, timeZone: string = DEFAULT_TIME_ZONE, all = false, cursor?: string): string {
   const pendingCount = ledger.decisions.filter((item) => item.state === "pending").length;
   const activeCount = ledger.approvals.filter((item) => item.state === "active").length;
   const header = `decisions: ${pendingCount} pending, ${activeCount} active approvals${all ? " (full ledger)" : ""}; asof ${isoOf(now, timeZone)}`;
   const decisions = ledger.decisions.filter((item) => all || item.state === "pending" || item.state === "answered");
   const approvals = ledger.approvals.filter((item) => all || item.state === "active");
-  const lines: string[] = [];
-  for (const item of decisions) {
-    const state = item.state === "answered" ? (item.grant ? "answered (not an approval; request a new selection)" : "answered (not an approval; record an explicit approval with decide approve)") : item.state;
-    lines.push(
-      `- ${item.id} ${state} (source ${decisionSourceText(item.source)}; scope ${decisionScopeText(item.scope)}; resulting action ${flat(item.resultingAction)}; asked ${isoOf(item.askedAt, timeZone)}, waited ${ageOf(item.askedAt, now)}${item.questionId === undefined ? "" : `; question ${item.questionId}`}${item.approvalId === undefined ? "" : `; approval ${item.approvalId}`})`,
-    );
+  const records = [...decisions, ...approvals];
+  const start = cursor === undefined ? 0 : records.findIndex((item) => item.id === cursor) + 1;
+  if (cursor !== undefined && start === 0) throw new CoreError("invalid_input", "read_decisions: cursor not in this view, restart without cursor");
+  const page = records.slice(start, start + MAX_LINES);
+  const lines = [header];
+  for (const item of page) {
+    if ("askedAt" in item) {
+      const state = item.state === "answered" ? (item.grant ? "answered (not an approval; request a new selection)" : "answered (not an approval; record an explicit approval with decide approve)") : item.state;
+      lines.push(`- ${item.id} ${state} (source ${decisionSourceText(item.source)}; scope ${decisionScopeText(item.scope)}; resulting action ${flat(item.resultingAction)}; asked ${isoOf(item.askedAt, timeZone)}, waited ${ageOf(item.askedAt, now)}${item.questionId === undefined ? "" : `; question ${item.questionId}`}${item.approvalId === undefined ? "" : `; approval ${item.approvalId}`})`);
+    } else {
+      lines.push(`- ${item.id} ${item.state}${item.standing === true ? " standing" : ""} (source ${decisionSourceText(item.source)}; quote ${JSON.stringify(item.quote)}; scope ${decisionScopeText(item.scope)}; resulting action ${flat(item.resultingAction)}; granted ${isoOf(item.grantedAt, timeZone)}${item.usedAt === undefined ? "" : `; used ${isoOf(item.usedAt, timeZone)} for ${flat(item.usedFor ?? "")}`}${item.revokedAt === undefined ? "" : `; revoked ${isoOf(item.revokedAt, timeZone)}: ${flat(item.revokeReason ?? "")}`}${item.questionId === undefined ? "" : `; question ${item.questionId}`}${item.decisionId === undefined ? "" : `; decision ${item.decisionId}`})`);
+    }
   }
-  for (const item of approvals) {
-    lines.push(
-      `- ${item.id} ${item.state}${item.standing === true ? " standing" : ""} (source ${decisionSourceText(item.source)}; quote ${JSON.stringify(item.quote)}; scope ${decisionScopeText(item.scope)}; resulting action ${flat(item.resultingAction)}; granted ${isoOf(item.grantedAt, timeZone)}${item.usedAt === undefined ? "" : `; used ${isoOf(item.usedAt, timeZone)} for ${flat(item.usedFor ?? "")}`}${item.revokedAt === undefined ? "" : `; revoked ${isoOf(item.revokedAt, timeZone)}: ${flat(item.revokeReason ?? "")}`}${item.questionId === undefined ? "" : `; question ${item.questionId}`}${item.decisionId === undefined ? "" : `; decision ${item.decisionId}`})`,
-    );
-  }
-  if (lines.length === 0) return header;
-  const shown = lines.slice(0, MAX_LINES);
-  const left = lines.length - shown.length;
-  return [header, ...shown, ...(left > 0 ? [`+${left} more; call read_decisions with all: true`] : [])].join("\n");
+  const left = records.length - start - page.length;
+  if (left > 0) lines.push(`+${left} more; call read_decisions ${JSON.stringify({ all, cursor: page.at(-1)?.id })}`);
+  return lines.join("\n");
 }
