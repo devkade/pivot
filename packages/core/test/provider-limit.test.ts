@@ -275,6 +275,21 @@ test("a 403 permission refusal is announced once without waiting or retrying, th
   assert.equal(notices.length, 2, "a later success announces no second recovery");
 });
 
+test("a server error after denied access does not announce recovery until a successful answer", async () => {
+  const notices: ProviderLimitNotice[] = [];
+  const gate = createProviderGate({ notice: (notice) => notices.push(notice) });
+  const { models } = scriptedModels(Date.now, (_model, _options, attempt) =>
+    attempt === 1 ? message("error", "403 permission_error") : attempt <= 3 ? message("error", "500 server error") : message("stop"));
+  const wrapped = withProviderGate(models, gate);
+  const context = { messages: [] } as unknown as Context;
+  await wrapped.streamSimple(MODEL, context).result();
+  await wrapped.streamSimple(MODEL, context).result();
+  await wrapped.completeSimple(MODEL, context);
+  assert.deepEqual(notices.map((notice) => notice.kind), ["failed"]);
+  await wrapped.completeSimple(MODEL, context);
+  assert.deepEqual(notices.map((notice) => notice.kind), ["failed", "recovered"]);
+});
+
 test("withProviderGate waits through a 429, retries once, and announces one episode then recovery", async () => {
   const clock = testClock();
   const notices: ProviderLimitNotice[] = [];
