@@ -17,6 +17,7 @@ export interface MainQuestionOption {
 
 /** One of Main's questions as its Question Report card draws it. */
 export interface MainQuestion {
+  readonly number?: number;
   readonly id: string;
   readonly text: string;
   readonly kind?: "choice" | "text";
@@ -120,18 +121,9 @@ export function foldMainQuestions(entries: readonly Entry[]): MainQuestionFold {
       const question: MutableQuestion = {
         id: record.id,
         text: record.text ?? "",
+        ...(record.number === undefined ? {} : { number: record.number }),
         ...(record.kind === undefined ? {} : { kind: record.kind }),
-        ...(record.options === undefined ? {} : {
-          options: record.options.map((option) => ({
-            key: option.key,
-            label: option.label,
-            result: option.result,
-            ...(option.number === undefined ? {} : { number: option.number }),
-            ...(option.recommended === true ? { recommended: true } : {}),
-            ...(option.pros === undefined ? {} : { pros: option.pros }),
-            ...(option.cons === undefined ? {} : { cons: option.cons }),
-          })),
-        }),
+        ...(record.options === undefined ? {} : { options: record.options }),
         ...(record.input === undefined ? {} : { input: record.input }),
         blocking: record.blocking === true,
         askedAt,

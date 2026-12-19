@@ -256,9 +256,8 @@ export interface DeliverResult {
 }
 
 /** @slice S1a */
-export interface ReplyInput {
+export type ReplyInput = ({ readonly text: string; readonly questionRef?: never } | { readonly questionRef: string; readonly text?: never }) & {
   readonly threadKey: ThreadKey;
-  readonly text: string;
   /**
    * Names this reply. Repeating a reply with the same key never sends twice: the core derives the outgoing messageId
    * from it (the Main Session's `reply` tool passes its tool call id).
@@ -841,6 +840,7 @@ export type EntryKind = "trigger" | "assistant" | "thinking" | "tool_call" | "to
  * close of one (`closed`). The Console folds them into the open list it shows under "waiting on you".
  */
 export type QuestionRecord = {
+  readonly number?: number;
   readonly event: "asked" | "closed";
   readonly id: string;
   readonly text?: string;

@@ -1,8 +1,8 @@
-// Interview cards display questions and stage choices. Only the shared chat composer sends an answer. The Interview
+// Ticket choices stage in the composer. Main's inline controls answer the displayed record directly. The Interview
 // catalog's six components are `@a2ui/react` implementations over their `@pivot/a2ui` schemas, drawn through the same
 // frame a Report's surface uses (parts/a2ui.tsx); the draft and the callbacks stay the Console's own state and the
 // host's answer API.
-import { createContext, useContext, useId, type Ref } from "react";
+import { createContext, useContext, useId, useState, type Ref } from "react";
 import { createComponentImplementation, type ReactA2uiComponentProps } from "@a2ui/react";
 import { Catalog, type SurfaceModel } from "@a2ui/web_core";
 import { INTERVIEW_COMPONENTS } from "@pivot/a2ui";
@@ -68,6 +68,10 @@ export function QuestionText({ text, required }: { readonly text: string; readon
 }
 
 interface InterviewContext {
+  readonly direct?: {
+    readonly question: { readonly text: string; readonly number?: number };
+    readonly sendMain: ((text: string, id: string) => Promise<boolean>) | undefined;
+  } | undefined;
   readonly document: boolean;
   readonly draft: InterviewDraft;
   readonly open: ReadonlySet<string> | undefined;
@@ -75,7 +79,7 @@ interface InterviewContext {
   readonly phase: InterviewPhase;
   readonly ticketId: string | undefined;
   readonly readFile: ReadFile | undefined;
-  readonly onChoose: (questionId: string, option: { readonly key: string; readonly label: string }) => void;
+  readonly onChoose?: ((questionId: string, option: { readonly key: string; readonly label: string }) => void) | undefined;
   readonly onFocusQuestion: ((questionId: string) => void) | undefined;
   /** Whether any of the surface's Questions still waits for an answer. */
   readonly waiting: boolean;
@@ -92,12 +96,28 @@ function QuestionDraw({ props }: { readonly props: Record<string, unknown> }) {
   const id = asText(props.questionId);
   const text = asText(props.text);
   const options = props.options;
+  const { direct } = context;
+  const [comment, setComment] = useState("");
+  const [phase, setPhase] = useState<InterviewPhase>("editing");
+  const disabled = phase !== "editing";
+  const send = async (answer: string) => {
+    if (disabled || !answer.trim() || !direct?.sendMain) return;
+    setPhase("sending");
+    try {
+      if (await direct.sendMain(answer.trim(), id)) {
+        setComment("");
+        setPhase("sent");
+      } else setPhase("editing");
+    } catch {
+      setPhase("editing");
+    }
+  };
   const closed = context.answered.has(id) || (context.open !== undefined && !context.open.has(id));
   return (
     <section className="interview-question flex flex-col gap-2 rounded-sm" data-interview-question={id} tabIndex={closed ? undefined : 0} aria-label={text} onFocus={() => { if (!closed) context.onFocusQuestion?.(id); }}>
-      {context.document ? <QuestionText text={text} required={props.required === true} /> : <p className="m-0 text-sm text-ink">{text}{props.required === true ? <span className="ml-2 text-xs text-mute">필수</span> : null}</p>}
-      {closed ? <span className="text-xs text-ok">답변함</span> : Array.isArray(options) && options.length > 0 ? (
-        <div className="interview-options flex flex-col gap-1" role="radiogroup" aria-label={text}>
+      {context.document ? <QuestionText text={direct?.question.number ? `${direct.question.number}. ${text}` : text} required={props.required === true} /> : <p className="m-0 text-sm text-ink">{text}{props.required === true ? <span className="ml-2 text-xs text-mute">필수</span> : null}</p>}
+      {closed ? (direct ? null : <span className="text-xs text-ok">답변함</span>) : Array.isArray(options) && options.length > 0 ? (
+        <fieldset className="interview-options m-0 flex min-w-0 flex-col gap-1 border-0 p-0" role={direct ? undefined : "radiogroup"} aria-label={text}>
           {[...options, DECLINE_OPTION].map((option, index) => {
             if (!isRecord(option)) return null;
             const key = asText(option.key);
@@ -105,11 +125,15 @@ function QuestionDraw({ props }: { readonly props: Record<string, unknown> }) {
             const shownNumber = key === "" ? undefined : typeof option.number === "number" && Number.isSafeInteger(option.number) && option.number > 0 ? option.number : index + 1;
             const checked = context.draft[id]?.choice?.key === key;
             const control = `${prefix}-${index}`;
+            const Title = direct ? "button" : "label";
             return (
               <div key={key} className={cx("interview-option flex items-start gap-2 rounded-sm border px-2 py-1 text-sm phone:min-h-(--target)", checked ? "border-brand bg-page" : "border-hair bg-paper")} data-interview-option={key} data-selected={checked ? "1" : undefined}>
-                <input id={control} type="radio" value={key} className="m-0 mt-1 accent-[var(--brand)]" name={prefix} checked={checked} disabled={context.phase === "sending"} onChange={() => context.onChoose(id, { key, label })} />
+                {!direct && <input id={control} type="radio" value={key} className="m-0 mt-1 accent-[var(--brand)]" name={prefix} checked={checked} disabled={context.phase === "sending"} onChange={() => context.onChoose?.(id, { key, label })} />}
                 <div className="min-w-0 flex-1">
-                  <label htmlFor={control} className="flex flex-wrap gap-x-2"><strong>{shownNumber === undefined ? label : `${shownNumber}. ${label}`}</strong><span className="text-mute">{asText(option.result)}</span>{option.recommended === true ? <span className="text-brand">추천</span> : null}</label>
+                  <Title htmlFor={direct ? undefined : control} type={direct ? "button" : undefined}
+                    disabled={direct && disabled} data-option-number={shownNumber}
+                    className={cx("flex w-full flex-wrap gap-x-2 text-left", direct && "phone:min-h-(--target)", direct && key && "main-question-option")}
+                    onClick={direct ? () => void send(answerTextOf(label, comment)) : undefined}><strong>{shownNumber === undefined ? label : `${shownNumber}. ${label}`}</strong><span className="text-mute">{asText(option.result)}</span>{option.recommended === true ? <span className="text-brand">추천</span> : null}</Title>
                   {option.pros && option.cons ? <dl className="m-0 mt-1 grid grid-cols-[auto_1fr] gap-x-2 text-sm">
                     <dt className="text-brand">장점</dt><dd className="m-0">{asText(option.pros)}</dd>
                     <dt className="text-mute">단점</dt><dd className="m-0">{asText(option.cons)}</dd>
@@ -119,8 +143,15 @@ function QuestionDraw({ props }: { readonly props: Record<string, unknown> }) {
               </div>
             );
           })}
-        </div>
+        </fieldset>
       ) : null}
+      {direct && !closed && <form className="main-question-controls flex min-w-0 items-center gap-1" onSubmit={event => { event.preventDefault(); void send(comment); }}>
+        <input className="main-question-input min-h-8 min-w-0 flex-1 rounded-sm border border-soft bg-paper px-2 text-sm text-ink phone:min-h-(--target)"
+          value={comment} aria-label={`${text} 답`} placeholder={Array.isArray(options) ? "추가 의견 또는 다른 답" : "답을 적어 보내기"}
+          disabled={disabled} onChange={event => setComment(event.currentTarget.value)} />
+        <button type="submit" className="main-question-send min-h-8 rounded-sm border border-soft px-2 text-sm phone:min-h-(--target)" disabled={disabled || !comment.trim()}>보내기</button>
+      </form>}
+      {direct && !closed && phase === "sent" && <span className="main-question-sent text-xs text-mute" role="status">답변을 보냈습니다.</span>}
     </section>
   );
 }
@@ -158,7 +189,7 @@ export const interviewCatalog: SurfaceCatalog = {
   catalog: new Catalog(SURFACE_CATALOGS.interview, "1.0", Object.values(INTERVIEW_REGISTRY)),
 };
 
-export function InterviewForm({ document = false, messages, draft, open, answered, phase, ticketId, readFile, onChoose, onFocusQuestion }: {
+export function InterviewForm({ direct, document = false, messages, draft, open, answered, phase, ticketId, readFile, onChoose, onFocusQuestion }: {
   readonly messages: StoredSurface | undefined;
   readonly document?: boolean;
   readonly draft: InterviewDraft;
@@ -167,7 +198,8 @@ export function InterviewForm({ document = false, messages, draft, open, answere
   readonly phase: InterviewPhase;
   readonly ticketId?: string | undefined;
   readonly readFile?: ReadFile | undefined;
-  readonly onChoose: InterviewContext["onChoose"];
+  readonly direct?: InterviewContext["direct"];
+  readonly onChoose?: InterviewContext["onChoose"];
   readonly onFocusQuestion?: (questionId: string) => void;
   readonly onText?: (questionId: string, text: string) => void;
   readonly onSubmit?: () => void;
@@ -175,7 +207,7 @@ export function InterviewForm({ document = false, messages, draft, open, answere
   readonly formRef?: Ref<HTMLFormElement> | undefined;
 }) {
   const waiting = askedQuestions(messages).some((question) => !answered.has(question.id) && (open === undefined || open.has(question.id)));
-  const context: InterviewContext = { document, draft, open, answered, phase, ticketId, readFile, onChoose, onFocusQuestion, waiting };
+  const context: InterviewContext = { direct, document, draft, open, answered, phase, ticketId, readFile, onChoose, onFocusQuestion, waiting };
   return (
     <div className={cx("interview-form flex flex-col gap-2", !document && "rounded-sm border border-hair bg-paper px-3 py-2")}>
       <A2uiFrame
@@ -183,7 +215,7 @@ export function InterviewForm({ document = false, messages, draft, open, answere
         surface={interviewCatalog}
         Context={InterviewDraw}
         value={context}
-        fallback={<p className="m-0 text-xs text-faint">구조화된 부분을 표시할 수 없습니다.</p>}
+        fallback={direct ? <QuestionText text={direct.question.text} /> : <p className="m-0 text-xs text-faint">구조화된 부분을 표시할 수 없습니다.</p>}
       />
     </div>
   );

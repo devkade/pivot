@@ -412,6 +412,8 @@ export type MainQuestionsState = AttentionState & {
   // The tool calls that already asked questions, by their `<taskId>:<callId>`, with the ids each opened: a replayed call
   // opens nothing twice and appends no second entry. Absent before the first ask.
   done?: Record<string, string[]>;
+  /** Only the latest ask batch can be a numbered card. */
+  cardThread?: string;
 };
 
 /** The document kind of Main's own questions to the person (#306). */

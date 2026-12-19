@@ -70,7 +70,7 @@ test("a numbered answer changes only its pending decision and a stale or unbound
   const main = mainForDecisions();
   await withAttention({ main, exec: execForQuestions(() => say("working")) }, async ({ pivot }) => {
     await post(pivot, "ask merge and restart");
-    await pivot.core.receive({ ...consoleTrigger("bound", "1: yes"), cardReply: { scope: "main", pv: 2 } });
+    await pivot.core.receive({ ...consoleTrigger("bound", "1: yes", pivot.messenger.channel), cardReply: { scope: "main", pv: 2 } });
     await pivot.probe.mainIdle();
     await pivot.core.receive({ ...consoleTrigger("old", "2: what is the status?"), cardReply: { scope: "main", pv: 1 } });
     await pivot.probe.mainIdle();
