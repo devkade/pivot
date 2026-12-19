@@ -35,7 +35,7 @@ export type CardReplyPlan =
       readonly answerText: string;
       readonly pv: number;
     }
-  | { readonly kind: "main"; readonly questionIds: readonly string[]; readonly answerText: string }
+  | { readonly kind: "main"; readonly selections: ReadonlyMap<string, string>; readonly questionIds: readonly string[]; readonly answerText: string }
   | { readonly kind: "stale"; readonly ticketId: string; readonly notice: string; readonly pv: number };
 
 /** Resolve only a verified card. Main's generation is the final sequence of its ask batch. */

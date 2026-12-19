@@ -387,7 +387,7 @@ function fakeCore(
     // core does, a delivery resumes a Completed or Dropped Ticket and is refused by a Stopped one. An answer is deduped
     // by its trigger id, so a retry after a lost response returns the recorded one; `loseNext` records it and still fails
     // the response, which is what a lost answer looks like to the page.
-    receive: async (input: unknown, options?: { deliverTo?: string; answers?: readonly string[]; mainQuestionId?: string }) => {
+    receive: async (input: unknown, options?: { deliverTo?: string; answers?: readonly string[]; mainQuestionId?: string; mainOptionKey?: string }) => {
       // A message waits at the gate whether it is for Main or for a Ticket's Executor; an answer never does, so a card's
       // retry is not held by a test watching a send.
       if (options?.answers === undefined) await gate.wait();
@@ -403,7 +403,7 @@ function fakeCore(
         sent.push({ route, body: { trigger: input, answers: answerIds, failed: true } });
         throw new CoreError("unavailable", "answer: the core is not answering");
       }
-      const message = options?.mainQuestionId ? { ...input as object, mainQuestionId: options.mainQuestionId } : input;
+      const message = options?.mainQuestionId ? { ...input as object, mainQuestionId: options.mainQuestionId, mainOptionKey: options.mainOptionKey } : input;
       sent.push({ route, body: answerIds === undefined ? message : { trigger: input, answers: answerIds, ...(duplicate ? { duplicate: true } : {}) } });
       if (ticket === undefined) return { result: "accepted" };
       if (answerIds !== undefined && !duplicate) {

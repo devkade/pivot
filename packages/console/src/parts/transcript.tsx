@@ -93,7 +93,7 @@ interface RowListProps extends CardProps {
   readonly answerInterview: (ticketId: string, answers: readonly InterviewAnswer[], clientMessageId: string) => Promise<void>;
   readonly newAnswerId: () => string;
   /** Sends a message to Main, as its composer does; absent in a bare test draw that checks card structure only. */
-  readonly sendMain?: (text: string, mainQuestionId: string) => Promise<boolean>;
+  readonly sendMain?: (text: string, mainQuestionId: string, optionKey?: string) => Promise<boolean>;
   /** Opens a Report's own document; absent, a Report row draws no link to it. */
   readonly onOpenReport?: (ticketId: string, seq: number) => void;
   readonly ticketNames?: ReadonlyMap<string, { readonly title?: string; readonly displayId?: string }>;

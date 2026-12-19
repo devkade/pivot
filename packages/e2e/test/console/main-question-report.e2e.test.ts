@@ -291,6 +291,7 @@ test("answering a Main question never handles an unrelated legacy Ticket Report"
     await m5.locator(".main-question-send").click();
     await m5.locator(".main-question-sent").waitFor();
     assert.deepEqual(handles, [], "the direct card answer did not handle the legacy Report either");
+    assert.deepEqual(fixture.sent.filter(item => item.route === "say").map(item => (item.body as { mainOptionKey?: string }).mainOptionKey), ["yes", undefined]);
     assert.deepEqual(mainAnswers(fixture.sent), [["m4", "선택: 병합 / 추가 의견: 내일"], ["m5", "메모입니다"]]);
   } finally {
     await context.close();

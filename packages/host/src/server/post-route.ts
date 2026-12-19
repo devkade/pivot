@@ -196,6 +196,8 @@ const POST_ROUTES: readonly PostRoute[] = [
     build: (_match, _query, body) => {
       const images = imageFields(body);
       const mainQuestionId = optionalTextField(body, "mainQuestionId", BOUNDS.id);
+      const mainOptionKey = optionalTextField(body, "mainOptionKey", BOUNDS.id);
+      if (mainOptionKey !== undefined && !mainQuestionId) throw new RequestError("invalid_input", "an option needs a Main question");
       const ticketId = optionalTextField(body, "ticketId", BOUNDS.id);
       const report = reportRefField(body);
       const mode = messageModeField(body);
@@ -204,6 +206,7 @@ const POST_ROUTES: readonly PostRoute[] = [
       return {
         kind: "say",
         ...(mainQuestionId === undefined ? {} : { mainQuestionId }),
+        ...(mainOptionKey === undefined ? {} : { mainOptionKey }),
         text: sayTextField(body, images !== undefined),
         ...(images === undefined ? {} : { images }),
         clientMessageId: textField(body, "clientMessageId", BOUNDS.id),

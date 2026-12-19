@@ -16,8 +16,8 @@ import { MAX_IDS, MAX_OPEN_QUESTIONS, answerQuestions, closeQuestion, questionRe
 import { CTX } from "./ctx.ts";
 import { cardThreadsOf } from "./reply-threads.ts";
 import { threadDocKeyOf } from "./ids.ts";
-import { ThreadDoc, threadChannelOf, DecisionsDoc, MainQuestionsDoc, type ClosedQuestion, type DecisionsState, type MainQuestionsState, type QuestionState } from "./docs.ts";
-import { updateDecisionsForClosedQuestions } from "./decisions.ts";
+import { TriggerDoc, ThreadDoc, threadChannelOf, DecisionsDoc, MainQuestionsDoc, type ClosedQuestion, type DecisionsState, type MainQuestionsState, type QuestionState } from "./docs.ts";
+import { grantSelection, updateDecisionsForClosedQuestions } from "./decisions.ts";
 import { CoreError } from "./errors.ts";
 import { checkInterviewInput } from "./interview-surface.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -125,6 +125,39 @@ export async function askMainQuestions(rt: Runtime, input: Omit<InterviewInput, 
   }, CTX);
 }
 
+/** Close only placed answers. A queued relay can still be taken back, including during recovery. */
+export async function settleDecisionReplies(rt: Runtime) {
+  if (!(await rt.harness.snapshot(DecisionsDoc, CTX))?.replies?.length) return;
+  await rt.harness.commit(async tx => {
+    const decisions = await tx.doc(DecisionsDoc);
+    const questions = await tx.doc(MainQuestionsDoc);
+    const waiting = [];
+    const delivered = [];
+    for (const reply of decisions.replies ?? []) {
+      const submission = await tx.submissionByRequest(rt.root.id, `relay:${reply.triggerKey}`);
+      if (submission?.status === "queued") {
+        waiting.push(reply);
+        continue;
+      }
+      if (submission?.entry === undefined) continue;
+      const doc = await tx.doc(TriggerDoc, reply.triggerKey, null);
+      if (doc?.withdrawn || doc?.disposition?.kind !== "main-session" || doc.automatic || doc.author.id === "schedule" || typeof doc.raw.scheduleId === "string") continue;
+      delivered.push({ reply, doc });
+    }
+    decisions.replies = waiting;
+    for (const { reply, doc } of delivered) {
+      const decision = decisions.decisions.find(item => item.id === reply.decisionId);
+      if (!decision?.grant || decision.state !== "pending" || !decision.questionId || !doc.mainQuestions?.answered.includes(decision.questionId)) continue;
+      const question = questions.open.find(item => item.id === decision.questionId);
+      if (!question) continue;
+      const now = rt.now();
+      const { triggerRef, optionKey } = reply;
+      await closePickedQuestions(tx, rt, questions, [question], "answer", now, { decisions, triggerRef });
+      if (optionKey) await grantSelection(tx, rt, decisions, questions, decision, { triggerRef, doc }, optionKey, now);
+    }
+  }, CTX);
+}
+
 /** The open records `ids` names, and the ones that are not open now. Reads the document as it stands; closes nothing. */
 export function pickOpenQuestions(doc: MainQuestionsState, ids: readonly string[]): { picked: QuestionState[]; missing: string[] } {
   const picked: QuestionState[] = [];
@@ -154,8 +187,7 @@ export async function closePickedQuestions(
   const ids = picked.map(item => item.id);
   const changes = by === "answer" ? answerQuestions(doc, ids, at, options.triggerRef) : ids.flatMap(id => closeQuestion(doc, id, by, at) ?? []);
   for (const { closed } of changes) await appendEntry(tx, rt, closedEntryOf(closed));
-  // The questions are closed before their unchanged pending decisions move to answered/withdrawn: an answer is never an
-  // approval, and the ledger keeps the state transition its own record.
+  // Record the close separately even when a delivered grant follows in this transaction.
   await updateDecisionsForClosedQuestions(tx, rt, options.decisions, ids, by, at, options.triggerRef);
 }
 
