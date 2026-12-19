@@ -58,6 +58,8 @@ test("search finds the 21st finished Ticket before declaring no match", async ()
     await search.fill("T-54");
     await page.waitForSelector(".sidebar .nav-item, .sidebar .nav-empty");
     assert.deepEqual(await page.locator(`${rows} .nav-title`).allTextContents(), ["Done 20"]);
+    await search.fill("Done 44");
+    assert.deepEqual(await page.locator(`${rows} .nav-title`).allTextContents(), ["Done 44"]);
     await search.fill("missing-ticket");
     await page.waitForSelector(".sidebar .nav-empty");
   } finally {

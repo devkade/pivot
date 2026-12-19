@@ -17,7 +17,7 @@ const ticketPage = (ctx: Context, statuses: readonly string[], limit: number) =>
 
 /**
  * Reads the list: every in-flight Ticket, following the cursor to its end (a quiet one never drops off), and the
- * finished ones up to the pages the person asked for, with how many there are in all (#149). A failed read keeps the
+ * finished ones in full for search or up to the pages requested (#149). A failed read keeps the
  * list it had and marks it stale; it says nothing about the follows' connection. Each read of the list starts over;
  * only the newest one started is applied, so an older answer arriving late (or a "더 보기" racing a refresh) never puts
  * back a shorter list.
@@ -29,7 +29,7 @@ export async function refreshTickets(ctx: Context): Promise<void> {
   try {
     const [open, done] = await Promise.all([
       collectPages(ticketPage(ctx, SECTION_STATUSES.inFlight, IN_FLIGHT_PAGE)),
-      collectPages(ticketPage(ctx, SECTION_STATUSES.finished, FINISHED_PAGE), (items) => items.length < wanted),
+      collectPages(ticketPage(ctx, SECTION_STATUSES.finished, FINISHED_PAGE), (items) => read === ctx.listReads.tickets && (items.length < wanted || state.query.trim() !== "")),
     ]);
     if (read !== ctx.listReads.tickets) return;
     state.tickets = joinReads(open.items, done.items);

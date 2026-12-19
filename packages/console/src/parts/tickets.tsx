@@ -80,6 +80,7 @@ export function TicketList() {
   const stale = listWords(state.ticketsRead, now);
   // A search narrows the list, finished Tickets included and unfolded.
   const query = state.query.trim().toLowerCase();
+  const incomplete = state.finished.more || state.ticketsRead.readAt === undefined || state.ticketsRead.failed;
   const tickets = query === "" ? state.tickets : state.tickets.filter((ticket) => `${ticket.title ?? ""} ${ticket.displayId} ${ticket.ticketId}`.toLowerCase().includes(query));
   const inFlight = sortInFlight(tickets.filter((ticket) => (TICKET_SECTION[ticket.status] ?? "inFlight") === "inFlight"));
   const finished = tickets.filter((ticket) => TICKET_SECTION[ticket.status] === "finished");
@@ -102,7 +103,8 @@ export function TicketList() {
   return (
     <nav ref={nav} className="nav-items flex flex-col gap-0" aria-label="대화">
       {stale !== undefined && <div className="nav-stale px-2 pt-2 text-xs text-warn">{stale}</div>}
-      {query !== "" && tickets.length === 0 ? <div className="nav-empty px-2 py-2 text-sm text-mute">일치하는 Ticket이 없습니다</div> : null}
+      {query !== "" && incomplete && !state.ticketsRead.failed && <div role="status" className="px-2 py-2 text-sm text-mute">Ticket 검색 중…</div>}
+      {query !== "" && !incomplete && tickets.length === 0 && <div className="nav-empty px-2 py-2 text-sm text-mute">일치하는 Ticket이 없습니다</div>}
       {inFlight.length > 0 && (
         <>
           <div className={sectionClass}>진행 중</div>
