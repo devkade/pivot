@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execForQuestions, withAttention, type MainQ } from "./attention-kit.ts";
-import { call, consoleTrigger, parseTrigger, say, scripted, type Last } from "./kit.ts";
+import { call, consoleTrigger, deferred, parseTrigger, say, scripted, type Last } from "./kit.ts";
 import { TEST_OPTIONS } from "./recovery-kit.ts";
 import { settledRequest } from "./compaction-kit.ts";
 
@@ -15,8 +15,10 @@ const RESTART_SCOPE = { kind: "restart", target: "host" };
 
 // A Main that drives the real ask, decide and read_decisions tools from the phrase the test puts in each message.
 // Tool results are routed by their own text, so every branch is chosen by the test's words rather than the card's lines.
-function mainForDecisions() {
-  const inner = scripted((last: Last) => {
+function mainForDecisions(hold?: () => Promise<void>) {
+  const inner = scripted(async (last: Last) => {
+    if (last.text.endsWith("hold turn")) await hold?.();
+    if (last.text.endsWith("try withdrawn")) return call("decide", { approve: { scope: MERGE_SCOPE, resultingAction: "merge", triggerRef: "console:back", quote: "merge now" } });
     if (last.role === "toolResult") {
       if (last.text.startsWith("asked 2 questions")) return call("decide", { request: { scope: MERGE_SCOPE, resultingAction: "merge PR #742 into dev", questionId: "m1" } });
       if (last.text.startsWith("recorded pending decision d1")) return call("decide", { request: { scope: RESTART_SCOPE, resultingAction: "restart the host", questionId: "m2" } });
@@ -65,6 +67,35 @@ const post = async (pivot: Parameters<Parameters<typeof withAttention>[1]>[0]["p
   await pivot.messenger.emit({ text });
   await pivot.probe.mainIdle();
 };
+
+test("taking back a queued Main answer restores only its question and pending decision", TEST_OPTIONS, async () => {
+  const started = deferred();
+  const gate = deferred();
+  const main = mainForDecisions(() => { started.resolve(); return gate.promise; });
+  await withAttention({ main, exec: execForQuestions(() => say("working")) }, async ({ pivot }) => {
+    await post(pivot, "ask merge and restart");
+    const before = await pivot.core.read({ kind: "waiting" });
+    await pivot.messenger.emit({ text: "hold turn" });
+    await started.promise;
+    try {
+      const answer = consoleTrigger("back", "merge now");
+      await pivot.core.receive(answer, { mainQuestionId: "m1", inputMode: "queue" });
+      await pivot.core.receive(consoleTrigger("kept", "wait"), { mainQuestionId: "m2", inputMode: "queue" });
+      assert.deepEqual(await pivot.core.read({ kind: "waiting" }), []);
+      for (let i = 0; i < 2; i++) assert.equal((await pivot.core.withdraw({ ...answer, conversation: "main" })).result, "withdrawn");
+      assert.deepEqual(await pivot.core.read({ kind: "waiting" }), before.slice(0, 1));
+      const ledger = await pivot.core.read({ kind: "decisions" });
+      assert.deepEqual(ledger.decisions.map(item => item.state), ["pending", "answered"]);
+      const entries = (await pivot.core.entries({ conversation: "main", limit: 100 })).items;
+      assert.deepEqual(entries.filter(e => e.question?.id === "m1").map(e => e.question?.event), ["asked", "closed", "asked"]);
+    } finally { gate.resolve(); }
+    await pivot.probe.mainIdle();
+    assert.ok(!main.calls.some(last => last.role === "user" && last.text.includes("merge now")));
+    await post(pivot, "try withdrawn");
+    assert.match(lastResultStarting(main, "invalid_input: decide:"), /withdrawn/);
+    assert.deepEqual((await pivot.core.read({ kind: "decisions" })).approvals, []);
+  });
+});
 
 test("a numbered answer changes only its pending decision and a stale or unbound number cannot authorize work", TEST_OPTIONS, async () => {
   const main = mainForDecisions();
