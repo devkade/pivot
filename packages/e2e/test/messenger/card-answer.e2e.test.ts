@@ -39,8 +39,16 @@ async function until(predicate: () => boolean | Promise<boolean>, what: string):
 test("a numbered owner reply answers choice 2 in an isolated Discord thread, while invalid and stale replies stay out of Main", { timeout: 60_000 }, async () => {
   const discord = createFakeDiscord();
   let probe: PivotProbe | undefined;
+  let destination = "";
+  let questionRef = "";
+  let retries = 0;
   const main = scripted((messages) => {
     const last = messages.at(-1)!;
+    if (last.role === "toolResult" && last.text.startsWith("asked 2 questions")) {
+      questionRef = /questionRef=(\S+)/.exec(last.text)?.[1] ?? "";
+      return call("reply", { questionRef, threadKey: `discord:${CHANNEL_ID}` });
+    }
+    if (last.role === "toolResult" && questionRef && retries++ < 2) return call("reply", { questionRef, threadKey: destination });
     const opened = openedIn(last);
     if (opened) return call("reply", { threadKey: opened.thread, text: "started" });
     if (last.role === "user") {
@@ -51,6 +59,10 @@ test("a numbered owner reply answers choice 2 in an isolated Discord thread, whi
       }
       const trigger = parseTrigger(last.text);
       if (trigger) {
+        if (trigger.body.includes("ask here")) {
+          destination = trigger.thread;
+          return call("ask", { questions: [{ text: "Which destination?", options: OPTIONS }, { text: "When?" }] });
+        }
         if (trigger.body.includes("write ")) return call("create_ticket", { triggerRef: trigger.ref, brief: trigger.body });
         return call("reply", { threadKey: trigger.thread, text: "noted" });
       }
@@ -155,6 +167,21 @@ test("a numbered owner reply answers choice 2 in an isolated Discord thread, whi
     assert.doesNotMatch(stale.content, /\[\[pivot-card/);
     assert.equal(main.calls.length, beforeStale, "a stale reply took no Main turn");
     assert.equal((await core(host).read({ kind: "ticket", ticketId: secondTicket }))?.questions.length, 1, "the stale reply closed nothing");
+    await discord.post(thread, "ask here");
+    await until(() => destination !== "", "Main to ask in the first thread");
+    await probe.mainIdle();
+    const cards = discord.botMessages(thread).filter(message => message.content.includes("Which destination?"));
+    assert.equal(cards.length, 1, "repeated reply calls post one recorded batch");
+    assert.equal(discord.botMessages(CHANNEL_ID).some(message => message.content.includes("Which destination?")), false);
+    assert.match(cards[0]!.content, /1\. Ship · merges now[\s\S]*4\. When\?/);
+    assert.doesNotMatch(cards[0]!.content, /pivot-card|questionRef|\b(?:m1|m2|a|b|c)\b(?=:)/);
+    const waiting = async () => (await core(host).read({ kind: "waiting" })).filter(q => q.source.kind === "main").map(q => q.id);
+    await discord.post(thread, "2: after review");
+    await until(async () => (await waiting()).join() === "m2", "only the selected Main question to close");
+    await probe.mainIdle();
+    assert.ok(main.calls.some(call => call.text.includes("선택: Hold / 추가 의견: after review")));
+    await discord.post(thread, "4: tomorrow");
+    await until(async () => !(await waiting()).length, "the original fourth slot to remain valid");
   } finally {
     await host.close();
   }

@@ -93,6 +93,8 @@ for (const [name, viewport] of [["1440", WIDE], ["390", NARROW]] as const) {
       assert.match((await answered.textContent()) ?? "", /승인 사용됨/);
       assert.match((await pending.textContent()) ?? "", /답변 대기/);
       assert.match((await pending.textContent()) ?? "", /답하기 전까지 멈춤/);
+      assert.equal(await cards.locator(".interview-card .interview-question").count(), 3);
+      assert.equal(await pending.locator(".interview-option").count(), 3, "two choices and the shared decline option");
       assert.equal(await pending.locator(".main-question-option").count(), 2);
       assert.match((await pending.textContent()) ?? "", /1\./);
       assert.match((await pending.textContent()) ?? "", /추천/);
