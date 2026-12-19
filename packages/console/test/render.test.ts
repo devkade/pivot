@@ -7,13 +7,12 @@ import fc from "fast-check";
 import { after, test } from "node:test";
 import { createElement } from "react";
 import { cardsFor, createActions } from "../src/state/actions/index.ts";
-import type { Row } from "../src/state/rows.ts";
 import type * as TicketHeadModule from "../src/parts/ticket-head.tsx";
 import type * as TranscriptModule from "../src/parts/transcript.tsx";
 import { createStore, initialState, MAIN } from "../src/state/store.ts";
 import { buildRows, defaultLevel, type Entry, entry, toggleFold, workedTurn } from "./kit.ts";
 import { reportKind, reportKindLabel, reportKindWord } from "../src/state/model.ts";
-import { classes, closeLoader, draw as drawTree, type Fake, load, only, tagged, walk } from "./tree.ts";
+import { classes, closeLoader, draw as drawTree, type Fake, load, mount, only, tagged, walk } from "./tree.ts";
 
 const transcript = await load<typeof TranscriptModule>("parts/transcript.tsx");
 const ticketHead = await load<typeof TicketHeadModule>("parts/ticket-head.tsx");
@@ -41,27 +40,30 @@ interface DrawOptions {
 }
 
 /** Builds the rows with `buildRows` and draws them with the real `RowList`, exactly as the conversation does. */
-function draw(entries: readonly Entry[], options: DrawOptions = {}): { rows: readonly Row[]; root: Fake } {
+function draw(entries: readonly Entry[], options: DrawOptions = {}) {
+  const { rows, element } = rowList(entries, options);
+  return { rows, root: drawTree(element) };
+}
+
+function rowList(entries: readonly Entry[], options: DrawOptions = {}) {
   const built = buildRows(entries, { role: options.role ?? "main", groups: true });
-  const root = drawTree(
-    createElement(transcript.RowList, {
-      rows: built.rows,
-      overrides: options.overrides ?? new Map(options.level === undefined ? [] : built.rows.map((row) => [row.key ?? row.id, options.level as string])),
-      runningRowId: built.runningRowId,
-      onToggle: (id, role, kind) => options.onToggle?.(id, role, kind),
-      cards: options.cards ?? new Map(),
-      onCard: (id, open) => options.onCard?.(id, open),
-      openQuestions: options.openQuestions ?? (() => undefined),
-      ticketQuestions: options.ticketQuestions ?? (() => undefined),
-      answerInterview: async () => undefined,
-      newAnswerId: () => "test-answer",
-      sendMain: options.sendMain ?? (async () => false),
-      ...(options.ticketNames === undefined ? {} : { ticketNames: options.ticketNames }),
-      ...(options.onOpenReport === undefined ? {} : { onOpenReport: options.onOpenReport }),
-      ...(options.speaker === undefined ? {} : { speaker: options.speaker }),
-    }),
-  );
-  return { rows: built.rows, root };
+  const element = createElement(transcript.RowList, {
+    rows: built.rows,
+    overrides: options.overrides ?? new Map(options.level === undefined ? [] : built.rows.map((row) => [row.key ?? row.id, options.level as string])),
+    runningRowId: built.runningRowId,
+    onToggle: (id, role, kind) => options.onToggle?.(id, role, kind),
+    cards: options.cards ?? new Map(),
+    onCard: (id, open) => options.onCard?.(id, open),
+    openQuestions: options.openQuestions ?? (() => undefined),
+    ticketQuestions: options.ticketQuestions ?? (() => undefined),
+    answerInterview: async () => undefined,
+    newAnswerId: () => "test-answer",
+    sendMain: options.sendMain ?? (async () => false),
+    ...(options.ticketNames === undefined ? {} : { ticketNames: options.ticketNames }),
+    ...(options.onOpenReport === undefined ? {} : { onOpenReport: options.onOpenReport }),
+    ...(options.speaker === undefined ? {} : { speaker: options.speaker }),
+  });
+  return { rows: built.rows, element };
 }
 
 /** One turn: a thought, then three tool calls, the last of which failed. */
@@ -803,7 +805,7 @@ test("Main's decision ledger row without a question card is one collapsed ledger
   assert.match(details.textContent, /merge PR #742 into dev/);
 });
 
-test("Main's questions draw as Question Report cards with options, answer state and folded decision history", () => {
+test("Main's questions draw as Question Report cards with options, answer state and folded decision history", async () => {
   const asked = (id: string, at: number, text: string, over: Record<string, unknown> = {}) =>
     entry({ id: `a-${id}`, at, kind: "question", text: "", question: { event: "asked", id, text, kind: "choice", blocking: false, askedAt: at, ...over } });
   const closed = (id: string, at: number, by: "answer" | "withdrawn") =>
@@ -826,7 +828,7 @@ test("Main's questions draw as Question Report cards with options, answer state 
         ...over,
       },
     });
-  const { root, rows } = draw([
+  const { element, rows } = rowList([
     entry({ id: "u1", at: 500, kind: "trigger", text: "질문을 question report 형태로 제시하는게 맞다고 보는대" }),
     asked("m1", 1_000, "PR #772 범위로 진행할까요?", { options: [{ key: "yes", number: 1, label: "진행", result: "dev에 병합", recommended: true, pros: "빠름", cons: "위험" }, { key: "no", number: 2, label: "보류", result: "병합 안 함" }] }),
     asked("m2", 2_000, "릴리스 노트에 적을까요?", { kind: "text", options: undefined }),
@@ -838,6 +840,7 @@ test("Main's questions draw as Question Report cards with options, answer state 
     decision("pending", "d2", "approved", 5_100, { questionId: "m2", askedAt: 2_000, decisionId: undefined }),
     decision("approval", "a1", "used", 6_000, { questionId: "m2", decisionId: "d2", quote: "병합" }),
   ], { speaker: { name: "Main", kind: "main" } });
+  const root = await mount(element);
   assert.equal(rows.some((row) => row.kind === "decisions"), false, "every record rode its question card");
   assert.equal(tagged(root, "decisions").length, 0, "no raw prose decisions row");
   assert.equal(tagged(root, "waiting").length, 0, "Main's questions are not duplicated in a separate waiting list");

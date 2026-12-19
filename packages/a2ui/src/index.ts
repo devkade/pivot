@@ -2,6 +2,7 @@
 // normalization a stored surface is read with, and the admission gate Core checks every stored surface through. Core
 // (Node) and the Console (browser) both import this package; the React renderer and Lit are not in it.
 
+export { cardNumbering, interviewMessages, questionKind } from "./interview.ts";
 export { CATALOG_ROOTS, CATALOGS, INTERVIEW_COMPONENTS, REPORT_COMPONENTS } from "./catalogs.ts";
 export { isValidUax31Identifier, normalizeSurfaceIds, uax31ComponentId } from "./ids.ts";
 export { checkSurface, inspectSurface, SURFACE_ID, type SurfaceInspection, type SurfaceRefusal } from "./validate.ts";

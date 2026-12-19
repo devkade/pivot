@@ -44,8 +44,6 @@ export interface SavedChoices {
   /** Whether the Inbox's 처리됨 band shows what it holds. */
   readonly handledOpen?: boolean;
   readonly inboxGroupsCollapsed?: boolean;
-  /** Main question ids opened from the Inbox, so their Question Report arrivals show as read. */
-  readonly inboxMainSeen?: readonly string[];
   readonly leftLayout?: LeftLayout;
   readonly leftView?: LeftView;
   readonly sidebarHidden?: boolean;
@@ -162,8 +160,6 @@ export interface State {
   reportFocus: ReportRef | undefined;
   // A Main question the Inbox asked Main to show: its card is scrolled into view and highlighted, then cleared.
   mainQuestionFocus: string | undefined;
-  // Main question ids whose Question Report arrival was opened from the Inbox.
-  inboxMainSeen: Set<string>;
   // Where the page stands in its own run of visits (the browser history entries this page pushed): the location bar's
   // back and forward are live only while there is a visit of this page to go to.
   visit: { at: number; last: number };
@@ -286,7 +282,6 @@ export function initialState(saved: SavedChoices = {}): State {
     replyTarget: undefined,
     reportFocus: undefined,
     mainQuestionFocus: undefined,
-    inboxMainSeen: new Set(saved.inboxMainSeen ?? []),
     visit: { at: 0, last: 0 },
     inboxView: undefined,
     drawer: undefined,

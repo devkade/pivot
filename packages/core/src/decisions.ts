@@ -6,7 +6,7 @@
 // revoked. Everything lives in `DecisionsDoc` and is copied to display-only `pivot.decision` entries, so a compaction,
 // `/clear` or restart never removes the ledger.
 
-import type { JsonObject, Tx } from "@earendil-works/pi-durable";
+import type { JsonObject, SubmissionId, Tx } from "@earendil-works/pi-durable";
 import { DEFAULT_TIME_ZONE, formatTime } from "@pivot/extension-api";
 import type {
   ApprovalView,
@@ -75,7 +75,7 @@ function copyScope(scope: DecisionScopeState): DecisionScopeState {
 }
 
 function copyDecision(item: PendingDecisionRecord): PendingDecisionRecord {
-  return { ...item, source: copySource(item.source), scope: copyScope(item.scope) };
+  return { ...item, source: copySource(item.source), scope: copyScope(item.scope), ...(item.grant && { grant: [...item.grant] }) };
 }
 
 function copyApproval(item: ApprovalRecord): ApprovalRecord {
@@ -146,24 +146,20 @@ function closedByAnswer(doc: MainQuestionsState, id: string): boolean {
 
 /**
  * Refuse an approval or denial whose source is not an explicit, unambiguous person's message for the question it links.
- * This is the guard behind "ambiguous replies and unrelated work never become approvals": a message that named no id
+ * This is the guard behind "ambiguous replies and unrelated work never become approvals": an unbound message
  * while several questions were open, a message that did not answer this question, a schedule's fire and a Watchdog's
  * notice are all refused before any ledger write.
  */
-async function checkExplicitSource(tx: Tx, rt: Runtime, trigger: TriggerState, triggerRef: string, quote: string, questions: MainQuestionsState, questionId: string | undefined): Promise<void> {
+function checkExplicitSource(trigger: TriggerState, triggerRef: string, quote: string, questions: MainQuestionsState, questionId: string | undefined): void {
   if (trigger.withdrawn) throw invalid(`the source ${triggerRef} was withdrawn`);
   if (trigger.automatic === true) throw invalid(`the source ${triggerRef} is an automatic notice, not a person's approval`);
   if (trigger.author.id === "schedule" || (typeof trigger.raw.scheduleId === "string")) throw invalid(`the source ${triggerRef} is a schedule fire, never an approval`);
   if (trigger.disposition?.kind !== "main-session") throw invalid(`the source ${triggerRef} was not delivered to Main as a person's message`);
-  if (trigger.mainSubmissionId !== undefined) {
-    const relay = await tx.submissionByRequest(rt.root.id, `relay:${triggerKeyOf(trigger.source, trigger.triggerId)}`);
-    if (relay?.entry === undefined) throw invalid(`the source ${triggerRef} has not reached Main`);
-  }
   const quoted = normalized(quote);
   if (quoted === "" || !normalized(trigger.text).includes(quoted)) throw invalid(`quote does not appear in the source ${triggerRef}`);
   const info = trigger.mainQuestions;
   if (info?.ambiguous === true) {
-    throw invalid(`the source ${triggerRef} names no question id while more than one question was open, so it is ambiguous and cannot be an approval`);
+    throw invalid(`the source ${triggerRef} is unbound or ambiguous and cannot be an approval`);
   }
   if (questionId === undefined) return;
   const question = findQuestion(questions, questionId);
@@ -175,7 +171,7 @@ async function checkExplicitSource(tx: Tx, rt: Runtime, trigger: TriggerState, t
       if (closedByAnswer(questions, questionId)) return;
       throw invalid(`question ${questionId} is still open; close it with ask answered before recording an approval from prose`);
     }
-    throw invalid(`the source ${triggerRef} did not name question ${questionId}; do not map an unnamed reply to it`);
+    throw invalid(`the source ${triggerRef} did not answer question ${questionId}`);
   }
   if (!closedByAnswer(questions, questionId)) throw invalid(`the source ${triggerRef} did not answer question ${questionId}`);
 }
@@ -252,6 +248,7 @@ export async function readDecisions(rt: ReadRuntime): Promise<DecisionLedger> {
 
 /** What Main records when opening a pending decision: scope, resulting action and one source. */
 export type RequestDecisionInput = {
+  readonly grant?: readonly string[];
   readonly scope: DecisionScope;
   readonly resultingAction: string;
   readonly questionId?: string;
@@ -275,6 +272,10 @@ export async function requestDecision(rt: Runtime, input: RequestDecisionInput, 
   const scope = checkScope(input.scope);
   const resultingAction = checkText(input.resultingAction, "resultingAction", 1000);
   const rawQuestion = input.questionId === undefined ? undefined : checkText(input.questionId, "questionId", 40);
+  const grant = input.grant;
+  if (grant !== undefined && (!rawQuestion || scope.target === "*" || !Array.isArray(grant) || !grant.length || new Set(grant).size !== grant.length)) {
+    throw invalid("grant needs distinct option keys, an open Main question and an exact target");
+  }
   const rawTrigger = input.triggerRef === undefined ? undefined : checkText(input.triggerRef, "triggerRef", 500);
   const rawTicket = input.ticketId === undefined ? undefined : checkText(input.ticketId, "ticketId", 200);
   const sources = [rawQuestion, rawTrigger, rawTicket].filter((value) => value !== undefined).length;
@@ -303,6 +304,9 @@ export async function requestDecision(rt: Runtime, input: RequestDecisionInput, 
       }
       const found = findQuestion(questions, questionId);
       if (found === undefined) throw invalid(`unknown question ${questionId}`);
+      if (grant?.some(key => typeof key !== "string" || !key.trim() || found.open?.options?.filter(option => option.key === key).length !== 1)) {
+        throw invalid("grant must name unique options of the open question");
+      }
       if (found.closed !== undefined) {
         if (found.closed.by === "answer") {
           initialState = "answered";
@@ -333,6 +337,7 @@ export async function requestDecision(rt: Runtime, input: RequestDecisionInput, 
       scope,
       resultingAction,
       state: initialState,
+      ...(grant && { grant: [...grant] }),
       ...(questionId === undefined ? {} : { questionId }),
       askedAt: now,
       updatedAt: now,
@@ -407,33 +412,60 @@ export async function approveDecision(rt: Runtime, input: ApproveDecisionInput, 
     const questionId = rawQuestion ?? decision?.questionId;
     const resolved = await resolveTrigger(tx, rt, triggerRef);
     if (resolved === undefined) throw invalid(`no message ${JSON.stringify(triggerRef)} was received`);
-    await checkExplicitSource(tx, rt, resolved.doc, triggerRef, quote, questions, questionId);
-    const id = `a${doc.approvalSeq + 1}`;
-    const approval: ApprovalRecord = {
-      id,
-      source: sourceOfRequest(undefined, resolved, undefined, undefined),
-      scope,
-      resultingAction,
-      state: "active",
-      quote,
-      grantedAt: now,
-      updatedAt: now,
-      ...(questionId === undefined ? {} : { questionId }),
-      ...(decision === undefined ? {} : { decisionId: decision.id }),
-      ...(input.standing === true ? { standing: true as const } : {}),
-    };
-    doc.approvalSeq += 1;
-    doc.approvals.push(approval);
-    if (decision !== undefined) {
-      decision.state = "approved";
-      decision.approvalId = id;
-      decision.updatedAt = now;
+    checkExplicitSource(resolved.doc, triggerRef, quote, questions, questionId);
+    const info = resolved.doc.mainQuestions;
+    if (doc.decisions.some(item => item.grant && item.questionId && (
+      item.questionId === questionId || info?.answered.includes(item.questionId) ||
+      (info?.open.includes(item.questionId) && scopeCovers(scope, item.scope))
+    ))) {
+      throw invalid("a grant-bound question requires its original option selection and cannot be approved manually");
     }
-    doc.done = { ...(doc.done ?? {}), [key]: id };
-    if (decision !== undefined) await appendDecisionEntry(tx, rt, pendingEntry(decision, now));
-    await appendDecisionEntry(tx, rt, approvalEntry(approval, now));
-    return { approval: copyApproval(approval), ...(decision === undefined ? {} : { decision: copyDecision(decision) }), replayed: false };
+    if (resolved.doc.mainSubmissionId !== undefined && (await tx.submission(resolved.doc.mainSubmissionId as SubmissionId))?.entry === undefined) {
+      throw invalid("the source was not placed in Main");
+    }
+    return recordApproval(tx, rt, doc, { scope, resultingAction, resolved, quote, questionId, decision, standing: input.standing, now, key });
   }, CTX);
+}
+
+async function recordApproval(tx: Tx, rt: Runtime, doc: DecisionsState, input: {
+  scope: DecisionScopeState; resultingAction: string; resolved: ResolvedTrigger; quote: string;
+  questionId: string | undefined; decision: PendingDecisionRecord | undefined; standing?: boolean | undefined; now: number; key?: string;
+}): Promise<ApproveDecisionOutcome> {
+  const { scope, resultingAction, resolved, quote, questionId, decision, now, key } = input;
+  const id = `a${doc.approvalSeq + 1}`;
+  const approval: ApprovalRecord = {
+    id,
+    source: sourceOfRequest(undefined, resolved, undefined, undefined),
+    scope,
+    resultingAction,
+    state: "active",
+    quote,
+    grantedAt: now,
+    updatedAt: now,
+    ...(questionId === undefined ? {} : { questionId }),
+    ...(decision === undefined ? {} : { decisionId: decision.id }),
+    ...(input.standing === true ? { standing: true as const } : {}),
+  };
+  doc.approvalSeq += 1;
+  doc.approvals.push(approval);
+  if (decision !== undefined) {
+    decision.state = "approved";
+    decision.approvalId = id;
+    decision.updatedAt = now;
+  }
+  if (key !== undefined) doc.done = { ...(doc.done ?? {}), [key]: id };
+  if (decision !== undefined) await appendDecisionEntry(tx, rt, pendingEntry(decision, now));
+  await appendDecisionEntry(tx, rt, approvalEntry(approval, now));
+  return { approval: copyApproval(approval), ...(decision === undefined ? {} : { decision: copyDecision(decision) }), replayed: false };
+}
+
+/** Only the delivery transaction can supply a selection. Keep the human message verbatim and the request's exact scope. */
+export async function grantSelection(tx: Tx, rt: Runtime, doc: DecisionsState, questions: MainQuestionsState, decision: PendingDecisionRecord, resolved: ResolvedTrigger, optionKey: string, now: number) {
+  const { questionId, scope, resultingAction } = decision;
+  if (!questionId || decision.state !== "answered" || decision.answeredBy !== resolved.triggerRef || !decision.grant?.includes(optionKey)) return;
+  const quote = resolved.doc.text;
+  checkExplicitSource(resolved.doc, resolved.triggerRef, quote, questions, questionId);
+  await recordApproval(tx, rt, doc, { scope, resultingAction, resolved, quote, questionId, decision, now });
 }
 
 /** What Main records for an explicit denial of a pending decision from a person's message. */
@@ -465,7 +497,7 @@ export async function denyDecision(rt: Runtime, input: DenyDecisionInput): Promi
     if (decision.state !== "pending" && decision.state !== "answered") throw invalid(`decision ${decision.id} is already ${decision.state}`);
     const resolved = await resolveTrigger(tx, rt, triggerRef);
     if (resolved === undefined) throw invalid(`no message ${JSON.stringify(triggerRef)} was received`);
-    await checkExplicitSource(tx, rt, resolved.doc, triggerRef, quote, questions, decision.questionId);
+    checkExplicitSource(resolved.doc, triggerRef, quote, questions, decision.questionId);
     decision.state = "denied";
     decision.closedAt = now;
     decision.updatedAt = now;
@@ -577,18 +609,6 @@ export async function revokeApproval(rt: Runtime, input: { readonly id: string; 
   }, CTX);
 }
 
-/** Return only decisions still answered by this message to pending and append the transition. */
-export async function restoreAnsweredDecisions(tx: Tx, rt: Runtime, doc: DecisionsState, ids: readonly string[], ref: string) {
-  for (const item of doc.decisions) {
-    if (!item.questionId || !ids.includes(item.questionId) || item.state !== "answered" || item.answeredBy !== ref) continue;
-    item.state = "pending";
-    delete item.answeredAt;
-    delete item.answeredBy;
-    item.updatedAt = rt.now();
-    await appendDecisionEntry(tx, rt, pendingEntry(item, item.updatedAt));
-  }
-}
-
 /** The pending decisions still waiting on the person that a message just answered or Main just withdrew. Reads only. */
 export function pendingDecisionsForQuestions(doc: DecisionsState, questionIds: readonly string[]): PendingDecisionRecord[] {
   if (questionIds.length === 0) return [];
@@ -639,7 +659,7 @@ export function formatDecisions(ledger: DecisionLedger, now: number, timeZone: s
   const approvals = ledger.approvals.filter((item) => all || item.state === "active");
   const lines: string[] = [];
   for (const item of decisions) {
-    const state = item.state === "answered" ? "answered (not an approval; record an explicit approval with decide approve)" : item.state;
+    const state = item.state === "answered" ? (item.grant ? "answered (not an approval; request a new selection)" : "answered (not an approval; record an explicit approval with decide approve)") : item.state;
     lines.push(
       `- ${item.id} ${state} (source ${decisionSourceText(item.source)}; scope ${decisionScopeText(item.scope)}; resulting action ${flat(item.resultingAction)}; asked ${isoOf(item.askedAt, timeZone)}, waited ${ageOf(item.askedAt, now)}${item.questionId === undefined ? "" : `; question ${item.questionId}`}${item.approvalId === undefined ? "" : `; approval ${item.approvalId}`})`,
     );

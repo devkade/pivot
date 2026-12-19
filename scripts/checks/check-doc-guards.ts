@@ -50,6 +50,7 @@ interface PathRule {
 // not require.
 export const DOC_ALLOW: ReadonlySet<string> = new Set([
   "docs/agents/issue-tracker.md",
+  "docs/agents/questions.md",
   "docs/agents/triage-labels.md",
   "docs/architecture/console-ui-names.md",
   "docs/architecture/extension-points.md",

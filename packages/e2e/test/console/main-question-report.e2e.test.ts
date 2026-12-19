@@ -51,7 +51,8 @@ const SCENARIO: readonly FakeEntry[] = [
     { key: "wait", number: 2, label: "보류", result: "병합하지 않고 대기" },
   ] } },
   { id: "q2", at: AT - 48_000, kind: "question", text: "릴리스 노트에 적을까요?", question: { event: "asked", id: "m2", text: "릴리스 노트에 이 변경을 적을까요?", kind: "text", blocking: false, askedAt: AT - 48_000 } },
-  { id: "q3", at: AT - 47_000, kind: "question", text: "리뷰어는 누구로 할까요?", question: { event: "asked", id: "m3", text: "리뷰어는 누구로 할까요?", kind: "choice", blocking: true, askedAt: AT - 47_000, options: [
+  { id: "q3", at: AT - 47_000, kind: "question", text: "리뷰어는 누구로 할까요?", question: { event: "asked", id: "m3", text: "리뷰어는 누구로 할까요?", kind: "choice", blocking: true, askedAt: AT - 47_000,
+    context: { version: "question/1", goal: "병합 전 리뷰를 마칩니다", progress: "변경 사항을 올렸습니다", issue: "검토 담당자를 정해야 합니다", evidence: "담당자 목록이 비어 있습니다", recommendation: "변경한 모듈의 관리자를 권합니다" }, options: [
     { key: "self", number: 1, label: "직접", result: "내가 이력을 확인" },
     { key: "peer", number: 2, label: "동료", result: "동료가 검토", recommended: true },
   ] } },
@@ -93,6 +94,8 @@ for (const [name, viewport] of [["1440", WIDE], ["390", NARROW]] as const) {
       assert.match((await answered.textContent()) ?? "", /승인 사용됨/);
       assert.match((await pending.textContent()) ?? "", /답변 대기/);
       assert.match((await pending.textContent()) ?? "", /답하기 전까지 멈춤/);
+      assert.equal(await cards.locator(".interview-card .interview-question").count(), 3);
+      assert.equal(await pending.locator(".interview-option").count(), 3, "two choices and the shared decline option");
       assert.equal(await pending.locator(".main-question-option").count(), 2);
       assert.match((await pending.textContent()) ?? "", /1\./);
       assert.match((await pending.textContent()) ?? "", /추천/);
@@ -110,6 +113,8 @@ for (const [name, viewport] of [["1440", WIDE], ["390", NARROW]] as const) {
       }
       assert.equal(await pending.locator("details.main-question-history").count(), 0, "no history fold without a linked decision");
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "no horizontal overflow");
+      await pending.scrollIntoViewIfNeeded();
+      for (const text of ["병합 전 리뷰를 마칩니다", "변경한 모듈의 관리자를 권합니다", "리뷰어는 누구로 할까요?"]) assert.equal(((await pending.textContent()) ?? "").split(text).length, 2);
       await shot(page, `after-${name}`);
 
       // Expanding one card shows its audit info: record ids, state, scope, source, quote and question id.
@@ -252,6 +257,71 @@ for (const [name, viewport] of [["1440", WIDE], ["390", NARROW]] as const) {
   });
 }
 
+test("two browsers share Inbox marks and open a question older than the first page exactly once", async () => {
+  const main: FakeEntry[] = [...SCENARIO, ...Array.from({ length: 120 }, (_, i) => ({ id: `after-${i}`, at: AT + i, kind: "assistant", text: `작업 기록 ${i}` }))];
+  const tickets = [{ ticketId: "T1", title: "배포 일정", status: "attention", updatedAt: AT,
+    questions: [{ id: "q1", text: "어느 날짜로 정할까요?", blocking: false, askedAt: AT }] }];
+  const fixture = await startConsole({ tickets, entries: { main } });
+  const wide = await openConsole(browser, fixture.url, WIDE);
+  const phone = await openConsole(browser, fixture.url, NARROW);
+  const row = '.sidebar [data-inbox-main-question="m3"]';
+  const card = '.conv[data-view="main"] [data-main-question="m3"]';
+  try {
+    await phone.page.click(".drawer-left-toggle");
+    for (const page of [wide.page, phone.page]) {
+      await page.locator(row).waitFor();
+      assert.equal(await page.locator(card).count(), 0);
+      assert.equal(await page.locator(row).getAttribute("data-unread"), "1");
+      await shot(page, `before-${page.viewportSize()?.width}`);
+    }
+    await wide.page.locator(row).locator(".inbox-open").click();
+    await wide.page.locator(card).waitFor();
+    await wide.page.locator(`${row}:not([data-unread])`).waitFor();
+    await phone.page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await phone.page.locator(`${row}:not([data-unread])`).waitFor();
+    await phone.page.locator(row).locator(".inbox-action").click();
+    await phone.page.locator(".inbox-aside summary").click();
+    await wide.page.reload();
+    await wide.page.locator(".inbox-aside summary").click();
+    for (const page of [wide.page, phone.page]) {
+      assert.equal(await page.locator(row).count(), 1);
+      assert.equal(await page.locator(row).getAttribute("data-unread"), null);
+      await shot(page, `later-${page.viewportSize()?.width}`);
+    }
+    await wide.page.locator(row).locator(".inbox-action").click();
+    await wide.page.locator(".inbox-aside").waitFor({ state: "detached" });
+    await wide.page.locator(row).locator(".inbox-open").click();
+    await wide.page.locator(card).locator(".main-question-option").first().click();
+    await wide.page.locator(card).locator(".main-question-sent").waitFor();
+    assert.deepEqual(mainAnswers(fixture.sent), [["m3", "선택: 직접"]]);
+    fixture.push("main", [{ id: "closed", at: AT + 121, kind: "question", question: { event: "closed", id: "m3", by: "answer", at: AT + 121 } }]);
+    for (const page of [wide.page, phone.page]) await page.locator(row).waitFor({ state: "detached" });
+    fixture.push("main", [{ id: "more", at: AT + 122, kind: "question", question: { event: "asked", id: "m4", text: "추가 확인", askedAt: AT + 122, blocking: false } }]);
+    const next = '.sidebar [data-inbox-main-question="m4"]';
+    for (const page of [wide.page, phone.page]) await page.locator(next).waitFor();
+    fixture.push("main", [{ id: "withdrawn", at: AT + 123, kind: "question", question: { event: "closed", id: "m4", by: "withdrawn", at: AT + 123 } }]);
+    for (const page of [wide.page, phone.page]) await page.locator(next).waitFor({ state: "detached" });
+
+    const ticket = '.sidebar [data-inbox-question="question:T1:q1"]';
+    await wide.page.locator(ticket).locator(".inbox-open").click();
+    await wide.page.locator(`${ticket}:not([data-unread])`).waitFor();
+    await wide.page.locator(ticket).locator(".inbox-action").click();
+    await wide.page.locator(".inbox-aside summary").click();
+    await phone.page.reload();
+    await phone.page.click(".drawer-left-toggle");
+    await phone.page.locator(".inbox-aside summary").click();
+    for (const page of [wide.page, phone.page]) {
+      assert.equal(await page.locator(ticket).count(), 1);
+      assert.match((await page.locator(ticket).textContent()) ?? "", /읽음/);
+      await shot(page, `ticket-${page.viewportSize()?.width}`);
+    }
+  } finally {
+    await wide.context.close();
+    await phone.context.close();
+    await fixture.close();
+  }
+});
+
 test("answering a Main question never handles an unrelated legacy Ticket Report", async () => {
   const handles: string[] = [];
   const fixture = await startConsole({
@@ -288,6 +358,7 @@ test("answering a Main question never handles an unrelated legacy Ticket Report"
     await m5.locator(".main-question-send").click();
     await m5.locator(".main-question-sent").waitFor();
     assert.deepEqual(handles, [], "the direct card answer did not handle the legacy Report either");
+    assert.deepEqual(fixture.sent.filter(item => item.route === "say").map(item => (item.body as { mainOptionKey?: string }).mainOptionKey), ["yes", undefined]);
     assert.deepEqual(mainAnswers(fixture.sent), [["m4", "선택: 병합 / 추가 의견: 내일"], ["m5", "메모입니다"]]);
   } finally {
     await context.close();

@@ -22,14 +22,19 @@ test("interim Reports stay in Main and history without Inbox marks, even when th
       await exec.whenCalls(1);
       await pivot.core.report({ ticketId, state, text: `${state} interim update` });
       await pivot.probe.mainIdle();
-      assert.deepEqual(main.relays().map((relay) => relay.body), state === "idle" ? [] : [state === "blocked" ? `${statusEmphasisPrefix("blocked", "blocked interim update", "en")}blocked interim update` : `${state} interim update`]);
+      assert.deepEqual(main.relays().map((relay) => relay.body), state === "idle" ? [] : [state === "blocked" ? `${statusEmphasisPrefix("blocked", "Waiting for an answer.", "en")}Waiting for an answer.` : `${state} interim update`]);
       const entries = await pivot.core.entries({ conversation: "main", limit: 20 });
       assert.ok(entries.items.some((entry) => entry.report?.ticketId === ticketId && entry.report.text === `${state} interim update`));
       for (const action of [{ kind: "seen" }, { kind: "handle", how: "explicit" }] as const) {
         const marks = await pivot.core.inbox({ ...action, ticketId });
         assert.equal(marks.marks[ticketId], undefined, `${state} is not an Inbox Report, including an implicit blocked question`);
       }
-      if (state === "blocked") assert.equal((await viewOf(pivot, ticketId)).questions.length, 1, "the implicit question stays open");
+      if (state === "blocked") {
+        assert.equal((await viewOf(pivot, ticketId)).questions.length, 1, "the implicit question stays open");
+        const relay = entries.items.find(entry => entry.report?.ticketId === ticketId)?.text.split("\nquestion q")[0];
+        assert.match(relay ?? "", /1\. blocked interim update/);
+        assert.equal(relay?.split("blocked interim update").length, 2);
+      }
     });
   }
 });
@@ -229,7 +234,12 @@ test("IN3: an open question can be set aside and brought back", TEST_OPTIONS, as
     assert.deepEqual((await viewOf(pivot, ticketId)).questions.map((item) => item.id), [question.id], "the question is still open");
     assert.equal((await viewOf(pivot, ticketId)).status, "attention", "and the Ticket still waits on it");
 
+    const seenQuestion = await pivot.core.inbox({ kind: "question-seen", ticketId, questionId: question.id });
+    assert.equal(typeof seenQuestion.waiting[0]?.seenAt, "number");
+    assert.equal(seenQuestion.marks[ticketId], undefined);
     const aside = await pivot.core.inbox({ kind: "aside", ticketId, questionId: question.id });
+    assert.equal(aside.waiting[0]?.aside, true);
+    assert.equal(aside.waiting[0]?.seenAt, seenQuestion.waiting[0]?.seenAt);
     assert.deepEqual(aside.marks[ticketId]?.aside, [question.id]);
     assert.deepEqual((await viewOf(pivot, ticketId)).questions.map((item) => item.id), [question.id], "the question stays open, unanswered");
     assert.deepEqual((await pivot.core.inbox({ kind: "aside", ticketId, questionId: question.id })).marks[ticketId]?.aside, [question.id], "a repeat changes nothing");

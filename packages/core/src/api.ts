@@ -98,6 +98,8 @@ export type Disposition =
 export interface ReceiveOptions {
   /** The Main card explicitly selected by the person in the Console. */
   readonly mainQuestionId?: string;
+  /** Only an explicit Console option click carries its key. */
+  readonly mainOptionKey?: string;
   /** The surface the Console displayed when answering a Ticket. Older clients omit it. */
   readonly answerReportSeq?: number;
   /** The Report a Console reply handles once Main takes this input. */
@@ -256,9 +258,8 @@ export interface DeliverResult {
 }
 
 /** @slice S1a */
-export interface ReplyInput {
+export type ReplyInput = ({ readonly text: string; readonly questionRef?: never } | { readonly questionRef: string; readonly text?: never }) & {
   readonly threadKey: ThreadKey;
-  readonly text: string;
   /**
    * Names this reply. Repeating a reply with the same key never sends twice: the core derives the outgoing messageId
    * from it (the Main Session's `reply` tool passes its tool call id).
@@ -426,6 +427,8 @@ export type WaitingSource =
  * The list is Main's and the Tickets' together, oldest first (`waitingQuestions`).
  */
 export interface WaitingQuestion extends Omit<QuestionView, "context"> {
+  readonly seenAt?: number;
+  readonly aside?: boolean;
   readonly source: WaitingSource;
   readonly kind?: "choice" | "text";
 }
@@ -446,6 +449,7 @@ export interface DecisionScope {
 
 /** One pending request in Main's decision ledger (#693). It is a request, never an approval. */
 export interface PendingDecisionView {
+  readonly grant?: readonly string[];
   readonly id: string;
   readonly source: DecisionSource;
   readonly scope: DecisionScope;
@@ -685,6 +689,7 @@ export interface InboxMark {
 
 /** Every Inbox mark, keyed by Ticket id. `asOf` is the core's clock when they were read. */
 export interface InboxMarks {
+  readonly waiting: readonly WaitingQuestion[];
   readonly marks: Readonly<Record<TicketId, InboxMark>>;
   readonly asOf: number;
 }
@@ -713,8 +718,7 @@ export type InboxAction =
   | { readonly kind: "handle"; readonly ticketId: TicketId; readonly how: "read" | "explicit" | "reply"; readonly report?: InboxReportRef }
   | { readonly kind: "unhandle"; readonly ticketId: TicketId }
   | { readonly kind: "unread"; readonly ticketId: TicketId }
-  | { readonly kind: "aside"; readonly ticketId: TicketId; readonly questionId: string }
-  | { readonly kind: "unaside"; readonly ticketId: TicketId; readonly questionId: string };
+  | { readonly kind: "question-seen" | "aside" | "unaside"; readonly ticketId: TicketId; readonly questionId: string };
 
 /** One bounded page of Tickets, newest activity first. @slice S8 */
 export interface TicketPage {
@@ -841,7 +845,9 @@ export type EntryKind = "trigger" | "assistant" | "thinking" | "tool_call" | "to
  * close of one (`closed`). The Console folds them into the open list it shows under "waiting on you".
  */
 export type QuestionRecord = {
+  readonly number?: number;
   readonly event: "asked" | "closed";
+  readonly context?: QuestionContext;
   readonly id: string;
   readonly text?: string;
   readonly kind?: "choice" | "text";

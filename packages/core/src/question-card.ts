@@ -1,3 +1,7 @@
+// Numbered chat cards for Main and Ticket questions, with display text separate from reply targets.
+import type { QuestionContext } from "@pivot/extension-api";
+import { cardNumbering } from "@pivot/a2ui";
+
 /** One number printed on a chat card: a choice option, or a text question's direct-answer slot. */
 export interface InterviewNumberTarget {
   readonly number: number;
@@ -34,20 +38,10 @@ export interface CardQuestion {
   readonly input?: "short" | "long" | "number" | "date";
 }
 
-/** Stored numbers survive partial answers. Assign missing slots in the original order before filtering old cards. */
-export function cardNumbering() {
-  let last = 0;
-  return (stored?: number) => {
-    const number = stored !== undefined && Number.isSafeInteger(stored) && stored > 0 ? stored : last + 1;
-    last = Math.max(last, number);
-    return number;
-  };
-}
-
 /** Both owners supply their stored questions. Only a stored surface can still include closed rows. */
 export function cardOf(
   questions: readonly CardQuestion[],
-  options: { readonly title?: string; readonly ko?: boolean; readonly ticketId?: string; readonly pv?: number; readonly open?: ReadonlySet<string> } = {},
+  options: { readonly context?: QuestionContext; readonly title?: string; readonly ko?: boolean; readonly ticketId?: string; readonly pv?: number; readonly open?: ReadonlySet<string> } = {},
 ) {
   const nextNumber = cardNumbering();
   const rows = questions.map(({ id, text, kind, options, number: stored }) =>
@@ -63,6 +57,14 @@ export function renderQuestionCard({ questions, ...options }: ReturnType<typeof 
   const ko = options.ko ?? /[가-힣]/.test((options.title ?? "") + questions.map(question => question.text).join(" "));
   const lines: string[] = [];
   const map = new Map<number, InterviewNumberTarget>();
+  const context = options.context;
+  if (context) lines.push(
+    `${ko ? "목표" : "Goal"} · ${context.goal}`,
+    `${ko ? "현재" : "Now"} · ${context.progress}`,
+    `${ko ? "결정이 필요한 이유" : "Issue"} · ${context.issue}`,
+    `${ko ? "관찰" : "Evidence"} · ${context.evidence}`,
+    `${ko ? "권고" : "Recommendation"} · ${context.recommendation}`,
+  );
   if (options.title?.trim()) lines.push(options.title);
   for (const question of questions) {
     const { id: questionId, text } = question;

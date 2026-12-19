@@ -388,8 +388,6 @@ test("Main's question records draw as Question Report cards: asked opens one and
   assert.equal(rows.some((row) => row.kind === "waiting"), false);
   assert.equal(rows.some((row) => row.kind === "decisions"), false);
   assert.equal(buildRows([entry({ id: "1", kind: "assistant", text: "hi" })], { role: "main", groups: true }).rows.some((row) => row.kind === "question"), false);
-  const restored = buildRows([asked("m1", 1), closed("m1", 2), { ...asked("m1", 1), id: "restore", at: 3 }], { role: "main", groups: true }).rows;
-  assert.deepEqual(restored.map(row => [row.key, row.mainQuestion?.state, row.mainQuestion?.closedAt]), [["a-m1", "open", undefined]]);
   // A close whose ask is older than the page's history takes nothing out of another record and invents no card.
   const late = buildRows([closed("m9", 4_000)], { role: "main", groups: true }).rows;
   assert.equal(late.some((row) => row.kind === "question"), false);

@@ -5,7 +5,7 @@ import { toolErrorHook } from "./main-cache.ts";
 import { createRequestLabelHook } from "./request-labels.ts";
 import type { Tx } from "@earendil-works/pi-durable";
 import { arr, bool, compile, int, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
-import { CORE_EXTENSION_NAMES, threadKey } from "@pivot/extension-api";
+import { CORE_EXTENSION_NAMES, parseCardMarker, threadKey } from "@pivot/extension-api";
 import type { CreateTicketResult } from "./api.ts";
 import { CTX } from "./ctx.ts";
 import { ReceiptDoc, ThreadDoc, TriggerDoc, threadChannelOf } from "./docs.ts";
@@ -29,7 +29,6 @@ import { readPrompt } from "./prompt-files.ts";
 import { ENTRY_WINDOW_MAX, readEntryWindow } from "./entries.ts";
 import { questionContextSchema } from "./question-context.ts";
 import { checkInterviewInput, interviewInputSchema, interviewQuestionSchema } from "./interview-surface.ts";
-import { cardOf, renderQuestionCard } from "./question-card.ts";
 import { MAX_OPEN_QUESTIONS } from "./questions.ts";
 import { askMainQuestions, closeMainQuestions } from "./main-questions.ts";
 import { approveDecision, decisionScopeText, decisionSourceText, denyDecision, formatDecisions, readDecisions, requestDecision, revokeApproval, useApproval } from "./decisions.ts";
@@ -353,13 +352,16 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     parameters: obj({
       threadKey: str({ description: "The thread key to answer in" }),
       text: opt(str({ description: "What to say for an ordinary message" })),
+      questionRef: opt(str({ description: "Copy questionRef and threadKey from ask, omitting text. Core posts the recorded questions once." })),
       reportRef: opt(str({ description: "For a card with reportRef, copy its reference and threadKey. Core delivers the accepted Report verbatim." })),
     }),
     replay: "safe",
     async execute(args, api, context) {
       try {
+        if (args.questionRef !== undefined && (args.reportRef !== undefined || args.text !== undefined)) return text("invalid_input: use questionRef alone with threadKey", true);
+        if (args.text && parseCardMarker(args.text)) return text("invalid_input: use a card reference instead of a marker", true);
         const relays: ReportRelay[] = [];
-        const refused = wrongThread(await api.commit((tx) => cardThreadsOf(tx, api.conversationId, relays), context), args.threadKey);
+        const refused = wrongThread(await api.commit((tx) => cardThreadsOf(tx, api.conversationId, relays, args.questionRef !== undefined), context), args.threadKey);
         if (refused !== undefined) return text(refused, true);
         const candidates = relays.filter(r => r.thread === args.threadKey);
         const relay = candidates.find(r => r.ref === args.reportRef);
@@ -377,10 +379,10 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         }
         const { receipt } = await runtimeOf().api.reply({
           threadKey: threadKey(args.threadKey),
-          text: relay?.text ?? args.text ?? "",
+          ...(args.questionRef !== undefined ? { questionRef: args.questionRef } : { text: relay?.text ?? args.text ?? "" }),
           // Per call, not per run: a run that answers twice (two threads of one card, two messages) must produce two
           // Receipts. `callId` is stable across a replay, so a rerun after a crash still lands on the same Receipt.
-          idempotencyKey: relay ? `relay:${relay.ref}` : `tool:${api.taskId}:${api.callId}`,
+          idempotencyKey: args.questionRef !== undefined ? `relay:${args.questionRef}` : relay ? `relay:${relay.ref}` : `tool:${api.taskId}:${api.callId}`,
         });
         return text(`message ${receipt.messageId} is ${receipt.status}`);
       } catch (error) {
@@ -490,12 +492,14 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
     name: "ask",
     description: readPrompt("tools/ask.md"),
     parameters: obj({
+      threadKey: opt(str({ description: "The originating thread for these questions, required if this run has several destinations." })),
+      context: opt(questionContextSchema),
       questions: opt(
         arr(interviewQuestionSchema, {
           minItems: 1,
           maxItems: MAX_OPEN_QUESTIONS,
           description:
-            "Questions to record for the person, each its own record and id. One question is text with an optional input hint, or a choice of 2–5 options (key, label, predicted result, at most one recommended, optional pros and cons). Asking several at once records several, never one blob",
+            "Questions to record for the person, each its own record and id. One question is text with an optional input hint, or a choice of 2–5 options (key, label, predicted result, one recommended, distinct pros and cons). Supply question/1 context with questions",
         }),
       ),
       withdraw: opt(arr(str(), { description: "Ids of your open questions you no longer need answered (m1, m2)" })),
@@ -509,14 +513,17 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         if (actions === 0) return text("invalid_input: ask needs questions (to ask), withdraw (ids you no longer need answered) or answered (ids the person answered in prose)", true);
         if (actions > 1) return text("invalid_input: ask takes one of questions, withdraw or answered per call, never two together", true);
         if (args.questions !== undefined) {
-          const result = await askMainQuestions(runtime, { questions: args.questions as Parameters<typeof askMainQuestions>[1]["questions"] }, `${api.taskId}:${api.callId}`);
-          if (result.replayed) return text(`already asked: ${result.ids.join(", ")}; nothing new was recorded`);
-          const card = renderQuestionCard(cardOf(result.asked));
+          const result = await askMainQuestions(runtime, { ...(args.context && { context: args.context }), questions: args.questions as Parameters<typeof askMainQuestions>[1]["questions"] }, `${api.taskId}:${api.callId}`, args.threadKey);
+          const route = result.thread && result.asked.length
+            ? `reply with questionRef=main:ask:${result.ids.at(-1)?.slice(1)} threadKey=${result.thread} and no text. Do not repeat the questions.`
+            : "The Console displays the recorded card. Do not repeat the questions.";
+          if (result.replayed) return text(`already asked: ${result.ids.join(", ")}; nothing new was recorded\nnext: ${route}`);
           const blocking = result.asked.filter(item => item.blocking).map(item => item.id);
           return text(
-            `asked ${result.asked.length} question${result.asked.length === 1 ? "" : "s"}: ${result.ids.join(", ")}${blocking.length ? ` (blocking: ${blocking.join(", ")})` : ""}\n${card.text}\nnext: show the numbered questions without internal ids. Only mark a question answered when the person clearly answered it. Ask for clarification if the target is unclear.`,
+            `asked ${result.asked.length} question${result.asked.length === 1 ? "" : "s"}: ${result.ids.join(", ")}${blocking.length ? ` (blocking: ${blocking.join(", ")})` : ""}\nnext: ${route} Only mark a question answered when the person clearly answered it. Ask for clarification if the target is unclear.`,
           );
         }
+        if (args.context) return text("invalid_input: context goes with questions only", true);
         const ids = args.withdraw ?? args.answered ?? [];
         if (ids.length === 0) return text("invalid_input: give at least one question id", true);
         const { closed, missing } = await closeMainQuestions(runtime, ids, args.withdraw === undefined ? "answer" : "withdrawn");
@@ -561,6 +568,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       request: opt(obj({
         scope: decisionScopeSchema,
         resultingAction: str({ minLength: 1, maxLength: 1000, description: "The resulting action Main will take if the person approves; recorded with the request" }),
+        grant: opt(arr(str(), { minItems: 1, maxItems: 5, description: "Only keys of options explicitly granting this exact one-shot action. Bind before sending the question." })),
         questionId: opt(str({ description: "The open Main question id (m1, m2) asking this decision; links the pending request to the question record" })),
         triggerRef: opt(str({ description: `A received message's triggerRef, ${TRIGGER_REF_SHAPE}; use instead of questionId when the request came from a Ticket Report or message` })),
         ticketId: opt(str({ description: "A Ticket id the decision concerns, as T-11 or its bare id; use instead of questionId or triggerRef when it came from a Report" })),
@@ -601,6 +609,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           const result = await requestDecision(runtime, {
             scope: args.request.scope,
             resultingAction: args.request.resultingAction,
+            ...(args.request.grant === undefined ? {} : { grant: args.request.grant }),
             ...(args.request.questionId === undefined ? {} : { questionId: args.request.questionId }),
             ...(args.request.triggerRef === undefined ? {} : { triggerRef: args.request.triggerRef }),
             ...(args.request.ticketId === undefined ? {} : { ticketId: args.request.ticketId }),
@@ -611,7 +620,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
           const source = decisionSourceText(item.source);
           if (result.replayed) return text(`already recorded: pending decision ${label}; nothing new was recorded`);
           return text(
-            `recorded pending decision ${label}: scope ${decisionScopeText(item.scope)}; resulting action ${item.resultingAction}; source ${source}${item.questionId === undefined ? "" : `; question ${item.questionId}`}\nnext: a pending request is not an approval. When the person explicitly grants it, call decide approve with that message's triggerRef and quote; when they deny it, call decide deny.`,
+            `recorded pending decision ${label}: scope ${decisionScopeText(item.scope)}; resulting action ${item.resultingAction}; source ${source}${item.questionId === undefined ? "" : `; question ${item.questionId}`}\nnext: a pending request is not an approval. ${item.grant ? `Only a delivered selection of ${item.grant.join(", ")} can approve it. Check read_decisions before use.` : "When the person explicitly grants it, call decide approve with that message's triggerRef and quote; when they deny it, call decide deny."}`,
           );
         }
         if (args.approve !== undefined) {

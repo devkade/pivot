@@ -5,6 +5,7 @@ import { MAX_IDS, openQuestions } from "./questions.ts";
 import { applyAnswers, applyDelivery } from "./attention.ts";
 import { attachableOf } from "./candidates.ts";
 import { parseInterviewReply, resolveInterviewReply } from "./interview-surface.ts";
+import { currentMainBatch } from "./main-questions.ts";
 import { cardOf, renderQuestionCard } from "./question-card.ts";
 import { finishAnswerCursor } from "./source-cursors.ts";
 import { triggerFromState } from "./trigger-state.ts";
@@ -35,7 +36,7 @@ export type CardReplyPlan =
       readonly answerText: string;
       readonly pv: number;
     }
-  | { readonly kind: "main"; readonly questionIds: readonly string[]; readonly answerText: string }
+  | { readonly kind: "main"; readonly selections: ReadonlyMap<string, string>; readonly questionIds: readonly string[]; readonly answerText: string }
   | { readonly kind: "stale"; readonly ticketId: string; readonly notice: string; readonly pv: number };
 
 /** Resolve only a verified card. Main's generation is the final sequence of its ask batch. */
@@ -46,14 +47,11 @@ export async function planCardReply(tx: Tx, trigger: Trigger): Promise<CardReply
   if (!parsed) return undefined;
   if (reply.scope === "main") {
     const doc = await tx.doc(MainQuestionsDoc);
-    if (reply.pv !== doc.seq) return undefined;
-    const batch = Object.values(doc.done ?? {}).find(ids => ids.at(-1) === `m${reply.pv}`);
-    if (!batch) return undefined;
-    const resolved = resolveInterviewReply(doc.open.filter(item => batch.includes(item.id)), parsed);
+    const resolved = resolveInterviewReply(currentMainBatch(doc, reply.pv, trigger.threadKeys[0]), parsed);
     return resolved && { kind: "main", ...resolved };
   }
   const record = await findTicketIn(tx, reply.ticketId);
-  if (!record || isEnded(record)) return undefined;
+  if (!record || isEnded(record) || inputOf(record).startThread !== trigger.threadKeys[0]) return undefined;
   const state = await tx.doc(TicketStateDoc, record.id as TaskId);
   if (state.result !== null || state.stopping === true) return undefined;
   const open = openQuestions(state);

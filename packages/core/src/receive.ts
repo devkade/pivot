@@ -14,7 +14,8 @@ import { parseInterviewReply } from "./interview-surface.ts";
 import { automaticWhenBusy, modeFor, whenBusyOf } from "./input-mode.ts";
 import { replyMessageId, threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { answerLine, clearedText, executorsLine, handoverNoticeText, mainQuestionLines, replyLine } from "./messages.ts";
-import { pickOpenQuestions, closePickedQuestions } from "./main-questions.ts";
+import { answerTextOf } from "@pivot/extension-api/surface";
+import { pickOpenQuestions } from "./main-questions.ts";
 import { deliverReceipt } from "./outbox.ts";
 import { reply as sendReply } from "./reply.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -371,6 +372,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           const primaryHasSubscriptions = (threads[0]?.subscriptions.length ?? 0) > 0;
           // A verified Main card can be answered in a thread with no subscribed Ticket or bot mention.
           const unaddressed = !trigger.addressed && !primaryHasSubscriptions;
+          const scheduled = trigger.author.id === "schedule" || typeof trigger.raw.scheduleId === "string";
           const candidate = deliverTo === undefined && resetHeader === undefined && options[FROM_WATCHDOG] !== true && trigger.cardReply !== undefined;
           if (candidate && (!unaddressed || trigger.cardReply?.scope === "main")) cardPlan = await planCardReply(tx, trigger);
           const filtered = deliverTo === undefined && unaddressed && cardPlan?.kind !== "main";
@@ -475,12 +477,17 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           const disposition: DispositionState = { kind: "main-session", candidates: candidates.map((candidate) => candidate.ticketId), started: [], delivered: [] };
           doc.disposition = disposition;
           route.setAttributes({ disposition: "main-session", candidates: candidates.length });
-          // Older cards sent a leading "m1: answer". Never scan prose or a card comment for other ids.
-          const legacy = trigger.cardReply || options.reply ? undefined : /^(m\d+):\s*\S/.exec(trigger.text)?.[1];
-          const target = options.mainQuestionId ?? legacy;
-          const ids = cardPlan?.kind === "main" ? cardPlan.questionIds : target ? [target] : [];
+          const target = options.mainQuestionId;
+          const ids = scheduled ? [] : cardPlan?.kind === "main" ? cardPlan.questionIds : target ? [target] : [];
           const picked = mainQuestions === undefined ? [] : pickOpenQuestions(mainQuestions, ids).picked;
           if (options.mainQuestionId !== undefined && !picked.length) throw new CoreError("invalid_input", `receive: Main has no open question ${options.mainQuestionId}`);
+          const mainOption = options.mainOptionKey === undefined ? undefined : picked[0]?.options?.find(option => option.key === options.mainOptionKey);
+          if (options.mainOptionKey !== undefined) {
+            const label = answerTextOf(mainOption?.label);
+            if (!options.mainQuestionId || !mainOption || (trigger.text !== label && !trigger.text.startsWith(`${label} / 추가 의견: `))) {
+              throw new CoreError("invalid_input", "receive: Main selection does not match the question option");
+            }
+          }
           const message = cardPlan?.kind === "main" ? { ...trigger, text: cardPlan.answerText } : trigger;
           const closedIds = new Set(picked.map((item) => item.id));
           const ambiguous = mainQuestions !== undefined && picked.length === 0 && mainQuestions.open.length > 1;
@@ -491,7 +498,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           });
           if (mainQuestions !== undefined) {
             // Preserve the ledger guard even with only one open question. A bare number proves no binding.
-            const unbound = !picked.length && (legacy !== undefined || parseInterviewReply(trigger.text) !== undefined);
+            const unbound = !picked.length && (trigger.cardReply !== undefined || parseInterviewReply(trigger.text) !== undefined);
             doc.mainQuestions = { answered: [...closedIds], open: mainQuestions.open.map(item => item.id), ambiguous: ambiguous || unbound };
           }
           // The id this message was admitted as, kept on the Trigger so a person can take it back while it is still queued.
@@ -514,11 +521,16 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           }));
           doc.mainSubmissionId = submissionId;
           mainSubmission = submissionId;
-          if (mainQuestions !== undefined && picked.length > 0) {
-            await closePickedQuestions(tx, rt, mainQuestions, picked, "answer", rt.now(), {
-              ...(decisions === undefined ? {} : { decisions }),
-              triggerRef: triggerRefOf(trigger.source, trigger.triggerId),
-            });
+          if (decisions && picked.length) {
+            const binding = { triggerKey: key, triggerRef: triggerRefOf(trigger.source, trigger.triggerId) };
+            decisions.replies ??= [];
+            for (const question of picked) {
+              const decision = decisions.decisions.find(item => item.questionId === question.id && item.state === "pending" && item.grant);
+              const optionKey = cardPlan?.kind === "main" ? cardPlan.selections.get(question.id) : mainOption?.key;
+              decisions.replies.push(decision
+                ? { ...binding, decisionId: decision.id, ...(optionKey && { optionKey }) }
+                : { ...binding, questionId: question.id });
+            }
           }
           if (options.reply) {
             const inbox = await tx.doc(InboxMarksDoc);

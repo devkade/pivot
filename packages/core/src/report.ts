@@ -1,9 +1,9 @@
 import type { JsonObject, TaskId } from "@earendil-works/pi-durable";
 import { cardMarker, type InterviewInput, type Report, type ReportBlock, type ReportParts, type ReportPicture, type ReportState } from "@pivot/extension-api";
 import type { ReportResult, TicketStage } from "./api.ts";
-import { applyReport, checkReportFields, endingOf, type ReportEffect, sameReport, statusOf } from "./attention.ts";
+import { applyReport, checkReportFields, endingOf, sameReport, statusOf } from "./attention.ts";
 import { CTX } from "./ctx.ts";
-import { TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, type EndingState, type TicketStateValue } from "./docs.ts";
+import { TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, type EndingState } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { diagramFenceProblem } from "./diagram-source.ts";
 import { workRootOf } from "./executor-context.ts";
@@ -226,10 +226,13 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       item.surfaceSeq = seq;
       return item;
     });
-    const interviewSurfaceValue = answerForm && formQuestions
-      ? lowerInterviewSurface({ ticketId: input.ticketId, seq, interview: answerForm, questions: formQuestions })
-      : undefined;
-    const interviewSurface = interviewSurfaceValue === undefined ? undefined : surfaceJson(interviewSurfaceValue);
+    // Validate before admission. Store the bound source once, never the generated component tree.
+    const implicit = !answerForm && effect.opened;
+    const card = answerForm && formQuestions ? {
+      ...answerForm,
+      questions: formQuestions.map(({ id, blocking }, index) => ({ ...answerForm.questions[index], id, blocking })),
+    } : implicit ? { questions: [{ id: implicit.id, text: implicit.text, blocking: implicit.blocking, input: "long" as const }] } : undefined;
+    if (card && !implicit) lowerInterviewSurface({ ticketId: input.ticketId, seq, interview: card, questions: card.questions });
     // P7's progress signal, moved by the accepted commit that records the Report, never by a skipped or ignored one.
     if (input.state === "progress") state.lastProgressAt = recordProgress(state, now);
     if (limited) progress.lastProgressReportAt = now;
@@ -257,14 +260,19 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
     const { startThread } = ticket;
     const hasChannel = rt.channel(ticket.source.entry) !== undefined;
     const requestId = `report:${input.ticketId}:${seq}`;
-    const fields = { evidence, picture, surface, interviewSurface, seq, startThread, at: now };
+    const fields = {
+      evidence, picture, surface, seq, startThread, at: now,
+      card: card as unknown as JsonObject | undefined,
+      blocking: state.attention?.open.some(item => item.blocking) ?? false,
+      withdrawn: effect.withdrawn.map(item => item.id),
+    };
     // A data-only write is visible immediately without giving a concurrent Main run a new reply destination. A progress
     // Report that changes no question stays in history when its Ticket has no channel to answer in: the person reads it
     // in the console, and no Main turn is spent relaying it. An idle Report is passive wherever it comes from.
     if (!effect.changed && interview === undefined && (input.state === "idle" || (input.state === "progress" && !hasChannel))) {
       await rt.root.admit(tx, {
         type: "write", requestId,
-        entry: { kind: "pivot.status", data: reportEntryData(input, { ...fields, replyThreads: [] }, effect, state) },
+        entry: { kind: "pivot.status", data: reportEntryData(input, { ...fields, replyThreads: [] }) },
       });
       return { kind: "accepted", stage: "open", ...progressWindow };
     }
@@ -289,8 +297,10 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       ko: relayKo,
       ...(interview?.title === undefined ? {} : { title: interview.title }),
     })).text;
+    // A legacy blocked Report may use its lead as the question. Keep the wording on the numbered card only.
+    const repeatedLead = questions.some(item => item.text.trim() === input.text.trim());
     const exact = input.state !== "idle" && (rendered !== undefined || cardText !== undefined)
-      ? reportText(checked, rendered ?? [], proof, relayKo, cardText)
+      ? reportText(repeatedLead ? { ...checked, text: relayKo ? "답변을 기다립니다." : "Waiting for an answer." } : checked, rendered ?? [], proof, relayKo, cardText)
       : undefined;
     // The machine marker rides only the relay the messenger is asked to post; Main's own copy of the card is clean.
     // The messenger strips it before posting and remembers its ticketId+generation, so a numbered reply names the card.
@@ -325,7 +335,7 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
       whenBusy, onAbort: "keep",
       entry: {
         kind: "pivot.report",
-        data: { ...reportEntryData(input, { ...fields, replyThreads }, effect, state), ...(relay ? { relay } : {}) },
+        data: { ...reportEntryData(input, { ...fields, replyThreads }), ...(relay ? { relay } : {}) },
       },
     });
     const kind = input.state === "ready" || input.state === "failed" || input.state === "blocked" ? input.state
@@ -355,24 +365,21 @@ export async function report(rt: Runtime, input: ReportInput): Promise<ReportRes
   };
 }
 
-// The Ticket's live state document is task-scoped and goes when the period ends; this entry is kept for ever, so it
-// carries what a later reader needs to tell how long a Ticket waited on a person: when the Report was accepted (the
-// entry's own timestamp is when Main's queue placed it, later while Main is busy), the question asked, whether it
-// blocks, which questions it opened, escalated or withdrew, and which stay open after it.
+// Period state expires. History needs the original choices and numbers, usage needs only the blocking flag.
 function reportEntryData(
   input: ReportInput,
   fields: {
     readonly evidence: string | null;
     readonly picture: JsonObject | undefined;
     readonly surface: JsonObject | undefined;
-    readonly interviewSurface: JsonObject | undefined;
+    readonly card: JsonObject | undefined;
+    readonly withdrawn: string[];
+    readonly blocking: boolean;
     readonly seq: number;
     readonly startThread: string;
     readonly replyThreads: string[];
     readonly at: number;
   },
-  effect: ReportEffect,
-  state: { readonly attention: TicketStateValue["attention"] },
 ) {
   return {
     ticketId: input.ticketId,
@@ -385,15 +392,10 @@ function reportEntryData(
     at: fields.at,
     ...(fields.surface === undefined ? {} : { surface: fields.surface }),
     ...(input.context === undefined ? {} : { context: input.context }),
-    ...(fields.interviewSurface === undefined ? {} : { interview: fields.interviewSurface }),
+    ...(fields.card === undefined ? {} : { card: fields.card }),
     ...(fields.picture === undefined ? {} : { picture: fields.picture }),
-    question: input.question?.trim() ?? null,
-    blocking: input.blocking === true,
-    ...(effect.opened === undefined ? {} : { opened: effect.opened.id }),
-    ...(effect.openedQuestions.length < 2 ? {} : { openedQuestions: effect.openedQuestions.map((item) => item.id) }),
-    ...(effect.escalated.length === 0 ? {} : { escalated: [...effect.escalated] }),
-    ...(effect.withdrawn.length === 0 ? {} : { withdrawn: effect.withdrawn.map((item) => item.id) }),
-    open: (state.attention?.open ?? []).map((item) => ({ id: item.id, blocking: item.blocking })),
+    blocking: fields.blocking,
+    ...(fields.withdrawn.length ? { withdrawn: fields.withdrawn } : {}),
   };
 }
 

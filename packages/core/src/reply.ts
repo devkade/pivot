@@ -1,8 +1,10 @@
 import type { Tx } from "@earendil-works/pi-durable";
 import type { ReplyInput, ReplyResult } from "./api.ts";
-import type { EntryId } from "@pivot/extension-api";
+import { cardMarker, type EntryId } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
-import { OutboxDoc, ReceiptDoc, ThreadDoc, type ThreadState, TriggerDoc, threadChannelOf } from "./docs.ts";
+import { currentMainBatch } from "./main-questions.ts";
+import { cardOf, renderQuestionCard } from "./question-card.ts";
+import { MainQuestionsDoc, OutboxDoc, ReceiptDoc, ThreadDoc, type ThreadState, TriggerDoc, threadChannelOf } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import { replyMessageId, threadDocKeyOf, triggerKeyOf, triggerRefOf } from "./ids.ts";
 import { deliverReceipt } from "./outbox.ts";
@@ -12,8 +14,8 @@ export async function reply(rt: Runtime, input: ReplyInput): Promise<ReplyResult
   if (
     typeof input?.threadKey !== "string" ||
     input.threadKey === "" ||
-    typeof input.text !== "string" ||
-    input.text === "" ||
+    (input.questionRef === undefined ? typeof input.text !== "string" || input.text === "" :
+      input.text !== undefined || !/^main:ask:[1-9]\d*$/.test(input.questionRef) || input.idempotencyKey !== `relay:${input.questionRef}`) ||
     typeof input.idempotencyKey !== "string" ||
     input.idempotencyKey === ""
   ) {
@@ -31,11 +33,21 @@ export async function reply(rt: Runtime, input: ReplyInput): Promise<ReplyResult
   const candidate = await newestTrigger(rt, thread);
   await rt.harness.commit(async (tx) => {
     const doc = await tx.doc(ReceiptDoc, messageId, null);
-    if (doc.threadKey !== "") return;
+    if (doc.threadKey !== "") {
+      if (input.questionRef && doc.threadKey !== input.threadKey) throw new CoreError("invalid_input", "wrong question destination");
+      return;
+    }
+    let text: string;
+    if (input.questionRef !== undefined) {
+      const pv = Number(input.questionRef.split(":").at(-1));
+      const questions = currentMainBatch(await tx.doc(MainQuestionsDoc), pv, input.threadKey);
+      if (!questions.length) throw new CoreError("invalid_input", "questionRef is stale or belongs to another thread");
+      text = `${renderQuestionCard(cardOf(questions, questions[0]?.context ? { context: questions[0].context } : {})).text}\n${cardMarker({ scope: "main" }, pv)}`;
+    } else text = input.text;
     const answered = await answeredIn(tx, input.threadKey, candidate);
     const now = rt.now();
     doc.threadKey = input.threadKey;
-    doc.text = input.text;
+    doc.text = text;
     doc.status = "pending";
     doc.attempts = 0;
     doc.updatedAt = now;

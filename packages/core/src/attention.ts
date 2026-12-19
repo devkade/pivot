@@ -165,7 +165,7 @@ export function applyReport(state: TicketStateValue, input: Report, seq: number,
 
   // A later withdrawal or replacement controls the question even if that replacement has since closed.
   for (const closed of work.closed) {
-    if (closed.question && (input.withdraw?.includes(closed.id) || opened.some(item => item.text === closed.text))) delete closed.question;
+    if (closed.byTriggerRef && (input.withdraw?.includes(closed.id) || opened.some(item => item.text === closed.text))) closed.superseded = true;
   }
   state.attention = work.open.length > 0 || work.closed.length > 0 || state.attention !== null ? work : null;
   state.idle = input.state === "idle";
