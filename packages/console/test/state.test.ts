@@ -640,6 +640,50 @@ test("a sent message clears its draft; a refused one keeps the draft and says wh
   assert.equal(calls.length, 2, "the blank one never left");
 });
 
+test("a lost Main response permits one acceptance across reload and a new send after acknowledgement", async () => {
+  let id = 0;
+  const randomId = () => `m-${++id}`;
+  const accepted = new Set<string>();
+  const route = ({ body }: Call) => {
+    const { clientMessageId } = body as { clientMessageId: string };
+    if (accepted.has(clientMessageId)) return { status: 200, body: { result: "duplicate" } };
+    accepted.add(clientMessageId);
+    if (accepted.size === 1) throw new TypeError("response lost");
+    return { status: 200, body: { result: "accepted" } };
+  };
+  const first = harness(route, randomId);
+  first.actions.setDraft(MAIN, "again");
+  assert.equal(await first.actions.send(MAIN, "again"), false);
+  const { actions } = harness(route, randomId, first.stored);
+  assert.equal(await actions.send(MAIN, actions.draftOf(MAIN)), true);
+  assert.deepEqual([...accepted], ["m-1"]);
+  assert.equal(actions.draftOf(MAIN), "");
+  assert.equal(await actions.send(MAIN, "again"), true);
+  assert.deepEqual([...accepted], ["m-1", "m-2"]);
+});
+
+test("Main retries distinguish mode, text, long paste and picture bytes", async () => {
+  let id = 0;
+  const { actions, calls, store } = harness(() => { throw new TypeError("response lost"); }, () => `m-${++id}`);
+  const send = (text: string) => actions.send(MAIN, text, { mode: "queue" });
+  await actions.send(MAIN, "a");
+  await send("a");
+  await send("b");
+  assert.ok(actions.addPaste(MAIN, "x".repeat(1600)));
+  await send("b");
+  for (const data of ["YQ==", "Yg=="]) {
+    const previous = store.state.attachments.get("main")?.[0];
+    if (previous) actions.removeAttachment(MAIN, previous.id);
+    actions.addAttachments(MAIN, [{ name: "same", mimeType: "image/png", data }]);
+    await send("b");
+  }
+  await send("b");
+  const ids = calls.map(({ body }) => (body as { clientMessageId: string }).clientMessageId);
+  assert.equal(ids.length, 7);
+  assert.equal(new Set(ids.slice(0, 6)).size, 6);
+  assert.equal(ids[6], ids[5]);
+});
+
 test("retrying a failed Ticket send keeps its id until it succeeds", async () => {
   let id = 0;
   let failing = true;
