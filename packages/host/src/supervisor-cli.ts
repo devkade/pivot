@@ -7,7 +7,7 @@ import { activateDev, savedRoot } from "./update/activate.ts";
 import { interruptUpdate } from "./update/request.ts";
 import { gitIn } from "./panels/update-check.ts";
 import { discard, owned, registerWatcher, stageRoot, withLease } from "./update/journal.ts";
-import { pageApi } from "./console-page.ts";
+import { pageApi, webInputs } from "./console-page.ts";
 import { checkCandidate, checkPage, checkRange, loadCandidate, publishVerified, verifiedPage } from "./update/stage.ts";
 import { classifyChange, installOwedNow, planUpdate } from "./update/plan.ts";
 import { logRotationOf, rotateLog } from "./log-rotate.ts";
@@ -446,12 +446,12 @@ function observe(path: string, initial = false) {
   if (!initial) changed(path);
 }
 let watcher: FSWatcher | undefined;
-function watchCheckout() {
+async function watchCheckout() {
   watcher = watch(REPO, { recursive: true }, (_event, file) => {
     if (file) observe(relative(REPO, join(REPO, file.toString())).split(sep).join("/"));
   });
   if (direct) {
-    const web = readdirSync(join(REPO, "extensions"), { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => `extensions/${entry.name}/web`);
+    const web = await webInputs(REPO);
     for (const dir of ["packages/console/src", "packages/console/public", ...web]) {
       if (existsSync(join(REPO, dir))) for (const name of readdirSync(join(REPO, dir), { recursive: true })) observe(`${dir}/${name}`, true);
     }
@@ -528,7 +528,7 @@ else {
   }
   if (!stopping) {
     // A watcher must never launch a child before its recovery copy and dev panel exist.
-    if (!installed) watchCheckout();
+    if (!installed) await watchCheckout();
     supervisor.start();
   }
 }

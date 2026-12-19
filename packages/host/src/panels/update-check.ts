@@ -13,7 +13,7 @@ import type { Dirent } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
-import { webInputs } from "../console-page.ts";
+import { SHARED_WEB_MANIFEST, SHARED_WEB_SOURCE, webInputs } from "../console-page.ts";
 import { addedBullets, packageVersion, releaseVersion } from "../update/versions.ts";
 import type { DevRequest } from "../update/request.ts";
 import { installOwedNow, planUpdate, type PlanBlock, type PlanHold, type UpdateNeed } from "../update/plan.ts";
@@ -382,12 +382,13 @@ export async function buildOwedNow(root: string, git: Git): Promise<boolean> {
   if (built === undefined) return true;
   const source = await newestUnder(dir, (path) => path.includes("/dist/") || path.includes("/node_modules/"));
   if (source !== undefined && source > built) return true;
+  if ((await mtimeOf(join(root, SHARED_WEB_MANIFEST)) ?? 0) > built) return true;
   for (const path of await webInputs(root)) {
     const web = await newestUnder(join(root, path));
     if (web !== undefined && web > built) return true;
   }
   try {
-    const changed = Number((await git("log", "-n", "1", "--format=%ct", "HEAD", "--", CONSOLE_DIR, ":(glob)extensions/*/web/**")).trim());
+    const changed = Number((await git("log", "-n", "1", "--format=%ct", "HEAD", "--", CONSOLE_DIR, SHARED_WEB_SOURCE, SHARED_WEB_MANIFEST, ":(glob)extensions/*/web/**")).trim());
     return Number.isFinite(changed) && changed * 1000 > built;
   } catch {
     return false;

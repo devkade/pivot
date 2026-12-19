@@ -5,13 +5,18 @@ import { copyFile, link, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, w
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
+/** Shared modules bundled into the Console and loaded by Core. */
+export const SHARED_WEB_SOURCE = "packages/a2ui/src";
+/** The package exports determine which shared modules Vite resolves. */
+export const SHARED_WEB_MANIFEST = "packages/a2ui/package.json";
+
 /** Web sources affect the page even when no server module changed. */
 export async function webInputs(root: string): Promise<string[]> {
   const entries = await readdir(join(root, "extensions"), { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
     unlessMissing(error);
     return [];
   });
-  return entries.filter(entry => entry.isDirectory()).map(entry => `extensions/${entry.name}/web`).sort();
+  return [SHARED_WEB_SOURCE, ...entries.filter(entry => entry.isDirectory()).map(entry => `extensions/${entry.name}/web`).sort()];
 }
 
 /** Atomic pointer to the supervised build. Fixed names remain for older hosts and packaging. */
