@@ -101,7 +101,7 @@ function manualClock(start = 1_000_000) {
 
 // The inner models below the gate: one scripted answer per call, and the payload the provider would send, built the way
 // pi-ai builds it (the output cap from the request options) and handed to `onPayload` first, as every pi-ai adapter does.
-function providerModels(answers: AssistantMessage[], options: { payload?: boolean } = {}) {
+function providerModels(answers: (AssistantMessage | Promise<AssistantMessage>)[], options: { payload?: boolean } = {}) {
   const payloads: { payload: Record<string, unknown>; sent: boolean; warm: boolean }[] = [];
   const models = {
     streamSimple(model: Model<Api>, ctx: Context, streamOptions?: SimpleStreamOptions): AssistantMessageEventStream {
@@ -123,7 +123,7 @@ function providerModels(answers: AssistantMessage[], options: { payload?: boolea
             if (next !== undefined) record.payload = next as Record<string, unknown>;
           }
           record.sent = true;
-          const answer = answers.shift() ?? reply("stop");
+          const answer = (await answers.shift()) ?? reply("stop");
           if (answer.stopReason === "error" || answer.stopReason === "aborted") {
             stream.push({ type: "error", reason: answer.stopReason === "aborted" ? "aborted" : "error", error: answer });
             stream.end(answer);
@@ -208,6 +208,23 @@ test("on: a tool-call response is warmed at 90% of the cache lifetime, and the w
   } finally {
     keeper.close();
   }
+});
+
+test("a tool-call response arriving after close cannot restart warming", async () => {
+  const clock = manualClock();
+  const response = Promise.withResolvers<AssistantMessage>();
+  const { models, payloads } = providerModels([response.promise]);
+  const { keeper, models: wrapped } = keeperOn(models, clock);
+  const result = wrapped.streamSimple(MODEL, context, { telemetry: labelled("executor", 2, "t1") }).result();
+  await clock.advance(0);
+  assert.equal(payloads[0]?.sent, true);
+
+  keeper.close();
+  response.resolve(reply("toolUse"));
+  assert.equal((await result).stopReason, "toolUse");
+  const pending = clock.pending();
+  await clock.advance(270_000);
+  assert.deepEqual({ pending, calls: payloads.length }, { pending: 0, calls: 1 });
 });
 
 test("a run that ended, a final answer and a 1-hour cache are never warmed", async () => {
