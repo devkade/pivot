@@ -122,7 +122,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   const specs = conversations.map((name): TopicSpec => ["conversation", name]);
   // A Ticket's own view read (its ended summary) can land after its entries: a transcript at its bottom follows the
   // summary it gained (#422).
-  const { actions, state } = useStore("access", "tickets", "inbox", "report-focus", ["rows", key], ["echo", key], ["ticket", view.kind === "ticket" ? view.id : ""], ...specs);
+  const { actions, state } = useStore("access", "tickets", "inbox-marks", "inbox", "report-focus", ["rows", key], ["echo", key], ["ticket", view.kind === "ticket" ? view.id : ""], ...specs);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const rowsRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLButtonElement>(null);
@@ -132,7 +132,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   // The anchor last measured while visible, with the offset and width it was measured at.
   const reading = useRef<{ position: ScrollPosition; scrollTop: number; width: number }>({ position: { bottom: true }, scrollTop: 0, width: 0 });
   // The focused Report whose history is being read back; one walk at a time, and it stops when the focus changes.
-  const reportPaging = useRef<ReportRef | undefined>(undefined);
+  const reportPaging = useRef<ReportRef | string | undefined>(undefined);
   // This subtree lives for exactly one view key; don't re-watch on a new object for the same view.
   const mountedView = useRef(view).current;
   const { readFile, openQuestions, ticketQuestions } = useReportReaders(actions, state);
@@ -200,6 +200,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
     const id = state.mainQuestionFocus;
     if (id === undefined || view.kind !== "main") return;
     const card = rows.querySelector<HTMLElement>(`[data-main-question="${CSS.escape(id)}"]`);
+    if (card === null) void readBackToReport(id);
     if (card === null || rows.clientHeight === 0) return;
     card.scrollIntoView({ block: "center" });
     card.setAttribute("data-report-focus", "1");
@@ -208,11 +209,13 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
   }
 
   /** Reads Main's history back page by page until the focused Report is in it; the draw that follows shows its card. */
-  async function readBackToReport(focus: ReportRef): Promise<void> {
+  async function readBackToReport(focus: ReportRef | string): Promise<void> {
     if (reportPaging.current === focus) return;
     reportPaging.current = focus;
     try {
-      await actions.readMainBack(() => reportEntryOf(entriesOfView(state, view), focus) !== undefined, () => state.reportFocus === focus);
+      if (typeof focus === "string") {
+        await actions.readMainBack(() => entriesOfView(state, view).some(entry => entry.question?.event === "asked" && entry.question.id === focus), () => state.mainQuestionFocus === focus);
+      } else await actions.readMainBack(() => reportEntryOf(entriesOfView(state, view), focus) !== undefined, () => state.reportFocus === focus);
     } catch {
       // The transcript shows its own load state; another draw retries the page.
     } finally {
@@ -330,7 +333,7 @@ const Transcript = memo(function Transcript({ view }: { view: View }) {
           <div className="conv-rows flex flex-col gap-1 [&>.row.user]:mx-0 [&>.row.user]:mt-4 [&>.row.user]:mb-0 [&>.row.assistant]:mx-0 [&>.row.assistant]:mt-4 [&>.row.assistant]:mb-0 [&>.row.report]:mx-0 [&>.row.report]:my-4 [&>.quiet.divider]:mx-0 [&>.quiet.divider]:my-3 [&>*:last-child]:animate-fade-in" ref={rowsRef}>
             <LiveViews catalogs={state.access?.catalogs}>
             <MarkdownFiles.Provider value={markdownFiles}>
-            {built.rows.length || partials.length ? <RowList ticketNames={new Map(state.tickets.map((ticket) => [ticket.ticketId, ticket]))} rows={built.rows} overrides={overrides} cards={cardsFor(state, view)} runningRowId={built.runningRowId} onToggle={toggleRow} onCard={(itemId, open) => actions.rememberCard(view, itemId, open)} now={Date.now()} cacheKey={key} after={echoes.after} readFile={readFile} openQuestions={openQuestions} ticketQuestions={ticketQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} sendMain={(text, mainQuestionId) => actions.send({ kind: "main" }, text, { mainQuestionId, reply: false })} onOpenReport={view.kind === "main" ? (ticketId, seq) => actions.open({ kind: "report", ticketId, seq }, "center") : undefined} speaker={speaker} /> : <Placeholder state={state} view={view} />}
+            {built.rows.length || partials.length ? <RowList waiting={state.inbox.waiting} ticketNames={new Map(state.tickets.map((ticket) => [ticket.ticketId, ticket]))} rows={built.rows} overrides={overrides} cards={cardsFor(state, view)} runningRowId={built.runningRowId} onToggle={toggleRow} onCard={(itemId, open) => actions.rememberCard(view, itemId, open)} now={Date.now()} cacheKey={key} after={echoes.after} readFile={readFile} openQuestions={openQuestions} ticketQuestions={ticketQuestions} answerInterview={actions.answerInterview} newAnswerId={actions.newAnswerId} sendMain={(text, mainQuestionId, mainOptionKey) => actions.send({ kind: "main" }, text, { mainQuestionId, ...(mainOptionKey && { mainOptionKey }), reply: false })} onOpenReport={view.kind === "main" ? (ticketId, seq) => actions.open({ kind: "report", ticketId, seq }, "center") : undefined} speaker={speaker} /> : <Placeholder state={state} view={view} />}
             {partials.map(({ partial, tag }) => <StreamingRow key={`${tag ?? ""}:${partial.gen}`} partial={partial} tag={tag} now={Date.now()} speaker={speaker} />)}
             </MarkdownFiles.Provider>
             </LiveViews>

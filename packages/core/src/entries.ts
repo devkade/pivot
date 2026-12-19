@@ -8,6 +8,7 @@ import { conversationOf, validConversationRef } from "./conversations.ts";
 import { CTX } from "./ctx.ts";
 import { CoreError } from "./errors.ts";
 import { reportOf } from "./report-entry.ts";
+import { MainQuestionsDoc, type MainQuestionsState } from "./docs.ts";
 import { questionEntryOf } from "./main-questions.ts";
 import { decisionEntryOf } from "./decisions.ts";
 import type { Runtime } from "./runtime-context.ts";
@@ -55,8 +56,14 @@ export function reportEntryOf(entry: EntryRecord) {
   return { id: String(entry.id), at: report.receivedAt ?? entry.model?.[0]?.timestamp ?? 0, report };
 }
 
+// Read at most one session snapshot per page or watch delivery.
+async function rendererFor(rt: Runtime, entries: readonly EntryRecord[]) {
+  const questions = entries.some(entry => entry.kind === "pivot.question") ? await rt.harness.snapshot(MainQuestionsDoc, CTX) : undefined;
+  return (entry: EntryRecord) => renderEntry(entry, questions);
+}
+
 /** One stored entry as rendered lines, oldest first. Bookkeeping entries render to nothing. */
-function renderEntry(entry: EntryRecord): ConversationEntry[] {
+function renderEntry(entry: EntryRecord, questions?: MainQuestionsState): ConversationEntry[] {
   const message = entry.model?.[0];
   const at = (message as { timestamp?: number } | undefined)?.timestamp ?? 0;
   const id = String(entry.id);
@@ -87,7 +94,7 @@ function renderEntry(entry: EntryRecord): ConversationEntry[] {
   // One of Main's own questions to the person (#306), asked or closed: the Console folds these into the open list it
   // shows, and the record itself lives in MainQuestionsDoc, so a compaction or `/clear` never takes it away.
   if (entry.kind === "pivot.question") {
-    const question = questionEntryOf(entry.data);
+    const question = questionEntryOf(entry.data, questions);
     if (question === undefined) return [];
     return [{ id, at: question.askedAt ?? question.at ?? at, kind: "question", text: question.text ?? "", question }];
   }
@@ -173,8 +180,9 @@ export async function readEntries(rt: Runtime, query: EntriesQuery): Promise<Ent
   if (conversation === undefined) return { items: [] };
   const page = await conversation.entries(before === undefined ? {} : { maxEntryId: (before - 1) as EntryId }, limit, undefined, CTX);
   const oldest = page.items.at(-1);
+  const render = await rendererFor(rt, page.items);
   return {
-    items: page.items.flatMap((entry) => renderEntry(entry).reverse()),
+    items: page.items.flatMap((entry) => render(entry).reverse()),
     ...(page.next !== undefined && oldest !== undefined ? { next: String(oldest.id) } : {}),
   };
 }
@@ -208,7 +216,8 @@ export async function readEntryWindow(rt: Runtime, conversationRef: Conversation
   if (older[0]?.id !== entryId) return { found: false, entries: [] };
   const newer = around === 0 ? [] : await entriesAround(conversation, { minEntryId: (entryId + 1) as EntryId, order: "ascending" }, around);
   const window = [...older.reverse(), ...newer];
-  return { found: true, entries: window.map((entry) => ({ id: String(entry.id), lines: renderEntry(entry) })) };
+  const render = await rendererFor(rt, window);
+  return { found: true, entries: window.map((entry) => ({ id: String(entry.id), lines: render(entry) })) };
 }
 
 // `limit` entries of a range, following the page cursor. A scan may hand back less than it was asked for while more
@@ -260,11 +269,11 @@ export async function watchEntries(
 
   let last = after ?? (handle.value.entries.at(-1)?.id ?? 0);
   const blocks = blockListener === undefined ? undefined : new BlockStream(ref === "main" ? "main" : ref.ticketId);
-  const deliver = (entries: readonly EntryRecord[]): void => {
+  const deliver = async (entries: readonly EntryRecord[]) => {
     const fresh = entries.filter((entry) => entry.id > last);
     if (fresh.length === 0) return;
     last = Math.max(...fresh.map((entry) => entry.id));
-    const lines = fresh.flatMap(renderEntry);
+    const lines = fresh.flatMap(await rendererFor(rt, fresh));
     if (lines.length === 0) return;
     // The committed output replaces the generation's provisional blocks; hold its ids until that generation ends.
     blocks?.commit(lines.flatMap((line) => (line.kind === "assistant" || line.kind === "tool_call" || line.kind === "thinking" ? [line.id] : [])));
@@ -322,12 +331,12 @@ export async function watchEntries(
       rt.reportExtension(error);
     }
   };
-  if (after !== undefined) deliver(handle.value.entries);
+  if (after !== undefined) await deliver(handle.value.entries);
   // A reconnect shows the answer already in flight; no earlier partial states are replayed.
   deliverPartial(handle.value.docs);
   handle.start(async (call) => {
     if (call.kind === "value") {
-      deliver(call.value.entries);
+      await deliver(call.value.entries);
       deliverPartial(call.value.docs);
     }
   });

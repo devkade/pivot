@@ -6,7 +6,6 @@ import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import fc from "fast-check";
 import { createActions, partialsOfView, savedChoices, ticketOf } from "../src/state/actions/index.ts";
-import { INBOX_MAIN_SEEN_KEY } from "../src/state/actions/saved.ts";
 import { answerTextOf } from "@pivot/extension-api/surface";
 import { answerChoiceKey, answeringQuestion } from "../src/state/actions/answer.ts";
 import { buildOfModuleUrl } from "../src/state/actions/running-build.ts";
@@ -2429,19 +2428,16 @@ test("a gap wider than the reconnect walk stays reachable through Load older, ev
 });
 
 test("opening a Main Question Report from the Inbox focuses Main, marks it read across reloads, and clears on leaving", () => {
-  const { store, actions, stored } = harness();
+  const { store, actions, calls } = harness();
   actions.showReportInMain("T9", { receivedAt: 900 });
   assert.equal(store.state.replyTarget?.ticketId, "T9", "an older Ticket Report left its reply armed");
   actions.openMainQuestion("m1");
   assert.equal(store.state.replyTarget, undefined, "opening a Main question clears an unrelated armed Report reply");
   assert.equal(store.state.view.kind, "main", "Main opens where the Question Report card lives");
   assert.equal(store.state.mainQuestionFocus, "m1", "and the card is asked to come into view");
-  assert.equal(store.state.inboxMainSeen.has("m1"), true);
-  assert.deepEqual(JSON.parse(stored.get(INBOX_MAIN_SEEN_KEY) ?? "[]"), ["m1"], "the read mark is kept for the next visit");
+  assert.ok(calls.some(call => call.path === "/api/inbox/main/question-seen"));
   actions.mainQuestionShown("m1");
   assert.equal(store.state.mainQuestionFocus, undefined);
-  const saved = savedChoices({ getItem: (key) => stored.get(key) ?? null });
-  assert.equal(initialState(saved).inboxMainSeen.has("m1"), true, "a reload reads the mark back");
   actions.openMainQuestion("m2");
   actions.open(ticket("T1"));
   assert.equal(store.state.mainQuestionFocus, undefined, "opening another view drops a focus that was not shown");

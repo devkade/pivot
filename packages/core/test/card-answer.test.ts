@@ -61,6 +61,9 @@ test("a verified owner's numbered choice 2 closes the question and delivers the 
     await withTimeout(pivot.probe.mainIdle(), "the question relay to settle");
     const calls = main.calls.length;
 
+    const other = await pivot.core.receive({ ...replyTrigger(ticketId, pivot.messenger.channel, "wrong-thread", "2", 1), addressed: false });
+    assert.notEqual(other.disposition.kind, "ticket");
+    assert.equal((await pivot.core.read({ kind: "ticket", ticketId }))?.questions.length, 1);
     const received = await pivot.core.receive(replyTrigger(ticketId, startThread, "answer-2", "2", 1));
     assert.equal(received.result, "accepted");
     assert.deepEqual(received.disposition, { kind: "ticket", ticketId });

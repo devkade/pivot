@@ -175,6 +175,7 @@ async function handleSay(request: Extract<Request, { kind: "say" }>, deps: Handl
       {
         ...modeOption(request.mode),
         ...(request.mainQuestionId === undefined ? {} : { mainQuestionId: request.mainQuestionId }),
+        ...(request.mainOptionKey === undefined ? {} : { mainOptionKey: request.mainOptionKey }),
         ...(request.report && request.ticketId && { reply: { ticketId: request.ticketId, report: request.report } }),
       },
     ),

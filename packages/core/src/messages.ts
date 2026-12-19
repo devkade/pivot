@@ -1,5 +1,4 @@
 import type { Trigger } from "@pivot/extension-api";
-import { cardOf, renderQuestionCard, type CardQuestion } from "./question-card.ts";
 import { triggerRefOf } from "./ids.ts";
 import { languageName } from "./language.ts";
 import { readPrompt, readSections } from "./prompt-files.ts";
@@ -210,11 +209,11 @@ export function answerText(trigger: Trigger, questions: readonly { readonly id: 
 
 /** What a trigger card tells Main about Main's own questions to the person (#306). */
 export interface MainQuestionNote {
-  /** The questions this message named by id, which it closed. */
+  /** The questions bound to this answer. */
   readonly answered: readonly { readonly id: string; readonly text: string }[];
   /** Main's questions still waiting, after the close this message made. */
-  readonly open: readonly CardQuestion[];
-  /** The message names no id while more than one question is open: Main must not map it by position. */
+  readonly open: readonly { readonly id: string }[];
+  /** The message has no binding while more than one question is open: Main must not map it by position. */
   readonly ambiguous: boolean;
 }
 
@@ -222,7 +221,7 @@ const questionIds = (items: readonly { readonly id: string; readonly text: strin
   items.map((item) => `${item.id} (${item.text.replace(/\s+/g, " ").trim()})`).join("; ");
 
 /**
- * The lines a trigger card adds about Main's questions: the ones this message answered by id, the ambiguity it cannot be
+ * The lines a trigger card adds about Main's questions: the ones this message answered, the ambiguity it cannot be
  * read past, and what still waits. Empty when Main has none open and this message answered none, so a card without
  * questions is byte for byte what it was.
  */
@@ -230,10 +229,7 @@ export function mainQuestionLines(note: MainQuestionNote): string[] {
   const lines: string[] = [];
   if (note.answered.length > 0) lines.push(`${card("question-answered")}${note.answered.length === 1 ? "" : "s"}: ${questionIds(note.answered)}`);
   if (note.ambiguous) lines.push(card("question-ambiguous"));
-  if (note.open.length > 0) lines.push(
-    `${card("question-open")}: ${note.open.map(item => item.id).join(", ")}`,
-    renderQuestionCard(cardOf(note.open)).text,
-  );
+  if (note.open.length > 0) lines.push(`${card("question-open")}: ${note.open.length}`);
   return lines;
 }
 

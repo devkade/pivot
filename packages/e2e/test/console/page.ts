@@ -67,6 +67,7 @@ export interface FakeEntry {
   /** `question` only (#306): one of Main's own questions, as the core serves it on the entry it asked or closed. */
   readonly question?: {
     readonly event: "asked" | "closed";
+    readonly context?: import("@pivot/extension-api").QuestionContext;
     readonly id: string;
     readonly text?: string;
     readonly kind?: "choice" | "text";
@@ -160,7 +161,7 @@ type FakeInboxAction =
   | { kind: "seen"; ticketId: string; report?: FakeReportRef }
   | { kind: "handle"; ticketId: string; how: "read" | "explicit" | "reply"; report?: FakeReportRef }
   | { kind: "unhandle" | "unread"; ticketId: string }
-  | { kind: "aside" | "unaside"; ticketId: string; questionId: string };
+  | { kind: "question-seen" | "aside" | "unaside"; ticketId: string; questionId: string };
 const RESULT_STATES: Readonly<Record<string, true>> = { ready: true, failed: true, dropped: true };
 const sameRef = (a: FakeReportRef, b: FakeReportRef): boolean => (a.seq !== undefined && b.seq !== undefined ? a.seq === b.seq : a.receivedAt === b.receivedAt);
 
@@ -288,9 +289,21 @@ function fakeCore(
   cleared: unknown[],
   aborted: string[],
   marks: Record<string, FakeMark>,
+  mainQuestions: Map<string, NonNullable<FakeEntry["question"]>>,
   gate: SayGate,
   answerFault: { next: boolean; lose: boolean; seen: Set<string> },
 ): ConsoleCore {
+  const reads = new Set<string>();
+  const snapshot = () => {
+    const waiting = [
+      ...[...mainQuestions.values()].map(question => ({ ...question, source: { kind: "main" } })),
+      ...tickets.flatMap(ticket => (ticket.questions ?? []).map(question => ({ ...question, source: { kind: "ticket", ticketId: ticket.ticketId, displayId: ticket.displayId, title: ticket.title } }))),
+    ].map(question => {
+      const owner = "ticketId" in question.source ? question.source.ticketId : "main";
+      return { ...question, aside: marks[owner]?.aside.includes(question.id), seenAt: reads.has(JSON.stringify([owner, question.id])) ? 1 : undefined };
+    }).sort((a, b) => (a.askedAt ?? 0) - (b.askedAt ?? 0));
+    return { marks, waiting, asOf: 0 };
+  };
   return {
     abortMain: async () => void aborted.push("main"),
     compact: compaction.compact,
@@ -320,14 +333,15 @@ function fakeCore(
       }
       if (query.kind === "agent") return undefined;
       if (query.kind === "compaction") return compaction.status();
-      if (query.kind === "inbox") return { marks, asOf: 0 };
+      if (query.kind === "inbox") return snapshot();
       return undefined;
     },
     // Only final Reports can be marked; questions are independent Inbox items.
     inbox: async (action: FakeInboxAction) => {
       const ticket = tickets.find((each) => each.ticketId === action.ticketId);
-      if (ticket === undefined) throw new CoreError("unknown_ticket", `inbox: no Ticket ${action.ticketId}`);
-      const latest = ticket.latestReport;
+      if (ticket === undefined && action.ticketId !== "main") throw new CoreError("unknown_ticket", `inbox: no Ticket ${action.ticketId}`);
+      if (action.kind === "question-seen") reads.add(JSON.stringify([action.ticketId, action.questionId]));
+      const latest = ticket?.latestReport;
       const report = latest !== undefined && RESULT_STATES[latest.state] ? latest : undefined;
       const mark = (marks[action.ticketId] ??= { seen: null, handled: null, aside: [] });
       const ref = report === undefined ? undefined : { ...(report.seq === undefined ? {} : { seq: report.seq }), receivedAt: report.receivedAt };
@@ -344,7 +358,7 @@ function fakeCore(
       if (action.kind === "aside" && !mark.aside.includes(action.questionId)) mark.aside.push(action.questionId);
       if (action.kind === "unaside") mark.aside = mark.aside.filter((id) => id !== action.questionId);
       // As the core does: the whole map, and the one mark this write left for a page that asked with `?mark=1`.
-      return { marks, asOf: 0, changed: marks[action.ticketId] === undefined ? null : { ticketId: action.ticketId, mark: marks[action.ticketId] } };
+      return { ...snapshot(), changed: marks[action.ticketId] === undefined ? null : { ticketId: action.ticketId, mark: marks[action.ticketId] } };
     },
     // The core's answers: an open Ticket stops, a Stopped one is already stopped, any other ended one is left as it is.
     stop: async (input: { ticketId: string }) => {
@@ -387,7 +401,7 @@ function fakeCore(
     // core does, a delivery resumes a Completed or Dropped Ticket and is refused by a Stopped one. An answer is deduped
     // by its trigger id, so a retry after a lost response returns the recorded one; `loseNext` records it and still fails
     // the response, which is what a lost answer looks like to the page.
-    receive: async (input: unknown, options?: { deliverTo?: string; answers?: readonly string[]; mainQuestionId?: string }) => {
+    receive: async (input: unknown, options?: { deliverTo?: string; answers?: readonly string[]; mainQuestionId?: string; mainOptionKey?: string }) => {
       // A message waits at the gate whether it is for Main or for a Ticket's Executor; an answer never does, so a card's
       // retry is not held by a test watching a send.
       if (options?.answers === undefined) await gate.wait();
@@ -403,7 +417,7 @@ function fakeCore(
         sent.push({ route, body: { trigger: input, answers: answerIds, failed: true } });
         throw new CoreError("unavailable", "answer: the core is not answering");
       }
-      const message = options?.mainQuestionId ? { ...input as object, mainQuestionId: options.mainQuestionId } : input;
+      const message = options?.mainQuestionId ? { ...input as object, mainQuestionId: options.mainQuestionId, mainOptionKey: options.mainOptionKey } : input;
       sent.push({ route, body: answerIds === undefined ? message : { trigger: input, answers: answerIds, ...(duplicate ? { duplicate: true } : {}) } });
       if (ticket === undefined) return { result: "accepted" };
       if (answerIds !== undefined && !duplicate) {
@@ -461,7 +475,15 @@ export async function startConsole(fixture: ConsoleFixture, staticDir?: string):
   let updateState = fixture.update;
   const activities: Record<string, ConversationActivity> = { ...fixture.activity };
   let catalogs = fixture.catalogs;
-  const core = fakeCore({ ...fixture, activity: activities }, tickets, sent, stopped, listeners, backlog, compaction, cleared, aborted, marks, gate, answerFault);
+  const mainQuestions = new Map<string, NonNullable<FakeEntry["question"]>>();
+  const updateQuestions = (entries: readonly FakeEntry[]) => {
+    for (const { question } of entries) {
+      if (question?.event === "asked") mainQuestions.set(question.id, question);
+      if (question?.event === "closed") mainQuestions.delete(question.id);
+    }
+  };
+  updateQuestions(fixture.entries.main ?? []);
+  const core = fakeCore({ ...fixture, activity: activities }, tickets, sent, stopped, listeners, backlog, compaction, cleared, aborted, marks, mainQuestions, gate, answerFault);
   let mode: "queue" | "steer" = "queue";
   const inputRow = () => ({ mode, source: "settings" as const, path: "config.json", inEffect: true });
   const server: HostServer = await startHostServer({
@@ -488,6 +510,7 @@ export async function startConsole(fixture: ConsoleFixture, staticDir?: string):
   });
   // A push while nothing follows the conversation waits for the follow that opens next, and is handed over once.
   const push = (conversation: string, entries: readonly FakeEntry[]) => {
+    if (conversation === "main") updateQuestions(entries);
     let handed = false;
     for (const each of listeners) {
       if (each.key !== conversation) continue;

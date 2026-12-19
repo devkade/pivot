@@ -2,7 +2,7 @@
 // counts and errors stay visible at every level. Cards and thoughts inside an open run start shut, except
 // errored cards. A shut thought shows only its label and size, never an excerpt.
 
-import { answerTextOf } from "@pivot/extension-api/surface";
+import { interviewMessages } from "@pivot/a2ui";
 import { Fragment, type MouseEventHandler, type ReactNode, useState } from "react";
 import { cx } from "../lib/cx.ts";
 import { CHEVRON_CLASS, REPORT_TEXT_CLASS, SUMMARY_CLASS } from "../lib/classes.ts";
@@ -14,11 +14,11 @@ import { ago, clock, duration } from "../state/time.ts";
 import { clipBody, prettyArgs } from "../state/tools.ts";
 import { Markdown, MarkdownTicket } from "./markdown.tsx";
 import { ReportPicture, type ReadFile, UnreadablePicture } from "./picture.tsx";
-import { askedQuestions, InterviewCard, QuestionText } from "./interview.tsx";
+import { askedQuestions, InterviewCard, InterviewForm } from "./interview.tsx";
 import { ReportSurface } from "./report-surface.tsx";
 import { useStatusEmphasis } from "./surface.tsx";
 import type { InterviewAnswer } from "../state/actions/answer.ts";
-import type { Question } from "../state/types.ts";
+import type { InboxMarks, Question } from "../state/types.ts";
 
 const ICONS = { running: "\u25cc", done: "\u2713", error: "\u2717", thinking: "\u2235" };
 const STATUS_STYLE = { running: "inline-block animate-spin-slow text-ink", done: "text-ok", error: "text-error", thinking: "text-mute" };
@@ -75,6 +75,7 @@ interface FoldProps extends RowProps {
 }
 
 interface RowListProps extends CardProps {
+  readonly waiting?: InboxMarks["waiting"];
   readonly rows: readonly Row[];
   readonly overrides: ReadonlyMap<string, string>;
   readonly runningRowId?: string;
@@ -93,7 +94,7 @@ interface RowListProps extends CardProps {
   readonly answerInterview: (ticketId: string, answers: readonly InterviewAnswer[], clientMessageId: string) => Promise<void>;
   readonly newAnswerId: () => string;
   /** Sends a message to Main, as its composer does; absent in a bare test draw that checks card structure only. */
-  readonly sendMain?: (text: string, mainQuestionId: string) => Promise<boolean>;
+  readonly sendMain?: (text: string, mainQuestionId: string, optionKey?: string) => Promise<boolean>;
   /** Opens a Report's own document; absent, a Report row draws no link to it. */
   readonly onOpenReport?: (ticketId: string, seq: number) => void;
   readonly ticketNames?: ReadonlyMap<string, { readonly title?: string; readonly displayId?: string }>;
@@ -637,16 +638,6 @@ function QuietRow({ row, now }: RowProps) {
   );
 }
 
-/** One question still waiting in the list: a Ticket's open question, opened in its own view. */
-interface WaitingEntry {
-  readonly key: string;
-  readonly id: string;
-  /** The Ticket's alias and title. */
-  readonly source: string;
-  readonly text: string;
-  readonly askedAt: number;
-  readonly blocking: boolean;
-}
 
 const QUESTION_STATE_WORD: Readonly<Record<MainQuestion["state"], string>> = { open: "답변 대기", answered: "답변함", withdrawn: "철회됨" };
 const PENDING_STATE_WORD: Readonly<Record<string, string>> = { pending: "대기", answered: "답변됨, 승인 아님", approved: "승인됨", denied: "거부됨", withdrawn: "철회됨", revoked: "취소됨" };
@@ -692,96 +683,13 @@ function DecisionRecord({ item, now }: { readonly item: MainDecision; readonly n
   );
 }
 
-/** The answer controls of one open Main question: a click on a choice, or a typed free-text answer, sent with its id. */
-function MainQuestionControls({ question, sendMain }: { readonly question: MainQuestion; readonly sendMain?: RowListProps["sendMain"] }) {
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
-  const [sent, setSent] = useState(false);
-  const disabled = sending || sent;
-  const send = async (answer: string): Promise<void> => {
-    const body = answer.trim();
-    if (body === "" || disabled || sendMain === undefined) return;
-    setSending(true);
-    try {
-      // The answer names its question's id: the core closes exactly that record and Main reads which question was answered.
-      const ok = await sendMain(body, question.id);
-      if (ok) {
-        setText("");
-        setSent(true);
-      }
-    } finally {
-      setSending(false);
-    }
-  };
-  return (
-    <div className="main-question-controls flex flex-col gap-2" data-question-controls={question.id}>
-      {question.options === undefined || question.options.length === 0 ? null : (
-        <fieldset className="main-question-options m-0 flex min-w-0 flex-col gap-1 border-0 p-0" aria-label={question.text}>
-          {question.options.map((option, index) => {
-            const number = option.number ?? index + 1;
-            return (
-              <button
-                key={option.key}
-                type="button"
-                className={cx(
-                  "main-question-option question-option flex w-full items-start gap-2 rounded-sm border bg-paper px-2 py-1 text-left text-sm phone:min-h-(--target)",
-                  option.recommended === true ? "border-brand" : "border-hair [&:hover]:border-line",
-                )}
-                data-question-option={option.key}
-                data-option-number={number}
-                disabled={disabled}
-                onClick={() => void send(answerTextOf(option.label, text))}
-              >
-                <span className={cx("main-question-option-number flex-none text-mute", MONO)}>{`${number}.`}</span>
-                <span className="min-w-0 flex-1">
-                  <span className="main-question-option-head flex flex-wrap items-baseline gap-x-2">
-                    <strong className="main-question-option-label text-ink">{option.label}</strong>
-                    <span className="main-question-option-result min-w-0 text-mute">{option.result}</span>
-                    {option.recommended === true ? <span className="main-question-recommended text-brand">추천</span> : null}
-                  </span>
-                  {option.pros !== undefined && option.cons !== undefined ? (
-                    <dl className="question-option-tradeoffs m-0 mt-1 grid grid-cols-[auto_1fr] gap-x-2 text-xs">
-                      <dt className="text-brand">장점</dt><dd className="m-0">{option.pros}</dd>
-                      <dt className="text-mute">단점</dt><dd className="m-0">{option.cons}</dd>
-                    </dl>
-                  ) : null}
-                </span>
-              </button>
-            );
-          })}
-        </fieldset>
-      )}
-      <form
-        className="waiting-form main-question-form flex min-w-0 items-center gap-1"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void send(text);
-        }}
-      >
-        <input
-          className="waiting-input main-question-input min-h-8 min-w-0 flex-1 rounded-sm border border-soft bg-paper px-2 text-sm text-ink phone:min-h-(--target)"
-          value={text}
-          aria-label={`${question.id} 답`}
-          placeholder={question.options === undefined ? "답을 적어 보내기" : "다른 답이면 적어 주세요"}
-          disabled={disabled}
-          onChange={(event) => setText(event.currentTarget.value)}
-        />
-        <button type="submit" className="waiting-send main-question-send min-h-8 flex-none rounded-sm border border-soft px-2 text-sm text-mute [&:hover]:text-ink phone:min-h-(--target)" disabled={disabled || text.trim() === ""}>
-          보내기
-        </button>
-      </form>
-      {sent ? <span className="main-question-sent text-xs text-mute" role="status">답변을 보냈습니다. 기록이 닫히면 카드 상태가 바뀝니다.</span> : null}
-    </div>
-  );
-}
-
-/**
- * One of Main's own questions, drawn as a first-class Question Report: the same kind chip, short ask and choice shape a
- * Ticket's question card uses, with its answer state. Linked decisions and approvals ride this card as compact states;
- * their ids, scopes, sources and quotes stay in an expandable history rather than in the conversation prose.
- */
-function MainQuestionCard({ row, now, sendMain }: RowProps & { readonly sendMain?: RowListProps["sendMain"] }) {
+/** Preserve Main's timeline, status and audit history around the shared Interview. */
+function QuestionRow({ row, now, sendMain }: RowProps & { readonly sendMain?: RowListProps["sendMain"] }) {
   const question = row.mainQuestion;
+  // The row key identifies an immutable asked entry. Only the answer state and history change.
+  const [messages] = useState(() => question && interviewMessages(`interview:main:${question.id}`, {
+    interview: { questions: [question] }, questions: [question],
+  }));
   if (question === undefined) return null;
   const decisions = row.decisions ?? [];
   const open = question.state === "open";
@@ -801,8 +709,15 @@ function MainQuestionCard({ row, now, sendMain }: RowProps & { readonly sendMain
         {question.blocking && open ? <span className="question-blocking flex-none text-xs text-warn">답하기 전까지 멈춤</span> : null}
         <span className="ml-auto flex-none"><Stamp at={question.askedAt} now={now} /></span>
       </header>
-      <QuestionText text={question.text} />
-      {open ? <MainQuestionControls question={question} sendMain={sendMain} /> : null}
+      {question.context && <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm [overflow-wrap:anywhere]">
+        <dt>목표</dt><dd className="m-0">{question.context.goal}</dd>
+        <dt>현재</dt><dd className="m-0">{question.context.progress}</dd>
+        <dt>쟁점</dt><dd className="m-0">{question.context.issue}</dd>
+        <dt>관찰</dt><dd className="m-0">{question.context.evidence}</dd>
+        <dt>권고</dt><dd className="m-0">{question.context.recommendation}</dd>
+      </dl>}
+      <InterviewForm document messages={messages} draft={{}} open={new Set(open ? [question.id] : [])} answered={new Set()} phase="editing"
+        direct={{ question, sendMain }} />
       {decisions.length === 0 ? null : (
         <div className="main-question-decisions flex flex-wrap items-center gap-1.5" data-question-decisions={decisions.length}>
           {decisions.map((item) => (
@@ -828,7 +743,6 @@ function MainQuestionCard({ row, now, sendMain }: RowProps & { readonly sendMain
                 <Stamp at={question.closedAt ?? question.askedAt} now={now} />
               </div>
               <dl className="question-history-fields m-0 grid grid-cols-[auto_1fr] gap-x-2 text-xs">
-                <dt className="text-mute">질문</dt><dd className="m-0 [overflow-wrap:anywhere]">{question.text}</dd>
                 <dt className="text-mute">상태</dt><dd className="m-0">{QUESTION_STATE_WORD[question.state]}{question.closedBy === undefined ? "" : question.state === "withdrawn" ? " (철회)" : " (답변)"}</dd>
                 <dt className="text-mute">질문 id</dt><dd className="m-0">{question.id}</dd>
                 {question.blocking ? <><dt className="text-mute">차단</dt><dd className="m-0">답하기 전까지 멈춤</dd></> : null}
@@ -866,24 +780,12 @@ function DecisionLedgerRow({ row, now }: RowProps) {
  * The "waiting on you" list for each Ticket's open questions in Main (#306). Main's own questions are Question Report
  * cards in the transcript, so they are not duplicated here. A Ticket's question opens in its own view.
  */
-function WaitingRow({ row, now, ticketNames, ticketQuestions, openQuestions }: RowProps & Pick<RowListProps, "ticketNames" | "ticketQuestions" | "openQuestions">) {
-  const tickets: WaitingEntry[] = [];
-  for (const [ticketId, info] of ticketNames ?? []) {
-    const open = openQuestions(ticketId);
-    if (open === undefined || open.length === 0) continue;
-    for (const question of ticketQuestions(ticketId) ?? []) {
-      if (question.id === undefined || !open.includes(question.id)) continue;
-      tickets.push({
-        key: `${ticketId}:${question.id}`,
-        id: question.id,
-        source: info.displayId ?? "Ticket",
-        text: question.text ?? "",
-        askedAt: question.askedAt,
-        blocking: question.blocking === true,
-      });
-    }
-  }
-  const waiting = tickets.sort((a, b) => a.askedAt - b.askedAt || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+function WaitingRow({ row, now, waiting: snapshot }: RowProps & Pick<RowListProps, "waiting">) {
+  const waiting = (snapshot ?? []).flatMap(question => question.source.kind === "ticket" ? [{
+    ...question,
+    key: `${question.source.ticketId}:${question.id}`,
+    source: question.source.displayId ?? "Ticket",
+  }] : []);
   if (waiting.length === 0) return null;
   return (
     <section className={cx(ROW, "waiting flex flex-col gap-2 rounded-md border border-hair bg-page px-3 py-2")} data-row-key={row.key ?? row.id} data-waiting-count={waiting.length} aria-label="답을 기다리는 질문">
@@ -912,16 +814,16 @@ function WaitingRow({ row, now, ticketNames, ticketQuestions, openQuestions }: R
   );
 }
 
-function rowElement(row: Row, key: string, level: string, { cards, runningRowId, onToggle, onCard, now, cacheKey, readFile, openQuestions, ticketQuestions, answerInterview, newAnswerId, onOpenReport, speaker, ticketNames, sendMain }: RowListProps): ReactNode {
+function rowElement(row: Row, key: string, level: string, { waiting, cards, runningRowId, onToggle, onCard, now, cacheKey, readFile, openQuestions, ticketQuestions, answerInterview, newAnswerId, onOpenReport, speaker, ticketNames, sendMain }: RowListProps): ReactNode {
   const markdownKey = `${cacheKey ?? ""}:${key}:${row.at}`;
   switch (row.kind) {
     case "steps": return <StepsRow key={key} row={row} level={level} runningRowId={runningRowId} onToggle={onToggle} cards={cards} onCard={onCard} now={now} />;
     case "thought":
     case "thinking": return <ThoughtRow key={key} row={row} level={level} onToggle={onToggle} now={now} />;
     case "report-group": return <ReportGroupRow key={key} row={row} level={level} onToggle={onToggle} now={now} cacheKey={cacheKey} readFile={readFile} openQuestions={openQuestions} ticketQuestions={ticketQuestions} answerInterview={answerInterview} newAnswerId={newAnswerId} onOpenReport={onOpenReport} ticketNames={ticketNames} />;
-    case "question": return <MainQuestionCard key={key} row={row} now={now} sendMain={sendMain} />;
+    case "question": return <QuestionRow key={key} row={row} now={now} sendMain={sendMain} />;
     case "decisions": return <DecisionLedgerRow key={key} row={row} now={now} />;
-    case "waiting": return <WaitingRow key={key} row={row} now={now} ticketNames={ticketNames} ticketQuestions={ticketQuestions} openQuestions={openQuestions} />;
+    case "waiting": return <WaitingRow key={key} row={row} now={now} waiting={waiting} />;
     case "report": return <ReportRow key={key} row={row} now={now} markdownKey={markdownKey} readFile={readFile} openQuestions={openQuestions} answerInterview={answerInterview} newAnswerId={newAnswerId} />;
     case "user": return <UserRow key={key} row={row} now={now} />;
     case "assistant": return <AssistantRow key={key} row={row} now={now} markdownKey={markdownKey} {...(speaker === undefined ? {} : { speaker })} />;
@@ -940,7 +842,7 @@ export function RowList(props: RowListProps) {
   // Main's view draws every open Ticket question as a list last; Main's own questions are Question Report cards in the
   // transcript, so they are not duplicated there.
   if (props.speaker?.kind === "main" && !props.rows.some((row) => row.kind === "waiting")) {
-    rows.push(<WaitingRow key="waiting" row={{ kind: "waiting", id: "waiting", key: "waiting", at: 0 }} now={props.now} ticketNames={props.ticketNames} ticketQuestions={props.ticketQuestions} openQuestions={props.openQuestions} />);
+    rows.push(<WaitingRow key="waiting" row={{ kind: "waiting", id: "waiting", key: "waiting", at: 0 }} now={props.now} waiting={props.waiting} />);
   }
   return rows;
 }

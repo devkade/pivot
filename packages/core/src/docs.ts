@@ -65,9 +65,7 @@ export type TriggerState = {
   withdrawn?: true;
   // #693: an automatic notice (a Watchdog's) is never a person's explicit approval, whatever its text says.
   automatic?: true;
-  // #306/#693: Main's open questions at the moment this message was admitted: the ids it named (and so closed), the ids
-  // that were open, and whether it was ambiguous (named none while more than one was open). Approval validation reads
-  // this record, never the model's context, so an ambiguous reply cannot become an approval.
+  // Bindings and open ids at admission let the ledger reject ambiguous or unbound numbered replies.
   mainQuestions?: { answered: string[]; open: string[]; ambiguous: boolean };
 };
 
@@ -389,12 +387,12 @@ export type QuestionState = {
 };
 
 /** A question that closed: when, and whether a person's answer or Main's own withdrawal closed it. */
-export type ClosedQuestion = {
+export type ClosedQuestion = Partial<QuestionState> & {
   id: string;
   text: string;
   at: number;
   by: "answer" | "withdrawn";
-  // The message that answered it by id (`receive`), when one did: approval validation proves the source answered this
+  // The message bound to its answer (`receive`), when one did: approval validation proves the source answered this
   // question instead of trusting Main's memory. Absent on a withdrawal and on an answer recorded through `ask answered`.
   byTriggerRef?: string;
 };
@@ -412,6 +410,8 @@ export type MainQuestionsState = AttentionState & {
   // The tool calls that already asked questions, by their `<taskId>:<callId>`, with the ids each opened: a replayed call
   // opens nothing twice and appends no second entry. Absent before the first ask.
   done?: Record<string, string[]>;
+  /** Only the latest ask batch can be a numbered card. */
+  cardThread?: string;
 };
 
 /** The document kind of Main's own questions to the person (#306). */
@@ -451,6 +451,7 @@ export type PendingDecisionRecord = {
   resultingAction: string;
   state: "pending" | "answered" | "approved" | "denied" | "withdrawn" | "revoked";
   questionId?: string;
+  grant?: string[];
   askedAt: number;
   updatedAt: number;
   answeredAt?: number;
@@ -486,6 +487,8 @@ export type DecisionsState = {
   approvalSeq: number;
   decisions: PendingDecisionRecord[];
   approvals: ApprovalRecord[];
+  // A relay is revocable until Durable places it. Keep the original binding across a restart.
+  replies?: { decisionId: string; triggerKey: string; triggerRef: string; optionKey?: string }[];
   // Tool calls that already recorded a request or approval, by `<taskId>:<callId>`, with the id each made: a replay
   // changes nothing and appends no second entry.
   done?: Record<string, string>;
@@ -584,7 +587,8 @@ export type InboxMarkState = {
  * same list and a restart keeps it. `migratedAt` is set by the one deploy-time sweep that marks the Reports already
  * waiting handled (`migrate-inbox.ts`); absent or null means the sweep has not run.
  */
-type InboxMarksState = {
+export type InboxMarksState = {
+  questions?: Record<string, { seenAt?: number; aside?: boolean }>;
   marks: Record<string, InboxMarkState>;
   migratedAt: number | null;
   replies?: { requestId: string; ticketId: string; report: InboxReportRef }[];

@@ -22,12 +22,12 @@ export function questionContextFields(value: unknown): { context?: QuestionConte
   return parsed.ok ? { context: parsed.value } : {};
 }
 
-const invalid = (detail: string) => new CoreError("invalid_input", `report: ${detail}`);
 const statusOnly = /^(?:q\d+|t\d+|blocking|blocked|question|progress|approval|pending|승인대기|질문)+$/;
 const normalized = (text: string) => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
 /** Refuse incomplete context and trade-offs before the Report can change Ticket state. */
-export function checkQuestionContext(report: Report): void {
+export function checkQuestionContext(report: Pick<Report, "interview" | "question" | "context">, tool = "report"): void {
+  const invalid = (detail: string) => new CoreError("invalid_input", `${tool}: ${detail}`);
   if (report.context === undefined) return;
   const parsed = validator.validate(report.context);
   if (!parsed.ok) throw invalid(parsed.errors.map(({ path, message }) => `context${path} ${message}`).join(", "));
@@ -43,7 +43,7 @@ export function checkQuestionContext(report: Report): void {
   }
   for (const [index, question] of (report.interview?.questions ?? []).entries()) {
     if (!question.options) continue;
-    const path = `interview.questions[${index}]`;
+    const path = `${tool === "ask" ? "" : "interview."}questions[${index}]`;
     if (!question.options.some((option) => option.recommended)) throw invalid(`${path} needs a recommended choice`);
     for (const [i, option] of question.options.entries()) {
       const used = new Set([option.label, option.result, question.text].map(normalized));

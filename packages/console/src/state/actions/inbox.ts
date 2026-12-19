@@ -10,7 +10,6 @@ import { installInbox, installMark, markStamp, message, setError } from "./conte
 import { announce } from "./connection.ts";
 import { closeTab, focusMain, open, replaceReadProgressTabs } from "./frame.ts";
 import { isResult, sameReport } from "../inbox.ts";
-import { INBOX_MAIN_SEEN_KEY } from "./saved.ts";
 import { viewKey } from "../store.ts";
 import { isOrdinaryProgress, reportEntry, reportRefOf, ticketOf } from "./selectors.ts";
 
@@ -39,7 +38,8 @@ function handledLocally(ctx: Context, view: ReportView, ref: InboxReportRef): In
 
 async function writeInbox(ctx: Context, ticketId: string, action: string, body: unknown): Promise<boolean> {
   try {
-    const answer = await ctx.client.post<WriteAnswer>(`/api/inbox/${encodeURIComponent(ticketId)}/${action}?mark=1`, body);
+    const query = action === "question-seen" || action === "aside" || action === "unaside" ? "" : "?mark=1";
+    const answer = await ctx.client.post<WriteAnswer>(`/api/inbox/${encodeURIComponent(ticketId)}/${action}${query}`, body);
     // A host that knows the flag answers one mark; an older one answers the whole Inbox, and both are the truth.
     if ("marks" in answer && typeof answer.marks === "object" && answer.marks !== null) installInbox(ctx, answer);
     else if ("mark" in answer) installMark(ctx, ticketId, answer.mark ?? undefined, answer.asOf);
@@ -75,17 +75,10 @@ function showReportInMain(ctx: Context, ticketId: string, report: { readonly rec
 
 export function inboxActions(ctx: Context) {
   const { state } = ctx;
-  const markMainQuestionRead = (questionId: string): void => {
-    if (state.inboxMainSeen.has(questionId)) return;
-    state.inboxMainSeen.add(questionId);
-    try {
-      ctx.storage.setItem(INBOX_MAIN_SEEN_KEY, JSON.stringify([...state.inboxMainSeen].slice(-200)));
-    } catch {
-      // Storage is a convenience here: the question card stays answerable even if this browser cannot keep the mark.
-    }
-    ctx.store.emit("inbox-marks");
-  };
   return {
+    readQuestion(ticketId: string, questionId: string): void {
+      void writeInbox(ctx, ticketId, "question-seen", { questionId });
+    },
     /**
      * A Main Question Report arrival: open Main, scroll its Question Report card into view and mark the arrival read. The
      * card owns the answer controls, so there is one card per question in Main and no duplicate to answer.
@@ -95,7 +88,7 @@ export function inboxActions(ctx: Context) {
       // Answering a Main question is not a reply to an older Ticket Report that was left armed in this Main session.
       state.replyTarget = undefined;
       state.mainQuestionFocus = questionId;
-      markMainQuestionRead(questionId);
+      void writeInbox(ctx, "main", "question-seen", { questionId });
       focusMain(ctx);
       ctx.store.emit("report-focus");
       if (state.status !== "") announce(ctx, "");
