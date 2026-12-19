@@ -297,6 +297,10 @@ test("a Main card sends only its own answer and leaves the ordinary draft, pictu
   assert.equal(actions.draftOf(MAIN), "same");
   assert.equal(store.state.attachments.get("main")?.length, 1);
   assert.equal(store.state.pastes.get("main")?.length, 1);
+  assert.equal(await actions.send(MAIN, actions.draftOf(MAIN)), true);
+  assert.deepEqual(calls.at(-1)?.body, {
+    text: `same\n\n${"line\n".repeat(500)}`, clientMessageId: "m-1", images: [{ mimeType: "image/png", data: "YQ==" }],
+  });
 });
 
 test("a selected question that closed elsewhere cannot redirect an answer to another open question", async () => {
@@ -660,6 +664,15 @@ test("a lost Main response permits one acceptance across reload and a new send a
   assert.equal(actions.draftOf(MAIN), "");
   assert.equal(await actions.send(MAIN, "again"), true);
   assert.deepEqual([...accepted], ["m-1", "m-2"]);
+});
+
+test("unacknowledged Main drafts and individual cards retry independently", async () => {
+  let id = 0;
+  const { actions, calls } = harness(() => { throw new TypeError("response lost"); }, () => `m-${++id}`);
+  for (const mainQuestionId of [undefined, "q1", "q2", "q1", undefined]) {
+    await actions.send(MAIN, "same", mainQuestionId ? { mainQuestionId, reply: false } : {});
+  }
+  assert.deepEqual(calls.map(({ body }) => (body as { clientMessageId: string }).clientMessageId), ["m-1", "m-2", "m-3", "m-2", "m-1"]);
 });
 
 test("Main retries distinguish mode, text, long paste and picture bytes", async () => {
