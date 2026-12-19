@@ -382,12 +382,14 @@ function ChartTable({ picture }: { readonly picture: Extract<Picture, { readonly
   );
 }
 
-type FileState = { readonly state: "loading" } | { readonly state: "error"; readonly message: string } | { readonly state: "ready"; readonly file: TicketFile };
+type FileState = { readonly state: "loading" } | { readonly state: "error"; readonly message: string; readonly retryable: boolean } | { readonly state: "ready"; readonly file: TicketFile };
 
 function FilePicture({ picture, ticketId, readFile }: { readonly picture: Extract<Picture, { readonly type: "file" }>; readonly ticketId: string | undefined; readonly readFile: ReadFile | undefined }) {
+  const [attempt, retry] = useState(0);
   const [read, setRead] = useState<FileState>({ state: "loading" });
   const [large, setLarge] = useState<Large>();
   const opener = useRef<HTMLButtonElement | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: A retry rereads the same path with the same reader.
   useEffect(() => {
     if (ticketId === undefined || readFile === undefined) return;
     let live = true;
@@ -397,13 +399,16 @@ function FilePicture({ picture, ticketId, readFile }: { readonly picture: Extrac
         if (live) setRead({ state: "ready", file });
       },
       (error: unknown) => {
-        if (live) setRead({ state: "error", message: error instanceof Error ? error.message : String(error) });
+        if (!live) return;
+        const status = error instanceof Error && "status" in error ? error.status : undefined;
+        const retryable = typeof status !== "number" || status >= 500 || status === 408 || status === 429;
+        setRead({ state: "error", message: error instanceof Error ? error.message : String(error), retryable });
       },
     );
     return () => {
       live = false;
     };
-  }, [readFile, ticketId, picture.path]);
+  }, [readFile, ticketId, picture.path, attempt]);
 
   // The button that opened the viewer takes focus back when it closes, so a keyboard returns where it was.
   function open(button: HTMLButtonElement, content: Large): void {
@@ -419,7 +424,11 @@ function FilePicture({ picture, ticketId, readFile }: { readonly picture: Extrac
   const body = ((): ReactNode => {
     if (ticketId === undefined || readFile === undefined) return <p className="file-note">파일을 열 수 없습니다: 이 Report가 Ticket을 이름 짓지 않았습니다.</p>;
     if (read.state === "loading") return <p className="file-note">파일을 읽는 중…</p>;
-    if (read.state === "error") return <p className="file-note file-missing">{read.message}</p>;
+    if (read.state === "error") return (
+      <p className="file-note file-missing">
+        {read.message} {read.retryable ? <button type="button" className="min-h-(--target) cursor-pointer text-ink underline" onClick={() => retry((n) => n + 1)}>다시 시도</button> : null}
+      </p>
+    );
     const file = read.file;
     if (file.kind === "html") return <iframe className="file-frame" title={picture.path} sandbox="" srcDoc={confined ?? ""} />;
     if (file.kind === "image") {
@@ -452,7 +461,7 @@ function FilePicture({ picture, ticketId, readFile }: { readonly picture: Extrac
           controls
           preload="metadata"
           playsInline
-          onError={() => setRead({ state: "error", message: `동영상을 재생할 수 없습니다: ${picture.path}. 지원하지 않는 코덱이거나 손상된 파일입니다.` })}
+          onError={() => setRead({ state: "error", retryable: false, message: `동영상을 재생할 수 없습니다: ${picture.path}. 지원하지 않는 코덱이거나 손상된 파일입니다.` })}
         />
       );
     }

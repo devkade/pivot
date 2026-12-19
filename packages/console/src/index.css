@@ -292,7 +292,7 @@
 .report-picture:last-child { margin-bottom: 0; }
 .picture-tools { display: flex; justify-content: flex-end; }
 /* The diagram's source toggle is an icon button, the same target height as the card's own zoom control beside it. */
-.picture-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: var(--target); min-height: var(--target); margin: 0 0 4px; padding: 0 6px; border: 1px solid var(--soft); border-radius: var(--radius-sm); background: var(--paper); color: var(--mute); font: var(--fs-2) var(--mono); line-height: 1; cursor: pointer; }
+.picture-toggle { display: inline-flex; white-space: nowrap; align-items: center; justify-content: center; min-width: var(--target); min-height: var(--target); margin: 0 0 4px; padding: 0 8px; border: 1px solid var(--soft); border-radius: var(--radius-sm); background: var(--paper); color: var(--mute); font: var(--fs-2) var(--mono); line-height: 1; cursor: pointer; }
 .picture-toggle:hover { color: var(--ink); }
 .picture-toggle[aria-pressed="true"] { border-color: var(--line); color: var(--ink); }
 .picture-toggle:focus-visible { outline: 2px solid var(--line); outline-offset: 2px; }
@@ -320,7 +320,7 @@
    of two buttons with the same shape, both always visible (a hover-only neighbour reads as a missing control). */
 .report-picture:has(.picture-tools) .diagramwrap { position: static; padding-top: 0; }
 .report-picture:has(.diagram-open) .picture-tools { padding-right: calc(var(--target) + 4px); }
-.report-picture:has(.diagram-open) .picture-toggle,
+.report-picture:has(.diagram-open) .picture-toggle:has(.icon),
 .report-picture:has(.picture-tools) .diagram-open { box-sizing: border-box; width: var(--target); min-width: var(--target); height: var(--target); min-height: var(--target); margin: 0; padding: 0; border: 1px solid var(--soft); border-radius: var(--radius-sm); background: var(--paper); color: var(--mute); }
 .report-picture:has(.picture-tools) .diagram-open { position: absolute; top: 8px; right: 12px; opacity: 1; }
 .report-picture:has(.picture-tools) .diagram-open .icon { width: 14px; height: 14px; }

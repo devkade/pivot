@@ -15,7 +15,7 @@ import { useReportReaders } from "./conversation.tsx";
 import { askedQuestions, QuestionText } from "./interview.tsx";
 import { ReportContent } from "./transcript.tsx";
 import { MarkdownFiles, ticketFiles } from "./markdown.tsx";
-import { reportEvidence } from "./report-surface.tsx";
+import { hasReportEvidence } from "./report-surface.tsx";
 import { LiveViews, ProseText, useStatusEmphasis } from "./surface.tsx";
 import { REPORT_EMPHASIS, emphasisMarker } from "@pivot/extension-api/emphasis";
 
@@ -98,7 +98,7 @@ export function ReportPage({ view }: { readonly view: View & { kind: "report" } 
             {report === undefined || !isResult(report.state) ? null : (
               <dl className="report-assurance m-0 mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-sm bg-page p-3 text-xs">
                 <dt className="text-mute">독립 검증</dt><dd className="report-verification m-0 text-ink"><ProseText text={emphasisMarker(REPORT_EMPHASIS.verification, "ko", "확인되지 않음")} /></dd>
-                <dt className="text-mute">근거</dt><dd className="report-evidence-source m-0 text-ink">{reportEvidence(report)?.trim() ? "작업자 제공 · 아래 보고에서 확인" : "제공되지 않음"}</dd>
+                <dt className="text-mute">근거</dt><dd className="report-evidence-source m-0 text-ink">{hasReportEvidence(report) ? "작업자 제공 · 아래 보고에서 확인" : "제공되지 않음"}</dd>
               </dl>
             )}
           </header>

@@ -46,11 +46,13 @@ for (const { viewport, name } of viewports) {
     await mkdir(join(workingDir, "shots"), { recursive: true });
     await writeFile(join(workingDir, "demo", "index.html"), '<!doctype html><html><body><h1>Demo page</h1><script>window.__ran = 1</script></body></html>');
     await writeFile(join(workingDir, "docs", "notes.md"), "# Notes\n\nThe detail is sample.txt.\n");
+    await writeFile(join(workingDir, "index.ts"), "export const answer = 42");
     await writeFile(join(workingDir, "docs", "sample.txt"), "the sample detail");
     await writeFile(join(workingDir, "shots", "shot.png"), Buffer.from(PNG, "base64"));
     const text = [
       "The result is in demo/index.html and the shot in shots/shot.png.",
       "The notes are in docs/notes.md; a missing file is nope/absent.md.",
+      "Node.js [root](index.ts) [relative](./index.ts) [outside](../index.ts) [nested](src/../index.ts)",
       "The same page in a code span is `demo/index.html`, and as a link it is [the demo](demo/index.html).",
       "```\ndemo/index.html\n```",
     ].join("\n\n");
@@ -72,7 +74,14 @@ for (const { viewport, name } of viewports) {
         const prose = page.locator(`${TICKET} .row.report .prose`);
         await prose.locator(".file-link").first().waitFor();
         const links = await prose.locator(".file-link").allTextContents();
-        assert.deepEqual(links, ["demo/index.html", "shots/shot.png", "docs/notes.md", "nope/absent.md", "demo/index.html", "the demo"]);
+        assert.deepEqual(links, ["demo/index.html", "shots/shot.png", "docs/notes.md", "nope/absent.md", "root", "relative", "demo/index.html", "the demo"]);
+        for (const label of ["root", "relative"]) {
+          await prose.getByRole("button", { name: label, exact: true }).click();
+          await waitForDialogContent(page, "pre");
+          assert.equal(await page.locator(".file-dialog pre").textContent(), "export const answer = 42");
+          await page.keyboard.press("Escape");
+          await page.locator(".file-dialog").waitFor({ state: "detached" });
+        }
         assert.equal(await prose.locator("code .file-link").count(), 1, "a code span that is a Ticket file keeps its text and opens it");
         assert.equal(await prose.locator(".code-block .file-link").count(), 0, "a fenced block is never a link");
         await shot(page, `ticket-links-${name}`);
