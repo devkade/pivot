@@ -180,17 +180,26 @@ export function retire(index: { running: string[]; recent: string[]; dropped?: s
 
 /** Deletes the output and exit files of the jobs that fell out of the recent list. Idempotent: a repeat finds none. */
 export async function deleteDroppedFiles(rt: Runtime): Promise<void> {
-  const paths = await rt.harness.commit(async (tx) => {
+  const pending = await rt.harness.commit(async (tx) => {
     const index = await tx.doc(JobIndexDoc);
-    const files: string[] = [];
+    const files: { id: string; out: string; exit: string }[] = [];
     for (const id of index.dropped ?? []) {
       const record = await tx.doc(JobDoc, id, null);
-      if (record.id !== "") files.push(record.process.out, record.process.exit);
+      if (record.id !== "") files.push({ id, out: record.process.out, exit: record.process.exit });
     }
-    index.dropped = [];
     return files;
   }, CTX);
-  await Promise.all(paths.map((path) => rm(path, { force: true })));
+  // Keep each id durable until both removals succeed. A crash or concurrent cleanup can leave either file absent.
+  const removed = new Set<string>();
+  await Promise.all(pending.map(async ({ id, out, exit }) => {
+    const results = await Promise.allSettled([rm(out, { force: true }), rm(exit, { force: true })]);
+    if (results.every((result) => result.status === "fulfilled")) removed.add(id);
+  }));
+  if (removed.size === 0) return;
+  await rt.harness.commit(async (tx) => {
+    const index = await tx.doc(JobIndexDoc);
+    index.dropped = (index.dropped ?? []).filter((id) => !removed.has(id));
+  }, CTX);
 }
 
 export const viewOf = (record: JobRecordValue): JobView => ({

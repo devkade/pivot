@@ -2,13 +2,35 @@
 // the shape of a tool result, and that a record keeps content only in the `dev` profile.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { armedBy, fellArmed, shield } from "./recovery-kit.ts";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { createFakeExecutor } from "@pivot/extension-api/testing";
 import { PROVIDER_RETRY_RECORD, SUBMISSION_RECORD, TICKET_IDLE_RECORD, TOOL_RESULT_RECORD, toolResultShape } from "../src/observe.ts";
-import { call, consoleTrigger, deferred, observedTelemetry, say, scripted, SOURCE, whenAssigned, withPivot, withTimeout, type ObservedTelemetry, type Scripted } from "./kit.ts";
+import { call, consoleTrigger, deferred, observedTelemetry, say, scripted, startPivot, SOURCE, whenAssigned, withPivot, withTimeout, type ObservedTelemetry, type Scripted } from "./kit.ts";
 
 const OPTIONS = { timeout: 30_000 };
+
+test("#758: a placement after a crash still identifies the submission that waited", OPTIONS, async () => {
+  const base = new MemoryStorage();
+  const crash = armedBy(base);
+  const { main, gate, started } = gatedMain();
+  const telemetry = observedTelemetry();
+  const first = await startPivot({ main, executor: createFakeExecutor(), storage: crash.storage, telemetry });
+  await first.core.receive(consoleTrigger("active", "apple"));
+  await withTimeout(started.promise, "Main to start");
+  await first.core.receive(consoleTrigger("waiting", "banana"));
+  const queued = await until(() => spansNamed(telemetry, SUBMISSION_RECORD).find((span) => span.attributes.stage === "queued"), "admission");
+  crash.arm();
+  gate.resolve();
+  await fellArmed(first, Promise.resolve());
+  const reopened = observedTelemetry();
+  await withPivot({ main: scripted(() => say("ok")), executor: createFakeExecutor(), storage: shield(base), telemetry: reopened }, async () => {
+    const placed = await until(() => spansNamed(reopened, SUBMISSION_RECORD).find((span) => span.attributes.stage === "placed" && span.attributes.submission === queued.attributes.submission), "recovered placement");
+    assert.equal(placed.attributes["wait.recovered"], true);
+  });
+});
 
 // A Main whose first run holds its first request open until `gate` opens, then makes one tool call (the boundary a steered
 // message is placed at) and answers. Any later run answers at once.

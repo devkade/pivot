@@ -7,6 +7,7 @@ import {
   createRegistry,
   type Extension,
   Harness,
+  InboxDoc,
 } from "@earendil-works/pi-durable";
 import { NOOP_TELEMETRY_CONTEXT } from "@earendil-works/pi-telemetry";
 import type { Activity, ExtensionHandle, SourceContext, Trigger, WatchdogFactory } from "@pivot/extension-api";
@@ -263,7 +264,8 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
 
     // The investigation records (#695): every commit from here on is observed, and the profile decides whether a record
     // may carry a short content sample.
-    const observations = observeHarness(harness, telemetry, options.observationProfile ?? "prod", now);
+    const pending = await harness.snapshot(InboxDoc, root.id, CTX);
+    const observations = observeHarness(harness, telemetry, options.observationProfile ?? "prod", now, pending?.items.map((item) => item.id) ?? []);
 
     const flags = { closing: false, ended: false };
     const tails = new Map<string, Promise<void>>();

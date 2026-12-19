@@ -60,18 +60,8 @@ export const WAIT_BUDGET_MS = 10_000;
  * boundary of its own, before this one, and a queued write at the next boundary, so neither holds a newcomer back.
  */
 export async function automaticWhenBusy(tx: Tx, conversationId: ConversationId, now: number): Promise<"steer" | "followUp"> {
-  if (queuedFollowUp((await tx.doc(InboxDoc, conversationId)).items)) return "followUp";
+  if ((await tx.doc(InboxDoc, conversationId)).items.some((item) => item.mode === "followUp")) return "followUp";
   const first = (await tx.doc(LiveDoc, conversationId)).run?.first;
   const started = first === undefined ? undefined : (await tx.entry(first))?.model?.[0]?.timestamp;
-  return automaticMode(typeof started === "number" ? started : undefined, now);
-}
-
-/** Whether a conversation's inbox holds an input waiting for the run to end (`followUp`), which nothing may overtake. */
-export function queuedFollowUp(items: readonly { readonly mode: string }[]): boolean {
-  return items.some((item) => item.mode === "followUp");
-}
-
-/** The decision above over a run's start time already read (a task reads its own snapshot rather than a commit). */
-export function automaticMode(runStartedAt: number | undefined, now: number): "steer" | "followUp" {
-  return runStartedAt !== undefined && now - runStartedAt >= WAIT_BUDGET_MS ? "steer" : "followUp";
+  return typeof started === "number" && now - started >= WAIT_BUDGET_MS ? "steer" : "followUp";
 }
