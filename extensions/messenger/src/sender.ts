@@ -36,7 +36,7 @@ interface SenderOptions {
   readonly replyTarget: Map<string, string>;
   // Remembers the last numbered card sent in a channel, so the receiver can mark an owner's numeric reply with its
   // generation. The marker is stripped from the posted text before rendering/chunking.
-  readonly rememberCard?: (channelId: string, card: CardReply) => Promise<void> | void;
+  readonly rememberCard?: (channelId: string, card: CardReply, posts: readonly string[]) => Promise<void> | void;
 }
 
 type Sender = Pick<ChannelAPI, "send"> & Required<Pick<ChannelAPI, "confirmSend">>;
@@ -64,25 +64,21 @@ export function createSender(options: SenderOptions): Sender {
       const channelId = channelOf(key);
       const marker = parseCardMarker(text);
       const visible = marker === undefined ? text : marker.text;
-      const remember = async (): Promise<void> => {
-        if (marker === undefined) return;
-        await options.rememberCard?.(channelId, { ticketId: marker.ticketId, pv: marker.pv });
-      };
       const known = sent.get(messageId);
-      if (known !== undefined) {
-        await remember();
-        return known;
-      }
+      if (known !== undefined) return known;
       const earlier = attempt?.earlierAttemptAt;
       const { chunks, uncertain } = await chunksOf(visible, messageId, earlier === undefined ? "first" : "retry");
       try {
         // Inside the window the nonce dedupes. After it, a failed lookup must never lead to a blind post.
         const landed = earlier !== undefined && (uncertain || now() - earlier > nonceWindowMs) ? await findLanded(channelId, chunks, earlier) : undefined;
         if (uncertain && landed?.size !== chunks.length) throw new Error("discord messenger: missing first rendering for an earlier send");
-        const newest = await postMissing(options, channelId, chunks, landed);
+        const { newest, posts } = await postMissing(options, channelId, chunks, landed);
         const result = rememberSent(replyTarget, sent, channelId, messageId, newest);
         await options.renderPlans().settle(messageId);
-        await remember();
+        if (marker) {
+          const { text: _text, ...card } = marker;
+          await options.rememberCard?.(channelId, card, posts);
+        }
         return result;
       } catch (error) {
         if (error instanceof DiscordGoneError) {
@@ -104,7 +100,10 @@ export function createSender(options: SenderOptions): Sender {
       for (const post of landed.values()) botMessageIds.add(post.id);
       const result = rememberSent(replyTarget, sent, channelId, messageId, landed.get(chunks.length - 1));
       await options.renderPlans().settle(messageId);
-      if (marker !== undefined) await options.rememberCard?.(channelId, { ticketId: marker.ticketId, pv: marker.pv });
+      if (marker) {
+        const { text: _text, ...card } = marker;
+        await options.rememberCard?.(channelId, card, [...landed.values()].map(post => post.id));
+      }
       return result;
     },
   };
@@ -115,7 +114,8 @@ async function postMissing(
   channelId: string,
   chunks: readonly Chunk[],
   landed: ReadonlyMap<number, DiscordPostedMessage> | undefined,
-): Promise<DiscordPostedMessage> {
+): Promise<{ newest: DiscordPostedMessage; posts: string[] }> {
+  const posts: string[] = [];
   let newest: DiscordPostedMessage | undefined;
   const replyTo = replyTarget.get(channelId);
   for (const [index, chunk] of chunks.entries()) {
@@ -124,12 +124,13 @@ async function postMissing(
       posted = await transport.sendMessage(channelId, chunk.text, chunk.nonce, index === 0 ? replyTo : undefined);
       postedNonces.set(posted.id, chunk.nonce);
     }
+    posts.push(posted.id);
     botMessageIds.add(posted.id);
     // A missing middle piece can land after the final piece. Compare Snowflakes, not chunk indexes or times.
     if (newest === undefined || BigInt(posted.id) > BigInt(newest.id)) newest = posted;
   }
   if (newest === undefined) throw new Error("discord messenger: no message pieces to send");
-  return newest;
+  return { newest, posts };
 }
 
 function rememberSent(

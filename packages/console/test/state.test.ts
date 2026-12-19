@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import fc from "fast-check";
 import { createActions, partialsOfView, savedChoices, ticketOf } from "../src/state/actions/index.ts";
-import { INBOX_MAIN_SEEN_KEY } from "../src/state/actions/saved.ts";
+import { answerTextOf } from "@pivot/extension-api/surface";
 import { answerChoiceKey, answeringQuestion } from "../src/state/actions/answer.ts";
 import { buildOfModuleUrl } from "../src/state/actions/running-build.ts";
 import { createClient } from "../src/state/client.ts";
@@ -287,6 +287,26 @@ test("Ticket to Main sends retain their destination for feedback in the originat
   assert.deepEqual(store.state.conversations.get(viewKey(view))?.sentTo, MAIN, "flipping the chip does not move existing feedback");
 });
 
+test("a Main card sends only its own answer and leaves the ordinary draft, picture and paste intact", async () => {
+  const { actions, store, calls } = harness();
+  actions.addAttachments(MAIN, [{ name: "draft", mimeType: "image/png", data: "YQ==" }]);
+  assert.ok(actions.addPaste(MAIN, "line\n".repeat(500)));
+  actions.setDraft(MAIN, "same");
+  assert.equal(await actions.send(MAIN, "same", { mainQuestionId: "m1", reply: false }), true);
+  assert.deepEqual(calls.find(call => call.path === "/api/say")?.body, { text: "same", mainQuestionId: "m1", clientMessageId: "m-1" });
+  assert.equal(actions.draftOf(MAIN), "same");
+  assert.equal(store.state.attachments.get("main")?.length, 1);
+  assert.equal(store.state.pastes.get("main")?.length, 1);
+});
+
+test("a selected question that closed elsewhere cannot redirect an answer to another open question", async () => {
+  const { actions, store, calls } = harness();
+  store.state.tickets = [{ ticketId: "T1", status: "blocked", updatedAt: 1, questions: [{ id: "q2", text: "Other?", askedAt: 1 }] }];
+  actions.selectAnswer("T1", "q1");
+  assert.equal(await actions.sendAnswer(ticket("T1"), "old answer", answerTextOf), false);
+  assert.equal(calls.some(call => call.path === "/api/answer"), false);
+});
+
 test("composer answers one selected question, preserves retry identity, and cancel permits a normal message", async () => {
   let fail = true;
   let nextId = 0;
@@ -301,15 +321,15 @@ test("composer answers one selected question, preserves retry identity, and canc
   assert.equal(answeringQuestion(store.state, { kind: "report", ticketId: "T1", seq: 99 }), undefined, "an ordinary Report is not redirected to an unrelated question");
   actions.chooseAnswer("T1", "q1", { key: "", label: "선택 안함" });
   actions.setDraft(view, "other");
-  assert.equal(await actions.sendAnswer(view, "other"), false);
+  assert.equal(await actions.sendAnswer(view, "other", answerTextOf), false);
   fail = false;
-  assert.equal(await actions.sendAnswer(view, "other"), true);
+  assert.equal(await actions.sendAnswer(view, "other", answerTextOf), true);
   const requests = calls.filter((call) => call.path === "/api/answer");
   assert.deepEqual(requests[0]?.body, { ticketId: "T1", answers: [{ questionId: "q1", text: "선택: 선택 안함 / 추가 의견: other" }], clientMessageId: "a-1" });
   assert.deepEqual(requests[0]?.body, requests[1]?.body);
   assert.equal(actions.draftOf(view), "");
   actions.selectAnswer("T1", "q2");
-  await actions.sendAnswer(view, "plain answer");
+  await actions.sendAnswer(view, "plain answer", answerTextOf);
   const plain = calls.filter((call) => call.path === "/api/answer").at(-1)?.body as { answers: unknown } | undefined;
   assert.deepEqual(plain?.answers, [{ questionId: "q2", text: "plain answer" }]);
   actions.selectAnswer("T1", null);
@@ -322,7 +342,7 @@ test("a Report answer forwards the opposite send mode", async () => {
   const item = { ticketId: "T1", status: "blocked", updatedAt: 1, questions: [{ id: "q1", text: "why?", reportSeq: 9, askedAt: 1 }] };
   const { store, actions, calls } = harness((call) => listed([item], call));
   store.state.tickets = [item];
-  assert.equal(await actions.sendAnswer({ kind: "report", ticketId: "T1", seq: 9 }, "because", "other"), true);
+  assert.equal(await actions.sendAnswer({ kind: "report", ticketId: "T1", seq: 9 }, "because", answerTextOf, "other"), true);
   assert.equal((calls.find((call) => call.path === "/api/answer")?.body as { mode?: string } | undefined)?.mode, "other");
 });
 
@@ -334,19 +354,19 @@ test("a choice staged on an Interview that was republished is confirmed again be
   const view = ticket("T1");
   actions.chooseAnswer("T1", "q1", { key: "a", label: "Keep the weekly schedule." }, 7);
   actions.setDraft(view, "");
-  assert.equal(await actions.sendAnswer(view, ""), false, "the older label is not sent");
+  assert.equal(await actions.sendAnswer(view, "", answerTextOf), false, "the older label is not sent");
   assert.equal(calls.filter((call) => call.path === "/api/answer").length, 0, "nothing was answered");
   assert.equal(store.state.answerChoices.has(answerChoiceKey("T1", "q1")), false, "the stale choice is dropped, not kept for a later send");
 
   actions.chooseAnswer("T1", "q1", { key: "a", label: "Switch to a monthly schedule." }, 9);
-  assert.equal(await actions.sendAnswer(view, ""), true);
+  assert.equal(await actions.sendAnswer(view, "", answerTextOf), true);
   const answered = calls.filter((call) => call.path === "/api/answer");
-  assert.deepEqual(answered.at(-1)?.body, { ticketId: "T1", answers: [{ questionId: "q1", text: "선택: Switch to a monthly schedule." }], clientMessageId: "m-1" });
+  assert.deepEqual(answered.at(-1)?.body, { ticketId: "T1", answers: [{ questionId: "q1", text: "선택: Switch to a monthly schedule." }], reportSeq: 9, clientMessageId: "m-1" });
 
   // A person who types an answer instead of picking is not held back by the stage the newer Interview replaced.
   actions.chooseAnswer("T1", "q1", { key: "a", label: "Keep the weekly schedule." }, 7);
-  assert.equal(await actions.sendAnswer(view, "weekly please"), true);
-  assert.deepEqual(calls.filter((call) => call.path === "/api/answer").at(-1)?.body, { ticketId: "T1", answers: [{ questionId: "q1", text: "weekly please" }], clientMessageId: "m-1" });
+  assert.equal(await actions.sendAnswer(view, "weekly please", answerTextOf), true);
+  assert.deepEqual(calls.filter((call) => call.path === "/api/answer").at(-1)?.body, { ticketId: "T1", answers: [{ questionId: "q1", text: "weekly please" }], reportSeq: 9, clientMessageId: "m-1" });
 });
 
 // ---- E: the Report is handled at once, the write follows ------------------------------------------------
@@ -2408,19 +2428,16 @@ test("a gap wider than the reconnect walk stays reachable through Load older, ev
 });
 
 test("opening a Main Question Report from the Inbox focuses Main, marks it read across reloads, and clears on leaving", () => {
-  const { store, actions, stored } = harness();
+  const { store, actions, calls } = harness();
   actions.showReportInMain("T9", { receivedAt: 900 });
   assert.equal(store.state.replyTarget?.ticketId, "T9", "an older Ticket Report left its reply armed");
   actions.openMainQuestion("m1");
   assert.equal(store.state.replyTarget, undefined, "opening a Main question clears an unrelated armed Report reply");
   assert.equal(store.state.view.kind, "main", "Main opens where the Question Report card lives");
   assert.equal(store.state.mainQuestionFocus, "m1", "and the card is asked to come into view");
-  assert.equal(store.state.inboxMainSeen.has("m1"), true);
-  assert.deepEqual(JSON.parse(stored.get(INBOX_MAIN_SEEN_KEY) ?? "[]"), ["m1"], "the read mark is kept for the next visit");
+  assert.ok(calls.some(call => call.path === "/api/inbox/main/question-seen"));
   actions.mainQuestionShown("m1");
   assert.equal(store.state.mainQuestionFocus, undefined);
-  const saved = savedChoices({ getItem: (key) => stored.get(key) ?? null });
-  assert.equal(initialState(saved).inboxMainSeen.has("m1"), true, "a reload reads the mark back");
   actions.openMainQuestion("m2");
   actions.open(ticket("T1"));
   assert.equal(store.state.mainQuestionFocus, undefined, "opening another view drops a focus that was not shown");

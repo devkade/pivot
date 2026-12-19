@@ -83,7 +83,7 @@ for (const [name, viewport] of [["wide", WIDE], ["narrow", NARROW]] as const) {
       await choice.locator(".main-question-option").first().click();
       await choice.locator(".main-question-sent").waitFor();
       const said = () => fixture.sent.filter((each) => each.route === "say").map((each) => (each.body as { text: string }).text);
-      assert.deepEqual(said(), ["m1: 선택: dev"], "the answer names the question's id");
+      assert.deepEqual(said(), ["선택: dev"], "the answer names the question's id");
       // The core closes the record: the card updates in place and its controls leave, without adding another card.
       fixture.push("main", [{ id: "q1c", at: AT + 5_000, kind: "question", text: "", question: { event: "closed", id: "m1", at: AT + 5_000, by: "answer" } }]);
       await page.waitForFunction(() => document.querySelector('.conv[data-view="main"] .main-question[data-main-question="m1"]')?.getAttribute("data-question-state") === "answered");
@@ -96,7 +96,7 @@ for (const [name, viewport] of [["wide", WIDE], ["narrow", NARROW]] as const) {
       await text.fill("네, 한 줄 넣어 주세요.");
       await text.press("Enter");
       await cards.nth(1).locator(".main-question-sent").waitFor();
-      assert.deepEqual(said(), ["m1: 선택: dev", "m2: 네, 한 줄 넣어 주세요."]);
+      assert.deepEqual(said(), ["선택: dev", "네, 한 줄 넣어 주세요."]);
       fixture.push("main", [{ id: "q2c", at: AT + 6_000, kind: "question", text: "", question: { event: "closed", id: "m2", at: AT + 6_000, by: "answer" } }]);
       await page.waitForFunction(() => document.querySelector('.conv[data-view="main"] .main-question[data-main-question="m2"]')?.getAttribute("data-question-state") === "answered");
       assert.equal(await cards.count(), 3);
@@ -110,14 +110,15 @@ for (const [name, viewport] of [["wide", WIDE], ["narrow", NARROW]] as const) {
   });
 }
 
-test("a Ticket's open question alone still reads in Main's waiting list", async () => {
-  const fixture = await startConsole({ tickets: TICKETS, entries: { main: [{ id: "a1", at: AT - 30_000, kind: "assistant", text: "한 가지 여쭤봅니다." }] } });
+test("Main's waiting list keeps the Inbox order across simultaneous q9 and q10", async () => {
+  const tickets = [{ ...TICKETS[0]!, questions: ["q9", "q10"].map(id => ({ id, text: id, blocking: false, askedAt: AT })) }];
+  const fixture = await startConsole({ tickets, entries: { main: [{ id: "a1", at: AT - 30_000, kind: "assistant", text: "한 가지 여쭤봅니다." }] } });
   const { context, page } = await openConsole(browser, `${fixture.url}#/main`, WIDE, { storage: MAIN_IN_RIGHT });
   try {
     const waiting = page.locator('.conv[data-view="main"] .waiting');
     await waiting.waitFor();
-    assert.equal(await waiting.getAttribute("data-waiting-count"), "1");
-    assert.deepEqual(await waiting.locator(".waiting-card").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-waiting-question"))), ["q1"]);
+    assert.equal(await waiting.getAttribute("data-waiting-count"), "2");
+    assert.deepEqual(await waiting.locator(".waiting-card").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-waiting-question"))), ["q9", "q10"]);
     assert.equal(await page.locator('.conv[data-view="main"] .main-question').count(), 0);
   } finally {
     await context.close();

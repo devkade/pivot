@@ -130,9 +130,10 @@ export function createDiscordMessenger(
   // The newest message addressed to Pivot per channel: what Pivot's next post there replies to (used once). Memory only; after a
   // restart the first post is a plain message until the next one arrives.
   const replyTarget = new Map<string, string>();
-  // The last numbered question card sent per channel (ticket id + card generation), persisted in the extension store so a
+  // The last numbered question card sent per channel (owner, generation and post ids), persisted in the extension store so a
   // restart between the card and the owner's numeric reply still resolves the same card.
-  const cards = new Map<string, CardReply>();
+  const newestPost = (ids: readonly string[]) => ids.reduce((max, id) => /^\d+$/.test(id) && BigInt(id) > max ? BigInt(id) : max, 0n);
+  const cards = new Map<string, { card: CardReply; posts: readonly string[] }>();
   let cardsStore: ExtensionStore | undefined;
   async function loadCards(store: ExtensionStore): Promise<void> {
     cardsStore = store;
@@ -141,17 +142,20 @@ export function createDiscordMessenger(
       if (saved === undefined) return;
       for (const [channelId, value] of Object.entries(saved)) {
         if (typeof value !== "object" || value === null || Array.isArray(value)) continue;
-        const entry = value as { ticketId?: unknown; pv?: unknown };
-        if (typeof entry.ticketId !== "string" || entry.ticketId === "" || typeof entry.pv !== "number" || !Number.isSafeInteger(entry.pv) || entry.pv < 1) continue;
-        cards.set(channelId, { ticketId: entry.ticketId, pv: entry.pv });
+        const { scope, ticketId, pv, posts } = value as Record<string, unknown>;
+        if (typeof pv !== "number" || !Number.isSafeInteger(pv) || pv < 1) continue;
+        const card = scope === "main" && ticketId === undefined ? { scope, pv } as const
+          : scope === undefined && typeof ticketId === "string" && ticketId ? { ticketId, pv } : undefined;
+        if (card) cards.set(channelId, { card, posts: Array.isArray(posts) ? posts.filter(id => typeof id === "string") : [] });
       }
     } catch {
       // A corrupt or unavailable store leaves the card memory empty; numeric replies fall back to ordinary messages.
     }
   }
-  async function rememberCard(channelId: string, card: CardReply): Promise<void> {
+  async function rememberCard(channelId: string, card: CardReply, posts: readonly string[]): Promise<void> {
+    if (newestPost(cards.get(channelId)?.posts ?? []) > newestPost(posts)) return;
     cards.delete(channelId);
-    cards.set(channelId, { ticketId: card.ticketId, pv: card.pv });
+    cards.set(channelId, { card, posts });
     while (cards.size > 200) {
       const oldest = cards.keys().next().value;
       if (oldest === undefined) break;
@@ -159,7 +163,7 @@ export function createDiscordMessenger(
     }
     if (cardsStore === undefined) return;
     try {
-      await cardsStore.commit("cards", () => ({ ...Object.fromEntries(cards) }));
+      await cardsStore.commit("cards", () => Object.fromEntries([...cards].map(([channel, { card, posts }]) => [channel, { ...card, posts: [...posts] }])));
     } catch {
       // Persisting the card index is best effort; the in-memory card still lets this process answer correctly.
     }
@@ -259,8 +263,13 @@ export function createDiscordMessenger(
       if (event.author.bot === true) return undefined;
       const owner = await ownerOf(event.channelId);
       if (owner === undefined || event.author.id !== owner) return undefined;
-      const card = cards.get(event.channelId);
-      return card === undefined ? undefined : { ...card };
+      const current = cards.get(event.channelId);
+      if (!current) return undefined;
+      // Catch-up can deliver an older number after the next card has already landed.
+      if (/^\d+$/.test(event.id) && BigInt(event.id) <= newestPost(current.posts)) return undefined;
+      const ref = event.reference;
+      if (ref && (ref.forward || (ref.channelId && ref.channelId !== event.channelId) || !ref.messageId || !current.posts.includes(ref.messageId))) return undefined;
+      return { ...current.card };
     },
   });
 

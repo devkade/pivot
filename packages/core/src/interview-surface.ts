@@ -1,15 +1,10 @@
 import { compile } from "@earendil-works/pi-schema";
 import { arr, bool, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
-import {
-  type ReportSurface,
-  type SurfaceComponent,
-  type SurfaceMessage,
-  type SurfaceValue,
-  uax31ComponentId,
-} from "@pivot/a2ui";
-import { SURFACE_CATALOGS, type InterviewInput, type InterviewQuestion } from "@pivot/extension-api";
-import { MAX_OPEN_QUESTIONS, QUESTION_MAX, questionKind } from "./questions.ts";
-import { cardNumbering, cardOf, renderQuestionCard, type CardQuestion, type RenderedInterviewText } from "./question-card.ts";
+import { cardNumbering, interviewMessages, questionKind, type ReportSurface } from "@pivot/a2ui";
+import type { InterviewInput, InterviewQuestion } from "@pivot/extension-api";
+import { MAX_OPEN_QUESTIONS, QUESTION_MAX } from "./questions.ts";
+import { answerBatchText, answerTextOf } from "@pivot/extension-api/surface";
+import { cardOf, renderQuestionCard, type CardQuestion, type RenderedInterviewText } from "./question-card.ts";
 import { CoreError } from "./errors.ts";
 import { checkReportPicture, refuseOldPicturePreviews } from "./report-picture.ts";
 import { interviewOptionSchema } from "./report-parts-schema.ts";
@@ -123,105 +118,7 @@ export function lowerInterviewSurface(input: {
   if (!SURFACE_ID.test(surfaceId)) throw invalid("cannot name a surface for this ticket");
   if (new Set(input.questions.map((question) => question.id)).size !== input.questions.length) throw invalid("repeats a question id");
 
-  const content = new Map<string, SurfaceValue>();
-  const draft: Record<string, SurfaceValue> = {};
-  const state: Record<string, SurfaceValue> = {};
-  const components: SurfaceComponent[] = [];
-  const children: string[] = [];
-  const nextNumber = cardNumbering();
-
-  for (const [index, question] of input.interview.questions.entries()) {
-    const open = input.questions[index];
-    if (open === undefined) throw invalid("does not match its open questions");
-    const { id, blocking } = open;
-    const kind = questionKind(question);
-    const numberedOptions =
-      kind === "choice" && question.options !== undefined
-        ? question.options.map((option) => {
-            return {
-              number: nextNumber(option.number),
-              key: option.key,
-              label: option.label,
-              result: option.result,
-              ...(option.pros === undefined ? {} : { pros: option.pros }),
-              ...(option.cons === undefined ? {} : { cons: option.cons }),
-              ...(option.recommended === undefined ? {} : { recommended: option.recommended }),
-              ...(option.preview === undefined ? {} : { preview: option.preview as unknown as SurfaceValue }),
-            };
-          })
-        : undefined;
-    const questionNumber = kind === "choice" ? undefined : nextNumber(question.number);
-    content.set(id, {
-      text: question.text,
-      ...(questionNumber === undefined ? {} : { number: questionNumber }),
-      ...(numberedOptions === undefined ? {} : { options: numberedOptions }),
-      ...(question.input === undefined ? {} : { input: question.input }),
-    });
-    draft[id] = kind === "choice" ? [] : "";
-    state[id] = { state: "open" };
-    const recommended = question.options?.find((option) => option.recommended === true)?.key;
-    // The component id is the UAX #31 form of the question id (`q12.1` → `q12_1`); the questionId prop and every data
-    // path keep the id the Ticket opened the question under.
-    const componentId = uax31ComponentId(id);
-    children.push(componentId);
-    components.push({
-      id: componentId,
-      component: "Question",
-      questionId: id,
-      kind,
-      text: { "@path": `/content/questions/${id}/text` },
-      ...(kind === "choice"
-        ? {
-            options: { "@path": `/content/questions/${id}/options` },
-            selection: { "@path": `/draft/${id}` },
-            ...(recommended === undefined ? {} : { recommended }),
-          }
-        : { value: { "@path": `/draft/${id}` } }),
-      state: { "@path": `/state/${id}/state` },
-      blocking,
-      ...(question.required === true ? { required: true } : {}),
-      ...(question.input === undefined ? {} : { input: question.input }),
-    });
-  }
-  children.push("submit");
-
-  const messages: SurfaceMessage[] = [
-    { version: "1.0", createSurface: { surfaceId, catalogId: SURFACE_CATALOGS.interview } },
-    {
-      version: "1.0",
-      updateComponents: {
-        surfaceId,
-        components: [
-          { id: "root", component: "Interview", ...(input.interview.title === undefined ? {} : { title: { "@path": "/content/title" } }), children },
-          ...components,
-          { id: "submit", component: "Submit", label: "답변 보내기", enabled: { "@path": "/state/canSubmit" } },
-        ],
-      },
-    },
-    {
-      version: "1.0",
-      updateDataModel: {
-        surfaceId,
-        path: "/",
-        value: {
-          content: {
-            ...(input.interview.title === undefined ? {} : { title: input.interview.title }),
-            questions: Object.fromEntries(content),
-          },
-          draft,
-          state: {
-            ...state,
-            // The empty draft a lowered interview starts with: false until a person answers, and a renderer takes over
-            // from here with the same rule (`interviewCanSubmit`).
-            canSubmit: interviewCanSubmit(
-              input.questions.map((open, index) => ({ id: open.id, required: input.interview.questions[index]?.required === true })),
-              draft,
-            ),
-          },
-        },
-      },
-    },
-  ];
+  const messages = interviewMessages(surfaceId, input);
   const surface = checkSurface({ messages }, "interview");
   if (surface === undefined) throw invalid("cannot be stored in the interview catalog");
   return surface;
@@ -367,37 +264,26 @@ export function parseInterviewReply(text: string): { readonly numbers: readonly 
   return undefined;
 }
 
-/** Resolve the numbered reply text against one open question, using the card's numbering. */
-export function resolveInterviewReply(
-  question: CardQuestion,
-  text: string,
-): { readonly questionId: string; readonly answerText: string; readonly keys: readonly string[] } | undefined {
-  const id = question.id;
-  if (id === undefined || id === "") return undefined;
-  const parsed = parseInterviewReply(text);
-  if (parsed === undefined) return undefined;
-  const kind = question.kind ?? (question.options === undefined ? "text" : "choice");
-  const choices = question.options;
-  if (kind === "choice" && choices !== undefined && choices.length > 0) {
-    const byNumber = new Map<number, (typeof choices)[number]>();
-    for (const [index, option] of choices.entries()) {
-      const number = typeof option.number === "number" && Number.isSafeInteger(option.number) && option.number > 0 ? option.number : index + 1;
-      byNumber.set(number, option);
-    }
-    const options: NonNullable<CardQuestion["options"]>[number][] = [];
-    for (const number of new Set(parsed.numbers)) {
-      const option = byNumber.get(number);
-      if (option === undefined) return undefined;
-      options.push(option);
-    }
-    const keys = options.map((option) => option.key).filter((key): key is string => key !== undefined);
-    const labels = options.map((option) => `${option.label}${option.key === undefined ? "" : ` (key: ${option.key})`}`).join(", ");
-    const answerText = parsed.comment === undefined ? `선택: ${labels}` : `선택: ${labels} / 추가 의견: ${parsed.comment}`;
-    return { questionId: id, answerText, keys };
+/** Resolve the entire reply or none of it. Never let Map's last write choose between duplicate slots. */
+export function resolveInterviewReply(questions: readonly CardQuestion[], parsed: NonNullable<ReturnType<typeof parseInterviewReply>>) {
+  const card = cardOf(questions);
+  const { map } = renderQuestionCard(card);
+  const slots = card.questions.reduce((count, row) => count + (row.options?.length ?? 1), 0);
+  if (map.size !== slots) return undefined;
+  const picks = new Map<string, string[]>();
+  const selections = new Map<string, string>();
+  for (const number of new Set(parsed.numbers)) {
+    const target = map.get(number);
+    if (!target?.questionId) return undefined;
+    const labels = picks.get(target.questionId) ?? [];
+    if (target.key && !labels.length) selections.set(target.questionId, target.key);
+    if (target.result !== undefined) labels.push(target.label);
+    else if (!parsed.comment?.trim()) return undefined;
+    picks.set(target.questionId, labels);
   }
-  const targetNumber = typeof question.number === "number" && Number.isSafeInteger(question.number) && question.number > 0 ? question.number : 1;
-  if (parsed.comment === undefined || parsed.numbers.length !== 1 || parsed.numbers[0] !== targetNumber) return undefined;
-  return { questionId: id, answerText: parsed.comment, keys: [] };
+  const texts = Array.from(picks.values(), labels => answerTextOf(labels.length ? labels.join(", ") : undefined, parsed.comment));
+  if (new Set(parsed.numbers).size !== parsed.numbers.length || [...picks.values()].some(labels => labels.length > 1)) selections.clear();
+  return { questionIds: [...picks.keys()], answerText: answerBatchText(texts), selections };
 }
 
 /** A stored Interview surface if it still reads as one, else `undefined`. */

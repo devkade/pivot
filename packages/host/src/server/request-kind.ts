@@ -70,6 +70,8 @@ export type Request =
   // A message to Main, optionally about one Ticket and, from a Report's own document, about that one Report of it.
   | {
       readonly kind: "say";
+      readonly mainQuestionId?: string;
+      readonly mainOptionKey?: string;
       readonly text: string;
       readonly images?: readonly { readonly data: string; readonly mimeType: string }[];
       readonly clientMessageId: string;
@@ -80,7 +82,7 @@ export type Request =
     }
   | { readonly kind: "deliver"; readonly ticketId: string; readonly text: string; readonly clientMessageId: string; readonly mode?: InputChoice }
   // A person answers an Interview card without a Main turn: the ids close and one message reaches the Executor.
-  | { readonly kind: "answer"; readonly ticketId: string; readonly answers: readonly { readonly questionId: string; readonly text: string }[]; readonly clientMessageId: string; readonly mode?: InputChoice }
+  | { readonly kind: "answer"; readonly reportSeq?: number; readonly ticketId: string; readonly answers: readonly { readonly questionId: string; readonly text: string }[]; readonly clientMessageId: string; readonly mode?: InputChoice }
   | {
       readonly kind: "configure";
       readonly conversation: ConversationRef;

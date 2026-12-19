@@ -146,6 +146,8 @@ export interface Entry {
 
 /** One of Main's questions, as `/api/history` and `/api/follow` serve it on its entry (#306). */
 export interface EntryQuestion {
+  readonly context?: { readonly version: "question/1"; readonly goal: string; readonly progress: string; readonly issue: string; readonly evidence: string; readonly recommendation: string };
+  readonly number?: number;
   readonly event: "asked" | "closed";
   readonly id: string;
   readonly text?: string;
@@ -212,6 +214,12 @@ export interface InboxMark {
 
 /** Every Inbox mark, keyed by Ticket id; `asOf` is the host's clock when they were read. */
 export interface InboxMarks {
+  readonly waiting?: readonly (Question & {
+    readonly id: string;
+    readonly source: { readonly kind: "main" } | ({ readonly kind: "ticket" } & Pick<Ticket, "ticketId" | "displayId" | "title">);
+    readonly seenAt?: number;
+    readonly aside?: boolean;
+  })[];
   readonly marks: Readonly<Record<string, InboxMark>>;
   readonly asOf: number;
   /**

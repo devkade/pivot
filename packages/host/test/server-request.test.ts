@@ -47,6 +47,12 @@ test("parseRequest: the routes a person has, and the bounds on each", () => {
   assert.equal(tooBig.ok === false && tooBig.error.code, "invalid_input");
   assert.equal(get("/api/history").ok, false, "a history with no conversation");
 
+  const selected = { mainQuestionId: "m1", mainOptionKey: "ship", text: "선택: Ship", clientMessageId: "card" };
+  assert.deepEqual(post("/api/say", selected), { ok: true, request: { kind: "say", ...selected } });
+  assert.equal(post("/api/say", { ...selected, ticketId: "t-1" }).ok, false);
+  const ticketAnswer = { ticketId: "t-1", answers: [{ questionId: "q1", text: "note" }], reportSeq: 4, clientMessageId: "answer" };
+  assert.deepEqual(post("/api/answer", ticketAnswer), { ok: true, request: { kind: "answer", ...ticketAnswer } });
+  assert.equal(post("/api/answer", { ...ticketAnswer, reportSeq: 0 }).ok, false);
   const say = post("/api/say", { text: "x".repeat(BOUNDS.text + 1), clientMessageId: "m1" });
   assert.equal(say.ok === false && say.error.code, "invalid_input", "text past its bound");
   assert.deepEqual(post("/api/say", { text: "hi", clientMessageId: "m1" }), { ok: true, request: { kind: "say", text: "hi", clientMessageId: "m1" } });

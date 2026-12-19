@@ -1,3 +1,4 @@
+import type { CardReply } from "./trigger.ts";
 import type { ExecutorImage } from "./executor.ts";
 
 export type ReportState = "progress" | "idle" | "ready" | "blocked" | "failed" | "dropped";
@@ -273,26 +274,27 @@ export interface Report {
 
 
 /** The machine marker a numbered question card carries for the messenger; it is stripped before a person sees it. */
-export function cardMarker(ticketId: string, pv: number): string {
+export function cardMarker(owner: string | { readonly scope: "main" }, pv: number): string {
+  const ticketId = typeof owner === "string" ? owner : "main";
   if (!/^[^\s[\]:]+$/.test(ticketId) || !Number.isSafeInteger(pv) || pv < 1) {
     throw new RangeError("cardMarker: a ticket id and a positive safe integer pv are required");
   }
-  return `[[pivot-card ${ticketId}:${pv}]]`;
+  return `[[pivot-card ${typeof owner === "string" ? ticketId : "main:ask"}:${pv}]]`;
 }
 
 /** Reads and removes the card marker a relayed numbered card ends with. Absent: `undefined`. */
-export function parseCardMarker(text: string): { readonly ticketId: string; readonly pv: number; readonly text: string } | undefined {
+export function parseCardMarker(text: string): (CardReply & { readonly text: string }) | undefined {
   const lines = text.split("\n");
   for (let index = lines.length - 1; index >= 0; index--) {
     const line = lines[index];
     if (line === undefined) continue;
-    const match = /^\[\[pivot-card ([^\s[\]:]+):(\d+)\]\]$/.exec(line.trim());
+    const match = /^\[\[pivot-card (main:ask|[^\s[\]:]+):(\d+)\]\]$/.exec(line.trim());
     if (!match) continue;
     const ticketId = match[1];
     const pv = Number(match[2]);
     if (ticketId === undefined || ticketId === "" || !Number.isSafeInteger(pv) || pv < 1) continue;
     const visible = [...lines.slice(0, index), ...lines.slice(index + 1)].join("\n").replace(/\n+$/, "");
-    return { ticketId, pv, text: visible };
+    return ticketId === "main:ask" ? { scope: "main", pv, text: visible } : { ticketId, pv, text: visible };
   }
   return undefined;
 }

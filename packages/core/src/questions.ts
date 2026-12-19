@@ -1,4 +1,5 @@
 // Main and Ticket questions share a record and transitions. Each owner still commits its own document.
+import { questionKind } from "@pivot/a2ui";
 import type { InterviewQuestion } from "@pivot/extension-api";
 import type { QuestionView, WaitingQuestion, WaitingSource } from "./api.ts";
 import { CTX } from "./ctx.ts";
@@ -14,9 +15,6 @@ export const MAX_OPEN_QUESTIONS = 8;
 export const MAX_IDS = 8;
 /** Maximum question text length for both ask and Report. */
 export const QUESTION_MAX = 2000;
-
-/** Older choices imply their kind by carrying options. */
-export const questionKind = (question: InterviewQuestion): "choice" | "text" => question.kind ?? (question.options === undefined ? "text" : "choice");
 
 // Main advances once per question. A Ticket advances once per Report, with a suffix for each additional question.
 type Origin = { kind: "main" } | { kind: "ticket"; ticketId: string; blocked: boolean; index: number };
@@ -42,9 +40,15 @@ export function closeQuestion(state: AttentionState, id: string, by: ClosedQuest
   const item = state.open[index];
   if (item === undefined) return undefined;
   state.open.splice(index, 1);
-  const closed: ClosedQuestion = { id, text: item.text, at, by, ...(byTriggerRef === undefined ? {} : { byTriggerRef }) };
+  const closed: ClosedQuestion = { ...("seq" in state ? item : { id, text: item.text }), at, by, ...(byTriggerRef === undefined ? {} : { byTriggerRef }) };
   state.closed.push(closed);
   return { item, closed };
+}
+
+/** Both owners close the validated batch inside the transaction that admits its answer. */
+export function answerQuestions(state: AttentionState, ids: readonly string[], at: number, triggerRef?: string) {
+  state.closed ??= [];
+  return ids.flatMap(id => closeQuestion(state, id, "answer", at, triggerRef) ?? []);
 }
 
 // The stored array preserves order within an Interview. A later surface can change reportSeq but never the birth sequence.

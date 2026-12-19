@@ -10,7 +10,6 @@ import { toReceipt } from "./outbox.ts";
 import { toDisposition } from "./receive.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { readInbox } from "./inbox.ts";
-import { waitingQuestions } from "./questions.ts";
 import { readDecisions } from "./decisions.ts";
 import { searchTickets } from "./search.ts";
 import { readCompaction } from "./manual-compaction.ts";
@@ -135,7 +134,7 @@ async function readAny(rt: Runtime, query: ReadQuery): Promise<unknown> {
     case "inbox":
       return readInbox(rt);
     case "waiting":
-      return waitingQuestions(rt);
+      return (await readInbox(rt)).waiting;
     case "decisions":
       return readDecisions(rt);
     case "agent":

@@ -33,7 +33,7 @@ function remember<T>(map: Map<string, T>, key: string, value: T | undefined): vo
 
 
 /** Where one composer message goes: the Ticket's Executor, or Main, about the Report the document shows when it shows one. */
-type Destination = { readonly executor: true } | { readonly executor: false; readonly report: InboxReportRef | undefined };
+type Destination = { readonly executor: true } | { readonly executor: false; readonly mainQuestionId?: string; readonly mainOptionKey?: string; readonly report: InboxReportRef | undefined };
 
 /**
  * Posts `body` to the Ticket's Executor or to Main; true when the core reopened an ended Ticket (GLOSSARY: Resume). A
@@ -56,6 +56,8 @@ async function post(
     const request = {
       text: body,
       clientMessageId,
+      ...(to.mainQuestionId === undefined ? {} : { mainQuestionId: to.mainQuestionId }),
+      ...(to.mainOptionKey === undefined ? {} : { mainOptionKey: to.mainOptionKey }),
       ...choice,
       ...(images.length === 0 ? {} : { images: images.map((image) => ({ data: image.data, mimeType: image.mimeType })) }),
       ...(about === undefined ? {} : { ticketId: about }),
@@ -132,17 +134,17 @@ let echoCount = 0;
  * stored draft is the one source every mounted composer reloads on `sent` (a shell swap may have replaced the one
  * that sent it), so the sent text leaves it, and only if nothing was typed since. A slash command runs instead.
  */
-async function send(ctx: Context, view: View, text: string, options: { readonly mode?: MessageChoice; readonly reply?: boolean } = {}): Promise<boolean> {
+async function send(ctx: Context, view: View, text: string, options: { readonly mode?: MessageChoice; readonly reply?: boolean; readonly mainQuestionId?: string; readonly mainOptionKey?: string } = {}): Promise<boolean> {
   const { state, store, storage } = ctx;
   const key = viewKey(view);
   const body = text.trim();
   // A long paste is part of the message, though it never sat in the field: what was written, then what was pasted.
-  const pastes = pastesOf(state, key);
+  const pastes = options.mainQuestionId ? [] : pastesOf(state, key);
   const sent = pastes.length === 0 ? body : withPastes(body, pastes);
   // A message that is only a paste is still a message; a command still needs text of its own to be read as one.
   if (sent.trim() === "" || state.sending.has(key)) return false;
   const parsed = parseCommand(text);
-  if (parsed.kind !== "message") return command(ctx, view, text, parsed);
+  if (!options.mainQuestionId && parsed.kind !== "message") return command(ctx, view, text, parsed);
   const reportRef = view.kind === "report" ? reportRefOf(state, view) : undefined;
   if (view.kind === "report" && reportRef === undefined) {
     setError(ctx, view, "Report를 불러온 뒤 보내 주세요");
@@ -151,7 +153,7 @@ async function send(ctx: Context, view: View, text: string, options: { readonly 
   // A Ticket's Executor takes no pictures yet (`/api/deliver` has no field for them), so a message carrying one is refused
   // rather than sent without it: what the label in the text names must arrive with it. Refused before the send is recorded
   // as started, or the composer would stay read-only with no request out.
-  const attached = attachmentsOf(state, key);
+  const attached = options.mainQuestionId ? [] : attachmentsOf(state, key);
   const toExecutor = destinationOf(state, view).to === "ticket";
   if (toExecutor && attached.length > 0) {
     setError(ctx, view, "이미지는 Main에게 보내는 메시지에만 붙일 수 있습니다");
@@ -188,7 +190,7 @@ async function send(ctx: Context, view: View, text: string, options: { readonly 
     if (toExecutor) storage.setItem(retryKey, `${clientMessageId}\n${sent}`);
     // The entries the page held when the request left: an entry newer than these that carries this message is its own.
     const held = new Set(conversation.entries.keys());
-    const answered = await post(ctx, view, sent, clientMessageId, toExecutor ? { executor: true } : { executor: false, report: reportRef }, attached, options.mode);
+    const answered = await post(ctx, view, sent, clientMessageId, toExecutor ? { executor: true } : { executor: false, report: reportRef, ...(options.mainQuestionId && { mainQuestionId: options.mainQuestionId }), ...(options.mainOptionKey && { mainOptionKey: options.mainOptionKey }) }, attached, options.mode);
     const resumed = answered.resumed;
     // What this message is still waiting for: the row stays until the conversation takes its entry (`follow.ts`), so an
     // acknowledged-but-not-yet-read message says so, in the mode the host answered with.
@@ -212,7 +214,7 @@ async function send(ctx: Context, view: View, text: string, options: { readonly 
     clearPastes(ctx, key, pastes);
     if (conversation.working === sending) conversation.working = { kind: "waiting", since: sending.since };
     if (toExecutor && storage.getItem(retryKey) === `${clientMessageId}\n${sent}`) storage.removeItem(retryKey);
-    if (attached.length === 0 && ctx.drafts.getItem(draftKey(view)) === text) ctx.drafts.removeItem(draftKey(view));
+    if (!options.mainQuestionId && attached.length === 0 && ctx.drafts.getItem(draftKey(view)) === text) ctx.drafts.removeItem(draftKey(view));
     // The conversation that was written to shows its newest entry, where the answer will land: a Report's follow-up
     // lands in Main, so both parts hear that this composer sent.
     store.emit("sent", key);
@@ -332,7 +334,7 @@ async function stopTicket(ctx: Context, view: View & { kind: "ticket" }): Promis
 export function conversationActions(ctx: Context) {
   const { state, store } = ctx;
   return {
-    send: (view: View, text: string, options?: { readonly mode?: MessageChoice; readonly reply?: boolean }) => send(ctx, view, text, options),
+    send: (view: View, text: string, options?: { readonly mode?: MessageChoice; readonly reply?: boolean; readonly mainQuestionId?: string; readonly mainOptionKey?: string }) => send(ctx, view, text, options),
     loadOlder: (view: View) => loadOlder(ctx, view),
     readMainBack: (found: () => boolean, wanted: () => boolean) => readMainBack(ctx, found, wanted),
     stopMain: () => stopMain(ctx),

@@ -1,6 +1,7 @@
 import { clampThinkingLevel, getSupportedThinkingLevels, type Models } from "@earendil-works/pi-ai";
 import type { ConsoleCore, ConversationRef, InputChoice } from "@pivot/core";
 import { imageLimits, type ImageLimits, type ImageProcessor } from "@earendil-works/pi-durable/tools";
+import { answerBatchText } from "@pivot/extension-api/surface";
 import { decodeImageData, prepareImage, entryId, threadKey, type EntryId, type PublicReply, type WebhookRequest, type WebhookTrigger } from "@pivot/extension-api";
 import type { createContributions } from "../panels/contributions.ts";
 import { EntryChangeError, type EntriesPanel } from "../panels/entries-panel.ts";
@@ -173,6 +174,8 @@ async function handleSay(request: Extract<Request, { kind: "say" }>, deps: Handl
       },
       {
         ...modeOption(request.mode),
+        ...(request.mainQuestionId === undefined ? {} : { mainQuestionId: request.mainQuestionId }),
+        ...(request.mainOptionKey === undefined ? {} : { mainOptionKey: request.mainOptionKey }),
         ...(request.report && request.ticketId && { reply: { ticketId: request.ticketId, report: request.report } }),
       },
     ),
@@ -208,8 +211,7 @@ async function handleAnswer(request: Extract<Request, { kind: "answer" }>, need:
   const core = need();
   const before = await core.read({ kind: "ticket", ticketId: request.ticketId });
   if (before === undefined) throw new RequestError("unknown_ticket", `no Ticket ${request.ticketId}`);
-  const single = request.answers.length === 1 ? request.answers[0] : undefined;
-  const text = single === undefined ? request.answers.map((answer) => `- ${answer.text}`).join("\n") : single.text;
+  const text = answerBatchText(request.answers.map(answer => answer.text));
   const received = await core.receive(
     {
       source: { entry: entryId(SOURCE_EXTENSION) },
@@ -221,7 +223,8 @@ async function handleAnswer(request: Extract<Request, { kind: "answer" }>, need:
       receivedAt: now(),
       raw: {},
     },
-    { deliverTo: request.ticketId, answers: request.answers.map((answer) => answer.questionId), ...modeOption(request.mode) },
+    { deliverTo: request.ticketId, answers: request.answers.map((answer) => answer.questionId),
+      ...(request.reportSeq === undefined ? {} : { answerReportSeq: request.reportSeq }), ...modeOption(request.mode) },
   );
   const after = await core.read({ kind: "ticket", ticketId: request.ticketId });
   return json({ ...received, ticketId: request.ticketId, status: (after ?? before).status });

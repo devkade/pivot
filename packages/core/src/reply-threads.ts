@@ -66,9 +66,9 @@ export function ticketReplyOf(entry: EntryRecord): TicketReply | undefined {
 
 // The run's first placed entry is a durable boundary. Current entries carry structured routes.
 // The bounded pages cover long tool turns without letting an earlier run's destinations into this one.
-export async function cardThreadsOf(tx: Tx, conversationId: ConversationId, relays?: ReportRelay[]): Promise<ReadonlySet<string> | undefined> {
+export async function cardThreadsOf(tx: Tx, conversationId: ConversationId, relays?: ReportRelay[], requireDestination = false): Promise<ReadonlySet<string> | undefined> {
   const first = (await tx.doc(LiveDoc, conversationId)).run?.first;
-  if (first === undefined) return undefined;
+  if (first === undefined) return requireDestination ? new Set() : undefined;
   const allowed = new Set<string>();
   let restricted = false;
   const records: LegacyRecords = {
@@ -88,7 +88,7 @@ export async function cardThreadsOf(tx: Tx, conversationId: ConversationId, rela
       if (ticket !== undefined) allowed.add(ticket.startThread);
     }
   } while (cursor !== undefined);
-  return restricted ? allowed : undefined;
+  return restricted || requireDestination ? allowed : undefined;
 }
 
 const ATTACHED = "; attached ";

@@ -105,7 +105,7 @@ export function installInbox(ctx: Context, answer: InboxMarks): void {
   ctx.state.inboxRead = { failed: false, readAt: ctx.now() };
   const gone = Object.keys(ctx.state.inbox.marks).filter((ticketId) => !(ticketId in answer.marks));
   // The read is what a Ticket with no answer of its own is now known by, and it never walks the whole map back in time.
-  ctx.state.inbox = { ...ctx.state.inbox, asOf: Math.max(ctx.state.inbox.asOf, answer.asOf) };
+  if (answer.asOf >= ctx.state.inbox.asOf) ctx.state.inbox = { ...ctx.state.inbox, waiting: answer.waiting, asOf: answer.asOf };
   putMarks(ctx, answer.marks, [...Object.keys(answer.marks), ...gone], answer.asOf);
   ctx.store.emit("inbox-marks");
 }

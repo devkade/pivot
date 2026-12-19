@@ -21,6 +21,7 @@ import { CoreError } from "./errors.ts";
 import { createFailpoint } from "./failpoints.ts";
 import { createJobTask } from "./job-task.ts";
 import { ticketJobRunning } from "./jobs.ts";
+import { settleDecisionReplies } from "./main-questions.ts";
 import { recoverCompactions } from "./manual-compaction.ts";
 import { appendPrompt, MAIN_PROMPT } from "./messages.ts";
 import type { LiveSettings, PivotCore, PivotCoreOptions, RunningPivot } from "./options.ts";
@@ -483,6 +484,7 @@ export function createPivotCore(options: PivotCoreOptions): PivotCore {
       await runtime.failpoint("recovery.before-assignments");
       await recoverAssignments(runtime, recoveryRecords.map((snapshot) => snapshot.record));
       await runtime.failpoint("recovery.after-assignments");
+      await settleDecisionReplies(runtime);
       await recoverCompactions(runtime);
       // P6: before any Trigger can start new work, kill a pane the dead generation left alive.
       await reconcileExecutors(runtime, runtime.reportExtension);

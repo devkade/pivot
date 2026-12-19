@@ -6,6 +6,18 @@
 // `@pivot/a2ui` (core validates with them and the Console draws with them). This package carries only what an extension
 // needs to name: the reserved ids and the caps.
 
+/** Console drafts and numbered chat replies share the same human-readable answer. */
+export function answerTextOf(label: string | undefined, comment = ""): string {
+  const text = comment.trim();
+  if (label === undefined) return text;
+  return text ? `선택: ${label} / 추가 의견: ${text}` : `선택: ${label}`;
+}
+
+/** Keep answers in the same order as the question ids passed to the recipient. */
+export function answerBatchText(texts: readonly string[]): string {
+  return texts.length === 1 ? texts.join("") : texts.map(text => `- ${text}`).join("\n");
+}
+
 export const SURFACE_CATALOGS = {
   report: "https://example.org/pivot/catalogs/report/v1",
   interview: "https://example.org/pivot/catalogs/interview/v1",
