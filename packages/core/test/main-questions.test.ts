@@ -124,6 +124,8 @@ test("waiting keeps a simultaneous ask in numeric order across m9 and m10", TEST
     }
     const waiting = await pivot.core.read({ kind: "waiting" });
     assert.deepEqual(waiting.map((question) => question.id), ["m6", "m7", "m8", "m9", "m10"]);
+    const inbox = await pivot.core.read({ kind: "inbox" });
+    assert.deepEqual("waiting" in inbox && inbox.waiting, waiting);
   });
 });
 
