@@ -3,18 +3,14 @@ import { test } from "node:test";
 import type { Report } from "@pivot/extension-api";
 import type { TicketStatus } from "../src/api.ts";
 import {
-  MAX_IDS,
-  MAX_OPEN_QUESTIONS,
-  QUESTION_MAX,
   applyAnswers,
   applyDelivery,
   applyReport,
   checkReportFields,
-  openQuestions,
-  questionViews,
   sameReport,
   statusOf,
 } from "../src/attention.ts";
+import { MAX_IDS, MAX_OPEN_QUESTIONS, QUESTION_MAX, openQuestions, questionViews } from "../src/questions.ts";
 import type { TicketStateValue } from "../src/docs.ts";
 import { CoreError } from "../src/errors.ts";
 

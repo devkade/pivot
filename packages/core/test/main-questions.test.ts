@@ -42,6 +42,18 @@ function mainForQuestions() {
   return { main, waitingTexts };
 }
 
+test("waiting keeps a simultaneous ask in numeric order across m9 and m10", TEST_OPTIONS, async () => {
+  const { main } = mainForQuestions();
+  await withAttention({ main, exec: execForQuestions(() => say("working")) }, async ({ pivot }) => {
+    for (const text of ["ask three", "ask two", "answer m1 m2 m3 m4 m5", "ask three", "ask two"]) {
+      await pivot.messenger.emit({ text });
+      await pivot.probe.mainIdle();
+    }
+    const waiting = await pivot.core.read({ kind: "waiting" });
+    assert.deepEqual(waiting.map((question) => question.id), ["m6", "m7", "m8", "m9", "m10"]);
+  });
+});
+
 const cardOf = (main: { readonly conversations: readonly (readonly Last[])[] }): string =>
   main.conversations.at(-1)?.at(-1)?.text ?? "";
 
@@ -173,6 +185,25 @@ test("MQ4: the open-questions list returns Main's and Tickets' questions togethe
     assert.match(text, /^waiting on the person: 3, oldest first;/);
     assert.match(text, /- q\d+ from T-\d+ \(Executor\) \(blocking,/);
     assert.match(text, /- m1 from Main \(non-blocking,/);
+  });
+});
+
+test("waiting breaks time ties by the original sequence, preserving Interview order and the latest answer surface", TEST_OPTIONS, async () => {
+  const { main } = mainForQuestions();
+  const exec = execForQuestions(() => say("working"));
+  await withAttention({ main, exec, now: () => 1_790_000_000_000 }, async ({ pivot, ticket }) => {
+    const { ticketId } = await ticket("work");
+    await exec.whenCalls(1);
+    await pivot.messenger.emit({ text: "ask two" });
+    await pivot.probe.mainIdle();
+    const interview = { questions: [{ text: "Where?" }, { text: "When?" }] };
+    await pivot.core.report({ ticketId, state: "progress", text: "schedule", interview });
+    await pivot.core.report({ ticketId, state: "progress", text: "owner", question: "Who?" });
+    await pivot.core.report({ ticketId, state: "blocked", text: "schedule again", interview });
+    const list = await pivot.core.read({ kind: "waiting" });
+    assert.deepEqual(list.map(({ id, reportSeq }) => [id, reportSeq]), [
+      ["m1", undefined], ["q1", 3], ["q1.2", 3], ["m2", undefined], ["q2", 2],
+    ]);
   });
 });
 
