@@ -29,6 +29,7 @@ import { readPrompt } from "./prompt-files.ts";
 import { ENTRY_WINDOW_MAX, readEntryWindow } from "./entries.ts";
 import { questionContextSchema } from "./question-context.ts";
 import { checkInterviewInput, interviewInputSchema, interviewQuestionSchema } from "./interview-surface.ts";
+import { MAX_OPEN_QUESTIONS } from "./questions.ts";
 import { askMainQuestions, closeMainQuestions } from "./main-questions.ts";
 import { approveDecision, decisionScopeText, decisionSourceText, denyDecision, formatDecisions, readDecisions, requestDecision, revokeApproval, useApproval } from "./decisions.ts";
 import { formatWaiting } from "./view-text.ts";
@@ -491,7 +492,7 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
       questions: opt(
         arr(interviewQuestionSchema, {
           minItems: 1,
-          maxItems: 8,
+          maxItems: MAX_OPEN_QUESTIONS,
           description:
             "Questions to record for the person, each its own record and id. One question is text with an optional input hint, or a choice of 2–5 options (key, label, predicted result, at most one recommended, optional pros and cons). Asking several at once records several, never one blob",
         }),

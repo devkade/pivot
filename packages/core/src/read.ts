@@ -10,7 +10,7 @@ import { toReceipt } from "./outbox.ts";
 import { toDisposition } from "./receive.ts";
 import type { Runtime } from "./runtime-context.ts";
 import { readInbox } from "./inbox.ts";
-import { waitingQuestions } from "./main-questions.ts";
+import { waitingQuestions } from "./questions.ts";
 import { readDecisions } from "./decisions.ts";
 import { searchTickets } from "./search.ts";
 import { readCompaction } from "./manual-compaction.ts";

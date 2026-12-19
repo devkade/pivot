@@ -8,6 +8,7 @@ import {
   uax31ComponentId,
 } from "@pivot/a2ui";
 import { SURFACE_CATALOGS, type InterviewInput, type InterviewQuestion } from "@pivot/extension-api";
+import { MAX_OPEN_QUESTIONS, QUESTION_MAX, questionKind } from "./questions.ts";
 import { CoreError } from "./errors.ts";
 import { checkReportPicture, refuseOldPicturePreviews } from "./report-picture.ts";
 import { interviewOptionSchema } from "./report-parts-schema.ts";
@@ -18,7 +19,7 @@ import { isRecord } from "./type-guards.ts";
 // display data; the Ticket's attention holds the ids and the open/closed state, and answering is a later phase.
 
 const questionSchema = obj({
-  text: str({ minLength: 1, maxLength: 2_000, description: "One short ask. Use the Report context for background." }),
+  text: str({ minLength: 1, maxLength: QUESTION_MAX, description: "One short ask. Use the Report context for background." }),
   kind: opt(oneOf(["choice", "text"])),
   options: opt(arr(interviewOptionSchema, { minItems: 2, maxItems: 5 })),
   input: opt(oneOf(["short", "long", "number", "date"])),
@@ -32,7 +33,7 @@ export const interviewQuestionSchema = questionSchema;
 export const interviewInputSchema = obj(
   {
     title: opt(str({ minLength: 1, maxLength: 2_000 })),
-    questions: arr(questionSchema, { minItems: 1, maxItems: 8 }),
+    questions: arr(questionSchema, { minItems: 1, maxItems: MAX_OPEN_QUESTIONS }),
   },
   {
     description:
@@ -42,8 +43,6 @@ export const interviewInputSchema = obj(
 
 const validator = compile(interviewInputSchema);
 const invalid = (message: string): CoreError => new CoreError("invalid_input", `report: interview ${message}`);
-
-const kindOf = (question: InterviewQuestion): "choice" | "text" => question.kind ?? (question.options === undefined ? "text" : "choice");
 
 /** The interview as a model wrote it, or a thrown `invalid_input`: distinct question texts, choices of 2–5 options. */
 export function checkInterviewInput(value: unknown): InterviewInput {
@@ -66,7 +65,7 @@ export function checkInterviewInput(value: unknown): InterviewInput {
     if (text === "") throw invalid(`question ${index + 1} has no text`);
     if (texts.has(text)) throw invalid(`question ${index + 1} repeats another question's text`);
     texts.add(text);
-    const kind = kindOf(question);
+    const kind = questionKind(question);
     if (kind === "text") {
       if (question.options !== undefined) throw invalid(`question ${index + 1} is text and cannot carry options`);
       nextNumber += 1;
@@ -138,7 +137,7 @@ export function lowerInterviewSurface(input: {
     const open = input.questions[index];
     if (open === undefined) throw invalid("does not match its open questions");
     const { id, blocking } = open;
-    const kind = kindOf(question);
+    const kind = questionKind(question);
     const numberedOptions =
       kind === "choice" && question.options !== undefined
         ? question.options.map((option) => {

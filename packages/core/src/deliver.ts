@@ -1,7 +1,8 @@
 import type { ConversationId, SubmissionId, TaskId, Tx } from "@earendil-works/pi-durable";
 import { cardMarker, type ExecutorInput, type Trigger } from "@pivot/extension-api";
 import type { DeliverInput, DeliverResult } from "./api.ts";
-import { MAX_IDS, applyAnswers, applyDelivery, openQuestions } from "./attention.ts";
+import { MAX_IDS, openQuestions } from "./questions.ts";
+import { applyAnswers, applyDelivery } from "./attention.ts";
 import { attachableOf } from "./candidates.ts";
 import { parseInterviewReply, renderOpenQuestionsText, resolveInterviewReply } from "./interview-surface.ts";
 import { triggerFromState } from "./trigger-state.ts";

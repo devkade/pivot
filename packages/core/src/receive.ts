@@ -2,7 +2,7 @@ import type { JsonObject, TaskId, Tx } from "@earendil-works/pi-durable";
 import { withTelemetry } from "@earendil-works/chord/context";
 import type { Disposition, ReceiveOptions, ReceiveResult } from "./api.ts";
 import type { EntryId, ImageRef, Trigger } from "@pivot/extension-api";
-import { openQuestions } from "./attention.ts";
+import { openQuestions } from "./questions.ts";
 import { attachmentDrafts, imageNotes, preparedAttachments, storeAttachments } from "./attachment.ts";
 import { attachableOf, candidateLines, candidatesIn, referencesOf, type Candidate, type Found } from "./candidates.ts";
 import { clearHeader as resetHeaderOf, resetEntry, triggerClearRequestId, triggerClearResult } from "./clear.ts";

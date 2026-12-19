@@ -99,7 +99,7 @@
     "packages/core/src/agent-settings.ts": 2,
     "packages/core/src/api.ts": 8,
     "packages/core/src/assignment.ts": 2,
-    "packages/core/src/attention.ts": 13,
+    "packages/core/src/attention.ts": 8,
     "packages/core/src/builtin-executor.ts": 8,
     "packages/core/src/builtin-self-check.ts": 8,
     "packages/core/src/candidates.ts": 6,

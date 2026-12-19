@@ -188,6 +188,25 @@ test("MQ4: the open-questions list returns Main's and Tickets' questions togethe
   });
 });
 
+test("waiting breaks time ties by the original sequence, preserving Interview order and the latest answer surface", TEST_OPTIONS, async () => {
+  const { main } = mainForQuestions();
+  const exec = execForQuestions(() => say("working"));
+  await withAttention({ main, exec, now: () => 1_790_000_000_000 }, async ({ pivot, ticket }) => {
+    const { ticketId } = await ticket("work");
+    await exec.whenCalls(1);
+    await pivot.messenger.emit({ text: "ask two" });
+    await pivot.probe.mainIdle();
+    const interview = { questions: [{ text: "Where?" }, { text: "When?" }] };
+    await pivot.core.report({ ticketId, state: "progress", text: "schedule", interview });
+    await pivot.core.report({ ticketId, state: "progress", text: "owner", question: "Who?" });
+    await pivot.core.report({ ticketId, state: "blocked", text: "schedule again", interview });
+    const list = await pivot.core.read({ kind: "waiting" });
+    assert.deepEqual(list.map(({ id, reportSeq }) => [id, reportSeq]), [
+      ["m1", undefined], ["q1", 3], ["q1.2", 3], ["m2", undefined], ["q2", 2],
+    ]);
+  });
+});
+
 test("MQ5: the records outlive a `/clear` of Main's context", TEST_OPTIONS, async () => {
   const { main } = mainForQuestions();
   const exec = execForQuestions(() => say("working"));
