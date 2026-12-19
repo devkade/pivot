@@ -175,13 +175,13 @@ test("a delayed image read cannot overwrite either draft across a Ticket switch"
     await pastePicture(page, "late.png", "ticket:T1");
     await page.evaluate(() => { location.hash = "#/ticket/T2"; });
     await second.fill("second draft");
-    await second.press("Home");
+    await second.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(2, 6));
     await page.evaluate(() => new Promise<void>((resolve) => {
       window.addEventListener("finished", () => resolve(), { once: true });
       window.dispatchEvent(new Event("finish-read"));
     }));
     assert.equal(await second.inputValue(), "second draft");
-    assert.equal(await second.evaluate((node: HTMLTextAreaElement) => node.selectionStart), 0);
+    assert.deepEqual(await second.evaluate((node: HTMLTextAreaElement) => [node.selectionStart, node.selectionEnd]), [2, 6]);
     assert.equal(await tiles(page, "ticket:T2").count(), 0);
     await page.evaluate(() => { location.hash = "#/ticket/T1"; });
     assert.equal(await first.inputValue(), "first draft");

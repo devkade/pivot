@@ -292,6 +292,8 @@ function Destination({ view, inputId, input, actions, state, submit }: {
     }
     state.readingImages++;
     const read = await readImages(files, encodedSize(attached)).finally(() => { state.readingImages--; });
+    // A tab switch can reuse this field for another draft while FileReader is running.
+    if (input.current !== field || field.form?.dataset.view !== key) return;
     const at = { start: field.selectionStart, end: field.selectionEnd };
     const labels = actions.addAttachments(view, read.images);
     const incomplete = read.refused > 0 || labels.length < read.images.length;
