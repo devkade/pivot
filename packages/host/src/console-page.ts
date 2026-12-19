@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, existsSync, lstatSync, readdirSync, watch, type FSWatcher } from "node:fs";
 import { copyFile, link, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -10,6 +10,11 @@ export const SHARED_WEB_SOURCE = "packages/a2ui/src";
 /** The package exports determine which shared modules Vite resolves. */
 export const SHARED_WEB_MANIFEST = "packages/a2ui/package.json";
 
+/** Shared inputs require both a page rebuild and a new host. */
+export function sharedWebInput(path: string): boolean {
+  return path.startsWith(`${SHARED_WEB_SOURCE}/`) || path === SHARED_WEB_MANIFEST;
+}
+
 /** Web sources affect the page even when no server module changed. */
 export async function webInputs(root: string): Promise<string[]> {
   const entries = await readdir(join(root, "extensions"), { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
@@ -17,6 +22,53 @@ export async function webInputs(root: string): Promise<string[]> {
     return [];
   });
   return [SHARED_WEB_SOURCE, ...entries.filter(entry => entry.isDirectory()).map(entry => `extensions/${entry.name}/web`).sort()];
+}
+
+/** Track Console inputs by inode when a recursive watch can miss in-place saves. */
+export function directWebWatches(root: string, changed: (path: string) => void, onError: (path: string, error: unknown) => void) {
+  const inputs = new Map<string, { watcher: FSWatcher; inode: number; modified: number }>();
+  function consoleInput(path: string): boolean {
+    const file = join(root, path);
+    const previous = inputs.get(path);
+    const stat = lstatSync(file, { throwIfNoEntry: false });
+    if (previous && stat?.ino === previous.inode) {
+      if (previous.modified === stat.mtimeMs) return false;
+      previous.modified = stat.mtimeMs;
+      return true;
+    }
+    previous?.watcher.close();
+    inputs.delete(path);
+    if (stat?.isFile()) {
+      const watcher = watch(file, () => changed(path));
+      inputs.set(path, { watcher, inode: stat.ino, modified: stat.mtimeMs });
+      watcher.on("error", () => {
+        if (inputs.get(path)?.watcher === watcher) inputs.delete(path);
+        watcher.close();
+      });
+    }
+    return true;
+  }
+
+  function observe(path: string): boolean {
+    if (sharedWebInput(path) || /^packages\/console\/(src\/|public\/|index\.html$|vite\.config\.ts$)/.test(path) || /^extensions\/[^/]+\/web\//.test(path)) {
+      try {
+        return consoleInput(path);
+      } catch (error) {
+        onError(path, error);
+      }
+    }
+    return true;
+  }
+
+  async function seed() {
+    const web = await webInputs(root);
+    for (const dir of ["packages/console/src", "packages/console/public", ...web]) {
+      if (existsSync(join(root, dir))) for (const name of readdirSync(join(root, dir), { recursive: true })) observe(`${dir}/${name}`);
+    }
+    for (const path of ["packages/console/index.html", "packages/console/vite.config.ts", SHARED_WEB_MANIFEST]) observe(path);
+  }
+
+  return { observe, seed, close() { for (const input of inputs.values()) input.watcher.close(); } };
 }
 
 /** Atomic pointer to the supervised build. Fixed names remain for older hosts and packaging. */

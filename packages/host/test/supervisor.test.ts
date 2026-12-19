@@ -491,6 +491,26 @@ for (const drain of ["drain-failed", "none"] as const) {
   });
 }
 
+test("a cancelled handover keeps routing to the owner while the candidate exits past the hold deadline", async () => {
+  const h = harness({ drain: "drain-failed", exitOnSignal: false, holdBudget: 1_500 });
+  h.supervisor.start();
+  h.children[0]!.open(5201);
+  h.supervisor.requestSwap("test");
+  await h.flush();
+  const candidate = h.children[1]!;
+  candidate.prepare(5202);
+  await h.flush();
+  assert.deepEqual(candidate.signals, ["SIGTERM"]);
+  assert.deepEqual(h.children[0]!.sent, [{ type: "drain", id: 2 }, { type: "resume", id: 2 }]);
+  assert.deepEqual(h.routed.slice(2), ["hold", "activate:5201"]);
+  h.fire(1_500);
+  await h.flush();
+  assert.equal(h.routed.at(-1), "activate:5201");
+  candidate.exit(0);
+  await h.supervisor.idle();
+  assert.deepEqual(h.routed.slice(2), ["hold", "activate:5201"]);
+});
+
 // #705: nothing bounded the port hold, so a handover that stalled kept clients queued for minutes. The budget cuts what
 // can still be cut and answers the port itself while it cannot.
 test("a hold that passes its budget before the database is released ends the swap, and the old generation keeps serving", async () => {

@@ -468,7 +468,8 @@ function builtinConfigOf(schema: Static<typeof builtinExecutorSchema> | undefine
   };
 }
 
-async function readValidatedRoot(path: string): Promise<Static<typeof rootSchema>> {
+/** Read settings against the startup schema without loading extension packages. */
+export async function readValidatedRoot(path: string): Promise<Static<typeof rootSchema>> {
   return validatedRoot(await readRoot(path), path);
 }
 

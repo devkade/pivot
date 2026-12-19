@@ -1,7 +1,7 @@
 // Plan checkout updates and local saves without mutating the tree or activating a running generation.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { SHARED_WEB_MANIFEST, SHARED_WEB_SOURCE } from "../console-page.ts";
+import { sharedWebInput } from "../console-page.ts";
 
 const LOCK_FILE = "pnpm-lock.yaml";
 /** The copy whose replacement lets a waiting watcher reconsider its batch. */
@@ -64,7 +64,7 @@ export function classifyChange(path: string): ChangeKind | undefined {
   if (area === "packages" && pkg === "host" && entry === "src") {
     if (supervisorFiles.has(parts.slice(3).join("/"))) return "supervisor";
   }
-  const shared = file.startsWith(`${SHARED_WEB_SOURCE}/`) || file === SHARED_WEB_MANIFEST;
+  const shared = sharedWebInput(file);
   if (shared || /^(?:packages\/(?:host|core|extension-api)|extensions\/[^/]+)\//.test(file)) {
     if (schemaChange.test(name) || parts.includes("migrations")) return "schema";
     if (area === "extensions" && name !== "package.json") return "extension";

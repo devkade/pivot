@@ -1,12 +1,38 @@
 // The gate's page swap (console-page.ts): the live directory is replaced only by a whole, complete build.
 import assert from "node:assert/strict";
-import { copyFile, link, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { copyFile, link, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { discardPage, firstMissing, PAGE_FILES, type PageFs, publishPage, stagePage, viteBin } from "../src/console-page.ts";
+import { waitUntil } from "@pivot/extension-api/testing";
+import { directWebWatches, discardPage, firstMissing, PAGE_FILES, type PageFs, publishPage, stagePage, viteBin } from "../src/console-page.ts";
+
+test("direct watches report in-place A2UI source and manifest saves without directory events", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pivot-web-"));
+  const paths = ["packages/a2ui/src/catalog.ts", "packages/a2ui/package.json"];
+  const changed = new Set<string>();
+  const direct = directWebWatches(root, (path) => {
+    if (direct.observe(path)) changed.add(path);
+  }, (_path, error) => { throw error; });
+  try {
+    await mkdir(join(root, "packages/a2ui/src"), { recursive: true });
+    for (const path of paths) {
+      await writeFile(join(root, path), "before");
+      await utimes(join(root, path), 1, 1);
+    }
+    await direct.seed();
+    assert.equal(changed.size, 0);
+    for (const path of paths) await writeFile(join(root, path), "after");
+    await waitUntil(() => changed.size === paths.length, "direct A2UI saves", { ms: 3000 });
+    assert.deepEqual(changed, new Set(paths));
+    for (const path of paths) assert.equal(direct.observe(path), false, "a matching directory event is deduplicated");
+  } finally {
+    direct.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 async function pageIn(dir: string, tag: string): Promise<void> {
   await mkdir(dir, { recursive: true });

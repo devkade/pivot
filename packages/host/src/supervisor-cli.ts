@@ -1,5 +1,5 @@
 import { type ChildProcess as Fork, execFile, fork } from "node:child_process";
-import { existsSync, lstatSync, readdirSync, readFileSync, watch, type FSWatcher } from "node:fs";
+import { existsSync, lstatSync, readFileSync, watch, type FSWatcher } from "node:fs";
 import { cp, rm } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,7 +7,7 @@ import { activateDev, savedRoot } from "./update/activate.ts";
 import { interruptUpdate } from "./update/request.ts";
 import { gitIn } from "./panels/update-check.ts";
 import { discard, owned, registerWatcher, stageRoot, withLease } from "./update/journal.ts";
-import { pageApi, webInputs } from "./console-page.ts";
+import { directWebWatches, pageApi } from "./console-page.ts";
 import { checkCandidate, checkPage, checkRange, loadCandidate, publishVerified, verifiedPage } from "./update/stage.ts";
 import { classifyChange, installOwedNow, planUpdate } from "./update/plan.ts";
 import { logRotationOf, rotateLog } from "./log-rotate.ts";
@@ -398,44 +398,15 @@ function changed(path: string) {
   }, () => supervisor.changed(path));
 }
 
-// On macOS a recursive directory watch can report replacements but miss writes to an existing
-// inode. Watch Console inputs directly too. A replacement rebinds the watch to the new inode.
-const inputs = new Map<string, { watcher: FSWatcher; inode: number; modified: number }>();
-function consoleInput(path: string): boolean {
-  const file = join(REPO, path);
-  const previous = inputs.get(path);
-  const stat = lstatSync(file, { throwIfNoEntry: false });
-  if (previous && stat?.ino === previous.inode) {
-    if (previous.modified === stat.mtimeMs) return false;
-    previous.modified = stat.mtimeMs;
-    return true;
-  }
-  previous?.watcher.close();
-  inputs.delete(path);
-  if (stat?.isFile()) {
-    const watcher = watch(file, () => observe(path));
-    inputs.set(path, { watcher, inode: stat.ino, modified: stat.mtimeMs });
-    watcher.on("error", () => {
-      if (inputs.get(path)?.watcher === watcher) inputs.delete(path);
-      watcher.close();
-    });
-  }
-  return true;
-}
-
-const direct = !installed && process.platform === "darwin";
+const direct = !installed && process.platform === "darwin" ? directWebWatches(REPO, observe, (path, error) => {
+  console.error(stamp(`pivot-supervisor: cannot watch ${path} directly (${String(error)})`));
+}) : undefined;
 const startedAt = Date.now() - process.uptime() * 1_000;
-function observe(path: string, initial = false) {
-  if (direct && (/^packages\/console\/(src\/|public\/|index\.html$|vite\.config\.ts$)/.test(path) || /^extensions\/[^/]+\/web\//.test(path))) {
-    try {
-      if (!consoleInput(path)) return;
-    } catch (error) {
-      console.error(stamp(`pivot-supervisor: cannot watch ${path} directly (${String(error)})`));
-    }
-  }
+function observe(path: string) {
+  if (direct && !direct.observe(path)) return;
   // FSEvents can deliver an earlier checkout's entire batch after startup.
   // Ignore only existing, unchanged files that predate this supervisor.
-  if (direct && !initial && classifyChange(path)) {
+  if (direct && classifyChange(path)) {
     try {
       const stat = lstatSync(join(REPO, path), { throwIfNoEntry: false });
       if (stat?.isFile() && stat.ctimeMs < startedAt && stat.mtimeMs < startedAt) return;
@@ -443,20 +414,14 @@ function observe(path: string, initial = false) {
       // Missing metadata cannot prove that a change is stale.
     }
   }
-  if (!initial) changed(path);
+  changed(path);
 }
 let watcher: FSWatcher | undefined;
 async function watchCheckout() {
   watcher = watch(REPO, { recursive: true }, (_event, file) => {
     if (file) observe(relative(REPO, join(REPO, file.toString())).split(sep).join("/"));
   });
-  if (direct) {
-    const web = await webInputs(REPO);
-    for (const dir of ["packages/console/src", "packages/console/public", ...web]) {
-      if (existsSync(join(REPO, dir))) for (const name of readdirSync(join(REPO, dir), { recursive: true })) observe(`${dir}/${name}`, true);
-    }
-    for (const name of ["index.html", "vite.config.ts"]) observe(`packages/console/${name}`, true);
-  }
+  await direct?.seed();
   watcher.on("error", (error) => console.error(stamp(`pivot-supervisor: the file watcher failed (${error.name}); changes are no longer applied`)));
 }
 
@@ -467,7 +432,7 @@ async function shutdown(signal: string): Promise<void> {
   spare?.child.kill();
   console.log(stamp(`pivot-supervisor: ${signal}, closing`));
   watcher?.close();
-  for (const input of inputs.values()) input.watcher.close();
+  direct?.close();
   await supervisor.stop();
   await tailnet?.close();
   await proxy?.close();
