@@ -79,6 +79,15 @@ describe("a newer schedule schema", () => {
 });
 
 describe("schedule_set", () => {
+  it("leaves the store empty after an elapsed time explicitly marked today", async () => {
+    const world = await startEntry();
+    for (const when of ["today 00:00", "오늘 0시"]) {
+      const answer = await call(world, "schedule_set", { when, brief: "check" });
+      assert.equal(answer.ok, false);
+      assert.deepEqual((await readScheduleState(world.recorder.store)).items, []);
+    }
+  });
+
   it("creates a schedule from the person's words and answers with what it read", async () => {
     const world = await startEntry();
     const answer = await call(world, "schedule_set", { when: "평일 8시", brief: "check the deployment", ticketId: "ticket-1" });

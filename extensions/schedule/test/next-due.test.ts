@@ -97,6 +97,17 @@ describe("a daylight-saving zone, which this deployment does not have", () => {
     assert.equal(new Date(next as number).toISOString(), "2026-03-08T07:00:00.000Z");
   });
 
+  it("uses only the first Berlin 02:30 when clocks fall back", () => {
+    const rule: ScheduleRule = { kind: "wall", days: [0], hour: 2, minute: 30 };
+    const zone = "Europe/Berlin";
+    const first = Date.parse("2026-10-25T00:30Z");
+    assert.equal(nextDueAfter(rule, zone, Date.parse("2026-10-24T12:00Z")), first);
+    assert.deepEqual(slotsDue(rule, zone, first, Date.parse("2026-10-25T01:30Z")), { nominal: first, count: 1 });
+    const following = Date.parse("2026-11-01T01:30Z");
+    assert.equal(nextDueAfter(rule, zone, first), following);
+    assert.equal(firstDueAtOrAfter(rule, zone, Date.parse("2026-10-25T01:00Z")), following);
+  });
+
   it("fires a repeated reading once", () => {
     const rule: ScheduleRule = { kind: "wall", days: [0], hour: 1, minute: 30 };
     // 2026-11-01 01:30 happens twice in New York; the first of them is the schedule's slot.

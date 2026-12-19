@@ -162,13 +162,14 @@ function daysOf(text: string): readonly number[] | undefined {
   return days.size === 0 ? undefined : [...days].sort((left, right) => left - right);
 }
 
-// The wall-clock instant the words name, at or after `now`: "today", "tomorrow", a date, or a weekday jumps forward.
+// An explicit day stays fixed, even when the caller must reject its time as past.
 function wallOnceOf(text: string, options: { readonly now: number; readonly zone: string }): number | undefined {
   const parts = zonedParts(options.now, options.zone);
   let words = text.trim();
-  let dayShift = 0;
+  let dayShift: number | undefined;
   if (words.startsWith("today ")) {
     words = words.slice(6);
+    dayShift = 0;
   } else if (words.startsWith("tomorrow ")) {
     words = words.slice(9);
     dayShift = 1;
@@ -176,17 +177,9 @@ function wallOnceOf(text: string, options: { readonly now: number; readonly zone
     words = words.slice(11);
     dayShift = 2;
   }
-  const dateMatch = /^(\d{1,2})-(\d{1,2})\s+(.*)$/.exec(words);
-  let month = parts.month;
-  let day = parts.day + dayShift;
-  let onDate = false;
-  if (dateMatch !== null) {
-    month = Number(dateMatch[1]);
-    day = Number(dateMatch[2]);
-    words = dateMatch[3] ?? "";
-    onDate = true;
-  }
-  const weekdayOnly = /^([a-z]+)\s+(.*)$/.exec(words);
+  const dateMatch = dayShift === undefined ? /^(\d{1,2})-(\d{1,2})\s+(.*)$/.exec(words) : null;
+  if (dateMatch !== null) words = dateMatch[3] ?? "";
+  const weekdayOnly = dayShift === undefined && dateMatch === null ? /^([a-z]+)\s+(.*)$/.exec(words) : null;
   let weekday: number | undefined;
   const named = weekdayOnly === null ? undefined : NAMES[weekdayOnly[1] ?? ""];
   if (weekdayOnly !== null && named !== undefined) {
@@ -197,31 +190,23 @@ function wallOnceOf(text: string, options: { readonly now: number; readonly zone
   if (clock === undefined) return undefined;
   const hour = Math.floor(clock / 60);
   const minute = clock % 60;
-  if (weekday !== undefined) {
-    // The next occurrence of that weekday, today included when its time is still ahead.
-    for (let ahead = 0; ahead <= 8; ahead += 1) {
-      const candidateDay = new Date(Date.UTC(parts.year, parts.month - 1, parts.day + ahead));
-      if (candidateDay.getUTCDay() !== weekday) continue;
-      const instant = instantOf(options.zone, { year: candidateDay.getUTCFullYear(), month: candidateDay.getUTCMonth() + 1, day: candidateDay.getUTCDate(), hour, minute });
-      if (instant > options.now) return instant;
-    }
-    return undefined;
+  if (dayShift !== undefined) {
+    const shift = new Date(Date.UTC(parts.year, parts.month - 1, parts.day + dayShift));
+    return instantOf(options.zone, { year: shift.getUTCFullYear(), month: shift.getUTCMonth() + 1, day: shift.getUTCDate(), hour, minute });
   }
-  if (onDate) {
-    // An explicit date resolves to its next occurrence: this year, or the next one once the day has passed.
+  if (dateMatch !== null) {
+    const month = Number(dateMatch[1]);
+    const day = Number(dateMatch[2]);
+    // Date.UTC rolls invalid dates forward. Check each year separately so next year's leap day can still match.
     for (const year of [parts.year, parts.year + 1]) {
+      const date = new Date(Date.UTC(year, month - 1, day));
+      if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) continue;
       const instant = instantOf(options.zone, { year, month, day, hour, minute });
       if (instant > options.now) return instant;
     }
     return undefined;
   }
-  // A bare clock reading that has passed today means the next one: tomorrow, not a year from now.
-  for (const ahead of [0, 1]) {
-    const shift = new Date(Date.UTC(parts.year, parts.month - 1, parts.day + dayShift + ahead));
-    const instant = instantOf(options.zone, { year: shift.getUTCFullYear(), month: shift.getUTCMonth() + 1, day: shift.getUTCDate(), hour, minute });
-    if (instant > options.now) return instant;
-  }
-  return undefined;
+  return nextWallInstant(options.zone, weekday === undefined ? EVERY_DAY : [weekday], hour, minute, options.now);
 }
 
 const windowOf = (from: number, to: number, days: readonly number[]): ScheduleWindow => ({ days, fromMin: from, toMin: to });
