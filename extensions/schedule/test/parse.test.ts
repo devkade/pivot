@@ -66,6 +66,29 @@ describe("§4.1 one-shot wall clocks", () => {
     assert.deepEqual(ruleOf("12월 25일 9시"), { kind: "once", atMs: instantOf(ZONE, { year: 2026, month: 12, day: 25, hour: 9, minute: 0 }) });
   });
 
+  for (const text of ["today 7:00", "오늘 7시", "today 8:00"]) {
+    it(`refuses ${text} instead of scheduling tomorrow`, () => {
+      assert.match(reasonOf(text), /passed today/);
+    });
+  }
+
+  it("keeps an explicit future time on the same day", () => {
+    assert.deepEqual(ruleOf("오늘 9시"), { kind: "once", atMs: NOW + HOUR });
+  });
+
+  for (const text of ["02-30 09:00", "2월 30일 9시", "04-31 09:00", "13-01 09:00", "01-00 09:00", "02-29 09:00"]) {
+    it(`refuses ${text} when no such date exists within the lead time`, () => {
+      assert.equal(parsed(text).ok, false);
+    });
+  }
+
+  it("skips a non-leap year and preserves the dates around leap day", () => {
+    const now = Date.parse("2027-03-01T01:00Z");
+    for (const [text, date] of [["02-28 09:00", "2028-02-28"], ["2월 29일 9시", "2028-02-29"], ["03-01 09:00", "2028-03-01"]] as const) {
+      assert.deepEqual(ruleOf(text, { now }), { kind: "once", atMs: Date.parse(`${date}T00:00Z`) });
+    }
+  });
+
   it("reads a bare hour as 24-hour, and a clock time that passed today as tomorrow's", () => {
     // 07:00 has passed at 08:00, so it is tomorrow's 07:00, read as 24-hour rather than guessed at.
     assert.deepEqual(ruleOf("7시"), { kind: "once", atMs: instantOf(ZONE, { year: 2026, month: 12, day: 16, hour: 7, minute: 0 }) });
