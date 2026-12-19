@@ -38,6 +38,7 @@ function mainForDecisions(grant?: string[], hold?: () => Promise<void>) {
       { text: "Restart the host?" },
     ] });
     if (said.includes("ask merge and restart")) return call("ask", { context, questions: [{ text: "Approve merge of PR #742 into dev?" }, { text: "Restart the host?" }] });
+    if (said === "try withdrawn") return call("decide", { approve: { scope: MERGE_SCOPE, resultingAction: "merge", triggerRef: "console:back", quote: "merge now" } });
     if (said === "manual bypass") return call("decide", { approve: { scope: MERGE_SCOPE, resultingAction: "merge PR #742 into dev", triggerRef: trigger.ref, quote: said } });
     if (said === "withdraw first") return call("ask", { withdraw: ["m1"] });
     if (said === "close first") return call("ask", { answered: ["m1"] });
@@ -176,6 +177,9 @@ test("queued Console selection can be taken back, then retried once across resta
     await first.core.receive(consoleTrigger("hold", "hold this turn"));
     await withTimeout(busy.promise, "busy Main");
     await first.core.receive(reply, options);
+    const ordinary = consoleTrigger("ordinary", "not yet");
+    await first.core.receive(ordinary, { mainQuestionId: "m2", inputMode: "queue" });
+    assert.equal((await first.core.withdraw({ ...ordinary, conversation: "main" })).result, "withdrawn");
     assert.deepEqual((await first.core.read({ kind: "decisions" })).approvals, []);
     assert.equal((await first.core.withdraw({ conversation: "main", source: reply.source, triggerId: reply.triggerId })).result, "withdrawn");
   } finally {
@@ -185,6 +189,7 @@ test("queued Console selection can be taken back, then retried once across resta
   await first.stop();
   const second = await open();
   await second.core.receive(reply, options);
+  assert.deepEqual((await second.core.read({ kind: "waiting" })).map(item => item.id), ["m1", "m2"]);
   assert.deepEqual((await second.core.read({ kind: "decisions" })).decisions.map(item => item.state), ["pending", "pending"]);
   const fresh = { ...reply, triggerId: "fresh" };
   await second.core.receive(fresh, options);
@@ -192,6 +197,8 @@ test("queued Console selection can be taken back, then retried once across resta
   await second.stop();
   const third = await open();
   await third.core.receive(fresh, options);
+  assert.equal((await third.core.withdraw({ ...fresh, conversation: "main" })).result, "settled");
+  assert.deepEqual((await third.core.read({ kind: "waiting" })).map(item => item.id), ["m2"]);
   assert.deepEqual((await third.core.read({ kind: "decisions" })).approvals.map(item => [item.quote, item.state]), [[reply.text, "active"]]);
   await third.core.receive(consoleTrigger("revoke", "revoke first"));
   await third.probe.mainIdle();
@@ -199,6 +206,35 @@ test("queued Console selection can be taken back, then retried once across resta
   await third.probe.mainIdle();
   assert.match(lastResultStarting(main, "not approved:"), /revoked/);
   await third.stop();
+});
+
+test("taking back a queued Main answer restores only its question and pending decision", TEST_OPTIONS, async () => {
+  const started = deferred();
+  const gate = deferred();
+  const main = mainForDecisions(undefined, () => { started.resolve(); return gate.promise; });
+  await withAttention({ main, exec: execForQuestions(() => say("working")) }, async ({ pivot }) => {
+    await post(pivot, "ask merge and restart");
+    const before = await pivot.core.read({ kind: "waiting" });
+    await pivot.messenger.emit({ text: "hold this turn" });
+    await withTimeout(started.promise, "busy Main");
+    try {
+      const answer = consoleTrigger("back", "merge now");
+      await pivot.core.receive(answer, { mainQuestionId: "m1", inputMode: "queue" });
+      await pivot.core.receive(consoleTrigger("kept", "wait"), { mainQuestionId: "m2", inputMode: "queue" });
+      for (let i = 0; i < 2; i++) assert.equal((await pivot.core.withdraw({ ...answer, conversation: "main" })).result, "withdrawn");
+    } finally { gate.resolve(); }
+    await pivot.probe.mainIdle();
+    assert.equal((await pivot.core.withdraw({ ...consoleTrigger("kept", "wait"), conversation: "main" })).result, "settled");
+    assert.deepEqual(await pivot.core.read({ kind: "waiting" }), before.slice(0, 1));
+    const ledger = await pivot.core.read({ kind: "decisions" });
+    assert.deepEqual(ledger.decisions.map(item => item.state), ["pending", "answered"]);
+    const entries = (await pivot.core.entries({ conversation: "main", limit: 100 })).items;
+    assert.deepEqual(entries.filter(e => e.question?.id === "m1").map(e => e.question?.event), ["asked"]);
+    assert.ok(!main.calls.some(last => last.role === "user" && last.text.includes("merge now")));
+    await post(pivot, "try withdrawn");
+    assert.match(lastResultStarting(main, "invalid_input: decide:"), /withdrawn/);
+    assert.deepEqual((await pivot.core.read({ kind: "decisions" })).approvals, []);
+  });
 });
 
 test("a numbered answer changes only its pending decision and a stale or unbound number cannot authorize work", TEST_OPTIONS, async () => {

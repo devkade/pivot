@@ -40,15 +40,27 @@ export function closeQuestion(state: AttentionState, id: string, by: ClosedQuest
   const item = state.open[index];
   if (item === undefined) return undefined;
   state.open.splice(index, 1);
-  const closed: ClosedQuestion = { ...("seq" in state ? item : { id, text: item.text }), at, by, ...(byTriggerRef === undefined ? {} : { byTriggerRef }) };
+  const closed: ClosedQuestion = { ...("seq" in state || byTriggerRef !== undefined ? item : { id, text: item.text }), at, by, ...(byTriggerRef === undefined ? {} : { byTriggerRef }) };
   state.closed.push(closed);
   return { item, closed };
 }
 
-/** Both owners close the validated batch inside the transaction that admits its answer. */
+/** Each owner closes the validated batch inside its delivery transaction. */
 export function answerQuestions(state: AttentionState, ids: readonly string[], at: number, triggerRef?: string) {
   state.closed ??= [];
   return ids.flatMap(id => closeQuestion(state, id, "answer", at, triggerRef) ?? []);
+}
+
+/** Restore a cancelled Ticket answer only while its close still controls the original form. */
+export function restoreAnswers(state: AttentionState, ids: readonly string[], ref: string): void {
+  state.closed = state.closed.filter(({ by, byTriggerRef, at: _at, superseded, ...item }) => {
+    if (by !== "answer" || byTriggerRef !== ref || superseded || !ids.includes(item.id)) return true;
+    const { seq, askedAt, blocking } = item;
+    if (seq === undefined || askedAt === undefined || blocking === undefined) return true;
+    state.open.push({ ...item, seq, askedAt, blocking });
+    return false;
+  });
+  state.open.sort((a, b) => bySequence(a, b) || a.id.localeCompare(b.id, "en", { numeric: true }));
 }
 
 // The stored array preserves order within an Interview. A later surface can change reportSeq but never the birth sequence.

@@ -55,6 +55,9 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Discord catch-up recovers a numbered Ticket answer if Pivot restarts between accepting the reply and recording delivery.
+- Taking back an undelivered Ticket answer restores the original questions and blocking status unless the Executor withdrew or replaced them.
+- Main questions and linked decisions stay open until the answer reaches Main, so taking back a queued answer leaves them waiting.
 - Selecting an explicit approval option on a Main question now records its scoped approval once, even with several questions open. A withdrawn queued reply grants nothing.
 - `read_waiting` now lists questions asked at the same instant in numeric sequence, so `m10` follows `m9`. A repeated Ticket question keeps its original place when a later Report carries its answer form.
 - Checkout updates now rebuild the Console and replace the host together when the shared A2UI catalog changes. Restart the supervisor once after installing this update so it recognizes the new package.

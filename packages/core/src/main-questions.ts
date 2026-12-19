@@ -118,14 +118,18 @@ export async function settleDecisionReplies(rt: Runtime) {
     }
     decisions.replies = waiting;
     for (const { reply, doc } of delivered) {
-      const decision = decisions.decisions.find(item => item.id === reply.decisionId);
-      if (!decision?.grant || decision.state !== "pending" || !decision.questionId || !doc.mainQuestions?.answered.includes(decision.questionId)) continue;
-      const question = questions.open.find(item => item.id === decision.questionId);
+      const decision = "decisionId" in reply ? decisions.decisions.find(item => item.id === reply.decisionId) : undefined;
+      if ("decisionId" in reply && (!decision?.grant || decision.state !== "pending")) continue;
+      const questionId = "questionId" in reply ? reply.questionId : decision?.questionId;
+      if (!questionId || !doc.mainQuestions?.answered.includes(questionId)) continue;
+      const question = questions.open.find(item => item.id === questionId);
       if (!question) continue;
       const now = rt.now();
-      const { triggerRef, optionKey } = reply;
+      const { triggerRef } = reply;
       await closePickedQuestions(tx, rt, questions, [question], "answer", now, { decisions, triggerRef });
-      if (optionKey) await grantSelection(tx, rt, decisions, questions, decision, { triggerRef, doc }, optionKey, now);
+      if (decision && "optionKey" in reply && reply.optionKey) {
+        await grantSelection(tx, rt, decisions, questions, decision, { triggerRef, doc }, reply.optionKey, now);
+      }
     }
   }, CTX);
 }
@@ -144,10 +148,9 @@ export function pickOpenQuestions(doc: MainQuestionsState, ids: readonly string[
 }
 
 /**
- * Closes the picked records in `doc` and appends one entry per close. Writes only: a caller that also admits a
- * submission (`receive`) admits it first, and picks what it closes before that.
+ * Close each picked record once and append its transcript reference after all submission reads.
  */
-export async function closePickedQuestions(
+async function closePickedQuestions(
   tx: Tx,
   rt: Runtime,
   doc: MainQuestionsState,

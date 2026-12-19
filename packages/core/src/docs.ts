@@ -268,7 +268,7 @@ export const OutboxDoc = defineDoc<OutboxState>({
   checkpointWhen,
 });
 
-type SourceThreadState = { after: string; at: number };
+type SourceThreadState = { after: string; at: number; pendingAnswer?: string };
 
 export type SourceState = {
   entry: EntryId;
@@ -395,6 +395,7 @@ export type ClosedQuestion = Partial<QuestionState> & {
   // The message bound to its answer (`receive`), when one did: approval validation proves the source answered this
   // question instead of trusting Main's memory. Absent on a withdrawal and on an answer recorded through `ask answered`.
   byTriggerRef?: string;
+  superseded?: true;
 };
 
 export type AttentionState = { open: QuestionState[]; closed: ClosedQuestion[] };
@@ -488,7 +489,10 @@ export type DecisionsState = {
   decisions: PendingDecisionRecord[];
   approvals: ApprovalRecord[];
   // A relay is revocable until Durable places it. Keep the original binding across a restart.
-  replies?: { decisionId: string; triggerKey: string; triggerRef: string; optionKey?: string }[];
+  replies?: ({ triggerKey: string; triggerRef: string } & (
+    | { decisionId: string; optionKey?: string }
+    | { questionId: string }
+  ))[];
   // Tool calls that already recorded a request or approval, by `<taskId>:<callId>`, with the id each made: a replay
   // changes nothing and appends no second entry.
   done?: Record<string, string>;

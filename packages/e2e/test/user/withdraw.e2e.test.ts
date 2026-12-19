@@ -108,7 +108,10 @@ test(`Main never reads a withdrawn ${mode} message`, OPTIONS, async () => {
   }
 });
 
-test(`the Executor never reads a withdrawn ${mode} delivery`, OPTIONS, async () => {
+}
+
+for (const [mode, answering] of [["queue", false], ["steer", false], ["queue", true]] as const) {
+test(`the Executor never reads a withdrawn ${mode} ${answering ? "answer" : "delivery"}`, OPTIONS, async () => {
   const dir = await mkdtemp(join(tmpdir(), "pivot-withdraw-ticket-"));
   const execGate = deferred();
   const execStarted = deferred();
@@ -119,7 +122,8 @@ test(`the Executor never reads a withdrawn ${mode} delivery`, OPTIONS, async () 
     return say("ok");
   });
   const exec = scripted(async () => {
-    if (exec.calls.length === 1) {
+    if (exec.calls.length === 1 && answering) return call("report", { state: "progress", text: "Need scope", question: "Which branch?", blocking: true });
+    if (exec.calls.length === (answering ? 2 : 1)) {
       execStarted.resolve();
       await execGate.promise;
       return say("finished without reporting");
@@ -143,16 +147,30 @@ test(`the Executor never reads a withdrawn ${mode} delivery`, OPTIONS, async () 
     );
     await withTimeout(execStarted.promise, "the Executor's first request");
 
-    const delivered = await request(port, "POST", "/api/deliver", JSON.stringify({ ticketId, text: "ticket message to take back", clientMessageId: "d1", mode }));
-    assert.equal(delivered.status, 200);
+    const text = "ticket message to take back";
+    const message = answering ? { answers: [{ questionId: "q1", text }] } : { text };
+    const ticket = () => host.current()!.core.read({ kind: "ticket", ticketId });
+    const before = await ticket();
+    const delivered = await request(port, "POST", answering ? "/api/answer" : "/api/deliver", JSON.stringify({ ticketId, ...message, clientMessageId: "d1", mode }));
+    assert.equal(delivered.status, 200, delivered.body);
+    assert.deepEqual((await ticket())?.questions, []);
     const withdrawn = await request(port, "POST", "/api/withdraw", JSON.stringify({ ticketId, clientMessageId: "d1" }));
     assert.equal(withdrawn.status, 200);
     assert.deepEqual(JSON.parse(withdrawn.body), { result: "withdrawn" }, "the delivery was still waiting, so the Executor gave it back");
 
+    if (answering) {
+      assert.equal(before?.status, "blocked");
+      assert.deepEqual((await ticket())?.questions, before.questions);
+      assert.equal((await ticket())?.status, "blocked");
+      const replacement = await request(port, "POST", "/api/answer", JSON.stringify({ ticketId, answers: [{ questionId: "q1", text: "use replacement branch" }], clientMessageId: "d2", mode }));
+      assert.equal(replacement.status, 200, replacement.body);
+      assert.deepEqual((await ticket())?.questions, []);
+    }
     execGate.resolve();
-    await exec.whenCalls(2);
-    assert.equal(seen(exec, "ticket message to take back"), false);
-    assert.match(exec.calls[1]!.text, /report/i, "the original run still gets its self-check");
+    await exec.whenCalls(answering ? 3 : 2);
+    assert.equal(seen(exec, text), false);
+    if (answering) assert.match(exec.calls[2]!.text, /use replacement branch/);
+    else assert.match(exec.calls[1]!.text, /report/i, "the original run still gets its self-check");
   } finally {
     execGate.resolve();
     await host.close();

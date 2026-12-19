@@ -10,9 +10,10 @@ import { CTX } from "./ctx.ts";
 import { TicketStateDoc, TriggerDoc } from "./docs.ts";
 import { CoreError } from "./errors.ts";
 import type { EntryId } from "@pivot/extension-api";
-import { triggerKeyOf } from "./ids.ts";
+import { triggerKeyOf, triggerRefOf } from "./ids.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { findTicketIn } from "./ticket-lookup.ts";
+import { restoreAnswers } from "./questions.ts";
+import { findTicketIn, isEnded } from "./ticket-lookup.ts";
 
 import type { WithdrawInput, WithdrawResult } from "./api.ts";
 
@@ -53,6 +54,7 @@ async function withdrawFromTicket(rt: Runtime, ticketId: string, key: string): P
     const held = await rt.harness.commit(async (tx) => {
       const record = await findTicketIn(tx, ticketId);
       if (!record) throw new CoreError("unknown_ticket", `withdraw: no Ticket ${ticketId}`);
+      if (isEnded(record)) return { task: record.id, cancelled: false, id: undefined };
       const state = await tx.doc(TicketStateDoc, record.id);
       const entry = state.deliveries.find((item) => item.key === `trigger:${key}`);
       return { task: record.id, cancelled: entry?.cancelled, id: entry?.submissionId };
@@ -64,9 +66,15 @@ async function withdrawFromTicket(rt: Runtime, ticketId: string, key: string): P
     if (result === "settled") return { result: "settled" };
     if (result === "not_found") return { result: "unknown" };
     await rt.harness.commit(async (tx) => {
+      const record = await findTicketIn(tx, ticketId);
+      if (!record || record.id !== held.task || isEnded(record)) return;
       const state = await tx.doc(TicketStateDoc, held.task);
-      const entry = state.deliveries.find((item) => item.submissionId === held.id);
-      if (entry) entry.cancelled = true;
+      const entry = state.deliveries.find(item => item.key === `trigger:${key}` && item.submissionId === held.id);
+      if (!entry) return;
+      entry.cancelled = true;
+      if (!entry.answers?.length || state.stopping || state.result || !state.attention) return;
+      const trigger = await tx.doc(TriggerDoc, key, null);
+      restoreAnswers(state.attention, entry.answers, triggerRefOf(trigger.source, trigger.triggerId));
     }, CTX);
     return { result: "withdrawn" };
   });

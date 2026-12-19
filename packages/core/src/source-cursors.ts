@@ -1,14 +1,14 @@
 import type { Tx } from "@earendil-works/pi-durable";
 import type { SourceInstance } from "@pivot/extension-api";
 import { CTX } from "./ctx.ts";
-import { SourceDoc, type SourceState } from "./docs.ts";
+import { SourceDoc, type SourceState, type TriggerState } from "./docs.ts";
 import { sourceKeyOf } from "./ids.ts";
 import type { Runtime } from "./runtime-context.ts";
 
 const CATCH_UP_RETENTION_MS = 14 * 24 * 3600_000;
 const CATCH_UP_MAX_THREADS = 50;
 
-type Draft = { entry: string; threads: Record<string, { after: string; at: number }> };
+type Draft = { entry: string; threads: SourceState["threads"] };
 
 function prune(doc: Draft, now: number): void {
   for (const [key, cursor] of Object.entries(doc.threads)) {
@@ -25,11 +25,19 @@ async function open(tx: Tx, source: SourceInstance): Promise<Draft> {
   return doc;
 }
 
-// Moves the cursor of a Thread. Called inside the commit that records the Trigger, so a cursor is never ahead of the core.
-export async function upsertCursor(tx: Tx, source: SourceInstance, threadKey: string, after: string, now: number): Promise<void> {
+// Keep even a first reply discoverable: an empty cursor starts at the beginning of the Thread.
+export async function upsertCursor(tx: Tx, source: SourceInstance, threadKey: string, after: string, now: number, deferAnswer = false): Promise<void> {
   const doc = await open(tx, source);
   prune(doc, now);
-  doc.threads[threadKey] = { after, at: now };
+  doc.threads[threadKey] = deferAnswer ? { after: doc.threads[threadKey]?.after ?? "", at: now, pendingAnswer: after } : { after, at: now };
+}
+
+/** Advance with the delivery ledger (or a superseded retry), never past a different message. */
+export async function finishAnswerCursor(tx: Tx, trigger: TriggerState, now: number): Promise<void> {
+  const doc = await open(tx, trigger.source);
+  for (const key of trigger.threadKeys) {
+    if (doc.threads[key]?.pendingAnswer === trigger.triggerId) doc.threads[key] = { after: trigger.triggerId, at: now };
+  }
 }
 
 // Writes only when the Thread has no cursor; never moves one.

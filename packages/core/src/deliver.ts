@@ -7,6 +7,7 @@ import { attachableOf } from "./candidates.ts";
 import { parseInterviewReply, resolveInterviewReply } from "./interview-surface.ts";
 import { currentMainBatch } from "./main-questions.ts";
 import { cardOf, renderQuestionCard } from "./question-card.ts";
+import { finishAnswerCursor } from "./source-cursors.ts";
 import { triggerFromState } from "./trigger-state.ts";
 import { CTX } from "./ctx.ts";
 import { MainQuestionsDoc, OutboxDoc, ReceiptDoc, ThreadDoc, TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc, type DeliveryLedgerEntry, type TriggerState, threadChannelOf } from "./docs.ts";
@@ -498,6 +499,7 @@ export function deliver(rt: Runtime, input: InternalDeliverInput): Promise<Deliv
               const waiting = openQuestions(state);
               entryText = waiting.length === 0 ? mainNoteText(note.key, note.text) : `${mainNoteText(note.key, note.text)}\n${openQuestionsLine(waiting)}`;
             } else if (input.answers !== undefined) {
+              if (trigger && input.answerText !== undefined) await finishAnswerCursor(tx, trigger, now);
               const ref = triggerRefOf(quoted!.source, quoted!.triggerId);
               const closed = applyAnswers(state, input.answers, now, ref);
               answered = closed.map((item) => item.id);
