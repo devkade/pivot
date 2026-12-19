@@ -42,6 +42,18 @@ function mainForQuestions() {
   return { main, waitingTexts };
 }
 
+test("waiting keeps a simultaneous ask in numeric order across m9 and m10", TEST_OPTIONS, async () => {
+  const { main } = mainForQuestions();
+  await withAttention({ main, exec: execForQuestions(() => say("working")) }, async ({ pivot }) => {
+    for (const text of ["ask three", "ask two", "answer m1 m2 m3 m4 m5", "ask three", "ask two"]) {
+      await pivot.messenger.emit({ text });
+      await pivot.probe.mainIdle();
+    }
+    const waiting = await pivot.core.read({ kind: "waiting" });
+    assert.deepEqual(waiting.map((question) => question.id), ["m6", "m7", "m8", "m9", "m10"]);
+  });
+});
+
 const cardOf = (main: { readonly conversations: readonly (readonly Last[])[] }): string =>
   main.conversations.at(-1)?.at(-1)?.text ?? "";
 
