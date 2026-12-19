@@ -15,10 +15,10 @@ const RESTART_SCOPE = { kind: "restart", target: "host" };
 
 // A Main that drives the real ask, decide and read_decisions tools from the phrase the test puts in each message.
 // Tool results are routed by their own text, so every branch is chosen by the test's words rather than the card's lines.
-function mainForDecisions() {
+function mainForDecisions(grant?: string[]) {
   const inner = scripted((last: Last) => {
     if (last.role === "toolResult") {
-      if (last.text.startsWith("asked 2 questions")) return call("decide", { request: { scope: MERGE_SCOPE, resultingAction: "merge PR #742 into dev", questionId: "m1" } });
+      if (last.text.startsWith("asked 2 questions")) return call("decide", { request: { scope: MERGE_SCOPE, resultingAction: "merge PR #742 into dev", questionId: "m1", ...(grant && { grant }) } });
       if (last.text.startsWith("recorded pending decision d1")) return call("decide", { request: { scope: RESTART_SCOPE, resultingAction: "restart the host", questionId: "m2" } });
       return say("done");
     }
@@ -26,6 +26,10 @@ function mainForDecisions() {
     const trigger = parseTrigger(last.text);
     const said = last.text.split("\n").at(-1) ?? "";
     if (trigger === undefined) return say("ok");
+    if (grant && said.includes("ask merge and restart")) return call("ask", { questions: [
+      { text: "Merge PR #742 into dev?", options: [{ key: "merge", label: "병합", result: "Merge PR #742 into dev" }, { key: "wait", label: "대기", result: "Wait" }] },
+      { text: "Restart the host?" },
+    ] });
     if (said.includes("ask merge and restart")) return call("ask", { questions: [{ text: "Approve merge of PR #742 into dev?" }, { text: "Restart the host?" }] });
     if (said.includes("do both, whichever")) {
       return call("decide", { approve: { scope: MERGE_SCOPE, resultingAction: "merge PR #742 into dev", triggerRef: trigger.ref, quote: "do both", questionId: "m1", decisionId: "d1" } });
@@ -65,6 +69,25 @@ const post = async (pivot: Parameters<Parameters<typeof withAttention>[1]>[0]["p
   await pivot.messenger.emit({ text });
   await pivot.probe.mainIdle();
 };
+
+test("#780: with two questions open, a bound grant records one scoped approval from the original reply", TEST_OPTIONS, async () => {
+  const main = mainForDecisions(["merge"]);
+  await withAttention({ main, exec: execForQuestions(() => say("working")) }, async ({ pivot }) => {
+    await post(pivot, "ask merge and restart");
+    const reply = { ...consoleTrigger("grant", "1", pivot.messenger.channel), cardReply: { scope: "main" as const, pv: 2 } };
+    await Promise.all([pivot.core.receive(reply), pivot.core.receive(reply), pivot.core.receive({ ...reply, triggerId: "other" })]);
+    await pivot.probe.mainIdle();
+    const ledger = await pivot.core.read({ kind: "decisions" });
+    assert.deepEqual(ledger.decisions.map(item => item.state), ["approved", "pending"]);
+    assert.deepEqual(ledger.approvals.map(item => [item.questionId, item.decisionId, item.quote, item.scope, item.state]), [["m1", "d1", "1", MERGE_SCOPE, "active"]]);
+    assert.deepEqual(ledger.approvals[0]?.source, { kind: "message", triggerRef: ledger.decisions[0]?.answeredBy, threadKey: pivot.messenger.channel });
+    assert.deepEqual((await pivot.core.read({ kind: "waiting" })).map(item => item.id), ["m2"]);
+    await post(pivot, "try merge other pr");
+    assert.match(lastResultStarting(main, "not approved:"), /does not cover/);
+    await post(pivot, "use a1");
+    assert.equal((await pivot.core.read({ kind: "decisions" })).approvals[0]?.state, "used");
+  });
+});
 
 test("a numbered answer changes only its pending decision and a stale or unbound number cannot authorize work", TEST_OPTIONS, async () => {
   const main = mainForDecisions();
