@@ -51,6 +51,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 ### Fixed
 
 - Discord keeps the first rendering of unanswered sends across large backlogs and restarts. If the store cannot fit a new rendering, delivery stops before posting (#733).
+- Discord keeps emphasis inside one-column Markdown table rows without inserting a line break (#776).
 
 - `read_waiting` now lists questions asked at the same instant in numeric sequence, so `m10` follows `m9`. A repeated Ticket question keeps its original place when a later Report carries its answer form.
 - Checkout updates now rebuild the Console and replace the host together when the shared A2UI catalog changes. Restart the supervisor once after installing this update so it recognizes the new package.

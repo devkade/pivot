@@ -9,7 +9,7 @@ const catalog = { id: "sample", terms: [{ key: "Done", role: "prose", level: "ok
 test("delivery keeps emphasis in one- and multi-column table rows (#776)", async () => {
   const transport = createFakeTransport();
   const channel = createDiscordMessenger(testConfig({ viewCatalogs: () => [catalog] }), transport);
-  const text = "| Status |\n| --- |\n| Before {{Done}} after |\n\nName | Status\n:--- | ---:\nA | Before {{Done}} after";
+  const text = "| Status |\n| --- |\n| Before {{Done}} after |\n\n| State |\n| :---: |\n| **{{Done}}** |\n\nName | Status\n:--- | ---:\nA | Before {{Done}} after";
   await channel.send(discordThreadKey(CHANNEL_ID), text, "tables");
   assert.deepEqual(transport.messagesIn(CHANNEL_ID).map(message => message.content), [text.replaceAll("{{Done}}", "[Done]")]);
 });
