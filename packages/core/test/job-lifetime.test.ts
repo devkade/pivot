@@ -55,7 +55,9 @@ test("#790: interrupted cleanup retries both paths and leaves concurrent evictio
   await writeFile(out, "expired");
   await writeFile(exit, "0");
   const index = { dropped: ["j1"] };
-  const tx = { doc: (doc: unknown, id: string) => doc === JobIndexDoc ? index : { id, process: { out, exit } } };
+  // A directory refuses non-recursive removal, leaving one pair for another delivery to retry.
+  const blocked = { out: dir, exit: join(dir, "other-exit") };
+  const tx = { doc: (doc: unknown, id: string) => doc === JobIndexDoc ? index : { id, process: id === "j3" ? blocked : { out, exit } } };
   let commits = 0;
   const harness = {
     async commit(change: (tx: unknown) => unknown) {
@@ -67,10 +69,12 @@ test("#790: interrupted cleanup retries both paths and leaves concurrent evictio
   };
   const cleanup = () => deleteDroppedFiles({ harness } as never);
   await assert.rejects(cleanup, /interrupted/);
+  assert.deepEqual(index.dropped, ["j1"], "a restart still sees the pending pair");
   await rm(exit);
+  index.dropped.push("j3");
   await cleanup();
   assert.equal(existsSync(out), false);
-  assert.deepEqual(index.dropped, ["j2"]);
+  assert.deepEqual(index.dropped, ["j3", "j2"]);
 });
 
 test("#746: a person queued immediately before admission stays ahead of a Main job", async () => {
