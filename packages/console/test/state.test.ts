@@ -995,6 +995,9 @@ test("a failed Health board read keeps the entries of the last read that worked"
   fail = true;
   await actions.refreshHealth();
   assert.deepEqual(store.state.health, { entries, failed: true, readAt });
+  fail = false;
+  await actions.refreshHealth();
+  assert.equal(store.state.health.failed, false);
 });
 
 test("the build a module belongs to comes from the page's own script URL", () => {

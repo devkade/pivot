@@ -24,19 +24,19 @@ const ticketPage = (ctx: Context, statuses: readonly string[], limit: number) =>
  */
 export async function refreshTickets(ctx: Context): Promise<void> {
   const { state, store } = ctx;
-  const read = ++ctx.listReads.count;
+  const read = ++ctx.listReads.tickets;
   const wanted = state.finishedPages * FINISHED_PAGE;
   try {
     const [open, done] = await Promise.all([
       collectPages(ticketPage(ctx, SECTION_STATUSES.inFlight, IN_FLIGHT_PAGE)),
       collectPages(ticketPage(ctx, SECTION_STATUSES.finished, FINISHED_PAGE), (items) => items.length < wanted),
     ]);
-    if (read !== ctx.listReads.count) return;
+    if (read !== ctx.listReads.tickets) return;
     state.tickets = joinReads(open.items, done.items);
     state.finished = { total: SECTION_STATUSES.finished.reduce((sum, status) => sum + (done.counts?.[status] ?? 0), 0), more: done.next !== undefined };
     state.ticketsRead = { failed: false, readAt: ctx.now() };
   } catch {
-    if (read !== ctx.listReads.count || state.ticketsRead.failed) return;
+    if (read !== ctx.listReads.tickets || state.ticketsRead.failed) return;
     state.ticketsRead = { ...state.ticketsRead, failed: true };
   }
   store.emit("tickets");
@@ -67,9 +67,13 @@ export function showMoreFinished(ctx: Context): Promise<void> {
 // A failed read keeps the entries of the last read that worked, and says so.
 export async function refreshHealth(ctx: Context): Promise<void> {
   const { state, store } = ctx;
+  const read = ++ctx.listReads.health;
   try {
-    state.health = { entries: (await ctx.client.request<{ entries: HealthRow[] }>("/api/health")).entries, failed: false, readAt: ctx.now() };
+    const { entries } = await ctx.client.request<{ entries: HealthRow[] }>("/api/health");
+    if (read !== ctx.listReads.health) return;
+    state.health = { entries, failed: false, readAt: ctx.now() };
   } catch {
+    if (read !== ctx.listReads.health) return;
     state.health = { ...state.health, failed: true };
   }
   store.emit("health");
