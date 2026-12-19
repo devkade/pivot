@@ -2,16 +2,11 @@
 // Settings. Every redraw comes from the host's answer, never from what was clicked; a refused write re-reads the file.
 import { useImperativeHandle, useState } from "react";
 import { message } from "../state/actions/context.ts";
-import { modelName, thinkingLabel } from "../state/model.ts";
+import { modelName, modelSaveMessage, type ModelSaveResult, thinkingLabel } from "../state/model.ts";
 import type { Agent, CatalogueItem, ModelRef } from "../state/types.ts";
 import { panelStyles, type PanelSectionProps } from "./panel-section.ts";
 
 const ROLES: Readonly<Record<string, string>> = { main: "Main", executor: "Executor (새 Ticket)" };
-const APPLIED: Readonly<Record<string, string>> = {
-  live: "저장했습니다. 실행 중인 Pivot에 바로 적용했습니다.",
-  restart: "저장했습니다. 실행 중인 Pivot이 없어 다음 시작 시 적용됩니다.",
-  unchanged: "이미 같은 설정이라 변경하지 않았습니다.",
-};
 
 interface RoleRow {
   readonly role: string;
@@ -182,7 +177,7 @@ export function Models({ api, modelSaved, ref }: PanelSectionProps) {
     setError("");
     setNote("");
     try {
-      const result = await api<{ row: RoleRow; applied: string; warning?: string }>("/api/models", {
+      const result = await api<ModelSaveResult & { row: RoleRow }>("/api/models", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ role, ...body }),
@@ -190,7 +185,7 @@ export function Models({ api, modelSaved, ref }: PanelSectionProps) {
       setRoles((previous) => previous?.map((row) => (row.role === result.row.role ? result.row : row)));
       await load();
       void modelSaved?.(result.row.role);
-      setNote(`${ROLES[result.row.role] ?? result.row.role}: ${APPLIED[result.applied] ?? result.applied}${result.warning === undefined ? "" : ` — ${result.warning}`}`);
+      setNote(`${ROLES[result.row.role] ?? result.row.role}: ${modelSaveMessage(result)}`);
     } catch (failure) {
       setError(`${ROLES[role] ?? role}: ${message(failure)}`);
       // A refused write changed nothing: show what the file really holds.

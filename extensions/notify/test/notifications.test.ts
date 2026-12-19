@@ -132,10 +132,18 @@ test("only a same-origin device can register and remove a supported subscription
   const valid = post("https://fcm.googleapis.com/fcm/send/test");
   assert.equal((await route.handle({ ...valid, headers: {} })).status, 403);
   assert.equal((await route.handle(post("https://127.0.0.1/test"))).status, 400);
-  for (let i = 0; i < 2; i++) assert.equal((await route.handle(valid)).status, 200);
   const count = async () => ((await context.store.read("devices"))!.subscriptions as unknown[]).length;
+  const check = (auth = keys.auth) => route.handle({ ...valid, query: { check: "1" },
+    raw: Buffer.from(JSON.stringify({ subscription: { endpoint: "https://fcm.googleapis.com/fcm/send/test", keys: { ...keys, auth } } })),
+  });
+  assert.deepEqual((await check()).body, { registered: false });
+  assert.equal(await count(), 0);
+  for (let i = 0; i < 2; i++) assert.equal((await route.handle(valid)).status, 200);
+  assert.deepEqual((await check()).body, { registered: true });
+  assert.deepEqual((await check(randomBytes(16).toString("base64url"))).body, { registered: false });
   assert.equal(await count(), 1);
   await route.handle({ ...valid, query: { remove: "1" } });
+  assert.deepEqual((await check()).body, { registered: false });
   assert.equal(await count(), 0);
   await handle?.stop();
   assert.equal((await route.handle(request)).status, 503);

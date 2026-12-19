@@ -1,6 +1,6 @@
 // A conversation's model and thinking level: the pickers, the read of the catalogue, and the change.
 
-import { nextLevel, thinkingLabel } from "../model.ts";
+import { modelSaveMessage, type ModelSaveResult, nextLevel, thinkingLabel } from "../model.ts";
 import { conversationParam, MAIN, viewKey } from "../store.ts";
 import type { Agent, CatalogueItem, ModelRef, View } from "../types.ts";
 import { announce, setConnected } from "./connection.ts";
@@ -35,12 +35,11 @@ async function loadAgent(ctx: Context, view: View): Promise<void> {
 
 // Main's model and thinking level are the host's settings, not one conversation's: they go through /api/models into
 // the settings file, so a restart keeps the choice. A Ticket's pick stays its own period's.
-async function write(ctx: Context, view: View, agent: Agent | undefined, change: AgentChange): Promise<void> {
+async function write(ctx: Context, view: View, agent: Agent | undefined, change: AgentChange): Promise<ModelSaveResult | undefined> {
   if (view.kind === "main") {
     // A level-only change names no model: the host keeps the one its settings file holds when it takes the write, which
     // the model this page read earlier may no longer be (saved since from the Models view or another page).
-    await ctx.client.post("/api/models", { role: "main", ...change });
-    return;
+    return ctx.client.post<ModelSaveResult>("/api/models", { role: "main", ...change });
   }
   const settings = await ctx.client.post<Agent["settings"]>("/api/agent", { conversation: conversationParam(view), ...change });
   ctx.state.agents.set(viewKey(view), { ...(agent as Agent), settings });
@@ -50,9 +49,11 @@ async function write(ctx: Context, view: View, agent: Agent | undefined, change:
 async function applyAgentChange(ctx: Context, view: View, change: AgentChange): Promise<void> {
   const key = viewKey(view);
   try {
-    await write(ctx, view, ctx.state.agents.get(key), change);
+    const result = await write(ctx, view, ctx.state.agents.get(key), change);
     // A model is `{ provider, model }`, as the picker passes it and the host takes it; it reads as "provider/model".
-    announce(ctx, change.model === undefined ? `사고 수준을 ${thinkingLabel(change.thinkingLevel)}(으)로 바꿨습니다` : `모델을 ${change.model.provider}/${change.model.model}(으)로 바꿨습니다`);
+    if (result?.applied && (result.applied !== "live" || result.warning !== undefined)) {
+      announce(ctx, `Main: ${modelSaveMessage(result)}`);
+    } else announce(ctx, change.model === undefined ? `사고 수준을 ${thinkingLabel(change.thinkingLevel)}(으)로 바꿨습니다` : `모델을 ${change.model.provider}/${change.model.model}(으)로 바꿨습니다`);
   } catch (error) {
     setError(ctx, view, message(error));
   }

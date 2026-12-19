@@ -14,13 +14,16 @@ const defaults: Preferences = {
   ...Object.fromEntries(events.map(([key, , checked]) => [key, checked])),
 };
 
+const headers = { "x-pivot-device": "1" };
+const devicesUrl = (id: string) => `/webhooks/${encodeURIComponent(id)}/devices`;
+const unconfirmed = "등록을 확인할 수 없습니다. 이 기기를 다시 등록하세요.";
+
 async function register(id: string, remove: boolean): Promise<{ message: string; registered?: boolean }> {
   if (!window.isSecureContext || !("serviceWorker" in navigator) || !("Notification" in window) || !("PushManager" in window)) {
     return { message: "HTTPS에서 푸시를 지원하는 브라우저로 여세요. iPhone은 홈 화면에 추가한 뒤 실행하세요." };
   }
   if (!remove && await Notification.requestPermission() !== "granted") return { message: "알림 권한이 없습니다. 브라우저의 사이트 설정에서 알림을 허용하세요." };
-  const url = `/webhooks/${encodeURIComponent(id)}/devices`;
-  const headers = { "x-pivot-device": "1" };
+  const url = devicesUrl(id);
   const retry = "등록 정보를 저장할 수 없습니다. 설정 적용 후 다시 시도하세요.";
   await navigator.serviceWorker.register("/push.js");
   const { pushManager } = await navigator.serviceWorker.ready;
@@ -44,17 +47,31 @@ async function register(id: string, remove: boolean): Promise<{ message: string;
 }
 function Device({ id, available }: { id: string; available: boolean }) {
   const [registered, setRegistered] = useState(false);
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState(true);
   const [note, setNote] = useState("");
   useEffect(() => {
     let live = true;
-    if ("serviceWorker" in navigator) {
-      void navigator.serviceWorker.getRegistration("/").then((worker) => worker?.pushManager?.getSubscription()).then((subscription) => {
-        if (live) setRegistered(Boolean(subscription));
-      }).catch(() => {});
+    async function restore() {
+      try {
+        const worker = await navigator.serviceWorker?.getRegistration("/");
+        const subscription = await worker?.pushManager?.getSubscription();
+        if (!live || !subscription) return;
+        const response = await fetch(`${devicesUrl(id)}?check=1`, {
+          method: "POST", headers, body: JSON.stringify({ subscription }),
+        });
+        const confirmed = response.ok && (await response.json()).registered === true;
+        if (!live) return;
+        setRegistered(confirmed);
+        if (!confirmed) setNote(unconfirmed);
+      } catch {
+        if (live) setNote(unconfirmed);
+      } finally {
+        if (live) setPending(false);
+      }
     }
+    void restore();
     return () => { live = false; };
-  }, []);
+  }, [id]);
   async function device(remove: boolean) {
     setPending(true);
     try {
@@ -98,7 +115,8 @@ export function Notifications({ id, saved, save, busy }: { id: string; saved: Pr
   const set = (key: string, next: boolean | string | number) => setValue({ ...value, [key]: next });
   const enabled = (key: string, fallback: boolean) => Boolean(value[key] ?? fallback);
   const browser = enabled("browser", true);
-  const dirty = Object.keys(value).some((key) => value[key] !== (saved[key] ?? defaults[key]));
+  const patch = Object.fromEntries(Object.entries(value).filter(([key, next]) => next !== (saved[key] ?? defaults[key])));
+  const dirty = Object.keys(patch).length > 0;
   const invalidTime = Boolean(value.quiet && (!times[0] || !times[1] || times[0] === times[1]));
   const percent = Number(value.memoryPercent ?? defaults.memoryPercent);
   const invalidMemory = !Number.isInteger(percent) || percent < 1 || percent > 100;
@@ -149,7 +167,7 @@ export function Notifications({ id, saved, save, busy }: { id: string; saved: Pr
       </div>
       <div className="flex items-center justify-between gap-3 rounded-b-lg border-t border-hair bg-page px-4 py-3">
         <span className="text-xs text-mute">{invalidMemory ? "메모리 기준은 1~100 사이의 정수로 입력하세요." : !browser && !value.mac ? "알림 받을 기기가 없습니다." : "알림에 작업 내용은 표시하지 않습니다."}</span>
-        <button type="button" disabled={!dirty || invalidTime || invalidMemory || busy} className="shrink-0 rounded-md bg-brand px-4 py-2 font-semibold text-on-brand disabled:bg-block disabled:text-mute" onClick={() => save(value)}>설정 저장</button>
+        <button type="button" disabled={!dirty || invalidTime || invalidMemory || busy} className="shrink-0 rounded-md bg-brand px-4 py-2 font-semibold text-on-brand disabled:bg-block disabled:text-mute" onClick={() => save(patch)}>설정 저장</button>
       </div>
     </fieldset>
   );

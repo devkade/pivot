@@ -16,9 +16,11 @@ function devices(value: Record<string, unknown> | undefined): Devices {
 }
 
 // Never turn a submitted URL into an arbitrary outbound request. Only accept browser push services.
-function subscription(raw: Uint8Array): PushSubscription | undefined {
+function subscription(raw: Uint8Array, check: boolean): PushSubscription | undefined {
   try {
-    const { endpoint, keys } = JSON.parse(Buffer.from(raw).toString());
+    // A wrapped lookup must also be rejected as a registration by older hosts.
+    const input = JSON.parse(Buffer.from(raw).toString());
+    const { endpoint, keys } = check ? input.subscription : input;
     if (typeof endpoint !== "string" || endpoint.length > 4096) return;
     const url = new URL(endpoint);
     if (url.protocol !== "https:" || url.port || url.username || url.password || url.hash) return;
@@ -32,7 +34,7 @@ function subscription(raw: Uint8Array): PushSubscription | undefined {
   }
 }
 
-/** Only the application public key can leave the registration route. */
+/** Expose only the public key and confirmation of the submitted subscription. */
 export function registration(current: () => ExtensionStore | undefined): WebhookAPI {
   return { kind: "webhook", routes: [{
     trust: "door", path: "/devices", methods: ["GET", "POST"],
@@ -45,8 +47,15 @@ export function registration(current: () => ExtensionStore | undefined): Webhook
           const state = await store.commit("devices", devices);
           return { status: 200, body: { publicKey: devices(state).vapid.publicKey } };
         }
-        const item = subscription(request.raw);
+        const check = request.query.check === "1";
+        const item = subscription(request.raw, check);
         if (!item) return { status: 400 };
+        if (check) {
+          const value = await store.read("devices");
+          const registered = value !== undefined && devices(value).subscriptions.some(other =>
+            other.endpoint === item.endpoint && other.keys.auth === item.keys.auth && other.keys.p256dh === item.keys.p256dh);
+          return { status: 200, body: { registered } };
+        }
         await store.commit("devices", (value) => {
           const state = devices(value);
           state.subscriptions = state.subscriptions.filter((other) => other.endpoint !== item.endpoint);
