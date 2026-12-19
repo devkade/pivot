@@ -190,7 +190,7 @@ async function send(ctx: Context, view: View, text: string, options: { readonly 
   const release = toExecutor && ctx.follows.has(key) ? followOne(ctx, destination) : undefined;
   try {
     const pictures = attached.length === 0 ? undefined : await imageFingerprint(attached);
-    const fingerprint = toExecutor ? sent : JSON.stringify([sent, options.mode, reportRef, pictures]);
+    const fingerprint = toExecutor ? sent : JSON.stringify([sent, options.mode, options.mainOptionKey, reportRef, pictures]);
     const previous = retries.getItem(retryKey);
     const separator = previous?.indexOf("\n") ?? -1;
     const clientMessageId = previous !== null && separator > 0 && previous.slice(separator + 1) === fingerprint
