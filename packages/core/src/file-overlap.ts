@@ -132,28 +132,31 @@ async function changedFilesOf(rt: Runtime, workspace: TicketWorkspace, worktree:
 }
 
 // Every other piece of open work in `root` that has files: the open Tickets whose branch is of this repository, and the
-// open pull requests of it. A pull request from a branch one of those Tickets holds is that Ticket, not a second entry.
+// open pull requests of it. Prefer the Ticket for paths seen locally, but its PR can be ahead of the checkout.
 async function inFlight(rt: Runtime, root: string, except: { readonly ticketId?: string; readonly branch?: string }): Promise<{ work: InFlight[]; warning: string }> {
   const workspaces = rt.options.workspaces;
   const found: InFlight[] = [];
-  const held = new Set<string>();
+  const localByBranch = new Map<string, Set<string>>();
   for (const { record } of await allTicketsRead(rt.harness)) {
     if (isEnded(record)) continue;
     const input = inputOf(record);
     if (input.ticketId === except.ticketId) continue;
     const workspace = input.workspace;
     if (workspace === undefined || workspace.root !== root) continue;
-    held.add(workspace.branch);
     const doc = await rt.harness.snapshot(TicketRecordDoc, input.ticketId, CTX);
     const files = await changedFilesOf(rt, workspace, doc?.workingDir);
     if (files === undefined || files.length === 0) continue;
+    const local = localByBranch.get(workspace.branch) ?? new Set<string>();
+    for (const file of files) local.add(file);
+    localByBranch.set(workspace.branch, local);
     found.push({ name: doc?.number === undefined ? input.ticketId : `T-${doc.number}`, files });
   }
   const pulls = await workspaces?.openPulls?.({ root }).catch(() => null);
   if (pulls == null) return { work: found, warning: "warning: open pull requests could not be checked. Retry check_overlap before merging." };
   for (const pull of pulls) {
-    if (held.has(pull.branch) || pull.branch === except.branch) continue;
-    const files = [...new Set(pull.files)].sort();
+    if (pull.branch === except.branch) continue;
+    const local = localByBranch.get(pull.branch);
+    const files = pull.files.filter((file) => !local?.has(file));
     if (files.length === 0) continue;
     found.push({ name: `PR #${pull.number}`, files });
   }

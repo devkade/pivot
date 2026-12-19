@@ -224,7 +224,15 @@ test("creation and check_overlap keep PR-only paths on a Ticket branch without d
   const read: string[] = [];
   const pivot = await startPivot({
     main, exec: execBlocked(read, "check_overlap"), builtin, messengerless: true,
-    workspaces: { ...workspaces, async openPulls() { return [{ number: 728, branch: branches[0]!, files: ["src/both.ts", "src/remote.ts"] }]; } },
+    workspaces: {
+      ...workspaces,
+      async openPulls() {
+        return [
+          { number: 728, branch: branches[0]!, files: ["src/both.ts", "src/remote.ts"] },
+          { number: 729, branch: branches[1] ?? "other", files: ["src/remote.ts"] },
+        ];
+      },
+    },
   });
   try {
     for (const id of ["m1", "m2"]) {
@@ -233,6 +241,7 @@ test("creation and check_overlap keep PR-only paths on a Ticket branch without d
     }
     assert.match(read[0]!, /^no shared files/);
     for (const answer of [toolResults(main)[1]!, read[1]!]) {
+      assert.doesNotMatch(answer, /PR #729/, "exclude the current Ticket's own PR");
       assert.ok(answer.includes("src/both.ts (T-1); src/local.ts (T-1); src/remote.ts (PR #728)"), answer);
     }
   } finally {
