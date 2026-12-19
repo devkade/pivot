@@ -270,7 +270,7 @@ export const OutboxDoc = defineDoc<OutboxState>({
   checkpointWhen,
 });
 
-type SourceThreadState = { after: string; at: number };
+type SourceThreadState = { after: string; at: number; pendingAnswer?: string };
 
 export type SourceState = {
   entry: EntryId;

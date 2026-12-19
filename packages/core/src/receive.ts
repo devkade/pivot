@@ -18,7 +18,8 @@ import { pickOpenQuestions, closePickedQuestions } from "./main-questions.ts";
 import { deliverReceipt } from "./outbox.ts";
 import { reply as sendReply } from "./reply.ts";
 import type { Runtime } from "./runtime-context.ts";
-import { upsertCursor } from "./source-cursors.ts";
+import { triggerFromState } from "./trigger-state.ts";
+import { finishAnswerCursor, upsertCursor } from "./source-cursors.ts";
 import { endedOf, findTicketIn } from "./ticket-lookup.ts";
 
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value !== "";
@@ -108,6 +109,7 @@ function recordTrigger(doc: TriggerState, trigger: Trigger, references: string[]
   const raw = JSON.parse(JSON.stringify(trigger.raw)) as JsonObject;
   // Kept in raw JSON (no new document field) so a retry after a crash between the routing commit and the delivery can
   // resolve the same numbered card again without adding a schema version.
+  delete raw.pivotCardReply;
   if (trigger.cardReply?.ticketId !== undefined) raw.pivotCardReply = { ticketId: trigger.cardReply.ticketId, pv: trigger.cardReply.pv };
   doc.raw = raw;
   doc.references = references;
@@ -341,8 +343,9 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
             const raw = doc.raw?.pivotCardReply;
             if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
               const { ticketId: rawTicketId, pv: rawPv } = raw as Record<string, unknown>;
-              if (typeof rawTicketId === "string" && rawTicketId !== "" && typeof rawPv === "number" && Number.isSafeInteger(rawPv) && rawPv > 0) {
-                cardPlan = await planCardReply(tx, { ...trigger, text: doc.text, cardReply: { ticketId: rawTicketId, pv: rawPv } });
+              if (rawTicketId === stored.ticketId && rawTicketId !== "" && typeof rawPv === "number" && Number.isSafeInteger(rawPv) && rawPv > 0) {
+                cardPlan = await planCardReply(tx, { ...triggerFromState(doc), cardReply: { ticketId: rawTicketId, pv: rawPv } });
+                if (cardPlan?.kind !== "answer") await finishAnswerCursor(tx, doc, rt.now());
               }
             }
           }
@@ -421,7 +424,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
               thread.entry = trigger.source.entry;
             }
             thread.lastTriggerId = trigger.triggerId; thread.lastTriggerEntry = trigger.source.entry;
-            await upsertCursor(tx, trigger.source, threadKey, trigger.triggerId, rt.now());
+            await upsertCursor(tx, trigger.source, threadKey, trigger.triggerId, rt.now(), cardPlan?.kind === "answer");
           }
 
           recordTrigger(doc, trigger, references, span.propagation?.inject(span), images);

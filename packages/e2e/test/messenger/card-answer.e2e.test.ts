@@ -67,6 +67,12 @@ test(interrupt ? `Discord catch-up recovers a numbered answer once after interru
   const dir = await mkdtemp(join(tmpdir(), "pivot-card-"));
   const path = join(dir, "state.sqlite");
   let interrupted = false;
+  const history = new Map<string, string>();
+  const read = discord.getMessagesAfter.bind(discord);
+  discord.getMessagesAfter = async (channel, after, limit) => {
+    history.set(channel, after);
+    return read(channel, after, limit);
+  };
   const open = (interrupt: boolean) => {
     const messenger = createDiscordMessenger(
       { entry: DISCORD_EXTENSION_NAME, guildId: "guild-e2e", channelId: CHANNEL_ID, ownerId: "person-1", getToken: async () => TOKEN },
@@ -138,6 +144,7 @@ test(interrupt ? `Discord catch-up recovers a numbered answer once after interru
       await until(() => executor.delivered.length > 0, "the recovered delivery");
       await host.close();
       host = await open(false);
+      assert.equal(history.get(thread), answer.id, "the next catch-up starts after the committed answer");
       assert.equal(executor.delivered.length, 1);
       assert.match(String(executor.delivered[0]?.input), /선택: Hold/);
       return;

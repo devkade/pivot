@@ -51,6 +51,7 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Fixed
 
+- Discord catch-up recovers a numbered Ticket answer if Pivot restarts between accepting the reply and recording delivery.
 - Taking back an undelivered Ticket answer restores the original questions and blocking status unless the Executor withdrew or replaced them.
 - Taking back a queued Main answer restores its question and pending decision. A withdrawn message cannot authorize work.
 - `read_waiting` now lists questions asked at the same instant in numeric sequence, so `m10` follows `m9`. A repeated Ticket question keeps its original place when a later Report carries its answer form.
