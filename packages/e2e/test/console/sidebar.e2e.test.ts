@@ -49,6 +49,22 @@ test("every Ticket in flight is listed, Blocked then Attention first, each row s
   }
 });
 
+test("search finds the 21st finished Ticket before declaring no match", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
+  try {
+    await page.click(".left-tickets");
+    await page.waitForSelector(".sidebar .nav-section-toggle >> text=종료 (45)");
+    const search = page.getByRole("searchbox", { name: "Ticket 검색" });
+    await search.fill("T-54");
+    await page.waitForSelector(".sidebar .nav-item, .sidebar .nav-empty");
+    assert.deepEqual(await page.locator(`${rows} .nav-title`).allTextContents(), ["Done 20"]);
+    await search.fill("missing-ticket");
+    await page.waitForSelector(".sidebar .nav-empty");
+  } finally {
+    await context.close();
+  }
+});
+
 test("the finished section counts every finished Ticket and shows them a page at a time", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/main`, DESKTOP);
   const finished = `${rows}[data-section="finished"]`;

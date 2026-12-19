@@ -621,6 +621,7 @@ const DRAW_TIMEOUT_MS = 10_000;
  * sets the appearance and the motion preference the page reads from the system.
  */
 export interface ConsoleOptions {
+  readonly hasTouch?: boolean;
   readonly colorScheme?: "light" | "dark";
   readonly reducedMotion?: "reduce" | "no-preference";
   /**
