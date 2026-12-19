@@ -276,9 +276,10 @@ test("openPulls retries failed reads immediately and caches a successful empty l
   const replies = [
     { ok: false, output: "gh: not logged in" },
     { ok: true, output: "not json" },
+    { ok: true, output: JSON.stringify([{ number: 728, headRefName: "topic", files: [{}] }]) },
     { ok: true, output: "[]" },
   ];
   const workspaces = gitWorkspaces({ agentDir, gh: async () => replies.shift() ?? { ok: false, output: "unexpected read" } });
   const read = () => workspaces.openPulls!({ root: shared });
-  assert.deepEqual([await read(), await read(), await read(), await read()], [null, null, [], []]);
+  assert.deepEqual([await read(), await read(), await read(), await read(), await read()], [null, null, null, [], []]);
 });
