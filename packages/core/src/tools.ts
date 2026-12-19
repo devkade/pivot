@@ -29,6 +29,7 @@ import { readPrompt } from "./prompt-files.ts";
 import { ENTRY_WINDOW_MAX, readEntryWindow } from "./entries.ts";
 import { questionContextSchema } from "./question-context.ts";
 import { checkInterviewInput, interviewInputSchema, interviewQuestionSchema } from "./interview-surface.ts";
+import { cardOf, renderQuestionCard } from "./question-card.ts";
 import { MAX_OPEN_QUESTIONS } from "./questions.ts";
 import { askMainQuestions, closeMainQuestions } from "./main-questions.ts";
 import { approveDecision, decisionScopeText, decisionSourceText, denyDecision, formatDecisions, readDecisions, requestDecision, revokeApproval, useApproval } from "./decisions.ts";
@@ -510,12 +511,10 @@ export function createCoreExtensions(runtimeOf: () => Runtime, tasks: ReturnType
         if (args.questions !== undefined) {
           const result = await askMainQuestions(runtime, { questions: args.questions as Parameters<typeof askMainQuestions>[1]["questions"] }, `${api.taskId}:${api.callId}`);
           if (result.replayed) return text(`already asked: ${result.ids.join(", ")}; nothing new was recorded`);
-          const lines = result.asked.map((item) => {
-            const options = item.options === undefined ? "" : ` (options: ${item.options.map((option) => `${option.key}=${option.label}${option.recommended === true ? " (recommended)" : ""}`).join(", ")})`;
-            return `- ${item.id} (${item.blocking ? "blocking" : "non-blocking"}): ${item.text}${options}`;
-          });
+          const card = renderQuestionCard(cardOf(result.asked));
+          const blocking = result.asked.filter(item => item.blocking).map(item => item.id);
           return text(
-            `asked ${result.asked.length} question${result.asked.length === 1 ? "" : "s"}: ${result.ids.join(", ")}\n${lines.join("\n")}\nnext: write each question to the person with its id in your reply (one per line, e.g. "m1. ..."), so their answer names the id; an answer naming an id closes that question. A person's answer that names none is handed to you marked ambiguous when more than one is open`,
+            `asked ${result.asked.length} question${result.asked.length === 1 ? "" : "s"}: ${result.ids.join(", ")}${blocking.length ? ` (blocking: ${blocking.join(", ")})` : ""}\n${card.text}\nnext: write each question to the person with its id in your reply (one per line, e.g. "m1. ..."), so their answer names the id; an answer naming an id closes that question. A person's answer that names none is handed to you marked ambiguous when more than one is open`,
           );
         }
         const ids = args.withdraw ?? args.answered ?? [];

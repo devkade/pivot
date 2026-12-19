@@ -481,7 +481,7 @@ export function receive(rt: Runtime, trigger: Trigger, options: InternalReceiveO
           const ambiguous = mainQuestions !== undefined && picked.length === 0 && mainQuestions.open.length > 1;
           const questionLines = mainQuestions === undefined ? [] : mainQuestionLines({
             answered: picked.map((item) => ({ id: item.id, text: item.text })),
-            open: mainQuestions.open.filter((item) => !closedIds.has(item.id)).map((item) => ({ id: item.id, text: item.text })),
+            open: mainQuestions.open.filter((item) => !closedIds.has(item.id)),
             ambiguous,
           });
           if (mainQuestions !== undefined) {

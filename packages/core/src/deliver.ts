@@ -4,7 +4,8 @@ import type { DeliverInput, DeliverResult } from "./api.ts";
 import { MAX_IDS, openQuestions } from "./questions.ts";
 import { applyAnswers, applyDelivery } from "./attention.ts";
 import { attachableOf } from "./candidates.ts";
-import { parseInterviewReply, renderOpenQuestionsText, resolveInterviewReply } from "./interview-surface.ts";
+import { parseInterviewReply, resolveInterviewReply } from "./interview-surface.ts";
+import { cardOf, renderQuestionCard } from "./question-card.ts";
 import { triggerFromState } from "./trigger-state.ts";
 import { CTX } from "./ctx.ts";
 import { OutboxDoc, ReceiptDoc, ThreadDoc, TicketRecordDoc, TicketStateDoc, TicketThreadsDoc, TriggerDoc, type DeliveryLedgerEntry, type TriggerState, threadChannelOf } from "./docs.ts";
@@ -55,15 +56,7 @@ export async function planCardReply(tx: Tx, trigger: Trigger): Promise<CardReply
   const current = Math.max(...open.map((item) => item.surfaceSeq ?? item.seq));
   if (reply.pv !== current) {
     const ordered = [...open].sort((a, b) => a.seq - b.seq);
-    const cards = renderOpenQuestionsText(
-      ordered.map((item) => ({
-        id: item.id,
-        text: item.text,
-        ...(item.kind === undefined ? {} : { kind: item.kind }),
-        ...(item.options === undefined ? {} : { options: item.options }),
-      })),
-      { ko: true },
-    );
+    const cards = renderQuestionCard(cardOf(ordered, { ko: true }));
     const summary = cards.text.replace(/\s+/g, " ").trim();
     const marker = /^[^\s[\]:]+$/.test(reply.ticketId) ? `\n${cardMarker(reply.ticketId, current)}` : "";
     return {
@@ -75,16 +68,7 @@ export async function planCardReply(tx: Tx, trigger: Trigger): Promise<CardReply
   }
   if (open.length !== 1) return undefined;
   const question = open[0]!;
-  const resolved = resolveInterviewReply(
-    {
-      id: question.id,
-      text: question.text,
-      ...(question.kind === undefined ? {} : { kind: question.kind }),
-      ...(question.number === undefined ? {} : { number: question.number }),
-      ...(question.options === undefined ? {} : { options: question.options }),
-    },
-    trigger.text,
-  );
+  const resolved = resolveInterviewReply(question, trigger.text);
   if (resolved === undefined) return undefined;
   return { kind: "answer", ticketId: reply.ticketId, questionIds: [resolved.questionId], answerText: resolved.answerText, pv: current };
 }

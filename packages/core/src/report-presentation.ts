@@ -1,7 +1,6 @@
 // Assemble the accepted Report once for the Console and text-only channels.
 import type { Report, ReportBlock, ReportPicture } from "@pivot/extension-api";
 import { completionBlocks, type ReportHistory } from "./completion.ts";
-import { renderInterviewCard } from "./interview-surface.ts";
 import { viewReader } from "./surface-schema.ts";
 import type { TicketInput } from "./ticket-types.ts";
 import { reportKorean, statusEmphasisPrefix } from "./report-emphasis.ts";
@@ -81,19 +80,6 @@ export function present(input: Report, ticket: TicketInput, history: ReportHisto
   return blocks;
 }
 
-/** A question the relay names: one this Report opened, or an open one it escalated, as the Ticket holds it. */
-export type RelayQuestion = {
-  readonly text: string;
-  readonly options?: readonly {
-    readonly key?: string;
-    readonly label: string;
-    readonly result: string;
-    readonly recommended?: boolean;
-    readonly pros?: string;
-    readonly cons?: string;
-  }[];
-};
-
 // A lead that opens a block keeps the block at the start of its own line: the status marker leads the line above it.
 const BLOCK_LEAD = /^(?: {4}| {0,3}(?:```|~~~|#{1,6}\s|[-*+]\s|\d+[.)]\s|>\s?|\|))/u;
 
@@ -109,26 +95,12 @@ function statusLead(state: string, text: string, language: "ko" | "en"): string 
  * are the ones the Ticket holds after this Report (opened and escalated, once each by id), not the Report's own copy: a
  * blocked Report that repeats an open question by its text still offers the choices the Ticket has for it.
  */
-export function reportText(input: Report, blocks: readonly ReportBlock[] | undefined, proof: string | null, ko: boolean, questions: readonly RelayQuestion[], cardText?: string): string {
+export function reportText(input: Report, blocks: readonly ReportBlock[] | undefined, proof: string | null, ko: boolean, cardText?: string): string {
   // The Report's state leads its text in this same system; the marker falls back to nothing when emphasis is off.
   const lead = statusLead(input.state, input.text, ko ? "ko" : "en");
   const lines = [lead, ...(blocks ?? []).map(blockText)];
   if (proof && !lines.some(text => text.endsWith(` · ${proof}`))) lines.push(proof);
   if (cardText !== undefined) lines.push(cardText);
-  else if (questions.length > 0) {
-    lines.push(renderInterviewCard(questions.map((question) => ({
-      text: question.text,
-      kind: question.options === undefined ? "text" : "choice",
-      ...(question.options === undefined ? {} : { options: question.options.map((option) => ({
-        label: option.label,
-        result: option.result,
-        ...(option.key === undefined ? {} : { key: option.key }),
-        ...(option.recommended === undefined ? {} : { recommended: option.recommended }),
-        ...(option.pros === undefined ? {} : { pros: option.pros }),
-        ...(option.cons === undefined ? {} : { cons: option.cons }),
-      })) }),
-    })), { ...(input.interview?.title === undefined ? {} : { title: input.interview.title }), ko }).text);
-  }
   return relayView(lines, blocks ?? []);
 }
 

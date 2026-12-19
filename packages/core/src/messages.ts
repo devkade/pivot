@@ -1,4 +1,5 @@
 import type { Trigger } from "@pivot/extension-api";
+import { cardOf, renderQuestionCard, type CardQuestion } from "./question-card.ts";
 import { triggerRefOf } from "./ids.ts";
 import { languageName } from "./language.ts";
 import { readPrompt, readSections } from "./prompt-files.ts";
@@ -212,7 +213,7 @@ export interface MainQuestionNote {
   /** The questions this message named by id, which it closed. */
   readonly answered: readonly { readonly id: string; readonly text: string }[];
   /** Main's questions still waiting, after the close this message made. */
-  readonly open: readonly { readonly id: string; readonly text: string }[];
+  readonly open: readonly CardQuestion[];
   /** The message names no id while more than one question is open: Main must not map it by position. */
   readonly ambiguous: boolean;
 }
@@ -229,13 +230,16 @@ export function mainQuestionLines(note: MainQuestionNote): string[] {
   const lines: string[] = [];
   if (note.answered.length > 0) lines.push(`${card("question-answered")}${note.answered.length === 1 ? "" : "s"}: ${questionIds(note.answered)}`);
   if (note.ambiguous) lines.push(card("question-ambiguous"));
-  if (note.open.length > 0) lines.push(`${card("question-open")}: ${questionIds(note.open)}`);
+  if (note.open.length > 0) lines.push(
+    `${card("question-open")}: ${note.open.map(item => item.id).join(", ")}`,
+    renderQuestionCard(cardOf(note.open)).text,
+  );
   return lines;
 }
 
 // Appended to a plain delivery while questions are still open, so the Executor can withdraw what the message made moot.
 export function openQuestionsLine(questions: readonly { readonly id: string; readonly text: string }[]): string {
-  return `${card("open-questions")}: ${questions.map((question) => `${question.id} (${question.text.replace(/\s+/g, " ").trim()})`).join("; ")}`;
+  return `${card("open-questions")}: ${questionIds(questions)}`;
 }
 
 // The brief of a retried Assignment: the failed Report's text is data for the Executor, not an instruction to Pivot.

@@ -100,6 +100,14 @@ test("every component id an interview lowers to is a UAX #31 identifier, questio
   assert.match(card.text, /릴리스 노트에 남길 한 줄은\?/);
 });
 
+test("old unnumbered rows consume their slots before closed questions are hidden", () => {
+  const old = JSON.parse(JSON.stringify(lower(), (key, value) => key === "number" ? undefined : value));
+  const card = renderInterviewText(old, { open: ["q7.2"] });
+  assert.deepEqual(card.numbers, [{ number: 3, questionId: "q7.2", label: "릴리스 노트에 남길 한 줄은?" }]);
+  assert.ok(card.text.startsWith("Merge 전 확인\n3. 릴리스 노트에 남길 한 줄은?\n"));
+  assert.doesNotMatch(card.text, /q7|브랜치/);
+});
+
 test("an interview's submit turns true only for a valid draft", () => {
   const questions = [
     { id: "q7", required: true },

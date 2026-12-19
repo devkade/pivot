@@ -88,6 +88,9 @@ test("MQ1: one ask call with three questions opens three records with distinct i
     const result = main.conversations.at(-1)?.findLast((message) => message.role === "toolResult");
     assert.match(result?.text ?? "", /asked 3 questions: m1, m2, m3/);
 
+    assert.ok(result?.text.includes("Which branch should I merge into?\n1. dev · Merge into dev\n2. main ★ · Wait for the release\n3. Should the release note mention the fix?\n4. Who should review the change?"));
+    assert.doesNotMatch(result!.text, /dev=|main=/);
+
     // The person answers the first by its id, in the messenger.
     await pivot.messenger.emit({ text: "m1: dev please" });
     await pivot.probe.mainIdle();
@@ -104,6 +107,26 @@ test("MQ1: one ask call with three questions opens three records with distinct i
   });
 });
 
+test("Main and Ticket present the same card with separate internal references", TEST_OPTIONS, async () => {
+  const { main } = mainForQuestions();
+  const exec = execForQuestions(() => say("working"));
+  await withAttention({ main, exec }, async ({ pivot, ticket }) => {
+    const { ticketId } = await ticket("work");
+    await exec.whenCalls(1);
+    await pivot.messenger.emit({ text: "ask three" });
+    await pivot.probe.mainIdle();
+    const asked = main.calls.find(call => call.role === "toolResult" && call.text.startsWith("asked 3 questions:"));
+    assert.ok(asked);
+    const body = asked.text.split("\nnext:")[0]!.split("\n").slice(1).join("\n");
+    assert.doesNotMatch(body, /m\d|q\d|blocking|dev=|main=/);
+    await pivot.core.report({ ticketId, state: "progress", text: "Release", interview: { questions: THREE } });
+    await pivot.probe.mainIdle();
+    const relay = cardOf(main);
+    assert.ok(relay.includes(`\n\n${body}\nquestion q1 (non-blocking)`), relay);
+    assert.equal(relay.split("Wait for the release").length, 2);
+  });
+});
+
 test("MQ2: an answer that names no id with two open questions reaches Main marked ambiguous, and closes nothing", TEST_OPTIONS, async () => {
   const { main } = mainForQuestions();
   const exec = execForQuestions(() => say("working"));
@@ -114,7 +137,7 @@ test("MQ2: an answer that names no id with two open questions reaches Main marke
     await pivot.probe.mainIdle();
     const card = cardOf(main);
     assert.match(card, /names no question id and more than one of your questions is open/, "the card says the answer cannot be mapped");
-    assert.ok(card.includes("m1 (first open question?)") && card.includes("m2 (second open question?)"), "and names the open ids so Main can ask which");
+    assert.ok(card.includes(": m1, m2\n1. first open question?\n2. second open question?"), "Main has the ids in card order");
     assert.deepEqual((await pivot.core.read({ kind: "waiting" })).map((question) => question.id), ["m1", "m2"], "nothing closed on a guess");
   });
 });
@@ -237,6 +260,6 @@ test("MQ6: a message naming one id closes only that one, and its card carries th
     await pivot.probe.mainIdle();
     const card = cardOf(main);
     assert.match(card, /This answers your question: m2 \(Should the release note mention the fix\?\)/);
-    assert.match(card, /your questions waiting on the person \(an answer that names an id closes that question; withdraw one you no longer need with ask\): m1 \(Which branch should I merge into\?\); m3 \(Who should review the change\?\)/);
+    assert.ok(card.includes(": m1, m3\nWhich branch should I merge into?\n1. dev · Merge into dev\n2. main ★ · Wait for the release\n4. Who should review the change?"));
   });
 });
