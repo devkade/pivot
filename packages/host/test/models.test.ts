@@ -81,6 +81,19 @@ test("a pi-ai built-in provider is selectable with a login in Pi's auth.json", a
   assert.equal(host.mainModel.provider, builtin.id);
 });
 
+test("Anthropic's built-in Opus 5.6 is selectable from the authenticated chat catalogue", async (t) => {
+  const { models } = await pi({ anthropic: { type: "api_key", key: KEY } }, { providers: {} });
+  t.after(() => models.dispose());
+  const choice = { provider: "anthropic", model: "claude-opus-5-6" };
+  const host = await buildModels(config({ models: { main: choice, executor: choice } }), models);
+  const opus = (await host.models.getAvailable()).find(({ provider, id }) => provider === choice.provider && id === choice.model);
+  assert.ok(opus);
+  assert.equal(opus.api, "anthropic-messages");
+  assert.equal(opus.baseUrl, "https://api.anthropic.com");
+  assert.deepEqual(host.mainModel, { provider: opus.provider, modelId: opus.id });
+  assert.deepEqual(host.executorModel, host.mainModel);
+});
+
 test("a login Pi stores after Pivot opened its registry reaches the running registry", async () => {
   const { authPath, models } = await pi({});
   assert.equal(await models.getAuth("prov-a"), undefined);
