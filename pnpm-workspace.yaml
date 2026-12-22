@@ -9,3 +9,15 @@ allowBuilds:
   classic-level: false
   koffi: false
   protobufjs: false
+# Only the verified Pi 1.11.0 release. Drop these pins on the next Pi upgrade.
+minimumReleaseAgeExclude:
+  - '@earendil-works/chord@1.11.0'
+  - '@earendil-works/pi-agent-core@1.11.0'
+  - '@earendil-works/pi-ai@1.11.0'
+  - '@earendil-works/pi-codemode@1.11.0'
+  - '@earendil-works/pi-coding-agent@1.11.0'
+  - '@earendil-works/pi-durable@1.11.0'
+  - '@earendil-works/pi-mcp@1.11.0'
+  - '@earendil-works/pi-schema@1.11.0'
+  - '@earendil-works/pi-telemetry@1.11.0'
+  - '@earendil-works/pi-tui@1.11.0'
