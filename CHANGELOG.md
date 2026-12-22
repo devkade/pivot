@@ -7,6 +7,8 @@ message says why and which tests or runs stand behind it. Releases are identifie
 
 ### Added
 
+- With Anthropic credentials in Pi, you can select Claude Opus 5.6 (`anthropic/claude-opus-5-6`) directly in Pivot. The Pi 1.11.0 upgrade keeps your existing model choices.
+
 - Main questions now explain the goal, progress, issue, evidence and recommendation on the recorded card. Reply on the card or use its visible numbers in chat. Typing an internal question id in a message no longer closes a question.
 - The Inbox keeps open Main and Ticket questions across history pages and shares read and later marks across browsers. Opening an older Main question brings its answer card into view (#754).
 

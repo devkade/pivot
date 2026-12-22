@@ -17,7 +17,7 @@ export const POLL_SPAN = "pi.ai.poll";
 // pi-coding-agent releases whose `ModelRuntime` opens no request span. On anything else the wrapper steps aside, so a
 // runtime that starts passing pi-ai's observer cannot produce two spans per request. `model-telemetry.test.ts` runs over the
 // real `ModelRuntime` and fails on an upgrade that changes this answer, which is when this list (or the wrapper) goes.
-const UNOBSERVED_RUNTIMES: readonly string[] = ["1.10.0"];
+const UNOBSERVED_RUNTIMES: readonly string[] = ["1.11.0"];
 
 // Settings validation can pass the already adapted runtime back through buildModels.
 const observed = new WeakSet<Models>();
