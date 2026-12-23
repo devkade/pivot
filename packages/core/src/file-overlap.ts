@@ -1,8 +1,7 @@
 // #694: which files the work already in flight changes, so two Tickets that change one file find out early. A brief
 // names the files its Ticket expects to change; `create_ticket` warns when another open Ticket's branch or an open pull
 // request already changes one of them, and an Executor about to merge asks `check_overlap` for the same comparison
-// against its own branch. A shared path is a warning, never a conflict and never a refusal: a repository that cannot be
-// read, or a branch with no commit yet, warns about nothing instead of failing the call that asked.
+// against its own branch. Shared paths and unavailable PR reads are advisory and never block either call.
 import { CTX } from "./ctx.ts";
 import { TicketRecordDoc } from "./docs.ts";
 import type { ChangedFiles, TicketWorkspace } from "./options.ts";
@@ -133,42 +132,45 @@ async function changedFilesOf(rt: Runtime, workspace: TicketWorkspace, worktree:
 }
 
 // Every other piece of open work in `root` that has files: the open Tickets whose branch is of this repository, and the
-// open pull requests of it. A pull request from a branch one of those Tickets holds is that Ticket, not a second entry.
-async function inFlight(rt: Runtime, root: string, except: { readonly ticketId?: string; readonly branch?: string }): Promise<readonly InFlight[]> {
+// open pull requests of it. Prefer the Ticket for paths seen locally, but its PR can be ahead of the checkout.
+async function inFlight(rt: Runtime, root: string, except: { readonly ticketId?: string; readonly branch?: string }): Promise<{ work: InFlight[]; warning: string }> {
   const workspaces = rt.options.workspaces;
-  if (workspaces === undefined) return [];
   const found: InFlight[] = [];
-  const held = new Set<string>();
+  const localByBranch = new Map<string, Set<string>>();
   for (const { record } of await allTicketsRead(rt.harness)) {
     if (isEnded(record)) continue;
     const input = inputOf(record);
     if (input.ticketId === except.ticketId) continue;
     const workspace = input.workspace;
     if (workspace === undefined || workspace.root !== root) continue;
-    held.add(workspace.branch);
     const doc = await rt.harness.snapshot(TicketRecordDoc, input.ticketId, CTX);
     const files = await changedFilesOf(rt, workspace, doc?.workingDir);
     if (files === undefined || files.length === 0) continue;
+    const local = localByBranch.get(workspace.branch) ?? new Set<string>();
+    for (const file of files) local.add(file);
+    localByBranch.set(workspace.branch, local);
     found.push({ name: doc?.number === undefined ? input.ticketId : `T-${doc.number}`, files });
   }
-  const pulls = workspaces.openPulls === undefined ? [] : await workspaces.openPulls({ root }).catch(() => []);
+  const pulls = await workspaces?.openPulls?.({ root }).catch(() => null);
+  if (pulls == null) return { work: found, warning: "warning: open pull requests could not be checked. Retry check_overlap before merging." };
   for (const pull of pulls) {
-    if (held.has(pull.branch) || pull.branch === except.branch) continue;
-    const files = [...new Set(pull.files)].sort();
+    if (pull.branch === except.branch) continue;
+    const local = localByBranch.get(pull.branch);
+    const files = pull.files.filter((file) => !local?.has(file));
     if (files.length === 0) continue;
     found.push({ name: `PR #${pull.number}`, files });
   }
-  return found;
+  return { work: found, warning: "" };
 }
 
-/** The warning line for a brief `create_ticket` just took in `root`, or "" when the brief names no file or nothing else open in the repository changes one it names. It warns and never blocks. */
+/** Advisory warnings for the files named in a new Ticket's brief. */
 export async function briefOverlap(rt: Runtime, asked: { readonly ticketId: string; readonly branch?: string; readonly root: string; readonly brief: string }): Promise<string> {
   const declared = pathsIn(asked.brief);
   if (declared.length === 0) return "";
-  const others = await inFlight(rt, asked.root, { ticketId: asked.ticketId, ...(asked.branch === undefined ? {} : { branch: asked.branch }) });
-  const shared = sharedFiles(declared, others);
-  if (shared.length === 0) return "";
-  return `warning: other open work already changes files this brief names: ${listOf(shared)}. A shared file is a warning, not a conflict; check with the other Ticket or pull request before editing.`;
+  const { work, warning } = await inFlight(rt, asked.root, { ticketId: asked.ticketId, ...(asked.branch === undefined ? {} : { branch: asked.branch }) });
+  const shared = sharedFiles(declared, work);
+  if (shared.length === 0) return warning;
+  return [`warning: other open work already changes files this brief names: ${listOf(shared)}. A shared file is a warning, not a conflict; check with the other Ticket or pull request before editing.`, warning].filter(Boolean).join("\n");
 }
 
 /** What `check_overlap` answers for one Ticket: the files its branch changes that another open Ticket or open pull request changes too, read fresh from the repository (each other branch by its head commit, uncommitted work included). */
@@ -180,8 +182,8 @@ export async function overlapCheck(rt: Runtime, ticketId: string): Promise<strin
   const doc = await rt.harness.snapshot(TicketRecordDoc, ticketId, CTX);
   const mine = await changedFilesOf(rt, workspace, doc?.workingDir);
   if (mine === undefined || mine.length === 0) return "no files changed on this Ticket's branch yet";
-  const others = await inFlight(rt, workspace.root, { ticketId, branch: workspace.branch });
-  const shared = sharedFiles(mine, others);
-  if (shared.length === 0) return `no shared files: this Ticket changes ${mine.length} file(s), none of them changed by another open Ticket or pull request`;
-  return `warning: other open work changes files this Ticket also changes: ${listOf(shared)}. A shared file is a warning, not a conflict; review the other change before merging.`;
+  const { work, warning } = await inFlight(rt, workspace.root, { ticketId, branch: workspace.branch });
+  const shared = sharedFiles(mine, work);
+  if (shared.length === 0) return warning || `no shared files: this Ticket changes ${mine.length} file(s), none of them changed by another open Ticket or pull request`;
+  return [`warning: other open work changes files this Ticket also changes: ${listOf(shared)}. A shared file is a warning, not a conflict; review the other change before merging.`, warning].filter(Boolean).join("\n");
 }

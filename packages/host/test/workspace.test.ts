@@ -256,7 +256,7 @@ test("changedFiles measures a branch from the remote's default branch when it na
 });
 
 // #694: the open pull requests of the repository, read once a minute because `gh` is a network call.
-test("openPulls reads the repository's open pull requests from gh, caches them, and answers none when gh fails", async () => {
+test("openPulls reads the repository's open pull requests from gh, and caches successful reads", async () => {
   const { shared, agentDir } = world();
   const calls: string[][] = [];
   const answer = { ok: true, output: JSON.stringify([{ number: 728, headRefName: "pivot/emphasis", files: [{ path: "extensions/emphasis/src/index.ts" }, { path: "CHANGELOG.md" }] }, { number: 730, headRefName: "pivot/other", files: ["docs/environments.md"] }]) };
@@ -269,9 +269,17 @@ test("openPulls reads the repository's open pull requests from gh, caches them, 
   assert.deepEqual(calls[0], ["pr", "list", "--state", "open", "--limit", "100", "--json", "number,headRefName,files"]);
   assert.deepEqual(await workspaces.openPulls!({ root: shared }), first);
   assert.equal(calls.length, 1, "the list is cached: gh is not asked again within the minute");
-  // A repository gh cannot read, or an answer that is not the list: no pull requests, never an error.
-  const failing = gitWorkspaces({ agentDir, gh: async () => ({ ok: false, output: "gh: not logged in" }) });
-  assert.deepEqual(await failing.openPulls!({ root: shared }), []);
-  const garbled = gitWorkspaces({ agentDir, gh: async () => ({ ok: true, output: "not json" }) });
-  assert.deepEqual(await garbled.openPulls!({ root: shared }), []);
+});
+
+test("openPulls retries failed reads immediately and caches a successful empty list", async () => {
+  const { shared, agentDir } = world();
+  const replies = [
+    { ok: false, output: "gh: not logged in" },
+    { ok: true, output: "not json" },
+    { ok: true, output: JSON.stringify([{ number: 728, headRefName: "topic", files: [{}] }]) },
+    { ok: true, output: "[]" },
+  ];
+  const workspaces = gitWorkspaces({ agentDir, gh: async () => replies.shift() ?? { ok: false, output: "unexpected read" } });
+  const read = () => workspaces.openPulls!({ root: shared });
+  assert.deepEqual([await read(), await read(), await read(), await read(), await read()], [null, null, null, [], []]);
 });

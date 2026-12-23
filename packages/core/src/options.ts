@@ -38,13 +38,13 @@ export interface PullFiles {
 // cannot be a workspace; `prepare` makes the Ticket's worktree under its work directory, or reuses the one already there,
 // and returns where the Executor starts, the base it was made from, and the repository's context files as prompt text.
 // `changedFiles` and `openPulls` answer the file-overlap warning (#694) and are cached by the host: a branch is diffed
-// again only when its head commit moves, and the pull request list is refreshed at most once a minute. A branch with no
-// commit yet answers null and a repository `gh` cannot read answers no pull requests: a warning, never an error.
+// again only when its head commit moves. A successful pull request list is cached for a minute. A branch with no
+// commit yet or a failed pull request read returns null. An empty list means the read succeeded.
 export interface Workspaces {
   resolve(input: { readonly path: string; readonly branch?: string; readonly base?: string; readonly defaultBranch: string }): Promise<TicketWorkspace>;
   prepare(input: TicketWorkspace & { readonly workDir: string }, signal: AbortSignal): Promise<{ readonly cwd: string; readonly base: string; readonly context: string }>;
   changedFiles?(input: TicketWorkspace & { readonly worktree?: string }, signal?: AbortSignal): Promise<ChangedFiles | null>;
-  openPulls?(input: { readonly root: string }, signal?: AbortSignal): Promise<readonly PullFiles[]>;
+  openPulls?(input: { readonly root: string }, signal?: AbortSignal): Promise<readonly PullFiles[] | null>;
 }
 
 /** One command's measured result: the exit code, the output the runner kept, and whether the deadline stopped it. */

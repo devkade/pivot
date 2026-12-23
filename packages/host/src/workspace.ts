@@ -182,26 +182,26 @@ function pathsOf(output: string): string[] {
   return output.split("\0").filter((path) => path !== "");
 }
 
-// The pull requests `gh pr list --json` printed. A field the answer does not carry, or an answer that is not JSON, reads
-// as no pull requests: a warning that cannot be computed never fails the call that asked for it.
-function pullsOf(output: string): PullFiles[] {
+// Only a valid list can establish that there are no open pull requests.
+function pullsOf(output: string): PullFiles[] | null {
   let value: unknown;
   try {
     value = JSON.parse(output);
   } catch {
-    return [];
+    return null;
   }
-  if (!Array.isArray(value)) return [];
+  if (!Array.isArray(value)) return null;
   const pulls: PullFiles[] = [];
   for (const item of value) {
-    if (item === null || typeof item !== "object") continue;
+    if (item === null || typeof item !== "object") return null;
     const { number, headRefName, files } = item as Record<string, unknown>;
-    if (typeof number !== "number" || typeof headRefName !== "string" || !Array.isArray(files)) continue;
+    if (typeof number !== "number" || typeof headRefName !== "string" || !Array.isArray(files)) return null;
     const paths = files.flatMap((file) => {
       if (typeof file === "string") return [file];
       const path = file !== null && typeof file === "object" ? (file as { path?: unknown }).path : undefined;
       return typeof path === "string" ? [path] : [];
     });
+    if (paths.length !== files.length) return null;
     pulls.push({ number, branch: headRefName, files: paths });
   }
   return pulls;
@@ -296,18 +296,18 @@ export function gitWorkspaces(options: { readonly agentDir: string; readonly gh?
   const defaults = new Map<string, string | undefined>();
   const runGh = options.gh ?? gh;
   let pulls: { readonly root: string; readonly at: number; readonly list: readonly PullFiles[] } | undefined;
-  let asking: { readonly root: string; readonly answer: Promise<readonly PullFiles[]> } | undefined;
-  const openPulls = async (root: string): Promise<readonly PullFiles[]> => {
+  let asking: { readonly root: string; readonly answer: Promise<readonly PullFiles[] | null> } | undefined;
+  const openPulls = async (root: string): Promise<readonly PullFiles[] | null> => {
     const now = Date.now();
     if (pulls !== undefined && pulls.root === root && now - pulls.at < PULLS_EVERY_MS) return pulls.list;
     if (asking !== undefined && asking.root === root) return asking.answer;
     const answer = runGh([...PULLS_ARGS], root)
-      .catch(() => ({ ok: false, output: "" }))
-      .then((reply) => pullsOf(reply.ok ? reply.output : ""));
+      .then((reply) => reply.ok ? pullsOf(reply.output) : null)
+      .catch(() => null);
     asking = { root, answer };
     try {
       const list = await answer;
-      pulls = { root, at: Date.now(), list };
+      if (list !== null) pulls = { root, at: Date.now(), list };
       return list;
     } finally {
       if (asking?.answer === answer) asking = undefined;
