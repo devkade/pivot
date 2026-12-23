@@ -16,7 +16,10 @@ let browser: Browser;
 before(async () => {
   server = await startConsole({
     images: true,
-    tickets: [{ ticketId: "T1", title: "Fix the build", status: "working", updatedAt: NOW }],
+    tickets: [
+      { ticketId: "T1", title: "Fix the build", status: "working", updatedAt: NOW },
+      { ticketId: "T2", title: "Write docs", status: "working", updatedAt: NOW },
+    ],
     entries: {
       main: [{ id: "m1", at: NOW, kind: "user", text: "main entry 1" }],
       T1: [{ id: "b1", at: NOW, kind: "user", text: "build entry 1" }],
@@ -81,6 +84,36 @@ async function assertSent(page: Page, from: number, count: number): Promise<void
   assert.fail("no /api/say reached the core");
 }
 
+test("losing the Main response retries the same picture once, then a fresh send gets a new id", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, DESKTOP, { storage: MAIN_IN_RIGHT });
+  try {
+    const send = composer(page, "main").locator(".composer-send");
+    const start = server.sent.length;
+    await page.route("**/api/say", async (route) => {
+      const answer = await route.fetch();
+      assert.equal(answer.status(), 200);
+      await route.abort();
+    }, { times: 1 });
+    await pastePicture(page, "first.png");
+    await tiles(page).waitFor();
+    await send.click();
+    await composer(page, "main").locator(".composer-error").waitFor();
+    await send.click();
+    await tiles(page).waitFor({ state: "detached" });
+    await pastePicture(page, "first.png");
+    await tiles(page).waitFor();
+    await send.click();
+    await tiles(page).waitFor({ state: "detached" });
+    const ids = server.sent.slice(start).map(({ body }) => (body as { triggerId: string }).triggerId);
+    assert.equal(ids.length, 3);
+    assert.ok(ids[0]);
+    assert.equal(ids[1], ids[0]);
+    assert.notEqual(ids[2], ids[0]);
+  } finally {
+    await context.close();
+  }
+});
+
 test("two pictures are two labels, and taking one out leaves the other where the message names it", async () => {
   const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, DESKTOP, { storage: MAIN_IN_RIGHT });
   try {
@@ -117,6 +150,42 @@ test("a composer that sends to a Ticket's Executor says a picture goes to Main, 
     await pastePicture(page, "shot.png", "ticket:T1");
     await page.waitForFunction(() => document.querySelectorAll('.composer[data-view="ticket:T1"] .composer-attachment').length === 1);
     assert.equal(await field(page, "ticket:T1").inputValue(), "봐줘 [Image #1]", "switched to Main, the same paste is taken");
+  } finally {
+    await context.close();
+  }
+});
+
+test("a delayed image read cannot overwrite either draft across a Ticket switch", async () => {
+  const { context, page } = await openConsole(browser, `${server.url}#/ticket/T1`, DESKTOP, { storage: MAIN_IN_RIGHT });
+  try {
+    const first = field(page, "ticket:T1");
+    const second = field(page, "ticket:T2");
+    await composer(page, "ticket:T1").getByRole("combobox", { name: "받는 대상" }).selectOption("main");
+    await first.fill("first draft");
+    await page.evaluate(() => {
+      const read = FileReader.prototype.readAsDataURL;
+      FileReader.prototype.readAsDataURL = function (file) {
+        FileReader.prototype.readAsDataURL = read;
+        window.addEventListener("finish-read", () => {
+          this.addEventListener("loadend", () => window.dispatchEvent(new Event("finished")));
+          read.call(this, file);
+        }, { once: true });
+      };
+    });
+    await pastePicture(page, "late.png", "ticket:T1");
+    await page.evaluate(() => { location.hash = "#/ticket/T2"; });
+    await second.fill("second draft");
+    await second.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(2, 6));
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      window.addEventListener("finished", () => resolve(), { once: true });
+      window.dispatchEvent(new Event("finish-read"));
+    }));
+    assert.equal(await second.inputValue(), "second draft");
+    assert.deepEqual(await second.evaluate((node: HTMLTextAreaElement) => [node.selectionStart, node.selectionEnd]), [2, 6]);
+    assert.equal(await tiles(page, "ticket:T2").count(), 0);
+    await page.evaluate(() => { location.hash = "#/ticket/T1"; });
+    assert.equal(await first.inputValue(), "first draft");
+    assert.equal(await tiles(page, "ticket:T1").count(), 0);
   } finally {
     await context.close();
   }

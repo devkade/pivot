@@ -297,6 +297,10 @@ test("a Main card sends only its own answer and leaves the ordinary draft, pictu
   assert.equal(actions.draftOf(MAIN), "same");
   assert.equal(store.state.attachments.get("main")?.length, 1);
   assert.equal(store.state.pastes.get("main")?.length, 1);
+  assert.equal(await actions.send(MAIN, actions.draftOf(MAIN)), true);
+  assert.deepEqual(calls.at(-1)?.body, {
+    text: `same\n\n${"line\n".repeat(500)}`, clientMessageId: "m-1", images: [{ mimeType: "image/png", data: "YQ==" }],
+  });
 });
 
 test("a selected question that closed elsewhere cannot redirect an answer to another open question", async () => {
@@ -638,6 +642,74 @@ test("a sent message clears its draft; a refused one keeps the draft and says wh
   assert.equal(store.state.errors.get("main"), "Pivot is not open");
   assert.equal(await actions.send(MAIN, "   "), false);
   assert.equal(calls.length, 2, "the blank one never left");
+});
+
+test("a lost Main response permits one acceptance across reload and a new send after acknowledgement", async () => {
+  let id = 0;
+  const randomId = () => `m-${++id}`;
+  const accepted = new Set<string>();
+  const route = ({ body }: Call) => {
+    const { clientMessageId } = body as { clientMessageId: string };
+    if (accepted.has(clientMessageId)) return { status: 200, body: { result: "duplicate" } };
+    accepted.add(clientMessageId);
+    if (accepted.size === 1) throw new TypeError("response lost");
+    return { status: 200, body: { result: "accepted" } };
+  };
+  const first = harness(route, randomId);
+  first.actions.setDraft(MAIN, "again");
+  assert.equal(await first.actions.send(MAIN, "again"), false);
+  const { actions } = harness(route, randomId, first.stored);
+  assert.equal(await actions.send(MAIN, actions.draftOf(MAIN)), true);
+  assert.deepEqual([...accepted], ["m-1"]);
+  assert.equal(actions.draftOf(MAIN), "");
+  assert.equal(await actions.send(MAIN, "again"), true);
+  assert.deepEqual([...accepted], ["m-1", "m-2"]);
+});
+
+test("unacknowledged Main drafts and individual cards retry independently", async () => {
+  let id = 0;
+  const { actions, calls } = harness(() => { throw new TypeError("response lost"); }, () => `m-${++id}`);
+  for (const mainQuestionId of [undefined, "q1", "q2", "q1", undefined]) {
+    await actions.send(MAIN, "same", mainQuestionId ? { mainQuestionId, reply: false } : {});
+  }
+  assert.deepEqual(calls.map(({ body }) => (body as { clientMessageId: string }).clientMessageId), ["m-1", "m-2", "m-3", "m-2", "m-1"]);
+});
+
+test("a Main retry keeps its explicit option link distinct from identical unbound text", async () => {
+  let id = 0;
+  const { actions, calls } = harness(() => { throw new TypeError("response lost"); }, () => `m-${++id}`);
+  const card = { mainQuestionId: "m1", reply: false };
+  for (const choice of [card, { ...card, mainOptionKey: "merge" }, { ...card, mainOptionKey: "merge" }]) {
+    await actions.send(MAIN, "선택: 승인", choice);
+  }
+  assert.deepEqual(calls.map(({ body }) => body), [
+    { text: "선택: 승인", mainQuestionId: "m1", clientMessageId: "m-1" },
+    { text: "선택: 승인", mainQuestionId: "m1", mainOptionKey: "merge", clientMessageId: "m-2" },
+    { text: "선택: 승인", mainQuestionId: "m1", mainOptionKey: "merge", clientMessageId: "m-2" },
+  ]);
+});
+
+test("Main retries distinguish mode, text, long paste and picture bytes", async () => {
+  let id = 0;
+  const { actions, calls, store, stored } = harness(() => { throw new TypeError("response lost"); }, () => `m-${++id}`);
+  const send = (text: string) => actions.send(MAIN, text, { mode: "queue" });
+  await actions.send(MAIN, "a");
+  await send("a");
+  await send("b");
+  assert.ok(actions.addPaste(MAIN, "x".repeat(1600)));
+  await send("b");
+  for (const data of ["YQ==", "Yg=="]) {
+    const previous = store.state.attachments.get("main")?.[0];
+    if (previous) actions.removeAttachment(MAIN, previous.id);
+    actions.addAttachments(MAIN, [{ name: "same", mimeType: "image/png", data }]);
+    await send("b");
+  }
+  await send("b");
+  const ids = calls.map(({ body }) => (body as { clientMessageId: string }).clientMessageId);
+  assert.equal(ids.length, 7);
+  assert.equal(new Set(ids.slice(0, 6)).size, 6);
+  assert.equal(ids[6], ids[5]);
+  assert.ok([...stored.values()].every((value) => !value.includes("Yg==")), "the retry record does not store the image bytes");
 });
 
 test("retrying a failed Ticket send keeps its id until it succeeds", async () => {
