@@ -570,3 +570,28 @@ test("a folded ledger row after a live tool call does not hide the running row",
   assert.equal(rows.working, true, "the live tool call still counts as working");
   assert.equal(rows.runningRowId, "1.1", "and its run line keeps saying so");
 });
+
+test("a tool error arriving across another Ticket's reply still updates the folded run summary", () => {
+  const call = entry({ id: "1.1", at: 1_000, kind: "tool_call", tool: "bash", callId: "a1", args: JSON.stringify({ command: "false" }), tag: "A" });
+  const reply = entry({ id: "b1", at: 2_000, kind: "assistant", text: "another ticket replied", tag: "B" });
+  const result = entry({ id: "2", at: 3_000, kind: "tool_result", tool: "bash", callId: "a1", isError: true, text: "command failed\nmore detail", tag: "A" });
+  const { rows } = buildRows([call, reply, result], { role: "executor" });
+  assert.deepEqual(rows.map((row) => row.kind), ["steps", "assistant"]);
+  const run = runOf(rows);
+  assert.equal(run.summary.errors, 1, "the folded row reports the error from the later result");
+  assert.deepEqual(run.summary.error, { tool: "bash", line: "command failed" }, "and names the first error line");
+  const item = run.items.find((entry) => entry.kind === "tool");
+  assert.equal(item?.status, "error", "the opened tool card agrees with the summary");
+  assert.equal(item?.result?.text, "command failed\nmore detail");
+});
+
+test("a successful edit whose result arrives across a fold boundary is counted only after success", () => {
+  const call = entry({ id: "1.1", at: 1_000, kind: "tool_call", tool: "edit", callId: "e1", args: JSON.stringify({ path: "a.ts" }), tag: "A" });
+  const reply = entry({ id: "b1", at: 2_000, kind: "assistant", text: "interleaved reply", tag: "B" });
+  const ok = entry({ id: "2", at: 3_000, kind: "tool_result", tool: "edit", callId: "e1", text: "edited a.ts", tag: "A" });
+  const failed = entry({ id: "2", at: 3_000, kind: "tool_result", tool: "edit", callId: "e1", isError: true, text: "oldText not found", tag: "A" });
+
+  assert.equal(runOf(buildRows([call, reply], { role: "executor" }).rows).summary.edits, 0, "still pending across the boundary");
+  assert.equal(runOf(buildRows([call, reply, failed], { role: "executor" }).rows).summary.edits, 0, "a failed edit across the boundary still counts zero");
+  assert.equal(runOf(buildRows([call, reply, ok], { role: "executor" }).rows).summary.edits, 1, "a successful edit across the boundary counts once");
+});

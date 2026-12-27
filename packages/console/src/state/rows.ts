@@ -212,11 +212,13 @@ interface Waiting {
 interface Pairing {
   readonly open: Waiting[];
   readonly byCallId: Map<string, ToolItem>;
+  readonly owners: Map<ToolItem, number>;
+  readonly dirty: Set<number>;
 }
 
 const pairingKey = (tag: string | undefined, callId: string): string => `${tag ?? ""}\u0000${callId}`;
 
-function closeCall({ open, byCallId }: Pairing, entry: Entry): boolean {
+function closeCall({ open, byCallId, owners, dirty }: Pairing, entry: Entry): boolean {
   const found = entry.callId === undefined ? undefined : byCallId.get(pairingKey(entry.tag, entry.callId));
   const at = found === undefined
     // A result that names no call this page knows still closes the one waiting for that tool in its own conversation.
@@ -229,6 +231,8 @@ function closeCall({ open, byCallId }: Pairing, entry: Entry): boolean {
   open.splice(at, 1);
   waiting.item.result = resultOf(entry);
   waiting.item.status = entry.isError === true ? "error" : "done";
+  const owner = owners.get(waiting.item);
+  if (owner !== undefined) dirty.add(owner);
   return true;
 }
 
@@ -361,7 +365,7 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
   const roleOf = (entry: Entry): string => entry.role ?? options.role ?? "main";
   const fold = options.groups === true;
   const rows: Row[] = [];
-  const pairing: Pairing = { open: [], byCallId: new Map() };
+  const pairing: Pairing = { open: [], byCallId: new Map(), owners: new Map(), dirty: new Set() };
   let run: Entry[] = [];
   // The group being collected, and every Ticket that has already reported once in this transcript (its next group is a
   // resumption). Only consecutive Reports of one Ticket meet here: any other entry ends the group, so transcript order
@@ -378,7 +382,15 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
   let previous: Entry | undefined;
   const flush = (): void => {
     const row = run[0] === undefined ? undefined : rowOfRun(run, pairing, roleOf(run[0]));
-    if (row) rows.push(row);
+    if (row) {
+      const index = rows.length;
+      rows.push(row);
+      if (row.kind === "steps" && row.items !== undefined) {
+        for (const item of row.items) {
+          if (item.kind === "tool" && item.status === "running") pairing.owners.set(item, index);
+        }
+      }
+    }
     run = [];
   };
   const flushReports = (): void => {
@@ -461,6 +473,12 @@ export function buildRows(entries: readonly Entry[], options: { readonly role?: 
   }
   flush();
   flushReports();
+  for (const index of pairing.dirty) {
+    const row = rows[index];
+    if (row?.items !== undefined && row.summary !== undefined) {
+      rows[index] = { ...row, summary: summarize(row.items, row.summary.elapsed) };
+    }
+  }
   if (foldedQuestions.orphanDecisions.length > 0) {
     const decisions = foldedQuestions.orphanDecisions;
     const ledger: Row = {
