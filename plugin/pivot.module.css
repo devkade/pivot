@@ -1,0 +1,76 @@
+.start {
+	padding: 3rem;
+	overflow-wrap: anywhere;
+}
+.chat {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: 0;
+}
+.docked {
+	flex: none;
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+}
+[data-pivot-page="inbox"] .docked {
+	border-block-start: none;
+}
+.feed {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.tile {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-block-size: 7.5rem;
+	padding: 0.875rem 0.875rem var(--semantic-dimension-space-padding-large);
+	color: var(--semantic-color-text-primary);
+	background: var(--semantic-color-background-canvas);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	font: 600 1.125rem / 1.5rem var(--semantic-font-family-ui);
+	cursor: pointer;
+	transition:
+		border-color 150ms,
+		transform 100ms;
+}
+.tile::after {
+	content: "";
+	min-block-size: 1.25rem;
+}
+.tile:hover {
+	border-color: var(--semantic-color-border-primary);
+}
+.tile:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+@media (prefers-reduced-motion: no-preference) {
+	.tile:active {
+		transform: scale(0.985);
+	}
+}
+.glyph {
+	display: grid;
+	grid-template: repeat(5, 0.4375rem) / repeat(5, 0.4375rem);
+	gap: 1px;
+	margin-block-end: auto;
+	padding-block-end: var(--semantic-dimension-space-padding-large);
+}
+.notice {
+	display: grid;
+	gap: 4px;
+	text-decoration: none;
+	color: inherit;
+	overflow-wrap: anywhere;
+	border-inline-start: 2px solid var(--semantic-color-text-link);
+	padding-inline-start: 12px;
+}
+.notice strong {
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-link);
+}

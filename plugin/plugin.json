@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "kd.pivot",
+	"version": "0.1.0",
+	"title": "Pivot",
+	"description": "Delegate work from one Main conversation, answer questions and review verified results in Pi Roam.",
+	"requires": ["pi.preferences", "pi.sessions", "pi.transcript", "pi.harness", "pi.home", "pi.chrome"]
+}
